@@ -376,6 +376,17 @@ baselines and forecasts are kept per story, and per issue of no story.
   drops the story's runs of ended plans that have nothing at work. A story with two runs shows the one that runs, of
   two that run the run of no plan, and of none that runs the newest; a stop without a run named stops that one. Every plan path names its plan: `/projects/{project}/plans/{plan}` and the
   paths below it answer that plan alone, NoPlan for an id the project does not hold; `/projects/{project}/plan` is no path.
+- **The issues a split makes in a story of a running plan join the plan; an issue made in any other way does not.** The
+  plan's mark is noted in the work record with the join, then written on each new issue, then one write of the record
+  adds one SCOPE_CHANGED, which names the story's issues of the plan and the new ones, and holds the new issues back in
+  the story's run; those nothing blocks are offered in the same write, where the tracker told their waits, else at the
+  next pass. They are placed, started and given a key of the plan's stock as its others are. The join is refused before
+  an issue is made where the plan does not run (PlanNotRunning), where the story's run in it is missing, stopped, halted
+  or over or builds nothing (NotInPlan), and while a save of that run is in flight (Busy). A run that is over without
+  having been stopped takes issues made meanwhile. Where the plan ended or the run was stopped after the issues were
+  made, where another plan holds an issue, or where the issues are too many for one event of 4096 bytes, they stay in the
+  backlog state outside the plan, without its mark. A join a stop cut off is finished at the planner's start and at each
+  pass over the offers, before any noted mark is cleared.
 - **A plan is drafted from chosen issues and released as a plan of its own.** A draft is a plan in state DRAFT under an
   id of its own; each change of it is one DRAFT_CHANGED event that names its whole scope, each issue with its story or
   none, and the bounds the work rules give at that time. A draft names each open check over the board read now: an issue

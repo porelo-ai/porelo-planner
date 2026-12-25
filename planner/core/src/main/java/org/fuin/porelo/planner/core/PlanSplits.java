@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.core;
 
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -31,7 +32,7 @@ public final class PlanSplits {
     private final Consumer<String> told;
 
     private volatile @Nullable SplitSaves saves;
-    private volatile SplitJoins joins = SplitJoins.NONE;
+    private volatile @Nullable SplitJoins joins;
 
     /** The splits this process works on now, by id: one thread at a time. */
     private final Set<String> busy = ConcurrentHashMap.newKeySet();
@@ -97,6 +98,7 @@ public final class PlanSplits {
             final DeputyAnswers.Hold held,
             final String project) {
         final String id = UUID.randomUUID().toString();
+        final @Nullable RuntimeException joinsNot = refusalOfJoin(plan, asked.story());
         // Claimed before it is noted, so no look at the noted splits makes its issues beside this.
         busy.add(id);
         try {
@@ -123,7 +125,9 @@ public final class PlanSplits {
                                 }
                                 of.judge(asked, now, project);
                                 refusePastBound(asked, now);
-                                joins.refuseUnlessTakes(plan, asked.story());
+                                if (joinsNot != null) {
+                                    throw joinsNot;
+                                }
                                 final StorySplit split = drawn(id, plan, task, asked);
                                 session.write(with(work, split));
                                 return split;
@@ -132,6 +136,20 @@ public final class PlanSplits {
         } finally {
             busy.remove(id);
         }
+    }
+
+    /** Why the plan would not take new issues, asked outside the lock, as it reads the board. */
+    private @Nullable RuntimeException refusalOfJoin(final String plan, final String story) {
+        try {
+            joins().refuseUnlessTakes(plan, story);
+            return null;
+        } catch (final WorkRefusal | StoreException refused) {
+            return refused;
+        }
+    }
+
+    private SplitJoins joins() {
+        return Objects.requireNonNull(joins, "what takes a split's issues into the plan");
     }
 
     /** The split the same call of the same task made, or null. */
@@ -346,13 +364,20 @@ public final class PlanSplits {
         final Plans of = plans.apply(split.plan());
         final StorySplit held =
                 split.revision() != null ? split : kept(split.heldAt(of.splitMade(split)));
-        final Map<String, Integer> minutes = new LinkedHashMap<>();
-        for (final StorySplit.Part part : held.made()) {
-            minutes.put(Objects.requireNonNull(part.issue()), part.minutes());
-        }
+        final Set<String> issues = new LinkedHashSet<>();
+        held.made().forEach(part -> issues.add(Objects.requireNonNull(part.issue())));
         // A plan that ended meanwhile takes nothing: the issues stay in the backlog.
-        if (!minutes.isEmpty() && of.works(split.story())) {
-            joins.join(split.plan(), split.story(), minutes);
+        if (!issues.isEmpty() && of.works(split.story())) {
+            final Set<String> outside = joins().join(split.plan(), split.story(), issues).outside();
+            if (!outside.isEmpty()) {
+                told.accept(
+                        "New issues of story "
+                                + split.story()
+                                + " stay outside plan "
+                                + split.plan()
+                                + ": "
+                                + String.join(", ", outside));
+            }
         }
         return kept(held.ended());
     }

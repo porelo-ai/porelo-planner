@@ -54,8 +54,8 @@ public final class WorkRun implements RefusedEventResave {
     private final @Nullable PlanRecording recording;
     private final DeputyReports deputyReports;
     private final @Nullable PlanMarks marks;
-
     private final @Nullable PlanSplits splits;
+    private final @Nullable PlanJoins joins;
     private final StartTakes takes;
     private final BuildStarts buildStarts;
     private final PlanReleases releases;
@@ -242,6 +242,21 @@ public final class WorkRun implements RefusedEventResave {
                                         id -> endedPlans(Set.of(id)).contains(id)),
                         p -> new ReadingPlaces(p, store, rules, record, told, this::endedPlans),
                         p -> new RunSaves(p, store, rules, record, told, queue));
+        this.joins =
+                plan == null || drafted == null || marks == null
+                        ? null
+                        : new PlanJoins(
+                                parts,
+                                store,
+                                rules,
+                                record,
+                                marks,
+                                drafted::plans,
+                                plan.codec(),
+                                told);
+        if (splits != null && joins != null) {
+            splits.joins(joins);
+        }
         this.deputyReports =
                 new DeputyReports(rules, record, parts.saves, clock, recording, this::report);
         this.results = new StageResults(store, record, told, parts.saves, metrics);
@@ -448,7 +463,7 @@ public final class WorkRun implements RefusedEventResave {
             // A split a stop cut off may have marked issues its plan does not hold yet.
             if (own != null && !marksSettled && !own.waits() && !splitting()) {
                 marksSettled = true;
-                own.settle();
+                settleMarks(own);
             }
         } finally {
             reactions.ended();
@@ -466,6 +481,15 @@ public final class WorkRun implements RefusedEventResave {
      */
     public @Nullable PlanSplits splits() {
         return splits;
+    }
+
+    /** Settles what is noted of marks, the joins a stop cut off first, which keep theirs. */
+    private void settleMarks(final PlanMarks own) {
+        final @Nullable PlanJoins joining = joins;
+        if (joining != null) {
+            joining.finish();
+        }
+        own.settle();
     }
 
     /** Whether the marks of the releases a stop cut off were looked at since the opening. */
@@ -501,6 +525,15 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * The joins of a split's new issues to the project's running plans.
+     *
+     * @return them, or null for runs that write no plan
+     */
+    public @Nullable PlanJoins joins() {
+        return joins;
+    }
+
+    /**
      * Opens a write of a call that may save in every plan of the project, a plan started while it
      * is open included.
      *
@@ -528,7 +561,7 @@ public final class WorkRun implements RefusedEventResave {
         if (own == null || plans == null) {
             return List.of();
         }
-        own.settle();
+        settleMarks(own);
         return own.clearEnded(plans.allPlans());
     }
 

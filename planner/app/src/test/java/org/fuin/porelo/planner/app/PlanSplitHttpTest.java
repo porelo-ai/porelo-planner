@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.planner.core.PlanSplits;
 import org.fuin.porelo.planner.core.plan.EventKind;
+import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -80,13 +81,18 @@ class PlanSplitHttpTest {
         return Objects.requireNonNull(rig.work().splits(), "splits");
     }
 
-    private long told() {
+    /** The plan's events of new issues. */
+    private List<PlanEvent> created() {
         return Objects.requireNonNull(rig.work().plans(plan))
                 .page(1, Integer.MAX_VALUE, event -> 0)
                 .events()
                 .stream()
                 .filter(event -> event.kind() == EventKind.ISSUE_CREATED)
-                .count();
+                .toList();
+    }
+
+    private long told() {
+        return created().size();
     }
 
     @Test
@@ -100,7 +106,7 @@ class PlanSplitHttpTest {
 
         assertThat(answer.path("revision").asLong())
                 .as("the revision answered")
-                .isEqualTo(rig.revision(plan));
+                .isEqualTo(created().getLast().revision());
         assertThat(answer.path("issues")).as("the issues answered").hasSize(2);
         for (final JsonNode made : answer.path("issues")) {
             final String issue = made.path("issue").asString();
@@ -112,6 +118,9 @@ class PlanSplitHttpTest {
             assertThat(rig.board().issue(issue).orElseThrow().estimate())
                     .as("the estimate of %s", issue)
                     .isEqualTo(30.0);
+            assertThat(Objects.requireNonNull(rig.work().plans(plan)).plan().scope().holds(issue))
+                    .as("the plan works %s", issue)
+                    .isTrue();
         }
         final JsonNode used = bounds().path("storyUsed").path(ID);
         assertThat(used.path("issues").asInt()).as("issues used").isEqualTo(2);

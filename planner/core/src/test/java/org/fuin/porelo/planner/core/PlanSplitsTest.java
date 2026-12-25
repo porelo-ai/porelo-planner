@@ -140,7 +140,7 @@ class PlanSplitsTest {
     /** What takes the issues into the plan. */
     private static final class Joins implements SplitJoins {
 
-        final Map<String, Integer> minutes = new LinkedHashMap<>();
+        final Set<String> issues = new java.util.LinkedHashSet<>();
         int calls;
         boolean stops;
         boolean stopsAfter;
@@ -154,17 +154,16 @@ class PlanSplitsTest {
         }
 
         @Override
-        public Joined join(
-                final String plan, final String story, final Map<String, Integer> minutesByIssue) {
+        public Joined join(final String plan, final String story, final Set<String> joining) {
             if (stops) {
                 throw new Stopped();
             }
             calls++;
-            minutes.putAll(minutesByIssue);
+            issues.addAll(joining);
             if (stopsAfter) {
                 throw new Stopped();
             }
-            return new Joined(minutesByIssue.keySet(), Set.of());
+            return new Joined(joining, Set.of());
         }
     }
 
@@ -299,7 +298,7 @@ class PlanSplitsTest {
         assertThat(events.getFirst().reason().text()).as("the reason").isEqualTo("Too big.");
         assertThat(done.revision()).as("the last event's").isEqualTo(before + 2);
         assertThat(used()).as("used").isEqualTo(new Bounds.StoryUsed(2, 50));
-        assertThat(joined.minutes).as("joined").isEqualTo(Map.of("NN1", 30, "NN2", 20));
+        assertThat(joined.issues).as("joined").containsExactly("NN1", "NN2");
         assertThat(tracker.asked.get("NN1"))
                 .as("what the tracker was asked")
                 .isEqualTo(new SplitSaves.NewIssue("ST1", "One", "It is so.", "alpha", 30));
@@ -566,7 +565,7 @@ class PlanSplitsTest {
                 .as("one event for each")
                 .containsExactly("NN1", "NN2");
         assertThat(used()).as("used").isEqualTo(new Bounds.StoryUsed(2, 50));
-        assertThat(joined.minutes).as("joined").hasSize(2);
+        assertThat(joined.issues).as("joined").hasSize(2);
         assertThat(issues(split(asked))).as("the answer").containsExactly("NN1", "NN2");
     }
 
@@ -671,7 +670,7 @@ class PlanSplitsTest {
         split(call(issue("One", 30), issue("Two", 20)));
 
         assertThat(tracker.moved).as("issues moved").containsExactly("NN1", "NN2");
-        assertThat(joined.minutes).as("joined").hasSize(2);
+        assertThat(joined.issues).as("joined").hasSize(2);
     }
 
     @Test
@@ -702,10 +701,7 @@ class PlanSplitsTest {
             }
 
             @Override
-            public Joined join(
-                    final String plan,
-                    final String story,
-                    final Map<String, Integer> minutesByIssue) {
+            public Joined join(final String plan, final String story, final Set<String> joining) {
                 throw fails.get();
             }
         };

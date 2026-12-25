@@ -1232,6 +1232,25 @@ final class WritePaths {
                             }
                             return () -> rig.work().freed();
                         }));
+        // The marks noted, then written as one group, then one hold that joins the issues; the
+        // tracker is asked their waits before it. A join a stop cut off ends the same way.
+        all.add(
+                path(
+                        "issues a split made join a running plan",
+                        "",
+                        "PlanMarks.noted PlanJoins.complete",
+                        (rig, n) -> {
+                            final List<String> its = rig.issuesOf(9).subList(0, n + 1);
+                            final String plan = planOf(rig, its.getFirst(), 9);
+                            final var made = new java.util.LinkedHashSet<>(its.subList(1, n + 1));
+                            final var joins = java.util.Objects.requireNonNull(rig.work().joins());
+                            return () -> {
+                                final var joined = joins.join(plan, WritePathRig.story(9), made);
+                                if (!joined.outside().isEmpty()) {
+                                    throw new AssertionError("Not joined: " + joined.outside());
+                                }
+                            };
+                        }));
         all.add(
                 path(
                         "the place watch, a take given back",
@@ -1863,6 +1882,29 @@ final class WritePaths {
     /** The story of one issue or of four, or the one of that number. */
     static int storyOf(final int items) {
         return items == 1 ? 1 : items == 4 ? 2 : items;
+    }
+
+    /** Releases a plan of one issue of a story and answers the plan's id. */
+    private static String planOf(final WritePathRig rig, final String issue, final int story)
+            throws Exception {
+        rig.tracker.estimated(issue, 30);
+        rig.givePlannable();
+        final Plan draft =
+                rig.work()
+                        .releases()
+                        .create(
+                                new Scope(
+                                        List.of(new Scope.Entry(issue, WritePathRig.story(story)))),
+                                WritePathRig.PROJECT)
+                        .plan();
+        rig.call(
+                "POST",
+                "/plans/{plan}/release",
+                List.of(draft.id()),
+                "{\"seen\":{\"revision\":"
+                        + draft.revision()
+                        + "},\"end\":\"2099-01-01T00:00:00Z\",\"tokens\":600000000}");
+        return draft.id();
     }
 
     /**

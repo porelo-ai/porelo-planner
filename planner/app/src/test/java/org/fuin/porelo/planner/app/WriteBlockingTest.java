@@ -360,6 +360,7 @@ class WriteBlockingTest {
                     "setStoryIssues",
                     "setStoryText (four: 4 calls)",
                     "setWorker (four: 4 calls)",
+                    "issues a split made join a running plan",
                     "splitStory (four: 4 calls)",
                     "takeStageResult",
                     "taskEvent ENDED",

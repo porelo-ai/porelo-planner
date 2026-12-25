@@ -577,11 +577,23 @@ release, its running plan's, and one fold computes both. Each DRAFT_CHANGED name
 never has to know which change took an issue out. A scope entry is the issue and its story or none, nothing else: a
 dependency outside the draft is settled by taking it in or leaving the issue out, never by a wait, so an issue the
 plan starts never waits on work no plan holds. The release is one
-PLAN_STARTED under the draft's own id that names its whole scope, never a SCOPE_CHANGED, so it cannot join a running
-plan; the running plans are only read, for the check that names an issue one of them holds, which the person can only
-settle by leaving it out. A release is refused while a check is open, by a value that names the checks rather than by
-an exception, so the caller answers each check. Without the homeserver every plan route is refused by the
-installation's own check, so the release adds none of its own.
+PLAN_STARTED under the draft's own id that names its whole scope, never a SCOPE_CHANGED, so no draft joins a running
+plan; only the issues a split makes do, as the next section says. The running plans are only read, for the check that
+names an issue one of them holds, which the person can only settle by leaving it out. A release is refused while a check
+is open, by a value that names the checks rather than by an exception, so the caller answers each check. Without the
+homeserver every plan route is refused by the installation's own check, so the release adds none of its own.
+
+## The issues a split makes join the running plan, and no others do
+
+A split divides work the person already released, so its new issues belong to the plan that works their story: left
+outside, the plan would end with a part of its work undone. An issue made in any other way is work nobody released, so
+it stays outside the scope even in a story of the plan. The join is one SCOPE_CHANGED that names the story's issues
+whole, since the event replaces them, written with the run's held back issues and the placements they give in one write
+of the work record, so no reader sees an issue in the scope that no run works. The field `Plan` is written before it, as
+at a release, and the join stands in the note of the marks until that write: what a stop cut off is finished before any
+mark is cleared, else a planner's start would free the issues for another planner. A read of the board that misses a new
+issue leaves the join for the next look. Where the plan ended or the run was stopped or halted meanwhile, the marks are
+cleared and the issues stay in the backlog state outside the plan, since a plan that starts nothing must hold nothing.
 
 ## A draft's answer carries its plan, placed at each read
 

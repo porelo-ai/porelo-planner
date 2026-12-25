@@ -22,6 +22,7 @@ import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.plan.PlanFold;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.Reason;
+import org.fuin.porelo.planner.core.work.Marking;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.PlanStore;
@@ -104,6 +105,47 @@ class WorkRecordPlanTest {
                     .as("a restart keeps the log as it was")
                     .isEqualTo(2);
         }
+    }
+
+    @Test
+    void aJoinNotFinishedIsKeptAfterARestartAndOneOfUnnotedIssuesIsRefused() {
+        // Harm: a restart forgets that marked issues still join their plan, and frees them.
+        final String group = java.util.UUID.randomUUID().toString();
+        final Marking note =
+                new Marking(
+                        List.of(group),
+                        List.of("AA1", "AA2"),
+                        new Marking.Joining("ST1", List.of("AA2")));
+        try (WorkRecord records = new WorkRecord(environment(directory), false)) {
+            note(records.open("project", SOURCE, null), note);
+        }
+        try (WorkRecord again = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = again.open("project", SOURCE, null);
+            assertThat(record.latest().markings())
+                    .as("the note after a restart")
+                    .containsExactly(Map.entry("plan-1", note));
+            note(
+                    record,
+                    new Marking(
+                            List.of(group),
+                            List.of("AA1"),
+                            new Marking.Joining("ST1", List.of("AA2"))));
+        }
+        try (WorkRecord damaged = new WorkRecord(environment(directory), false)) {
+            assertThatThrownBy(() -> damaged.open("project", SOURCE, null).latest())
+                    .as("a record whose join names an issue without a note of its mark")
+                    .isInstanceOf(org.fuin.porelo.planner.core.WorkRefusal.class)
+                    .hasMessageContaining("fails its check");
+        }
+    }
+
+    private static void note(final WorkRun.Record record, final Marking note) {
+        record.locked(
+                session -> {
+                    final Snapshot now = session.read();
+                    session.write(now.withMarkings(now.generation() + 1, Map.of("plan-1", note)));
+                    return true;
+                });
     }
 
     // Prevents a writer's own new event, which it still holds after its write, from being numbered

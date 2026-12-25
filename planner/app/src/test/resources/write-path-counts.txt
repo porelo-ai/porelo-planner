@@ -195,8 +195,8 @@ changePlanInputs (four: 4 calls)
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
 
 splitStory (four: 4 calls)
-  one:  saves 2 | before - | writes batches 2, execute 2 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 2050 ms | looks -
-  four: saves 8 | before - | writes batches 8, execute 8 | after Issues 4 | helpers files 1, token 1 | in lock 0 | 5950 ms | looks -
+  one:  saves 4 | before - | writes batches 4, execute 4 | after Issues 2 | helpers files 1, token 1 | in lock 0 | 3350 ms | looks -
+  four: saves 16 | before - | writes batches 16, execute 16 | after Issues 8 | helpers files 1, token 1 | in lock 0 | 11150 ms | looks -
 
 releasePlan, with the blockers its analysis set
   one:  saves 2 | before - | writes batches 3, execute 2 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 2050 ms | looks -
@@ -305,6 +305,10 @@ the place watch, the address of a build's pull request
 the place watch, an issue freed
   one:  saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | 1050 ms | looks -
   four: saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | 1050 ms | looks -
+
+issues a split made join a running plan
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 2, token 2 | in lock 0 | 2300 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after Issues 1 | helpers files 2, token 2 | in lock 0 | 2300 ms | looks -
 
 the place watch, a take given back
   one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -

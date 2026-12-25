@@ -409,6 +409,13 @@ final class RecordValidation {
             throw new IllegalArgumentException("a note of marks fails its check");
         }
         marking.groups().forEach(group -> drawnId(group, "a note of marks"));
+        final org.fuin.porelo.planner.core.work.Marking.@Nullable Joining joins = marking.joins();
+        if (joins != null) {
+            Ids.story(joins.story());
+            if (joins.issues().isEmpty() || !marking.issues().containsAll(joins.issues())) {
+                throw new IllegalArgumentException("a note of marks fails its check");
+            }
+        }
     }
 
     private static void drawnId(final String id, final String of) {

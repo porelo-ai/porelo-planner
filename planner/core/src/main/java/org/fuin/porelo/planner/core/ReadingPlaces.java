@@ -420,7 +420,7 @@ final class ReadingPlaces {
                                 + NextStep.said(failed));
                 asked = null;
             }
-            final Asked answer = asked == null ? new Asked(Set.of(), Map.of()) : asked;
+            final Asked answer = asked == null ? Asked.NOTHING : asked;
             try {
                 if (record.locked(session -> freed(session, story, answer))) {
                     offered.add(RunKeys.story(story));
@@ -439,13 +439,17 @@ final class ReadingPlaces {
     }
 
     /** What the tracker answered of the waits of the issues asked about. */
-    private record Asked(Set<String> issues, Map<String, List<Wait>> waits) {}
+    record Asked(Set<String> issues, Map<String, List<Wait>> waits) {
+
+        /** Nothing asked, so nothing is offered before the next pass. */
+        static final Asked NOTHING = new Asked(Set.of(), Map.of());
+    }
 
     /** Asks the tracker the waits of the issues a story's run would offer on the board now. */
-    private Asked asked(final Snapshot snapshot, final String story) {
+    Asked asked(final Snapshot snapshot, final String story) {
         final Run run = snapshot.runs().get(story);
         if (run == null) {
-            return new Asked(Set.of(), Map.of());
+            return Asked.NOTHING;
         }
         final Board board = NoStoryRuns.with(store.board(), run);
         final Work work = rules.current();
@@ -474,14 +478,24 @@ final class ReadingPlaces {
      * tracker's answer given; an issue the tracker was not asked about waits for the next round.
      */
     boolean freed(final Session session, final String story, final Asked asked) {
-        final Snapshot snapshot = parts.saves.read(session);
+        final @Nullable Snapshot next = freed(parts.saves.read(session), story, asked);
+        if (next == null) {
+            return false;
+        }
+        session.preflight(next);
+        session.write(next);
+        return true;
+    }
+
+    /** The record with the freed issues of one story's run offered, or null for no change. */
+    @Nullable Snapshot freed(final Snapshot snapshot, final String story, final Asked asked) {
         final Run run = snapshot.runs().get(story);
         if (run == null
                 || run.heldBack().isEmpty() && freedWaiting(run).isEmpty()
                 || run.stopped()
                 || run.halted()
                 || run.pending() != null) {
-            return false;
+            return null;
         }
         final Board board = NoStoryRuns.with(store.board(), run);
         final Work work = rules.current();
@@ -544,13 +558,7 @@ final class ReadingPlaces {
             draft.heldBack.remove(id);
             changed = true;
         }
-        if (!changed) {
-            return false;
-        }
-        final Snapshot next = RunSaves.replace(snapshot, draft.freeze());
-        session.preflight(next);
-        session.write(next);
-        return true;
+        return changed ? RunSaves.replace(snapshot, draft.freeze()) : null;
     }
 
     /** The building work of a freed issue, in the run's mode where the rule allows it. */

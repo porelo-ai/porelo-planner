@@ -261,7 +261,8 @@ class PlanWritesTest {
                 new Snapshot(2, Map.of(run.story(), run)),
                 Maker.PERSON,
                 id -> T0,
-                false);
+                false,
+                Map.of());
     }
 
     /** A run of a story or of an issue of no story, of the plan {@code plan-1}. */

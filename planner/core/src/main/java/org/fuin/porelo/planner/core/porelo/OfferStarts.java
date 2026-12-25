@@ -233,8 +233,13 @@ public final class OfferStarts {
      * waits for its landing, no work waits at a kept place or is held back, and no issue of its
      * story, or the run's own issue of no story, stands in a state its rule starts from. What the
      * board does not show is no proof, so a story, an issue or a rule it lacks keeps the stock.
+     *
+     * @param run the run
+     * @param board the board as it stands
+     * @param work the project's work rules
+     * @return whether the run is over
      */
-    private static boolean spent(
+    public static boolean spent(
             final org.fuin.porelo.planner.core.work.Run run, final Board board, final Work work) {
         if (run.pending() != null || !run.places().isEmpty() || !run.heldBack().isEmpty()) {
             return false;

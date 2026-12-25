@@ -61,6 +61,8 @@ public final class PlanWrites {
      * @param maker the maker of the write
      * @param now the time of the write as each plan takes it, by its id
      * @param saved whether the write records a save the store wrote
+     * @param given the events the writer names itself, by plan id; each comes first in its plan's
+     *     events, so what follows is judged on the plan they leave
      * @return each plan's events in order
      */
     public Map<String, List<PlanEvent>> events(
@@ -69,7 +71,8 @@ public final class PlanWrites {
             final Snapshot after,
             final Maker maker,
             final Function<String, Instant> now,
-            final boolean saved) {
+            final boolean saved,
+            final Map<String, List<PlanEvent>> given) {
         final java.util.Set<String> ids = new java.util.TreeSet<>(plans.keySet());
         after.runs()
                 .values()
@@ -83,7 +86,13 @@ public final class PlanWrites {
         final Map<String, List<PlanEvent>> events = new LinkedHashMap<>();
         for (final String id : ids) {
             final List<PlanEvent> made =
-                    events(id, plans.get(id), before, after, maker, now.apply(id), saved);
+                    events(
+                            new Events(plans.get(id), now.apply(id), saved),
+                            given.getOrDefault(id, List.of()),
+                            id,
+                            before,
+                            after,
+                            maker);
             if (!made.isEmpty()) {
                 events.put(id, made);
             }
@@ -92,15 +101,14 @@ public final class PlanWrites {
     }
 
     private List<PlanEvent> events(
+            final Events out,
+            final List<PlanEvent> given,
             final String id,
-            final @Nullable Plan plan,
             final Snapshot before,
             final Snapshot after,
-            final Maker maker,
-            final Instant now,
-            final boolean saved) {
-        final Events out = new Events(plan, now, saved);
-        if (out.running() && !now.isBefore(out.plan().bounds().end())) {
+            final Maker maker) {
+        given.forEach(out::add);
+        if (out.running() && !out.now.isBefore(out.plan().bounds().end())) {
             out.add(
                     EventKind.PLAN_ENDED,
                     Maker.PLANNER,

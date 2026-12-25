@@ -316,6 +316,7 @@ core.NoStoryRuns planner
 core.Operation tracker
 core.PlaceRead planner
 core.PlaceReviews planner
+core.PlanJoins planner
 core.PlanMarks planner
 core.PlanOperations planner
 core.PlanRecording planner

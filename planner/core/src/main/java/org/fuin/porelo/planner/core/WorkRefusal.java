@@ -900,6 +900,21 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
+     * Refuses new issues in a story the plan holds but works no more, or not as building work.
+     *
+     * @param plan the plan
+     * @param story the story
+     * @return the refusal
+     */
+    static WorkRefusal storyNotWorked(final String plan, final String story) {
+        return new WorkRefusal(
+                "NotInPlan",
+                "The plan builds nothing of the story any more, so no issue can join it there; name"
+                        + " a story whose work goes on in the plan.",
+                Map.of("plan", plan, "story", story));
+    }
+
+    /**
      * Refuses more sub-agents of a lane than the person set for it.
      *
      * @param lane the lane

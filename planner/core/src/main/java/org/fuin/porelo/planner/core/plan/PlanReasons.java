@@ -14,6 +14,10 @@ public final class PlanReasons {
     public static final Reason STORY_JOINED =
             new Reason("STORY_JOINED", "Work started on a story, which joined the running plan.");
 
+    /** A task split an issue of a story the plan works, and the new issues joined the plan. */
+    public static final Reason SPLIT_JOINED =
+            new Reason("SPLIT_JOINED", "Issues a split made joined the running plan.");
+
     /** The person changed a plan's draft. */
     public static final Reason DRAFTED =
             new Reason("DRAFTED", "The person changed the plan's draft.");

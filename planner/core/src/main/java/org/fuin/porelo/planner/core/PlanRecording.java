@@ -527,6 +527,7 @@ final class PlanRecording implements WorkRun.Record {
                 }
             }
             final Instant now = clock.instant();
+            final Map<String, List<PlanStore.Line>> given = given(current.keySet(), before, after);
             final Map<String, List<PlanEvent>> made =
                     new LinkedHashMap<>(
                             writes.events(
@@ -535,13 +536,16 @@ final class PlanRecording implements WorkRun.Record {
                                     after,
                                     maker,
                                     id -> times.getOrDefault(id, now),
-                                    saved));
+                                    saved,
+                                    decoded(given)));
             // A plan not read would be taken as one not started yet and started again.
             made.keySet().removeAll(unread);
             made.forEach(
                     (id, events) -> {
                         final List<PlanStore.Line> pending =
                                 new ArrayList<>(lines.getOrDefault(id, List.of()));
+                        // They stand first among the events made.
+                        pending.removeAll(given.getOrDefault(id, List.of()));
                         for (final PlanEvent each : events) {
                             final PlanEvent event =
                                     each.kind() == EventKind.PLAN_STARTED
@@ -571,6 +575,34 @@ final class PlanRecording implements WorkRun.Record {
             return after;
         }
         return lines.equals(after.planEvents()) ? numbered : numbered.withPlanEvents(lines);
+    }
+
+    /** The events a write names itself, not numbered yet, of the plans given. */
+    private static Map<String, List<PlanStore.Line>> given(
+            final Set<String> plans, final Snapshot before, final Snapshot after) {
+        final Map<String, List<PlanStore.Line>> given = new LinkedHashMap<>();
+        for (final String id : plans) {
+            final List<PlanStore.Line> added =
+                    new ArrayList<>(after.planEvents().getOrDefault(id, List.of()));
+            added.removeAll(before.planEvents().getOrDefault(id, List.of()));
+            added.removeIf(line -> line.revision() != 0);
+            if (!added.isEmpty()) {
+                given.put(id, added);
+            }
+        }
+        return given;
+    }
+
+    private Map<String, List<PlanEvent>> decoded(final Map<String, List<PlanStore.Line>> lines) {
+        final Map<String, List<PlanEvent>> events = new LinkedHashMap<>();
+        lines.forEach(
+                (id, each) ->
+                        events.put(
+                                id,
+                                each.stream()
+                                        .map(line -> setup.codec().event(line.line()))
+                                        .toList()));
+        return events;
     }
 
     /**
