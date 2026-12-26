@@ -5,8 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import jdk.jfr.Recording;
+import jdk.jfr.consumer.RecordingFile;
 import org.fuin.porelo.acceptance.growth.Growth;
 import org.fuin.porelo.acceptance.growth.GrowthExtension;
 import org.fuin.porelo.acceptance.growth.Limits;
@@ -20,12 +25,16 @@ import org.fuin.porelo.planner.app.BoardController;
 import org.fuin.porelo.planner.app.ChangesRegistry;
 import org.fuin.porelo.planner.app.Projects;
 import org.fuin.porelo.planner.app.ScaleProjects;
+import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.issues.ItemView;
+import org.fuin.porelo.planner.store.tracker.BoardModel;
 import org.fuin.porelo.planner.store.tracker.Snapshot;
 import org.fuin.porelo.planner.store.tracker.TrackerBoardReader;
 import org.junit.jupiter.api.Assumptions;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -70,6 +79,21 @@ class BoardChainGrowthTest {
 
     static final long START_BYTES = 510L * 1024 * 1024;
 
+    /** The items as each part of the chain holds them, whose methods are counted. */
+    private static final String ITEMS =
+            Stream.of(
+                            org.fuin.porelo.contracts.adapter.issues.Issue.class,
+                            org.fuin.porelo.issues.api.model.Issue.class,
+                            BoardModel.ProjectItem.class,
+                            BoardModel.BoardIssue.class,
+                            ItemView.class,
+                            Issue.class,
+                            Story.class,
+                            AgentReads.OutlineIssue.class,
+                            AgentReads.OutlineStory.class)
+                    .map(Class::getName)
+                    .collect(Collectors.joining(";"));
+
     @TempDir Path files;
 
     @Test
@@ -102,14 +126,51 @@ class BoardChainGrowthTest {
         check(growth, Step.START);
     }
 
-    // Harm: a step that computes ever longer without allocating more passes unseen.
     @Test
-    @Disabled(
-            "A step's wall and CPU time jumps from size to size on an idle machine too, so its limit"
-                    + " says nothing; the allocated bytes are still checked")
-    void noStepsTimeGrowsFasterThanTheBoard(final Growth growth) throws Exception {
+    void everyStepReadsTheItemsAsOftenAsTheBoardGrows() throws Exception {
+        // Harm: a step that looks through the whole board for each of its issues makes a person
+        // with a large board wait ever longer, though it allocates nothing more.
+        final List<String> broken = new ArrayList<>();
         for (final Step step : Step.values()) {
-            check(growth, step, 3.0);
+            final long small = reads(step, 1000);
+            final long large = reads(step, 4000);
+            System.out.printf(
+                    "Reads of items by %s: %d at 1000 issues, %d at 4000%n", step, small, large);
+            // A linear step reads 4 times as often, a quadratic one 16 times.
+            if (small == 0 || large < small || large > 5 * small) {
+                broken.add(step + " read " + small + " times, then " + large);
+            }
+        }
+        assertThat(broken)
+                .as(
+                        "the steps that read no items, fewer of a larger board, or over 5 times as many")
+                .isEmpty();
+    }
+
+    /**
+     * How often one run of a step calls a method of an item, as JFR counts it: the same on every
+     * machine. A scan over what a step took out of the items, such as their ids, is not seen.
+     */
+    private long reads(final Step step, final int size) throws Exception {
+        try (ChainWorkload workload =
+                new ChainWorkload(step, size, files.resolve(step + "-reads-" + size + ".sock"))) {
+            // What only a first run does is not counted.
+            workload.once();
+            final Path counted = files.resolve(step + "-reads-" + size + ".jfr");
+            try (Recording recording = new Recording()) {
+                recording
+                        .enable("jdk.MethodTiming")
+                        .with("filter", ITEMS)
+                        .with("period", "endChunk");
+                recording.start();
+                workload.once();
+                recording.stop();
+                recording.dump(counted);
+            }
+            return RecordingFile.readAllEvents(counted).stream()
+                    .filter(event -> event.getEventType().getName().equals("jdk.MethodTiming"))
+                    .mapToLong(event -> event.getLong("invocations"))
+                    .sum();
         }
     }
 
@@ -174,20 +235,18 @@ class BoardChainGrowthTest {
     }
 
     private void check(final Growth growth, final Step step) throws Exception {
-        check(growth, step, Limits.UNCHECKED);
-    }
-
-    private void check(final Growth growth, final Step step, final double timeFactor)
-            throws Exception {
         growth.unit("issue")
                 .sizes(1000, 2000, 4000)
-                // A median of 9 holds against the few runs a busy machine slows down.
-                .runs(5, 9, 5)
+                // The bytes are exact, so a few runs say them.
+                .runs(5, 3, 1)
                 // A run allocates the bytes of all its repetitions, so it is held to the budget
                 // per issue of one step times the repetitions.
                 .limits(
                         new Limits(
-                                timeFactor, 2.5, timeFactor, step.bytesPerIssue * step.repetitions))
+                                Limits.UNCHECKED,
+                                2.5,
+                                Limits.UNCHECKED,
+                                step.bytesPerIssue * step.repetitions))
                 .check(
                         size ->
                                 new ChainWorkload(
@@ -198,19 +257,17 @@ class BoardChainGrowthTest {
      * The chain's steps, each with its allocation budget per issue of one step and how often a
      * measured run repeats it. A budget is half again what the step allocated at its largest per
      * issue on the build machine, so a step that starts to allocate more per issue fails although
-     * it still grows linearly. Each step's allocated bytes are checked, its times only printed; a
-     * step is repeated so that a run takes at least about 60 ms of CPU time at 1000 issues, long
-     * enough to time on a loaded machine. On the build machine, at 1000 issues, one /stories page
-     * and one /outline page took about 0.3 ms of CPU time each, one change look about 0.5 ms, one
-     * whole read through the wire about 40 ms, one mapping about 18 ms and one start about 45 ms.
+     * it still grows linearly. Each step's allocated bytes are checked, its times only printed,
+     * since they jump from size to size on an idle machine too; a step that allocates little is
+     * repeated, so that what the JVM allocates beside it weighs little.
      */
     private enum Step {
-        WIRE(159_000, 3),
-        MAPPING(44_000, 4),
-        STORIES(3_800, 240),
-        OUTLINE(1_600, 240),
-        CHANGE(38_000, 150),
-        START(162_000, 4);
+        WIRE(159_000, 1),
+        MAPPING(44_000, 1),
+        STORIES(3_800, 40),
+        OUTLINE(1_600, 40),
+        CHANGE(38_000, 20),
+        START(162_000, 1);
 
         private final long bytesPerIssue;
 
@@ -240,40 +297,24 @@ class BoardChainGrowthTest {
 
         @Override
         public void run() throws Exception {
+            for (int each = 0; each < step.repetitions; each++) {
+                once();
+            }
+        }
+
+        void once() throws Exception {
             switch (step) {
-                case WIRE -> {
-                    for (int each = 0; each < step.repetitions; each++) {
-                        rig.check(rig.read(rig.tracker.wire()).board());
-                    }
-                }
-                case MAPPING -> {
-                    for (int each = 0; each < step.repetitions; each++) {
-                        rig.check(rig.read(rig.tracker.held()).board());
-                    }
-                }
-                case STORIES -> {
-                    for (int each = 0; each < step.repetitions; each++) {
-                        pages.stories();
-                    }
-                }
-                case OUTLINE -> {
-                    for (int each = 0; each < step.repetitions; each++) {
-                        pages.outline();
-                    }
-                }
-                case CHANGE -> {
-                    for (int each = 0; each < step.repetitions; each++) {
-                        changeLooked();
-                    }
-                }
+                case WIRE -> rig.check(rig.read(rig.tracker.wire()).board());
+                case MAPPING -> rig.check(rig.read(rig.tracker.held()).board());
+                case STORIES -> pages.stories();
+                case OUTLINE -> pages.outline();
+                case CHANGE -> changeLooked();
                 case START -> {
                     // A fresh planner store has no held board at the beginning of each start.
-                    for (int each = 0; each < step.repetitions; each++) {
-                        try (Pages started = new Pages(rig.openStore())) {
-                            started.stories();
-                            started.outline();
-                            rig.check(started.store.board());
-                        }
+                    try (Pages started = new Pages(rig.openStore())) {
+                        started.stories();
+                        started.outline();
+                        rig.check(started.store.board());
                     }
                 }
             }
