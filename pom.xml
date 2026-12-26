@@ -405,6 +405,45 @@ junit.jupiter.execution.timeout.thread.mode.default = SEPARATE_THREAD</configura
     </build>
 
     <profiles>
+        <profile>
+            <!-- porelo-parent names the values of the architectures the packages are built for and leaves them unset on
+                 any other, where an unset one would stand as its own name in a package. -->
+            <id>native</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <!-- Not inherited here alone: on the plugin it would take the parent's rules from every module. -->
+                                <id>enforce-known-architecture</id>
+                                <inherited>false</inherited>
+                                <goals>
+                                    <goal>enforce</goal>
+                                </goals>
+                                <configuration>
+                                    <rules>
+                                        <requireProperty>
+                                            <property>porelo.native.march</property>
+                                            <message>No package is built on ${os.arch}: porelo-parent names no porelo.native.march for it.</message>
+                                        </requireProperty>
+                                        <requireProperty>
+                                            <property>porelo.arch.deb</property>
+                                            <message>No package is built on ${os.arch}: porelo-parent names no porelo.arch.deb for it.</message>
+                                        </requireProperty>
+                                        <requireProperty>
+                                            <property>porelo.arch.rpm</property>
+                                            <message>No package is built on ${os.arch}: porelo-parent names no porelo.arch.rpm for it.</message>
+                                        </requireProperty>
+                                    </rules>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
         <!-- The whole build: the window's planning screen and its test app too, which need Flutter. -->
         <profile>
             <id>all</id>

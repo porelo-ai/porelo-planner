@@ -35,6 +35,21 @@ hosts:
   - host: archive.ubuntu.com
     kind: package
     mechanism: porelo-packages
+  # The same on the arm64 runner, whose archive these are.
+  - host: azure.ports.ubuntu.com
+    kind: package
+    mechanism: porelo-packages
+  - host: ports.ubuntu.com
+    kind: package
+    mechanism: porelo-packages
+
+  # The Fedora the Build installs the .rpm in, whose index names both architectures.
+  - host: registry.fedoraproject.org
+    kind: image
+    mechanism: porelo-image
+    pins:
+      - pom: planner/app/pom.xml
+        image: "${check.image.fedora}@${check.image.fedora.digest}"
 
   - host: repo.maven.apache.org
     kind: file
@@ -70,5 +85,7 @@ check:
 exempt:
   - file: tool/artifactory.sh
     reason: Its calls run inside functions handed to pinned_retry, or in a caller's own loop of tries.
+  - file: tool/check-installed.sh
+    reason: Its one call asks the planner it started, over that planner's own socket.
   - file: .github/workflows/publishing-preconditions.yml
     reason: Started by hand without a checkout, so the shared scripts are not there; it asks only the publish target.

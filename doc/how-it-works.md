@@ -243,9 +243,9 @@ What it answers:
   written as its `\uXXXX` escape in every line the tools say.
 - **A repository's CI downloads the bare executable** from Artifactory's `porelo-files` repository, pinned by version
   and SHA-256: `porelo-files/porelo-planner/<version>/porelo-planner-<version>-linux-x86_64`. Every push to `main`
-  publishes one under its package version, `x.y.z~snapshot.<run>`, and every release under `x.y.z`; the Build's summary
-  names the version, the path and the SHA-256. A published executable is never replaced, so a pin holds what it named. A
-  change is taken by moving the pin to a newer version and its SHA-256.
+  publishes one, for x86-64 alone, under its package version, `x.y.z~snapshot.<run>`, and every release under `x.y.z`;
+  the Build's summary names the version, the path and the SHA-256. A published executable is never replaced, so
+  a pin holds what it named. A change is taken by moving the pin to a newer version and its SHA-256.
 
 ## How the window reaches it
 
@@ -1311,7 +1311,8 @@ sends to it; for a refused one it is started switched off.
 
 ## How it is built
 
-- **One native executable**, built with GraalVM for any x86-64 CPU. Its parts are libraries compiled into it:
+- **One native executable**, built with GraalVM for any x86-64 CPU and, on arm64, for any ARMv8-A CPU. Its
+  parts are libraries compiled into it:
   - `core`, the planning rules in plain Java;
   - `store/api`, the store's interface;
   - `store/git`, the store in Git;

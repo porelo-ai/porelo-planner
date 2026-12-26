@@ -27,8 +27,8 @@ The window shows the plan in two views:
 
 ## How it is installed
 
-- **From the same package repositories as Porelo**, as `porelo-planner`, a `.deb` and an `.rpm` for x86-64. The
-  executable is `/usr/libexec/porelo/planner`, run as the systemd user service `porelo-planner`, which the
+- **From the same package repositories as Porelo**, as `porelo-planner`, a `.deb` and an `.rpm` for x86-64 and for
+  arm64. The executable is `/usr/libexec/porelo/planner`, run as the systemd user service `porelo-planner`, which the
   packages install for no account. It needs glibc 2.34 or newer and zlib.
 - **A person opts in once**, through the window or with `systemctl --user enable --now porelo-planner` and
   `loginctl enable-linger`: the planner then runs always, at boot without a sign-in and after a sign-out.

@@ -98,6 +98,28 @@ class LinuxPackagesIT {
                 .doesNotContain("porelo-adapter");
     }
 
+    @Test
+    void bothPackagesAreForTheMachineThatBuiltThem() throws Exception {
+        // Harm: a package named for the other architecture is refused where it runs, or is
+        // installed where its executable cannot start.
+        final String machine = System.getProperty("os.arch");
+        final String debian =
+                switch (machine) {
+                    case "amd64" -> "amd64";
+                    case "aarch64" -> "arm64";
+                    default -> throw new AssertionError("no package is built on " + machine);
+                };
+        final String rpmName = "amd64".equals(machine) ? "x86_64" : "aarch64";
+        assertThat(run("dpkg-deb", "--field", deb.toString(), "Architecture").strip())
+                .as("the .deb's architecture")
+                .isEqualTo(debian);
+        assertThat(deb.getFileName().toString()).endsWith("_" + debian + ".deb");
+        assertThat(run("rpm", "-qp", "--qf", "%{ARCH}", rpm.toString()))
+                .as("the .rpm's architecture")
+                .isEqualTo(rpmName);
+        assertThat(rpm.getFileName().toString()).endsWith("." + rpmName + ".rpm");
+    }
+
     private static void asWritten(final String dump, final String installed, final Path written)
             throws IOException {
         final String dumped =

@@ -70,7 +70,7 @@
                                             </exclusion>
                                         </exclusions>
                                         <buildArgs>
-                                            <buildArg>-march=x86-64</buildArg>
+                                            <buildArg>-march=${porelo.native.march}</buildArg>
                                             <!-- A missing registration is an error, not a silently empty answer, in the code a
                                                  native user runs; the test framework's own lookups are not judged. -->
                                             <buildArg>--exact-reachability-metadata=${planner.native.exact}</buildArg>
