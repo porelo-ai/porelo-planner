@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154 # base and JF_ACCESS_TOKEN are the caller's.
-# What the publishing steps of the Build share, sourced by each: asking whether a file is
-# published, uploading one, and reading back the digest of what is stored, which runs jq and needs no token.
+# What the publishing steps of the Build share, sourced by each: uploading a file, and reading back the digest of what
+# is stored, which runs jq and needs no token.
 # Curl alone runs beside the token, no downloaded tool; the token reaches curl as config on standard input, so
 # neither a file nor a command line holds it. The caller sets 'base', the Artifactory address ending in /artifactory,
 # and JF_ACCESS_TOKEN before it calls put, or JF_CLEANUP_TOKEN before it calls listed_once or deleted_once.
@@ -20,33 +20,6 @@ artifactory_answered() { # <what> <status>
         ;;
     esac
     printf '%s' "$2"
-}
-
-# A published release is never replaced, as on Central: each file is asked for where it would be stored, so one
-# uploaded by a run that failed before its index was written counts too. Anything but a 404 stops the release, since
-# whether it is published is then unknown. Anonymous, so the redirect Artifactory answers a stored file with may be
-# followed.
-absent_once() { # <url>
-    local status
-    status="$(curl -sSL -o /dev/null -w '%{http_code}' --proto =https --proto-redir =https --connect-timeout 30 "$1")" ||
-        return 1
-    artifactory_answered "asking for $1" "$status"
-}
-
-absent() { # <path under base>
-    local status
-    status="$(pinned_retry --attempt 60 "asking for $1" absent_once "$base/$1")"
-    case "$status" in
-    404) ;;
-    200)
-        echo "::error::$1 is published already"
-        exit 1
-        ;;
-    *)
-        echo "::error::asking for $1 answered $status, so whether it is published is unknown"
-        exit 1
-        ;;
-    esac
 }
 
 # Assigned first, so a checksum that cannot be computed stops here instead of sending an empty header, which curl drops;
@@ -79,8 +52,8 @@ put() { # <file> <directory under base, ending in /> [<matrix parameters>]
 
 # The digest of what is stored and that it is served, not the bytes served: Artifactory's own SHA-256 of the file from
 # its storage API and a HEAD of the file's download address, so no body moves. Anonymous, as a reader without a token
-# asks; a redirect is followed for the same reason as in 'absent'. Nothing is printed unless both answered. Called in a
-# command substitution, it returns 1 instead of leaving, so the caller may try again.
+# asks, so the redirect Artifactory answers a stored file with may be followed. Nothing is printed unless both answered.
+# Called in a command substitution, it returns 1 instead of leaving, so the caller may try again.
 stored_sha256() { # <path under base>
     local answer status sha256
     answer="$(curl -sSfL --proto =https --proto-redir =https --max-time 60 "$base/api/storage/$1")" || return 1

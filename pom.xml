@@ -259,6 +259,24 @@ junit.jupiter.execution.timeout.thread.mode.default = SEPARATE_THREAD</configura
                             <commandlineArgs>-classpath %classpath org.fuin.porelo.release.Main ${release.args}</commandlineArgs>
                         </configuration>
                     </execution>
+                    <!-- porelo-release's class path as a file, for a step that runs it without Maven. -->
+                    <execution>
+                        <id>release-classpath</id>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>echo</executable>
+                            <outputFile>${project.build.directory}/release-classpath</outputFile>
+                            <includeProjectDependencies>false</includeProjectDependencies>
+                            <includePluginDependencies>true</includePluginDependencies>
+                            <executableDependency>
+                                <groupId>org.fuin.porelo</groupId>
+                                <artifactId>porelo-release</artifactId>
+                            </executableDependency>
+                            <commandlineArgs>%classpath</commandlineArgs>
+                        </configuration>
+                    </execution>
                     <!-- A release depends only on releases: run on a tag, on the effective pom
                          'help:effective-pom -Doutput=target/effective-pom.xml' wrote. -->
                     <execution>
