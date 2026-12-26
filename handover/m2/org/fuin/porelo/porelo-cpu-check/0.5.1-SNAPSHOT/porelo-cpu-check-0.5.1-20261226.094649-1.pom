@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>org.fuin.porelo</groupId>
+  <artifactId>porelo-cpu-check</artifactId>
+  <version>0.5.1-SNAPSHOT</version>
+  <name>Porelo CPU Check</name>
+  <description>Porelo - Checking that a native image runs on any CPU of its architecture (BUILD)</description>
+  <url>https://github.com/porelo-ai/porelo/</url>
+  <licenses>
+    <license>
+      <name>GPL-3.0-or-later</name>
+      <url>https://www.gnu.org/licenses/gpl-3.0.html</url>
+      <distribution>repo</distribution>
+      <comments>GNU General Public License v3.0 or later</comments>
+    </license>
+  </licenses>
+  <developers>
+    <developer>
+      <id>michael-schnell</id>
+      <name>Michael Schnell</name>
+      <email>michael@fuin.org</email>
+      <url>https://github.com/michael-schnell</url>
+    </developer>
+  </developers>
+  <scm child.scm.connection.inherit.append.path="false" child.scm.developerConnection.inherit.append.path="false" child.scm.url.inherit.append.path="false">
+    <connection>scm:git:git://github.com/porelo-ai/porelo.git</connection>
+    <developerConnection>scm:git:git@github.com:porelo-ai/porelo.git</developerConnection>
+    <url>https://github.com/porelo-ai/porelo/</url>
+  </scm>
+  <issueManagement>
+    <system>GitHub Issues</system>
+    <url>https://github.com/porelo-ai/porelo/issues</url>
+  </issueManagement>
+  <dependencies>
+    <dependency>
+      <groupId>org.jspecify</groupId>
+      <artifactId>jspecify</artifactId>
+      <version>1.0.0</version>
+      <scope>compile</scope>
+    </dependency>
+  </dependencies>
+</project>

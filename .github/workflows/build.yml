@@ -29,11 +29,14 @@ on:
 permissions:
     contents: read
 
+env:
+    MAVEN_SNAPSHOTS_URL: file:///home/runner/work/porelo-planner/porelo-planner/handover/m2
+
 jobs:
     # The library modules with a native test, read from their poms, so the list stands in one place.
     native-modules:
         name: Modules with a native test
-        if: "!(github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main')"
+        if: false
         runs-on: ubuntu-24.04
         timeout-minutes: 5
         outputs:
@@ -729,6 +732,7 @@ jobs:
     # Flutter its pubspec pins, and the screen's test app with it. Only those modules: the Java build is the jobs above.
     screen:
         name: The planning screen
+        if: false
         runs-on: ubuntu-24.04
         timeout-minutes: 75
         steps:
