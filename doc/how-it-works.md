@@ -840,8 +840,8 @@ baselines and forecasts are kept per story, and per issue of no story.
   nobody.
 - **A plan starts nothing past its own usage bound**: before each pass the planner reads Porelo's task records once for
   every running plan of the project, from the first of them on, and sums for each plan the tokens of its own tasks,
-  running ones included, against the plan's total and against each model's bound, by the model's name as Porelo records
-  it. Once the total is reached the plan starts nothing more, a reading or a rework included; once a model's bound is
+  running ones and its deputies and assistants included, against the plan's total and against each model's bound, by the
+  model's name as Porelo records it. Once the total is reached the plan starts nothing more, a reading or a rework included; once a model's bound is
   reached, no task of that model and none whose model is its agent's own. An offer of the plan the person pressed for
   waits too, with the same reason, and one of no plan starts. A Start sent before and not answered is not sent again;
   its task is looked for by its key, and the person is asked where Porelo knows none after one polling period. Tasks at
@@ -1033,8 +1033,8 @@ baselines and forecasts are kept per story, and per issue of no story.
   its scope holds; a draft names its open checks as codes and words. Two running plans of one project stand side by
   side. A running plan that reached a usage bound of its own counts as one more in `needsYou`, and so does a running plan
   whose issues wait for a key, once. The tokens a plan used,
-  which `getPlan` answers too, are the sum of Porelo's task records of every offer of its runs, and of those its log
-  names as started, matched by the plan
+  which `getPlan` answers too, are the sum of Porelo's task records of every offer of its runs, of those its log
+  names as started, and of its deputies and assistants, matched by the plan
   each run belongs to, cache reads included; the figure is absent, never 0, where a record holds no whole totals,
   where a task of the plan ran and no record names it, where the plan's log no longer tells every task it started, where
   Porelo does not answer, where a story of the plan was run again in another plan, or where the work record no longer
@@ -1101,6 +1101,11 @@ nothing of this is asked or held, and what needs a person waits for the person.
   stock count one key for each four hours the plan runs, and the last key that fits the deputy is kept for it before any
   group. A start the person presses may take that last key. Without one the plan's reason asks for keys and nothing is
   sent.
+- **It counts against the plan's usage bound**, one that was replaced included, since its key names its plan. At a
+  reached bound no new one starts, neither the first nor a replacement, and the plan's reason says so; one at work goes
+  on, a silent one too. Raising the bound lets a new one start. None starts before the planner read the plan's usage,
+  which it does without waiting for the deputy. Where a model has a bound of its own, a deputy the work rules name no
+  model for leaves that bound's sum unknown, which counts as reached.
 - **The end of the plan or of its role in the work rules stops it**, also after a restart of the planner. Work rules
   that cannot be read change nothing for a plan that runs. While work rules with a fault name no deputy role, a planner
   started anew holds the project's plans if its work record keeps a deputy of any of them, until the rules are mended.

@@ -15,10 +15,12 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import org.fuin.porelo.planner.core.PlanSplits;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.porelo.MemoryLooks;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.OfferTakes;
@@ -79,6 +81,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
 
     private volatile Function<String, PlanStarts.Deputies> deputies =
             project -> PlanStarts.Deputies.NONE;
+
+    /** Told of a project whose plans' usage stands otherwise than at the pass before. */
+    private volatile Consumer<String> measured = project -> {};
 
     private final Map<String, OfferStarts> rules = new HashMap<>();
 
@@ -323,6 +328,16 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
      */
     void deputies(final Function<String, PlanStarts.Deputies> by) {
         deputies = by;
+    }
+
+    /**
+     * Gives what waits for the plans' usage, before the first pass.
+     *
+     * @param told takes the name of a project of which another plan was measured, or a plan came to
+     *     a bound of its own or under it; must not wait
+     */
+    void measured(final Consumer<String> told) {
+        measured = told;
     }
 
     /**
@@ -572,6 +587,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         if (plan != null) {
             plan.measure();
         }
+        final PlacedOffers.@Nullable Decision before = rule.placed(project);
         final OfferStarts.Next next =
                 rule.pass(
                         project,
@@ -579,6 +595,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                         candidates,
                         candidate -> wanted(project, candidate),
                         named -> startsNothing(work, named));
+        if (!standing(before).equals(standing(rule.placed(project)))) {
+            measured.accept(project);
+        }
         // Before anything that may fail, so the planner does not start itself anew meanwhile.
         final @Nullable Instant until =
                 rule.unrecordedUntil(project, each -> wanted(project, each));
@@ -622,6 +641,25 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             }
         }
         return until == null && !ordersWait && !splitsWait ? next : OfferStarts.Next.AGAIN;
+    }
+
+    /** The bounds each measured plan reached, by its id; the sums, which grow, left out. */
+    private static Map<String, List<String>> standing(
+            final PlacedOffers.@Nullable Decision decision) {
+        final Map<String, List<String>> standing = new HashMap<>();
+        if (decision != null) {
+            for (final String plan : decision.measured()) {
+                final @Nullable PlanUsage over = decision.overBound().get(plan);
+                standing.put(
+                        plan,
+                        over == null
+                                ? List.of()
+                                : over.reached().stream()
+                                        .map(used -> String.valueOf(used.model()))
+                                        .toList());
+            }
+        }
+        return standing;
     }
 
     /** Goes on with the splits left; whether one is left that nothing else will tell of. */

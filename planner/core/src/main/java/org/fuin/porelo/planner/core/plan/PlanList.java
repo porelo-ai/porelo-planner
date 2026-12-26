@@ -8,8 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.core.TaskRecord;
-import org.fuin.porelo.planner.core.work.AssistantKeys;
 import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.PlanTaskKeys;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.RunKeys;
 import org.jspecify.annotations.Nullable;
@@ -35,10 +35,10 @@ public final class PlanList {
      *     its log does not tell them all
      * @param records the task records, of the plan's time at least
      * @return the sum; null where it would be short: while the work record holds no run of the plan
-     *     and no record is its assistant's, while a run of the plan's scope is held by a run of
-     *     another plan that replaced it, where the offers it started are not all known, where an
-     *     offer of the plan started a task no record names, or where a record of its tasks holds no
-     *     whole totals
+     *     and no record is its deputy's or its assistant's, while a run of the plan's scope is held
+     *     by a run of another plan that replaced it, where the offers it started are not all known,
+     *     where an offer of the plan started a task no record names, or where a record of its tasks
+     *     holds no whole totals
      */
     public static @Nullable Long tokensUsed(
             final Plan plan,
@@ -63,7 +63,9 @@ public final class PlanList {
         return own == null ? null : sum(own);
     }
 
-    /** Whether a task of the plan may have used tokens: one of a run of it, or its assistant. */
+    /**
+     * Whether a task of the plan may have used tokens: one of a run of it, its deputy or assistant.
+     */
     static boolean used(
             final Plan plan,
             final Map<String, Run> runs,
@@ -73,15 +75,16 @@ public final class PlanList {
                         && records.stream()
                                 .anyMatch(
                                         record ->
-                                                AssistantKeys.names(plan.id(), record.callerKey()));
+                                                PlanTaskKeys.anyNames(
+                                                        plan.id(), record.callerKey()));
     }
 
     /**
      * The records of a plan's tasks: those whose caller's key names a work offer or a read of a
      * kept place of a run of the plan, or an offer its log names as started, and those of the
-     * standing tasks its log names, and those of its assistants, whose keys name the plan. A task a
-     * run carries void is of the run it replaced, maybe another plan's, so the log alone tells
-     * whether it counts.
+     * standing tasks its log names, and those of its deputies and assistants, whose keys name the
+     * plan. A task a run carries void is of the run it replaced, maybe another plan's, so the log
+     * alone tells whether it counts.
      *
      * @param plan the plan
      * @param runs the runs the work record holds
@@ -115,7 +118,7 @@ public final class PlanList {
         final List<TaskRecord> own = new ArrayList<>(named(offers, records));
         own.forEach(record -> missing.remove(record.callerKey()));
         for (final TaskRecord record : records) {
-            if (AssistantKeys.names(plan.id(), record.callerKey()) && !own.contains(record)) {
+            if (PlanTaskKeys.anyNames(plan.id(), record.callerKey()) && !own.contains(record)) {
                 own.add(record);
             }
             if (started.contains(record.name())) {

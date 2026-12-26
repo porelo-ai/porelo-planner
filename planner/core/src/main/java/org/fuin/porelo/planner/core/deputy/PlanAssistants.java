@@ -15,18 +15,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class PlanAssistants {
 
-    /** How the tokens a plan's tasks used stand against the plan's own bound. */
-    public enum Usage {
-        /** Under it. */
-        UNDER,
-        /** At it, for the model an assistant starts with. */
-        REACHED,
-        /** Not measured since the planner started. */
-        UNMEASURED
-    }
-
     /** What a plan needs before its assistant does. */
-    public interface Plans {
+    public interface Plans extends PlanTaskUsage {
 
         /**
          * Whether nothing of the plan waits for its deputy.
@@ -35,15 +25,6 @@ public final class PlanAssistants {
          * @return true where its deputy lives, or where the work rules name no deputy role
          */
         boolean deputyReady(String plan);
-
-        /**
-         * How the plan's usage stands.
-         *
-         * @param plan the plan's id
-         * @param model the model an assistant starts with, or empty for its agent's own
-         * @return the usage
-         */
-        Usage usage(String plan, String model);
 
         /**
          * The keys the plan's stock has to keep for others.

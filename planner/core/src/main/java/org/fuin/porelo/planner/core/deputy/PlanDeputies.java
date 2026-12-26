@@ -78,6 +78,8 @@ public final class PlanDeputies implements PlanStarts.Deputies {
 
     private final Project project;
 
+    private final PlanTaskUsage usage;
+
     private final PlanTaskKeeper keeper;
 
     /** Whether the rules named a deputy role when they could last tell, or null before that. */
@@ -88,6 +90,7 @@ public final class PlanDeputies implements PlanStarts.Deputies {
      *
      * @param project the project
      * @param porelo Porelo
+     * @param usage how the plans' usage stands, which keeps a deputy as any other task of a plan
      * @param live judges whether a deputy lives
      * @param clock the time source
      * @param changed told that a deputy began or ceased to live; must not wait
@@ -97,14 +100,32 @@ public final class PlanDeputies implements PlanStarts.Deputies {
     public PlanDeputies(
             final Project project,
             final Porelo porelo,
+            final PlanTaskUsage usage,
             final LiveDeputy live,
             final Clock clock,
             final Runnable changed,
             final Consumer<String> told) {
         this.project = project;
+        this.usage = usage;
         this.keeper =
                 new PlanTaskKeeper(
-                        KIND, StartGate.OPEN, project, porelo, live, clock, changed, told);
+                        KIND,
+                        (plan, stock) -> keeps(plan),
+                        project,
+                        porelo,
+                        live,
+                        clock,
+                        changed,
+                        told);
+    }
+
+    /** At a reached bound none starts, or deputies replaced one by one would spend on past it. */
+    private @Nullable String keeps(final String plan) {
+        return switch (usage.usage(plan, project.rules().get().deputy().model())) {
+            case UNDER -> null;
+            case REACHED -> KIND.words().usageReached();
+            case UNMEASURED -> "";
+        };
     }
 
     /** Looks after the deputy of each plan once: starts, replaces and stops what is due. */

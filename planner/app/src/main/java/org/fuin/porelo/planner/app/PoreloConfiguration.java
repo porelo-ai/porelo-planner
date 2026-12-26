@@ -232,6 +232,7 @@ public class PoreloConfiguration {
                         Clock.systemUTC());
         if (mode.getIfAvailable() == null) {
             starter.deputies(service::of);
+            starter.measured(service::soon);
             projects.onReacted(service::soon);
         }
         return service;

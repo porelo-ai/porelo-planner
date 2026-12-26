@@ -12,13 +12,14 @@ import org.assertj.core.groups.Tuple;
 import org.fuin.porelo.planner.core.plan.Bounds;
 import org.fuin.porelo.planner.core.plan.Inputs;
 import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanHeld;
 import org.fuin.porelo.planner.core.plan.PlanList;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.plan.Scope;
-import org.fuin.porelo.planner.core.work.AssistantKeys;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.PlanTaskKeys;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.junit.jupiter.api.Test;
@@ -56,7 +57,8 @@ class PlanTokensTest {
     @Test
     void anAssistantsTokensCountWhileThePlanHasNoRunOfItsOwn() {
         // Harm: a plan whose issues a person works spends past its bound on being watched, unseen.
-        final TaskRecord watched = record("assistant-1", AssistantKeys.next("plan-1"), 1_200L);
+        final TaskRecord watched =
+                record("assistant-1", PlanTaskKeys.ASSISTANT.next("plan-1"), 1_200L);
 
         assertThat(PlanList.tokensUsed(plan("ST1"), Map.of(), Set.of(), List.of(watched)))
                 .as("the plan's tokens")
@@ -381,10 +383,51 @@ class PlanTokensTest {
                                 Set.of(),
                                 List.of(
                                         record("build-1", offer, 1_200L),
-                                        record("helper-1", AssistantKeys.next("plan-1"), 300L),
-                                        record("helper-2", AssistantKeys.next("plan-1"), 50L),
-                                        record("helper-3", AssistantKeys.next("plan-10"), 7_000L))))
+                                        record(
+                                                "helper-1",
+                                                PlanTaskKeys.ASSISTANT.next("plan-1"),
+                                                300L),
+                                        record(
+                                                "helper-2",
+                                                PlanTaskKeys.ASSISTANT.next("plan-1"),
+                                                50L),
+                                        record(
+                                                "helper-3",
+                                                PlanTaskKeys.ASSISTANT.next("plan-10"),
+                                                7_000L))))
                 .as("its two assistants and no other plan's")
                 .isEqualTo(1_550L);
+    }
+
+    @Test
+    void theTokensOfAPlansDeputiesReachItsBoundAlsoThoseOfOneThatWasReplaced() {
+        // Harm: the deputies of a plan spend past the bound the person set, and nobody sees it.
+        final Plan plan = plan(Map.of("opus", 1_000L, "haiku", 1_000L), "ST1");
+        final List<TaskRecord> records =
+                List.of(
+                        record("deputy-1", PlanTaskKeys.DEPUTY.next("plan-1"), 599_999_000L)
+                                .withModel("opus"),
+                        record("deputy-2", PlanTaskKeys.DEPUTY.next("plan-1"), 1_000L)
+                                .withModel("opus"),
+                        record("deputy-3", PlanTaskKeys.DEPUTY.next("plan-10"), 7_000L)
+                                .withModel("haiku"));
+
+        final PlanUsage used =
+                Objects.requireNonNull(PlanUsage.of(plan, Map.of(), Set.of(), records));
+
+        assertThat(used.total().tokens())
+                .as("its two deputies and no other plan's")
+                .isEqualTo(600_000_000L);
+        assertThat(used.models())
+                .as("each model's own")
+                .extracting(PlanUsage.Used::model, PlanUsage.Used::tokens)
+                .containsExactlyInAnyOrder(
+                        Tuple.tuple("opus", 600_000_000L), Tuple.tuple("haiku", 0L));
+        assertThat(Objects.requireNonNull(used.held()).code())
+                .as("why the plan starts nothing more")
+                .isEqualTo(PlanHeld.Code.PLAN_USAGE_REACHED);
+        assertThat(PlanList.tokensUsed(plan, Map.of(), Set.of(), records))
+                .as("the tokens shown for the plan")
+                .isEqualTo(600_000_000L);
     }
 }

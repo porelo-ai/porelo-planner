@@ -15,8 +15,8 @@ import org.fuin.porelo.contracts.daemon.common.ToolAccess;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkRefusal;
-import org.fuin.porelo.planner.core.work.AssistantKeys;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
+import org.fuin.porelo.planner.core.work.PlanTaskKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.junit.jupiter.api.Test;
 
@@ -25,7 +25,7 @@ class AssistantCallsTest {
 
     private static final TaskPrincipal CALLER = new TaskPrincipal("one", "helper");
 
-    private static final String KEY = AssistantKeys.next("plan-a");
+    private static final String KEY = PlanTaskKeys.ASSISTANT.next("plan-a");
 
     private static final AgentOperation MOVE = new AgentOperation("saveMoves", ToolAccess.WRITE);
 
@@ -112,7 +112,8 @@ class AssistantCallsTest {
                                         kept.ended(Instant.EPOCH)
                                                 .ordered(
                                                         new PlanDeputy.Current(
-                                                                AssistantKeys.next("plan-a"),
+                                                                PlanTaskKeys.ASSISTANT.next(
+                                                                        "plan-a"),
                                                                 ASSISTANT,
                                                                 Instant.EPOCH)))),
                         RUNS.withAssistants(Map.of("plan-a", kept.ended(Instant.EPOCH))));

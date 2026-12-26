@@ -46,6 +46,7 @@ import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
+import org.fuin.porelo.planner.core.work.PlanTaskKeys;
 import org.fuin.porelo.planner.core.work.RefusedStarts;
 import org.fuin.porelo.planner.core.work.ReportedTask;
 import org.fuin.porelo.planner.core.work.Run;
@@ -1528,6 +1529,20 @@ class WorkRecordTest {
         final JsonMapper json = JsonMapper.builder().build();
         final Map<String, DeputyItem> items =
                 Map.of(
+                        "plan-a/AA2",
+                        new DeputyItem(4, Map.of(), null)
+                                .answered(
+                                        new DeputyItem.Last(
+                                                "LEAVE",
+                                                "2026-01-01T00:00:00Z",
+                                                "It is the person's.",
+                                                "FAILED",
+                                                "deputy",
+                                                PlanTaskKeys.DEPUTY.next("plan-a"),
+                                                "v1",
+                                                "4",
+                                                13,
+                                                true)),
                         "plan-a/AA1",
                         new DeputyItem(4, Map.of("RETRY_START", 1), null)
                                 .answered(

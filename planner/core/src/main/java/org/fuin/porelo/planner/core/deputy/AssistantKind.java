@@ -7,8 +7,8 @@ import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
-import org.fuin.porelo.planner.core.work.AssistantKeys;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
+import org.fuin.porelo.planner.core.work.PlanTaskKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.jspecify.annotations.Nullable;
 
@@ -36,7 +36,7 @@ final class AssistantKind implements PlanTaskKind {
 
     @Override
     public String key(final String plan) {
-        return AssistantKeys.next(plan);
+        return PlanTaskKeys.ASSISTANT.next(plan);
     }
 
     @Override

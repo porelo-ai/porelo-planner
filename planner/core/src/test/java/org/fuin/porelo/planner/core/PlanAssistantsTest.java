@@ -18,6 +18,7 @@ import org.fuin.porelo.planner.core.deputy.DeputyWrites;
 import org.fuin.porelo.planner.core.deputy.LiveDeputy;
 import org.fuin.porelo.planner.core.deputy.PlanAssistants;
 import org.fuin.porelo.planner.core.deputy.PlanDeputies;
+import org.fuin.porelo.planner.core.deputy.PlanTaskUsage;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.porelo.FakeStartsHolds;
@@ -27,8 +28,8 @@ import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.porelo.TaskStops;
 import org.fuin.porelo.planner.core.watch.ObservedTime;
-import org.fuin.porelo.planner.core.work.AssistantKeys;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
+import org.fuin.porelo.planner.core.work.PlanTaskKeys;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.junit.jupiter.api.Test;
 
@@ -108,7 +109,7 @@ class PlanAssistantsTest {
     /** The plans whose deputy does not live. */
     private final Set<String> withoutDeputy = new HashSet<>();
 
-    private PlanAssistants.Usage usage = PlanAssistants.Usage.UNDER;
+    private PlanTaskUsage.Standing usage = PlanTaskUsage.Standing.UNDER;
 
     private int keys = 5;
 
@@ -180,7 +181,7 @@ class PlanAssistantsTest {
                     }
 
                     @Override
-                    public PlanAssistants.Usage usage(final String plan, final String model) {
+                    public PlanTaskUsage.Standing usage(final String plan, final String model) {
                         return usage;
                     }
 
@@ -261,8 +262,10 @@ class PlanAssistantsTest {
                 .as("the plans with an assistant kept")
                 .containsExactlyInAnyOrder(PLAN, "plan-b");
         assertThat(record.value.deputies()).as("none is kept as a deputy").isEmpty();
-        assertThat(AssistantKeys.names(PLAN, key(0))).as("the key names its plan").isTrue();
-        assertThat(AssistantKeys.names("plan", key(0))).as("and no other one").isFalse();
+        assertThat(PlanTaskKeys.ASSISTANT.names(PLAN, key(0)))
+                .as("the key names its plan")
+                .isTrue();
+        assertThat(PlanTaskKeys.ASSISTANT.names("plan", key(0))).as("and no other one").isFalse();
     }
 
     @Test
@@ -318,17 +321,17 @@ class PlanAssistantsTest {
     void aPlanAtItsBoundStartsNoAssistantAndKeepsTheOneThatRuns() {
         // Harm: a plan whose tokens are spent spends more on being watched, or loses the one task
         // that tells the person so.
-        usage = PlanAssistants.Usage.REACHED;
+        usage = PlanTaskUsage.Standing.REACHED;
         assistants.look();
         assertThat(sent).as("at the bound").isEmpty();
-        usage = PlanAssistants.Usage.UNMEASURED;
+        usage = PlanTaskUsage.Standing.UNMEASURED;
         minutes(1);
         assertThat(sent).as("before the usage was measured").isEmpty();
 
-        usage = PlanAssistants.Usage.UNDER;
+        usage = PlanTaskUsage.Standing.UNDER;
         minutes(1);
         assertThat(sent).as("under it").hasSize(1);
-        usage = PlanAssistants.Usage.REACHED;
+        usage = PlanTaskUsage.Standing.REACHED;
         assistants.called(key(0));
         minutes(15);
         assertThat(stops).as("the one that runs goes on").isEmpty();

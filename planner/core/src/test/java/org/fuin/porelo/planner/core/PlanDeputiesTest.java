@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.core.deputy.DeputyTasks;
 import org.fuin.porelo.planner.core.deputy.DeputyWrites;
 import org.fuin.porelo.planner.core.deputy.LiveDeputy;
 import org.fuin.porelo.planner.core.deputy.PlanDeputies;
+import org.fuin.porelo.planner.core.deputy.PlanTaskUsage;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
@@ -32,6 +33,7 @@ import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.porelo.TaskStops;
 import org.fuin.porelo.planner.core.watch.ObservedTime;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
+import org.fuin.porelo.planner.core.work.PlanTaskKeys;
 import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
@@ -127,6 +129,8 @@ class PlanDeputiesTest {
 
     private boolean vaultLocked;
 
+    private PlanTaskUsage.Standing usage = PlanTaskUsage.Standing.UNDER;
+
     private boolean lookupUnread;
 
     private boolean stopUnanswered;
@@ -192,6 +196,7 @@ class PlanDeputiesTest {
                         holds,
                         (project, key) -> listed.get(key),
                         (project, role) -> unreleased),
+                (plan, model) -> usage,
                 new LiveDeputy(observed, clock),
                 clock,
                 () -> judged++,
@@ -323,6 +328,36 @@ class PlanDeputiesTest {
         assertThat(judged).as("and has the plan judged at once").isGreaterThan(before);
         minutes(5);
         assertThat(sent).as("one deputy").hasSize(1);
+    }
+
+    @Test
+    void aPlanAtItsBoundStartsNoDeputyUntilTheBoundIsRaised() {
+        // Harm: deputies replaced one after the other spend on past the bound the person set.
+        usage = PlanTaskUsage.Standing.UNMEASURED;
+        deputies.look();
+        assertThat(sent).as("before the usage was measured").isEmpty();
+        assertThat(words()).as("which asks nothing of the person").doesNotContain("bound");
+        usage = PlanTaskUsage.Standing.REACHED;
+        minutes(1);
+        assertThat(sent).as("at the bound").isEmpty();
+        assertThat(words()).as("what the person reads").contains("deputy", "usage bound");
+
+        usage = PlanTaskUsage.Standing.UNDER;
+        minutes(1);
+        assertThat(sent).as("under it").hasSize(1);
+        deputies.called(key(0));
+        usage = PlanTaskUsage.Standing.REACHED;
+        minutes(45);
+        assertThat(stops).as("one at work goes on, though it fell silent").isEmpty();
+        task(0).runs = false;
+        minutes(15);
+        assertThat(sent).as("one that ended is not replaced").hasSize(1);
+
+        usage = PlanTaskUsage.Standing.UNDER;
+        minutes(1);
+        assertThat(sent).as("once the bound is raised").hasSize(2);
+        assertThat(PlanTaskKeys.DEPUTY.names(PLAN, key(1))).as("its key names its plan").isTrue();
+        assertThat(PlanTaskKeys.ASSISTANT.names(key(1))).as("as no assistant's").isFalse();
     }
 
     @Test

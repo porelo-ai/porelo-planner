@@ -36,8 +36,8 @@ final class PlanUsages {
      * @param work the project's work
      * @param running the project's running plans
      * @param records Porelo's task records
-     * @return the usage of each plan that has a run or an assistant, every sum unknown where Porelo
-     *     does not answer
+     * @return the usage of each plan that has a run, a deputy or an assistant, every sum unknown
+     *     where Porelo does not answer
      */
     static List<PlanUsage> of(
             final String project,
@@ -51,7 +51,8 @@ final class PlanUsages {
                 running.stream()
                         .filter(
                                 plan ->
-                                        snapshot.assistants().containsKey(plan.id())
+                                        snapshot.deputies().containsKey(plan.id())
+                                                || snapshot.assistants().containsKey(plan.id())
                                                 || runs.values().stream()
                                                         .anyMatch(
                                                                 run ->
@@ -83,7 +84,9 @@ final class PlanUsages {
         final List<PlanUsage> usages = new ArrayList<>();
         for (final Plan plan : judged) {
             final @Nullable PlanUsage usage =
-                    PlanUsage.of(plan, runs, started.get(plan.id()), read);
+                    read == null
+                            ? PlanUsage.unknown(plan)
+                            : PlanUsage.of(plan, runs, started.get(plan.id()), read);
             if (usage != null) {
                 usages.add(usage);
             }

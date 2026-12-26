@@ -22,6 +22,7 @@ import org.fuin.porelo.planner.core.deputy.DeputyWrites;
 import org.fuin.porelo.planner.core.deputy.LiveDeputy;
 import org.fuin.porelo.planner.core.deputy.PlanAssistants;
 import org.fuin.porelo.planner.core.deputy.PlanDeputies;
+import org.fuin.porelo.planner.core.deputy.PlanTaskUsage;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
@@ -270,11 +271,30 @@ final class PlanDeputyService implements AutoCloseable {
                 line -> LOG.warn("In project {} {}", LogText.of(project), whole(line));
         final PlanDeputies deputies =
                 new PlanDeputies(
-                        plans, porelo.get(), live, clock, () -> changed.accept(project), told);
+                        plans,
+                        porelo.get(),
+                        (plan, model) -> usage(project, plan, model),
+                        live,
+                        clock,
+                        () -> changed.accept(project),
+                        told);
         final PlanAssistants assistants =
                 new PlanAssistants(
                         plans, porelo.get(), needs(project, work, deputies), live, clock, told);
         return new Kept(work, deputies, assistants);
+    }
+
+    /** How the usage of a plan stands, as the last pass over the project's offers read it. */
+    private PlanTaskUsage.Standing usage(
+            final String project, final String plan, final String model) {
+        final PlacedOffers.@Nullable Decision last = placed.apply(project);
+        if (last == null || !last.measured().contains(plan)) {
+            return PlanTaskUsage.Standing.UNMEASURED;
+        }
+        final @Nullable PlanUsage over = last.overBound().get(plan);
+        return over != null && over.keeps(model)
+                ? PlanTaskUsage.Standing.REACHED
+                : PlanTaskUsage.Standing.UNDER;
     }
 
     /** What the plans of a project need before their assistants do. */
@@ -287,15 +307,8 @@ final class PlanDeputyService implements AutoCloseable {
             }
 
             @Override
-            public PlanAssistants.Usage usage(final String plan, final String model) {
-                final PlacedOffers.@Nullable Decision last = placed.apply(project);
-                if (last == null || !last.measured().contains(plan)) {
-                    return PlanAssistants.Usage.UNMEASURED;
-                }
-                final @Nullable PlanUsage over = last.overBound().get(plan);
-                return over != null && over.keeps(model)
-                        ? PlanAssistants.Usage.REACHED
-                        : PlanAssistants.Usage.UNDER;
+            public PlanTaskUsage.Standing usage(final String plan, final String model) {
+                return PlanDeputyService.this.usage(project, plan, model);
             }
 
             @Override

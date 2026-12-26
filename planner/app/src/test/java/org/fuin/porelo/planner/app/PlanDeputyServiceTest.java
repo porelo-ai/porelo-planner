@@ -27,6 +27,7 @@ import org.fuin.porelo.planner.app.porelo.ListedDeputies;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunStops;
+import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.ToolCheck;
 import org.fuin.porelo.planner.core.Work;
@@ -53,9 +54,9 @@ import org.fuin.porelo.planner.core.porelo.TaskStops;
 import org.fuin.porelo.planner.core.porelo.ToolReleases;
 import org.fuin.porelo.planner.core.watch.ObservedTime;
 import org.fuin.porelo.planner.core.watch.TaskSigns;
-import org.fuin.porelo.planner.core.work.AssistantKeys;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
+import org.fuin.porelo.planner.core.work.PlanTaskKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -102,7 +103,7 @@ class PlanDeputyServiceTest {
     private volatile boolean assistant;
 
     /** What the project's plans decided at the last pass, or null before one. */
-    private volatile PlacedOffers.@Nullable Decision decision;
+    private volatile PlacedOffers.@Nullable Decision decision = decided(Map.of());
 
     /** Stocks with five keys each. */
     private static final KeyStocks STOCKS =
@@ -212,7 +213,7 @@ class PlanDeputyServiceTest {
                         new PlanDeputies.Porelo(
                                 offer -> {
                                     sent.add(offer.callerKey());
-                                    if (AssistantKeys.names(offer.callerKey())) {
+                                    if (PlanTaskKeys.ASSISTANT.names(offer.callerKey())) {
                                         starting.run();
                                     }
                                     return answer;
@@ -414,6 +415,7 @@ class PlanDeputyServiceTest {
         wired(
                 porelo,
                 (beans, deputies) -> {
+                    beans.starter().pass("one");
                     deputies.look();
                     final String key = String.valueOf(porelo.starts.getFirst().get("callerKey"));
                     porelo.tasks =
@@ -601,7 +603,13 @@ class PlanDeputyServiceTest {
      * Runs a test over the deputies of project one as the planner wires them, its plan released.
      */
     private void wired(final Wired porelo, final Consumer<PlanDeputies> test) throws Exception {
-        wired(porelo, (beans, deputies) -> test.accept(deputies));
+        wired(
+                porelo,
+                (beans, deputies) -> {
+                    // No deputy starts before the plan's usage was read.
+                    beans.starter().pass("one");
+                    test.accept(deputies);
+                });
     }
 
     private void wired(final Wired porelo, final BiConsumer<Beans, PlanDeputies> test)
@@ -630,7 +638,7 @@ class PlanDeputyServiceTest {
                                 beans.getBeanProvider(LimitFactors.class),
                                 beans.getBeanProvider(TaskWatch.class),
                                 beans.getBeanProvider(MockMode.class),
-                                (project, since) -> List.of());
+                                (project, since) -> taskRecords);
                 PlanDeputyService service =
                         wiring.planDeputyService(
                                 porelo,
@@ -649,6 +657,118 @@ class PlanDeputyServiceTest {
         } finally {
             changes.close();
         }
+    }
+
+    /** The records Porelo keeps of the project's tasks. */
+    private volatile List<TaskRecord> taskRecords = List.of();
+
+    @Test
+    void theFirstDeputyOfAPlanStartsAsSoonAsThePlansUsageWasRead() throws Exception {
+        // Harm: the plan waits for its deputy, and its deputy for a read nobody tells it of.
+        projects.tools(new ToolCheck((project, tools) -> new ToolReleases.Answer.Released()));
+        final Wired porelo = new Wired("1.3");
+
+        wired(
+                porelo,
+                (beans, deputies) -> {
+                    deputies.look();
+                    assertThat(porelo.starts).as("before the read").isEmpty();
+
+                    beans.starter().pass("one");
+
+                    eventually(() -> porelo.starts.size() == 1);
+                });
+    }
+
+    @Test
+    void aPlanWhoseDeputiesAloneReachedItsBoundStartsNoDeputyAndSaysWhy() throws Exception {
+        // Harm: a plan no run of which used a token goes on past the bound the person set, as
+        // nobody counts its deputies.
+        projects.tools(new ToolCheck((project, tools) -> new ToolReleases.Answer.Released()));
+        final Wired porelo = new Wired("1.3");
+        final Instant start = NOW.minus(Duration.ofHours(2));
+        final PlanDeputy.Current gone =
+                new PlanDeputy.Current(PlanTaskKeys.DEPUTY.next("plan-a"), DEPUTY, start);
+        taskRecords =
+                List.of(
+                        new TaskRecord(
+                                        "box",
+                                        "deputy-1",
+                                        "one",
+                                        null,
+                                        List.of(),
+                                        NOW,
+                                        null,
+                                        null,
+                                        List.of(),
+                                        gone.key())
+                                .withTokens(PlanRules.TOKENS));
+
+        wired(
+                porelo,
+                (beans, deputies) -> {
+                    records.open("one", REPOSITORY, null)
+                            .<Boolean>locked(
+                                    session -> {
+                                        final var before = session.read();
+                                        session.write(
+                                                before.withDeputies(
+                                                                Map.of(
+                                                                        "plan-a",
+                                                                        PlanDeputy.NONE
+                                                                                .ordered(gone)
+                                                                                .running(
+                                                                                        "box",
+                                                                                        start)
+                                                                                .ended(NOW)))
+                                                        .withGeneration(before.generation() + 1));
+                                        return true;
+                                    });
+                    beans.starter().pass("one");
+                    deputies.look();
+
+                    assertThat(porelo.starts).as("starts").isEmpty();
+                    final PlacedOffers.Decision decided =
+                            Objects.requireNonNull(beans.starter().placed("one"));
+                    assertThat(decided.overBound()).as("the person is asked").containsKey("plan-a");
+                    assertThat(deputies.missing(List.of("plan-a")).get("plan-a").text())
+                            .as("why no deputy starts")
+                            .contains("usage bound");
+                });
+    }
+
+    @Test
+    void aPlanWithADeputyAloneStartsNothingWhilePoreloDoesNotAnswerForItsRecords()
+            throws Exception {
+        // Harm: a plan past its bound by its deputies goes on while nobody can tell what they used.
+        final PlanDeputy.Current gone =
+                new PlanDeputy.Current(PlanTaskKeys.DEPUTY.next("plan-a"), DEPUTY, NOW);
+        projects.put("one", REPOSITORY, null);
+        release("plan-a", "ST1", "AA1");
+        records.open("one", REPOSITORY, null)
+                .<Boolean>locked(
+                        session -> {
+                            final var before = session.read();
+                            session.write(
+                                    before.withDeputies(
+                                                    Map.of("plan-a", PlanDeputy.NONE.ordered(gone)))
+                                            .withGeneration(before.generation() + 1));
+                            return true;
+                        });
+
+        assertThat(
+                        PlanUsages.of(
+                                "one",
+                                projects.work("one"),
+                                projects.work("one").allPlans().stream()
+                                        .map(plans -> Objects.requireNonNull(plans.forStarts()))
+                                        .toList(),
+                                (project, since) -> {
+                                    throw new TaskRecords.Unanswered("echo marker");
+                                }))
+                .as("the plan's usage")
+                .singleElement()
+                .satisfies(usage -> assertThat(usage.known()).as("known").isFalse());
     }
 
     private void release(final String plan, final String story, final String issue) {
@@ -808,12 +928,12 @@ class PlanDeputyServiceTest {
                 Set.of(),
                 overBound,
                 Set.of(),
-                Set.of("plan-a"));
+                Set.of("plan-a", "plan-b"));
     }
 
     /** The keys of the assistants started, in order. */
     private List<String> assistants() {
-        return sent.stream().filter(AssistantKeys::names).toList();
+        return sent.stream().filter(PlanTaskKeys.ASSISTANT::names).toList();
     }
 
     /** Looks after the project and waits until that look is over. */
@@ -831,10 +951,6 @@ class PlanDeputyServiceTest {
             looked(service);
             assertThat(sent).as("the deputy alone before its first call").hasSize(1);
             service.called("one", sent.getFirst());
-            looked(service);
-            assertThat(assistants()).as("before the plan's usage was measured").isEmpty();
-
-            decision = decided(Map.of());
             looked(service);
             assertThat(assistants()).as("once the deputy lives").hasSize(1);
             assertThat(service.of("one").missing(List.of("plan-a")))

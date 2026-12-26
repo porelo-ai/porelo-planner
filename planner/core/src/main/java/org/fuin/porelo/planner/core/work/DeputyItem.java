@@ -205,7 +205,9 @@ public record DeputyItem(long asked, Map<String, Integer> given, @Nullable Last 
                     || last.reason().isBlank()
                     || last.askedFor().isBlank()
                     || last.revision() < 0
-                    || offer != null && !UUID.fromString(offer).toString().equals(offer)) {
+                    || offer != null
+                            && !PlanTaskKeys.DEPUTY.names(key.substring(0, slash), offer)
+                            && !UUID.fromString(offer).toString().equals(offer)) {
                 throw new IllegalArgumentException("a deputy's answer fails its check");
             }
         }

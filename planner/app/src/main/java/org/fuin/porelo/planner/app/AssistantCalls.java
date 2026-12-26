@@ -11,7 +11,7 @@ import org.fuin.porelo.contracts.daemon.common.ToolAccess;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkRefusal;
-import org.fuin.porelo.planner.core.work.AssistantKeys;
+import org.fuin.porelo.planner.core.work.PlanTaskKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.LogText;
 import org.jspecify.annotations.Nullable;
@@ -102,7 +102,7 @@ final class AssistantCalls implements CertifiedCalls {
             return;
         }
         final @Nullable String key = lastKeys.apply(caller.project(), caller.task());
-        if (key == null || !AssistantKeys.names(below.group(1), key)) {
+        if (key == null || !PlanTaskKeys.ASSISTANT.names(below.group(1), key)) {
             return;
         }
         try {
@@ -123,7 +123,7 @@ final class AssistantCalls implements CertifiedCalls {
         try {
             return records.apply(caller.project()).assistants().isEmpty()
                     || listed.key(caller.project(), caller.task())
-                            .filter(key -> !AssistantKeys.names(key))
+                            .filter(key -> !PlanTaskKeys.ASSISTANT.names(key))
                             .isPresent();
         } catch (final WorkRefusal unread) {
             throw Refusal.work(unread);

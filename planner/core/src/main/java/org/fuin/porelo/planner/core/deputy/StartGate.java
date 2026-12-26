@@ -7,9 +7,6 @@ import org.jspecify.annotations.Nullable;
 @FunctionalInterface
 interface StartGate {
 
-    /** Keeps none. */
-    StartGate OPEN = (plan, stock) -> null;
-
     /**
      * Asks before a Start, with a key left that fits it.
      *

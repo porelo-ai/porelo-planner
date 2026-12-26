@@ -53,7 +53,7 @@ public record PlanUsage(String plan, Used total, List<Used> models) {
      * @param records the task records of the plan's time at least, or null where Porelo did not
      *     answer
      * @return the sums; null while the work record holds no run of the plan and no record is its
-     *     assistant's
+     *     deputy's or its assistant's
      */
     public static @Nullable PlanUsage of(
             final Plan plan,
@@ -75,6 +75,20 @@ public record PlanUsage(String plan, Used total, List<Used> models) {
                 plan.id(),
                 new Used(null, plan.bounds().tokens(), own == null ? null : PlanList.sum(own)),
                 models);
+    }
+
+    /**
+     * What a plan used where Porelo does not answer.
+     *
+     * @param plan the plan
+     * @return its bounds, every sum unknown
+     */
+    public static PlanUsage unknown(final Plan plan) {
+        final List<Used> models = new ArrayList<>();
+        plan.bounds()
+                .perModel()
+                .forEach((model, bound) -> models.add(new Used(model, bound, null)));
+        return new PlanUsage(plan.id(), new Used(null, plan.bounds().tokens(), null), models);
     }
 
     /** What the tasks of one model used; not known where a task's model is not. */

@@ -1,7 +1,6 @@
 package org.fuin.porelo.planner.core.deputy;
 
 import java.util.Map;
-import java.util.UUID;
 import org.fuin.porelo.planner.core.DeputyRules;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.Work;
@@ -9,6 +8,7 @@ import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
+import org.fuin.porelo.planner.core.work.PlanTaskKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.jspecify.annotations.Nullable;
 
@@ -35,7 +35,7 @@ final class DeputyKind implements PlanTaskKind {
 
     @Override
     public String key(final String plan) {
-        return UUID.randomUUID().toString();
+        return PlanTaskKeys.DEPUTY.next(plan);
     }
 
     @Override
