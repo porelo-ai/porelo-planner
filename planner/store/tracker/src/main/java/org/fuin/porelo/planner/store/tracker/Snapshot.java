@@ -124,7 +124,7 @@ public record Snapshot(
      *
      * @param nodeId its node id
      * @param repository the project's repository whose list gave it
-     * @param number its number in its repository
+     * @param mention how a commit message names it so that the tracker finds it
      * @param link where a person reads it, as the tracker names it
      * @param title its title
      * @param type the name of its issue type, or null when it has none
@@ -137,7 +137,7 @@ public record Snapshot(
     public record Unlisted(
             String nodeId,
             String repository,
-            int number,
+            String mention,
             URI link,
             String title,
             @Nullable String type,
@@ -150,7 +150,7 @@ public record Snapshot(
          *
          * @param nodeId its node id
          * @param repository the project's repository whose list gave it
-         * @param number its number in its repository
+         * @param mention how a commit message names it so that the tracker finds it
          * @param link where a person reads it, as the tracker names it
          * @param title its title
          * @param type the name of its issue type, or null when it has none
@@ -160,13 +160,13 @@ public record Snapshot(
         public Unlisted(
                 final String nodeId,
                 final String repository,
-                final int number,
+                final String mention,
                 final URI link,
                 final String title,
                 final @Nullable String type,
                 final @Nullable String author,
                 final @Nullable String authorAssociation) {
-            this(nodeId, repository, number, link, title, type, author, authorAssociation, null);
+            this(nodeId, repository, mention, link, title, type, author, authorAssociation, null);
         }
 
         /**
@@ -174,7 +174,7 @@ public record Snapshot(
          *
          * @param nodeId its node id
          * @param repository the project's repository whose list gave it
-         * @param number its number in its repository
+         * @param mention how a commit message names it so that the tracker finds it
          * @param link where a person reads it, as the tracker names it
          * @param title its title
          * @param type the name of its issue type, or null when it has none
@@ -182,11 +182,11 @@ public record Snapshot(
         public Unlisted(
                 final String nodeId,
                 final String repository,
-                final int number,
+                final String mention,
                 final URI link,
                 final String title,
                 final @Nullable String type) {
-            this(nodeId, repository, number, link, title, type, null, null);
+            this(nodeId, repository, mention, link, title, type, null, null);
         }
     }
 

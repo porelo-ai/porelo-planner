@@ -441,7 +441,7 @@ class LocalDirectoryStoreTest {
         assertThat(Files.readString(items.resolve("engine-1.md")))
                 .as("the file holds the state")
                 .contains("\"Status\" : \"Backlog\"");
-        assertThat(read.owner()).as("no forge's owner for a local id").isNull();
+        assertThat(read.tracked()).as("no tracker keeps a local board").isFalse();
         assertThat(read.issue(added.id()).orElseThrow().link()).as("no invented link").isNull();
     }
 

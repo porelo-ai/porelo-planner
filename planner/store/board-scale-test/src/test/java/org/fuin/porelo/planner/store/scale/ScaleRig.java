@@ -160,7 +160,7 @@ final class ScaleRig implements AutoCloseable {
     }
 
     private static IssueRef ref(final int number) {
-        return new IssueRef(ORG + "/" + REPOSITORY + "#" + number);
+        return new IssueRef(REPOSITORY + "#" + number);
     }
 
     private static Issue issue(
@@ -171,7 +171,9 @@ final class ScaleRig implements AutoCloseable {
             final boolean changed) {
         return new Issue(
                 ref(number),
-                (long) number,
+                REPOSITORY + "#" + String.format("%010d", number),
+                "#" + number,
+                ORG + "/" + REPOSITORY + "#" + number,
                 URI.create(scope().value() + "/issues/" + number),
                 scope(),
                 new Version(changed ? "changed" : "held"),

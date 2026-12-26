@@ -34,6 +34,7 @@ import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.store.Ids;
+import org.fuin.porelo.planner.store.ItemNames;
 import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.files.Seconds;
 import org.fuin.porelo.wire.LimitFactors;
@@ -60,25 +61,11 @@ public final class PoreloTaskRecords implements TaskRecords {
     /** How long one answer of porelod may take, before the factor {@code services}. */
     private static final Duration LIMIT = Duration.ofSeconds(60);
 
-    /**
-     * Answers a tracker's issue as the board names it, its owner left off; an issue of the Git
-     * store as it is.
-     */
-    private static String withinProject(final String issue) {
-        return issue.substring(issue.indexOf('/') + 1);
-    }
-
     /** The most issues Porelo records for one task, as many as a list parameter takes values. */
     static final int MOST_ISSUES = 16;
 
     /** The name of the parameter that lists a task's issues, as the project file declares it. */
     private static final String ISSUE_PARAMETER = "ISSUE";
-
-    /** An issue by its old id, or a tracker's issue with its owner, as Start is handed it. */
-    private static final Pattern ISSUE =
-            Pattern.compile(
-                    "[A-Z]{1,4}[0-9]{1,6}|(?![^#]*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]{0,99}"
-                            + "/[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8}");
 
     private static final Pattern UNSOUND =
             Pattern.compile("[\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029]");
@@ -360,7 +347,6 @@ public final class PoreloTaskRecords implements TaskRecords {
                 throw refused(path, "holds more than " + MOST_ISSUES + " values");
             }
             final List<String> recorded = new ArrayList<>();
-            final List<String> issues = new ArrayList<>();
             for (int i = 0; i < values.size(); i++) {
                 final String issue = named(values.get(i), path + "[" + i + "]");
                 if (issue == null) {
@@ -370,13 +356,9 @@ public final class PoreloTaskRecords implements TaskRecords {
                     throw refused(path + "[" + i + "]", "names an issue an earlier value names");
                 }
                 recorded.add(issue);
-                // Two owners' issues of one name are one issue of the board, which names no owner.
-                if (!issues.contains(withinProject(issue))) {
-                    issues.add(withinProject(issue));
-                }
             }
             named = recorded;
-            return issues;
+            return recorded;
         }
 
         /**
@@ -389,7 +371,7 @@ public final class PoreloTaskRecords implements TaskRecords {
                 throw refused(
                         path, "is empty, longer than 200 characters or holds a control character");
             }
-            return ISSUE.matcher(issue).matches() ? issue : null;
+            return ItemNames.isMention(issue) && !issue.matches("[0-9]+") ? issue : null;
         }
 
         /**
@@ -574,8 +556,8 @@ public final class PoreloTaskRecords implements TaskRecords {
             final String subAgent = call.subAgent();
             try {
                 return new TaskRecord.Call(
-                        subAgent != null && named.contains(subAgent)
-                                ? withinProject(subAgent)
+                        subAgent != null && named.stream().anyMatch(subAgent::equalsIgnoreCase)
+                                ? subAgent
                                 : null,
                         start,
                         end);

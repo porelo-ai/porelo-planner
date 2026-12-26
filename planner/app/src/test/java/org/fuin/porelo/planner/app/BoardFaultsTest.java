@@ -80,7 +80,12 @@ class BoardFaultsTest {
                                 null,
                                 URI.create("https://github.com/example-org/porelo-store/issues/2"),
                                 "")
-                        .withWarnings(List.of(Warning.stateOutsideWorkflow()));
+                        .withWarnings(List.of(Warning.stateOutsideWorkflow()))
+                        .withNames(
+                                new org.fuin.porelo.planner.store.ItemNames(
+                                        "porelo-store#2",
+                                        "porelo-store#2",
+                                        "example-org/porelo-store#2"));
         final Board tracked =
                 new Board(
                         new Revision("a".repeat(64)),
@@ -90,7 +95,7 @@ class BoardFaultsTest {
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store")),
                         List.of(),
-                        "example-org");
+                        true);
 
         final JsonNode event = AnswerMvc.tree(boardOf(tracked));
 
@@ -123,7 +128,7 @@ class BoardFaultsTest {
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store", "porelo-other")),
                         List.of(),
-                        "example-org",
+                        true,
                         List.of(
                                 new UnlistedIssue(
                                         "porelo-store#4",

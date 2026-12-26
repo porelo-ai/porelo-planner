@@ -708,14 +708,7 @@ class PoreloTaskRecordsTest {
     // "6", from making every record unreadable, so that no place of the project is read again.
     @Test
     void anIssueValueThatNamesNoIssueIdIsLeftOutAndTheRecordRead() throws Exception {
-        for (final String plain :
-                List.of(
-                        "6",
-                        "pl61",
-                        "porelo-x#3",
-                        "example-org/Porelo-X#3",
-                        "a..b/porelo-x#3",
-                        "example-org/porelo-x#0")) {
+        for (final String plain : List.of("6", "a..b/porelo-x#3", "two words")) {
             final ObjectNode record = record();
             issues(record, plain, "EX12");
             ((ObjectNode) record.get("toolCalls").get(1)).put("subAgent", plain);
@@ -748,7 +741,7 @@ class PoreloTaskRecordsTest {
 
         assertThat(records().since("porelo-planner", SINCE).getFirst().issues())
                 .as("both issues of the parameter, in Porelo's order")
-                .containsExactly("EX12", "porelo-x#3");
+                .containsExactly("EX12", "Example-Org/porelo-x#3");
 
         final ObjectNode sixteen = record();
         final String[] most = new String[16];
@@ -765,8 +758,8 @@ class PoreloTaskRecordsTest {
         issues(owners, "Org-A/porelo-x#3", "Org-B/porelo-x#3");
         answer(JSON.createArrayNode().add(owners));
         assertThat(records().since("porelo-planner", SINCE).getFirst().issues())
-                .as("two owners' issues of one name are the board's one issue")
-                .containsExactly("porelo-x#3");
+                .as("two owners' issues of one name are two issues")
+                .containsExactly("Org-A/porelo-x#3", "Org-B/porelo-x#3");
 
         final ObjectNode old = record();
         old.putNull("parameters");
@@ -830,8 +823,7 @@ class PoreloTaskRecordsTest {
     // failing every answer, or from being counted for no issue of the board; and a call of a
     // sub-agent named as that issue from being lost, while any other name is no issue's.
     @Test
-    void aTrackersIssueWithItsOwnerIsReadAsTheBoardNamesItAndASubAgentNamedAsItIsItsCall()
-            throws Exception {
+    void aTrackersIssueIsReadAsItsMentionAndASubAgentNamedAsItIsItsCall() throws Exception {
         final ObjectNode record = record();
         issues(record, "Example-Org/porelo-x#12", "Example-Org/porelo-x#13");
         ((ObjectNode) record.get("toolCalls").get(1)).put("subAgent", "Example-Org/porelo-x#13");
@@ -839,12 +831,12 @@ class PoreloTaskRecordsTest {
 
         final TaskRecord read = records().since("porelo-planner", SINCE).getFirst();
         assertThat(read.issues())
-                .as("the task's issues as the board names them")
-                .containsExactly("porelo-x#12", "porelo-x#13");
+                .as("the task's issues by their mentions")
+                .containsExactly("Example-Org/porelo-x#12", "Example-Org/porelo-x#13");
         assertThat(read.calls())
-                .as("the sub-agent named as an issue the task owns, as the board names it")
+                .as("the sub-agent named as an issue the task owns")
                 .extracting(TaskRecord.Call::issue)
-                .containsExactly(null, "porelo-x#13");
+                .containsExactly(null, "Example-Org/porelo-x#13");
     }
 
     // Prevents a sub-agent's name an agent chose from being counted as an issue the task was not

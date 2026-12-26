@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.core.query;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /** Compares two cells of one type group. */
@@ -33,50 +34,19 @@ final class Values {
     }
 
     /**
-     * Compares references by repository, number and spelling, before all other text. Values of
-     * another form keep their text order; a reference has the form {@code <repository>#<number>}.
+     * Compares ids by the keys their tracker sorts them by, character by character. An id without a
+     * key, as an outside blocker's, stands after the others in the order of its text; so do ids of
+     * one key among themselves, so only the same id compares equal.
      */
-    static int compareIds(final String a, final String b) {
-        final int hashA = a.lastIndexOf('#');
-        final int hashB = b.lastIndexOf('#');
-        final boolean refA = isNumber(a, hashA);
-        final boolean refB = isNumber(b, hashB);
-        if (refA != refB) {
-            return refA ? -1 : 1;
+    static int compareIds(
+            final String a, final String b, final Function<String, @Nullable String> sortKeys) {
+        final String keyA = sortKeys.apply(a);
+        final String keyB = sortKeys.apply(b);
+        if (keyA == null || keyB == null) {
+            return keyA == null ? keyB == null ? a.compareTo(b) : 1 : -1;
         }
-        if (!refA) {
-            return a.compareTo(b);
-        }
-        final int repositories = a.substring(0, hashA).compareTo(b.substring(0, hashB));
-        if (repositories != 0) {
-            return repositories;
-        }
-        final BigDecimal numberA = new BigDecimal(a.substring(hashA + 1));
-        final BigDecimal numberB = new BigDecimal(b.substring(hashB + 1));
-        final int numbers = numberA.compareTo(numberB);
-        // One number written two ways, as #007 and #7, falls back to the text, so only the same
-        // id compares equal.
-        return numbers != 0 ? numbers : a.compareTo(b);
-    }
-
-    private static boolean isNumber(final String id, final int hash) {
-        if (hash <= 0 || hash == id.length() - 1) {
-            return false;
-        }
-        // A repository's name holds no space: words that end in a number, such as an outside
-        // wait's, are no id and keep their text order.
-        for (int at = 0; at < hash; at++) {
-            if (Character.isWhitespace(id.charAt(at))) {
-                return false;
-            }
-        }
-        for (int at = hash + 1; at < id.length(); at++) {
-            final char c = id.charAt(at);
-            if (c < '0' || c > '9') {
-                return false;
-            }
-        }
-        return true;
+        final int keys = keyA.compareTo(keyB);
+        return keys != 0 ? keys : a.compareTo(b);
     }
 
     private static boolean finite(final double value) {

@@ -455,7 +455,8 @@ public final class StoryRules {
                                                     priced.warnings(),
                                                     priced.version(),
                                                     priced.labels(),
-                                                    priced.created());
+                                                    priced.created(),
+                                                    priced.names());
                                 })
                         .toList(),
                 board.issues().stream()
@@ -467,7 +468,7 @@ public final class StoryRules {
                         .toList(),
                 board.repositories(),
                 board.faults(),
-                board.owner(),
+                board.tracked(),
                 board.unlisted(),
                 board.repositoryWarnings(),
                 board.takes());
@@ -494,7 +495,7 @@ public final class StoryRules {
                         .toList(),
                 board.repositories(),
                 board.faults(),
-                board.owner(),
+                board.tracked(),
                 board.unlisted(),
                 board.repositoryWarnings(),
                 board.takes());

@@ -5,6 +5,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.fuin.porelo.planner.store.ItemNames;
 
 /**
  * The parameters a task is started with, as the planner hands them to Porelo's Start: every value
@@ -13,7 +14,7 @@ import java.util.regex.Pattern;
  */
 public final class StartParameters {
 
-    /** The tracker's issues a task owns, each {@code <owner>/<repository>#<number>}. */
+    /** The tracker's issues a task owns, each by the name a commit uses. */
     public static final String ISSUE = "ISSUE";
 
     /** The phase of the project's workflow the task works in. */
@@ -21,11 +22,6 @@ public final class StartParameters {
 
     /** The most issues one task names, as many as Start takes values of a list. */
     public static final int MOST_ISSUES = 16;
-
-    private static final Pattern ISSUE_VALUE =
-            Pattern.compile(
-                    "(?![^#]*\\.\\.)[A-Za-z0-9][A-Za-z0-9._-]*/[a-z0-9][a-z0-9._-]{0,99}"
-                            + "#[1-9][0-9]{0,8}");
 
     private static final Pattern UNSOUND =
             Pattern.compile("[\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029]");
@@ -38,8 +34,8 @@ public final class StartParameters {
      * @param parameters the values by name, empty for none
      * @return the same values, unchangeable
      * @throws IllegalArgumentException if a name is not allowed, ISSUE does not hold 1 to 16
-     *     distinct issues with their owner, PHASE does not hold one line of 1 to 64 characters, or
-     *     only one of the two is named
+     *     distinct issues by the names commits use, PHASE does not hold one line of 1 to 64
+     *     characters, or only one of the two is named
      */
     public static Map<String, List<String>> checked(final Map<String, List<String>> parameters) {
         if (parameters.isEmpty()) {
@@ -56,9 +52,9 @@ public final class StartParameters {
                     "ISSUE names 1 to " + MOST_ISSUES + " issues, each once");
         }
         for (final String issue : issues) {
-            if (issue.length() > 200 || !ISSUE_VALUE.matcher(issue).matches()) {
+            if (!ItemNames.isMention(issue)) {
                 throw new IllegalArgumentException(
-                        "Not a tracker's issue with its owner, " + issue.length() + " characters");
+                        "Not a name a commit uses for an issue, " + issue.length() + " characters");
             }
         }
         final List<String> phases = List.copyOf(parameters.get(PHASE));
@@ -80,15 +76,5 @@ public final class StartParameters {
      */
     public static boolean phase(final String phase) {
         return !phase.isBlank() && phase.length() <= 64 && !UNSOUND.matcher(phase).find();
-    }
-
-    /**
-     * Answers an issue's reference within the project, its owner left off.
-     *
-     * @param issue the issue with its owner, {@code <owner>/<repository>#<number>}
-     * @return {@code <repository>#<number>}
-     */
-    public static String reference(final String issue) {
-        return issue.substring(issue.indexOf('/') + 1);
     }
 }

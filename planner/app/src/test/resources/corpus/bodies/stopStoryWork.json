@@ -63,7 +63,7 @@
     "move/moves/0/issue: twice": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "move/moves/0/issue: a number": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "move/moves/0/issue: an object": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
-    "move/moves/0/issue: another text": {"name":"InvalidName","parameters":{"project":"<project>"},"status":400,"type":"application/problem+json","words":"The issue id is invalid."},
+    "move/moves/0/issue: another text": {"name":"NoSuchIssue","parameters":{"issue":"MARKER-SENT-TEXT"},"status":404,"type":"application/problem+json","words":"There is no issue MARKER-SENT-TEXT."},
     "move/moves/0/to: left out": {"name":"MoveNotAllowed","parameters":{"from":"","item":"example-app#5","reason":"The destination must be a state's name.","to":""},"status":422,"type":"application/problem+json","words":"The destination must be a state's name."},
     "move/moves/0/to: null": {"name":"MoveNotAllowed","parameters":{"from":"","item":"example-app#5","reason":"The destination must be a state's name.","to":""},"status":422,"type":"application/problem+json","words":"The destination must be a state's name."},
     "move/moves/0/to: twice": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},

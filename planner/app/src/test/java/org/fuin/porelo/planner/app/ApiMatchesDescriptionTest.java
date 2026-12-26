@@ -1106,19 +1106,24 @@ class ApiMatchesDescriptionTest {
                         "XY12", // not-a-citation: an id's shape
                         "XY12.1", // not-a-citation: an id's shape
                         "porelo-planner#12",
-                        "a.b_c-d#1")) {
-            assertThat(name.matcher(org.fuin.porelo.planner.core.StageOrder.given(issue)).matches())
+                        "a.b_c-d#1",
+                        "NOMBA-123456",
+                        "Ends-in-a-dot.")) {
+            assertThat(
+                            name.matcher(
+                                            org.fuin.porelo.planner.core.StageOrder.given(
+                                                    issue, java.util.Set.of()))
+                                    .matches())
                     .as("the given file of %s", issue)
                     .isTrue();
         }
         for (final String refused :
                 List.of(
                         "porelo-planner#12.md",
-                        "porelo-planner-012.md",
                         "a..b-1.md",
                         "../x-1.md",
                         "x/y-1.md",
-                        "porelo-planner.md")) {
+                        "-porelo-planner.md")) {
             assertThat(name.matcher(refused).matches()).as("the name '%s'", refused).isFalse();
         }
     }
@@ -1165,9 +1170,8 @@ class ApiMatchesDescriptionTest {
                         "a..b/porelo-x#3",
                         "a../porelo-x#3",
                         "porelo-ai/a..b#3",
-                        "porelo-x#3",
                         "porelo-ai/porelo-x #3",
-                        "porelo-ai/porelo-x#3#4")) {
+                        "porelo-ai/porelo-x\n#3")) {
             assertThat(issue.matcher(refused).matches())
                     .as("the issue '%s' is refused", refused)
                     .isFalse();

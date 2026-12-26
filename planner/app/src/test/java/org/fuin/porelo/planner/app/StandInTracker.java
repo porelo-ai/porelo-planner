@@ -220,11 +220,11 @@ final class StandInTracker implements IssueTracker {
 
     /** An issue as the tracker holds it, by the planner's id. */
     final class Held {
-        private final String repository;
+        private final IssueRef ref;
         private final int number;
 
-        private Held(final String repository, final int number) {
-            this.repository = repository;
+        private Held(final IssueRef ref, final int number) {
+            this.ref = ref;
             this.number = number;
         }
 
@@ -235,12 +235,12 @@ final class StandInTracker implements IssueTracker {
 
         /** The planner's id of the issue. */
         String id() {
-            return repository + "#" + number;
+            return idOf(ref.value());
         }
 
         /** The tracker's reference of the issue. */
         String reference() {
-            return scope(repository) + "#" + number;
+            return ref.value();
         }
 
         private Entry now() {
@@ -333,9 +333,14 @@ final class StandInTracker implements IssueTracker {
 
     // Guarded by this.
     private Map<IssueRef, Entry> entries = new LinkedHashMap<>();
+
+    /** The reference of the next issue made, or null to count on. */
+    private @Nullable IssueRef nextRef;
+
     private List<IssueRef> order = new ArrayList<>();
     private Map<ScopeRef, Map<String, Label>> labelLists = new LinkedHashMap<>();
     private Map<String, Integer> last = new LinkedHashMap<>();
+    private @Nullable String key;
     private long sequence;
     private final Map<String, Held> byId = new LinkedHashMap<>();
     private final Set<String> unprioritized = new HashSet<>();
@@ -415,6 +420,42 @@ final class StandInTracker implements IssueTracker {
 
     private static String repositoryOf(final ScopeRef scope) {
         return idOf(scope.value());
+    }
+
+    /**
+     * Names every issue made from now on as a tracker with keys does, {@code <key>-<number>} over
+     * all repositories, and gives none a number.
+     *
+     * @param prefix the key's letters
+     * @param next the number of the next issue
+     */
+    synchronized void keyed(final String prefix, final int next) {
+        key = prefix;
+        last.put(prefix, next - 1);
+    }
+
+    /** Each issue's id beside {@code <repository>#<its place among the repository's issues>}. */
+    synchronized Map<String, String> counted() {
+        final Map<String, Integer> places = new HashMap<>();
+        final Map<String, String> counted = new LinkedHashMap<>();
+        entries.values()
+                .forEach(
+                        entry ->
+                                counted.put(
+                                        idOf(entry.ref.value()),
+                                        entry.repository
+                                                + "#"
+                                                + places.merge(entry.repository, 1, Integer::sum)));
+        return counted;
+    }
+
+    /** Gives the next issue made this reference, whatever its repository. */
+    synchronized void nextNamed(final String reference) {
+        nextRef = new IssueRef(reference);
+    }
+
+    private IssueRef refOf(final String id) {
+        return new IssueRef(id);
     }
 
     // ---- what the project holds ----
@@ -599,9 +640,7 @@ final class StandInTracker implements IssueTracker {
         if (known != null) {
             return known;
         }
-        final int hash = id.lastIndexOf('#');
-        final IssueRef ref = new IssueRef(scope(id.substring(0, hash)) + id.substring(hash));
-        return held(entry(ref));
+        return held(entry(refOf(id)));
     }
 
     synchronized List<String> childrenOf(final String id) {
@@ -632,7 +671,11 @@ final class StandInTracker implements IssueTracker {
 
     /** The issue made last in a repository, by a command or by the setup. */
     synchronized Held last(final String repository) {
-        return held(repository + "#" + last.getOrDefault(repository, 0));
+        return held(
+                entries.values().stream()
+                        .filter(entry -> entry.repository.equals(repository))
+                        .reduce((first, second) -> second)
+                        .orElseThrow());
     }
 
     // ---- what was asked ----
@@ -999,14 +1042,33 @@ final class StandInTracker implements IssueTracker {
         }
     }
 
+    /** What puts an issue in its order: its number filled up with zeros. */
+    private String sortKey(final Entry e) {
+        return (key == null ? e.repository + "#" : key + "-") + String.format("%010d", e.number);
+    }
+
+    private String shortName(final Entry e) {
+        return key == null ? "#" + e.number : e.ref.value();
+    }
+
+    /** How a commit message names an issue so that the tracker finds it. */
+    private String mention(final Entry e) {
+        return key == null ? OWNER + "/" + e.ref.value() : e.ref.value();
+    }
+
     private Issue issue(final Entry e) {
         final Instant at = Instant.EPOCH.plusSeconds(e.changedAt);
         final Map<FieldName, Instant> set = new HashMap<>();
         e.fields.keySet().forEach(name -> set.put(name, at));
         return new Issue(
                 e.ref,
-                (long) e.number,
-                URI.create(e.ref.value().replace("#", "/issues/")),
+                sortKey(e),
+                shortName(e),
+                mention(e),
+                URI.create(
+                        key == null
+                                ? scope(e.repository) + "/issues/" + e.number
+                                : FORGE + "/browse/" + e.ref.value()),
                 new ScopeRef(scope(e.repository)),
                 version(e),
                 at,
@@ -1510,8 +1572,18 @@ final class StandInTracker implements IssueTracker {
     // ---- the held issues ----
 
     private Entry made(final String repository) {
-        final int number = last.merge(repository, 1, Integer::sum);
-        final IssueRef ref = new IssueRef(scope(repository) + "#" + number);
+        final IssueRef given = nextRef;
+        if (given != null) {
+            nextRef = null;
+            final Entry entry = new Entry(given, repository, 1);
+            entry.changedAt = ++sequence;
+            entries.put(given, entry);
+            return entry;
+        }
+        final String prefix = key;
+        final int number = last.merge(prefix == null ? repository : prefix, 1, Integer::sum);
+        final IssueRef ref =
+                new IssueRef(prefix == null ? repository + "#" + number : prefix + "-" + number);
         final Entry entry = new Entry(ref, repository, number);
         entry.changedAt = ++sequence;
         entries.put(ref, entry);
@@ -1520,8 +1592,7 @@ final class StandInTracker implements IssueTracker {
 
     private Held held(final Entry entry) {
         return byId.computeIfAbsent(
-                entry.repository + "#" + entry.number,
-                id -> new Held(entry.repository, entry.number));
+                idOf(entry.ref.value()), id -> new Held(entry.ref, entry.number));
     }
 
     private Entry entry(final IssueRef ref) {

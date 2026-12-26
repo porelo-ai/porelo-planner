@@ -87,7 +87,7 @@ final class HeldBoards {
                 issues,
                 repositories,
                 board.faults(),
-                board.owner(),
+                board.tracked(),
                 board.unlisted());
     }
 }

@@ -336,6 +336,57 @@ class VelocityTest {
         return new Call(issue, T0.plusSeconds(from * 60L), T0.plusSeconds(to * 60L));
     }
 
+    // Harm: the time figures of a project change, or vanish, because its tracker names its issues
+    // in
+    // another form, or because a task's record holds the name a commit uses instead of the id.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "EX1, EX1, EX2, EX2",
+        "own#1, Example-Org/own#1, own#2, example-org/own#2",
+        "NOMBA-99, NOMBA-99, NOMBA-502, NOMBA-502"
+    })
+    void aTrackersOwnNamesGiveTheSameFigures(
+            final String one, final String recorded, final String gone, final String goneRecorded) {
+        final Issue held = new Issue(one, "own", one, "Finished", "M", List.of(), null, null, "");
+        issues.add(
+                held.withNames(
+                        new org.fuin.porelo.planner.store.ItemNames(
+                                one, one, one.contains("#") ? "example-org/" + one : one)));
+
+        assertThat(velocity(List.of(task("t1", recorded, 0, 120, List.of())), "own", "M"))
+                .as("one issue: the task's two hours")
+                .hasValueSatisfying(minutes -> assertThat(minutes).isCloseTo(120.0, within(1e-9)));
+        assertThat(
+                        velocity(
+                                List.of(
+                                        task(
+                                                "t1",
+                                                null,
+                                                0,
+                                                100,
+                                                List.of(
+                                                        call(recorded, 10, 60),
+                                                        call(goneRecorded, 60, 90)))),
+                                "own",
+                                "M"))
+                .as("its sub-agent's 50 minutes and half of the 20 outside every sub-agent")
+                .hasValueSatisfying(minutes -> assertThat(minutes).isCloseTo(60.0, within(1e-9)));
+        final TaskRecord both =
+                new TaskRecord(
+                        "t1",
+                        "t1",
+                        "example",
+                        "own",
+                        List.of(recorded, goneRecorded),
+                        T0,
+                        T0.plusSeconds(3600),
+                        End.DONE,
+                        List.of());
+        assertThat(velocity(List.of(both), "own", "M"))
+                .as("two issues, %s no longer on the board: half of the hour", gone)
+                .hasValueSatisfying(minutes -> assertThat(minutes).isCloseTo(30.0, within(1e-9)));
+    }
+
     // A p80 from the wrong rank would promise a size sooner than most issues of it were done.
     @Test
     void theEightiethPercentileIsTheNearestRankAndTheMedianIsUnchanged() {

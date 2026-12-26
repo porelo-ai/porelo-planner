@@ -589,7 +589,8 @@ public final class FieldsOfMany {
                     story.warnings(),
                     story.version(),
                     story.labels(),
-                    story.created());
+                    story.created(),
+                    story.names());
         }
 
         private Judged answer() {

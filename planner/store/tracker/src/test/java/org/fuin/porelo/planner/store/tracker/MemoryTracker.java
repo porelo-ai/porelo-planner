@@ -328,13 +328,13 @@ public final class MemoryTracker implements IssueTracker {
 
     /**
      * The reference of an issue held, as the GitHub adapter names one: a scope that is an address
-     * gives its path, {@code <owner>/<repository>}, and the number; any other scope stays whole.
+     * gives its repository's name and the number; any other scope stays whole.
      */
     private IssueRef referenceOf(final long number) {
         final String value = scope.value();
         final String path = value.contains("://") ? URI.create(value).getPath() : "";
         final String named = path.length() > 1 ? path.substring(1).replaceAll("/+$", "") : value;
-        return new IssueRef(named + "#" + number);
+        return new IssueRef(named.substring(named.lastIndexOf('/') + 1) + "#" + number);
     }
 
     /** The time of what is made from now on, or null for the times counted by the changes. */
@@ -1010,7 +1010,12 @@ public final class MemoryTracker implements IssueTracker {
                 e.onBoard ? columns.stream().filter(c -> !c.equals(e.column)).toList() : List.of();
         return new Issue(
                 e.ref,
-                e.number,
+                e.ref.value().replaceFirst("[0-9]+$", String.format("%010d", e.number)),
+                "#" + e.number,
+                (scope.value().contains("://")
+                                ? URI.create(scope.value()).getPath().replaceAll("^/|[^/]*/?$", "")
+                                : "")
+                        + e.ref.value(),
                 URI.create(
                         scope.value().contains("://")
                                 ? scope.value() + "/issues/" + e.number

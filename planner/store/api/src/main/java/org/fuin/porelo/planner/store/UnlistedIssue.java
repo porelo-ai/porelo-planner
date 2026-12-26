@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * An open issue of one of the project's repositories that is no item of the project, as one made by
  * hand on the forge is; it is not on the board.
  *
- * @param id its tracker reference
+ * @param id its id, as its tracker's adapter gives it
  * @param repository the name of the repository that holds it
  * @param title its title, as the forge holds it
  * @param kind whether the forge marks it as a story or as an issue
@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
  *     unlisted issue being open
  * @param created when it was made on its tracker, or null when its store cannot tell: never a read
  *     time or a guess; no part of its version
+ * @param mention the name a commit uses so that its tracker finds it; no part of its version
  */
 public record UnlistedIssue(
         String id,
@@ -34,7 +35,8 @@ public record UnlistedIssue(
         @Nullable String author,
         @Nullable String authorAssociation,
         Version version,
-        @Nullable Instant created) {
+        @Nullable Instant created,
+        String mention) {
 
     /**
      * A login as a forge gives it: letters, digits and single hyphens inside, at most 39, and an
@@ -57,13 +59,12 @@ public record UnlistedIssue(
         STORY
     }
 
-    /** Requires a tracker reference within its own repository, and every part. */
+    /** Requires an id, the name a commit uses, and every part. */
     public UnlistedIssue {
         Ids.name(repository);
-        // Only a reference names an issue a later add can find again on the forge.
-        if (!Ids.isReference(id) || !Ids.repositoryOf(id).equals(repository)) {
-            throw new IllegalArgumentException(
-                    "An issue outside the project is named by no reference into " + repository);
+        Ids.issue(id);
+        if (!ItemNames.isMention(mention)) {
+            throw new IllegalArgumentException("A mention is out of its bounds");
         }
         Objects.requireNonNull(title, "title");
         Objects.requireNonNull(kind, "kind");
@@ -77,9 +78,9 @@ public record UnlistedIssue(
     }
 
     /**
-     * An issue whose store cannot tell when it was made.
+     * An issue whose store cannot tell when it was made, named in a commit by its id.
      *
-     * @param id its tracker reference
+     * @param id its id, as its tracker's adapter gives it
      * @param repository the name of the repository that holds it
      * @param title its title, as the forge holds it
      * @param kind whether the forge marks it as a story or as an issue
@@ -97,7 +98,7 @@ public record UnlistedIssue(
             final @Nullable String author,
             final @Nullable String authorAssociation,
             final Version version) {
-        this(id, repository, title, kind, link, author, authorAssociation, version, null);
+        this(id, repository, title, kind, link, author, authorAssociation, version, null, id);
     }
 
     /**
@@ -108,13 +109,42 @@ public record UnlistedIssue(
      */
     public UnlistedIssue withCreated(final @Nullable Instant made) {
         return new UnlistedIssue(
-                id, repository, title, kind, link, author, authorAssociation, version, made);
+                id,
+                repository,
+                title,
+                kind,
+                link,
+                author,
+                authorAssociation,
+                version,
+                made,
+                mention);
+    }
+
+    /**
+     * This issue with the name a commit uses.
+     *
+     * @param given the name its tracker's adapter gives it
+     * @return the issue
+     */
+    public UnlistedIssue withMention(final String given) {
+        return new UnlistedIssue(
+                id,
+                repository,
+                title,
+                kind,
+                link,
+                author,
+                authorAssociation,
+                version,
+                created,
+                given);
     }
 
     /**
      * An issue whose version is taken over its id, title, kind and author.
      *
-     * @param id its tracker reference
+     * @param id its id, as its tracker's adapter gives it
      * @param repository the name of the repository that holds it
      * @param title its title, as the forge holds it
      * @param kind whether the forge marks it as a story or as an issue
@@ -144,7 +174,7 @@ public record UnlistedIssue(
     /**
      * An issue whose author is not known.
      *
-     * @param id its tracker reference
+     * @param id its id, as its tracker's adapter gives it
      * @param repository the name of the repository that holds it
      * @param title its title, as the forge holds it
      * @param kind whether the forge marks it as a story or as an issue

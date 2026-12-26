@@ -448,6 +448,7 @@ store.Ids neutral
 store.Issue tracker
 store.ItemIndex neutral
 store.ItemList neutral
+store.ItemNames neutral
 store.ItemsChoices tracker
 store.ItemsDirectoryShape tracker
 store.Judgment tracker

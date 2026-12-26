@@ -252,7 +252,7 @@ class IssuesStoreOpenerTest {
                 .as("the issue, name and type the tracker was given")
                 .singleElement()
                 .asString()
-                .isEqualTo("example-org/example-project#1 a.png image/png");
+                .isEqualTo("example-project#1 a.png image/png");
         assertThat(back).as("the bytes").hasBinaryContent(new byte[] {1, 0, -1});
         assertThat(fetched)
                 .isEqualTo(

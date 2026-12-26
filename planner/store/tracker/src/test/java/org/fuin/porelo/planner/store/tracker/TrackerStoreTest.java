@@ -56,9 +56,9 @@ class TrackerStoreTest {
                 "example-lib#7",
                 new ItemView(
                                 "other-item",
-                                "other-issue",
+                                "example-lib#7",
                                 "example-lib",
-                                7,
+                                org.fuin.porelo.planner.store.ItemNames.of("example-lib#7"),
                                 "Outside story",
                                 "",
                                 false,
@@ -128,9 +128,9 @@ class TrackerStoreTest {
             final String at) {
         return new ItemView(
                         "item-" + number,
-                        "issue-" + number,
+                        "example-project#" + number,
                         "example-project",
-                        number,
+                        org.fuin.porelo.planner.store.ItemNames.of("example-project#" + number),
                         "Story " + number,
                         "",
                         open,
@@ -404,7 +404,7 @@ class TrackerStoreTest {
                         "PVTI_one",
                         node,
                         "example-org/example-project",
-                        1,
+                        org.fuin.porelo.planner.store.ItemNames.of(node),
                         "One",
                         "# One",
                         true,

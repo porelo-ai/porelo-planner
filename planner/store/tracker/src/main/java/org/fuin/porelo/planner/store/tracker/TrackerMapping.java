@@ -14,7 +14,7 @@ final class TrackerMapping {
     private TrackerMapping() {}
 
     /**
-     * Maps the items, each known by its tracker reference. Archived items are not on the board.
+     * Maps the items, each known by its id. Archived items are not on the board.
      *
      * @param items every item of the project
      * @param config the project's repositories and workflow
@@ -29,9 +29,9 @@ final class TrackerMapping {
     }
 
     /**
-     * Maps the items, each known by its tracker reference. Archived items are not on the board; an
-     * item read past one page is shown warned, and a link to an item the board does not place is
-     * cut and warned, or, to an archived issue the tracker has closed, a wait that is done.
+     * Maps the items, each known by its id. Archived items are not on the board; an item read past
+     * one page is shown warned, and a link to an item the board does not place is cut and warned,
+     * or, to an archived issue the tracker has closed, a wait that is done.
      *
      * @param items every item of the project
      * @param pastPage the item ids of items read past one page of the tracker's answer, each shown

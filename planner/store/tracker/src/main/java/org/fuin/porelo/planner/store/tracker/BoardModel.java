@@ -4,6 +4,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import org.fuin.porelo.planner.store.ItemNames;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -34,11 +35,10 @@ public final class BoardModel {
      *
      * @param id the issue's id at its tracker
      * @param databaseId the issue's numeric id, 0 where the tracker has none
-     * @param number the issue's number in its repository
      * @param repository the repository, {@code <owner>/<name>}
      * @param link where a person reads it, as the tracker names it
      */
-    public record IssueRef(String id, long databaseId, int number, String repository, URI link) {
+    public record IssueRef(String id, long databaseId, String repository, URI link) {
 
         /** Checks the id and repository. */
         public IssueRef {
@@ -85,7 +85,7 @@ public final class BoardModel {
      *
      * @param id the issue's id at its tracker
      * @param databaseId the issue's numeric id, 0 where the tracker has none
-     * @param number the issue's number in its repository
+     * @param names how the tracker names, shortens and sorts the issue
      * @param title the title
      * @param body the body, or null
      * @param state {@code OPEN} or {@code CLOSED}
@@ -110,7 +110,7 @@ public final class BoardModel {
     public record BoardIssue(
             String id,
             long databaseId,
-            int number,
+            ItemNames names,
             String title,
             @Nullable String body,
             String state,
@@ -155,7 +155,7 @@ public final class BoardModel {
          *
          * @param id the issue's id at its tracker
          * @param databaseId the issue's numeric id, 0 where the tracker has none
-         * @param number the issue's number in its repository
+         * @param names how the tracker names, shortens and sorts the issue
          * @param title the title
          * @param body the body, or null
          * @param state {@code OPEN} or {@code CLOSED}
@@ -179,7 +179,7 @@ public final class BoardModel {
         public BoardIssue(
                 final String id,
                 final long databaseId,
-                final int number,
+                final ItemNames names,
                 final String title,
                 final @Nullable String body,
                 final String state,
@@ -202,7 +202,7 @@ public final class BoardModel {
             this(
                     id,
                     databaseId,
-                    number,
+                    names,
                     title,
                     body,
                     state,

@@ -84,7 +84,7 @@ class OrderingTest {
     // Harm: an id in a repository's own numbering sorts as text, so #54 stands after #403 and an
     // agent reading the newest issues first reads them in the wrong order.
     @Test
-    void referencesSortByRepositoryThenNumberBeforeOtherText() {
+    void idsSortByTheKeysTheirTrackerGives() {
         final List<@Nullable Object[]> rows = new ArrayList<>();
         for (final String id :
                 List.of("porelo#403", "other#9", "porelo#54", "ST5", "porelo#7", "Zeta")) {
@@ -96,8 +96,8 @@ class OrderingTest {
                         Query.answer("SELECT id FROM issues ORDER BY id", catalog).rows().stream()
                                 .map(row -> row.get(0))
                                 .toList())
-                .as("references precede text, with repository and numeric ordering")
-                .containsExactly("other#9", "porelo#7", "porelo#54", "porelo#403", "ST5", "Zeta");
+                .as("ids in the order of their keys, numbers as numbers")
+                .containsExactly("ST5", "Zeta", "other#9", "porelo#7", "porelo#54", "porelo#403");
         assertThat(
                         Query.answer("SELECT id FROM issues ORDER BY id DESC", catalog)
                                 .rows()
@@ -105,7 +105,7 @@ class OrderingTest {
                                 .map(row -> row.get(0))
                                 .toList())
                 .as("descending is the reverse")
-                .containsExactly("Zeta", "ST5", "porelo#403", "porelo#54", "porelo#7", "other#9");
+                .containsExactly("porelo#403", "porelo#54", "porelo#7", "other#9", "Zeta", "ST5");
     }
 
     /** Distinct spellings must not move unpredictably across answer pages. */
@@ -121,22 +121,14 @@ class OrderingTest {
                 .containsExactly("repo#7", "repo#007", "repo#2");
     }
 
-    /** An incomplete reference must neither crash nor displace references with text. */
+    /** Words that name no issue have no key and must not displace the ids that have one. */
     @Test
-    void aTrailingHashRemainsTextAfterReferences() {
+    void wordsWithoutAKeyStandAfterTheIds() {
         final Catalog catalog = ids("x#", "z#2", "waits for review #3", "waits for review #12");
 
         assertThat(ordered("SELECT id FROM issues ORDER BY id", catalog))
-                .as("only references use numeric order; other values retain text order")
-                .containsExactly("z#2", "waits for review #12", "waits for review #3", "x#");
-    }
-
-    /** A legacy id matching a repository's name must not precede that repository's references. */
-    @Test
-    void anotherIdFormFollowsTheSameTextWithANumber() {
-        assertThat(ordered("SELECT id FROM issues ORDER BY id", ids("repo", "repo#2")))
-                .as("the numbered reference precedes the other form")
-                .containsExactly("repo#2", "repo");
+                .as("only an id has a key; other words keep their text order after them")
+                .containsExactly("x#", "z#2", "waits for review #12", "waits for review #3");
     }
 
     /** A second key must apply only to identical ids, including their spelling. */
@@ -191,10 +183,11 @@ class OrderingTest {
                                         () ->
                                                 List.of(
                                                         Fixtures.row("repo#10"),
-                                                        Fixtures.row("repo#2")))));
+                                                        Fixtures.row("repo#2")),
+                                        Fixtures::sortKey)));
 
         assertThat(ordered("SELECT target FROM custom ORDER BY target", catalog))
-                .as("the reference flag supplies numeric ordering")
+                .as("the reference flag sorts by the keys")
                 .containsExactly("repo#2", "repo#10");
     }
 
@@ -268,9 +261,9 @@ class OrderingTest {
         assertViewOrdering("offers", List.of("story"));
     }
 
-    /** An unreadable outside wait must follow every reference, even in a later repository. */
+    /** What the board does not hold must follow every issue it holds, in the order of its text. */
     @Test
-    void mixedBlockersOrderReferencesBeforeOutsideWaitText() {
+    void mixedBlockersOrderTheBoardsIssuesBeforeWhatStandsOutside() {
         final Issue issue =
                 new Issue(
                         "z#1",
@@ -289,14 +282,18 @@ class OrderingTest {
                         "High",
                         List.of(),
                         List.of(Wait.unreadable(), new Wait("owner/z#3", null, null)));
-        final Catalog catalog = model(List.of(issue));
+        final Catalog catalog = model(List.of(issue, held("z#10"), held("z#2")));
 
         assertThat(ordered("SELECT blocker FROM blockers ORDER BY blocker", catalog))
-                .as("a reference remains a reference even when it names an outside wait")
-                .containsExactly("owner/z#3", "z#2", "z#10", "something not readable");
+                .as("the board's issues by their keys, then what stands outside")
+                .containsExactly("z#2", "z#10", "owner/z#3", "something not readable");
         assertThat(ordered("SELECT blocker FROM blockers ORDER BY blocker DESC", catalog))
-                .as("descending reverses references and outside-wait text together")
-                .containsExactly("something not readable", "z#10", "z#2", "owner/z#3");
+                .as("descending is the reverse")
+                .containsExactly("something not readable", "owner/z#3", "z#10", "z#2");
+    }
+
+    private static Issue held(final String id) {
+        return new Issue(id, "z", "An issue", "Backlog", null, List.of(), null, null, "");
     }
 
     /** Supplies the real model's declarations without computing unrelated rows. */
@@ -309,7 +306,7 @@ class OrderingTest {
                         issues,
                         ProjectRepository.named(List.of("z")),
                         List.of(),
-                        null);
+                        false);
         final List<View> views = new ArrayList<>(TrackerViews.of(board).views());
         views.addAll(
                 PlanViews.of(
@@ -341,10 +338,14 @@ class OrderingTest {
                     Catalog.of(
                             List.of(
                                     new View(
-                                            name, view.description(), view.columns(), () -> rows)));
+                                            name,
+                                            view.description(),
+                                            view.columns(),
+                                            () -> rows,
+                                            Fixtures::sortKey)));
             final List<String> expected =
                     references.contains(column.name())
-                            ? List.of("repo#2", "repo#10", "ST5")
+                            ? List.of("ST5", "repo#2", "repo#10")
                             : List.of("ST5", "repo#10", "repo#2");
 
             assertThat(

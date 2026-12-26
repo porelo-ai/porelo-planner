@@ -19,7 +19,7 @@
     "issues/0: null": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "issues/0: a number": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "issues/0: an object": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
-    "issues/0: another text": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
+    "issues/0: another text": {"name":"WorkNotAllowed","parameters":{"from":"Backlog","reason":"A named issue is no open issue of the story.","to":"Building"},"status":400,"type":"application/problem+json","words":"A named issue is no open issue of the story."},
     "a broken UTF-8 sequence in to": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "a byte UTF-8 never has in to": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "a raw control byte in to": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},

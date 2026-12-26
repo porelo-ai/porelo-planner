@@ -650,19 +650,24 @@ class EditsTest {
                         List.of(),
                         List.of(
                                 new Issue(
-                                        "porelo-store#3",
-                                        "porelo-store",
-                                        "On the board",
-                                        "Idea",
-                                        null,
-                                        List.of(),
-                                        null,
-                                        null,
-                                        "")),
+                                                "porelo-store#3",
+                                                "porelo-store",
+                                                "On the board",
+                                                "Idea",
+                                                null,
+                                                List.of(),
+                                                null,
+                                                null,
+                                                "")
+                                        .withNames(
+                                                new org.fuin.porelo.planner.store.ItemNames(
+                                                        "porelo-store#3",
+                                                        "porelo-store#3",
+                                                        "example-org/porelo-store#3"))),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store")),
                         List.of(),
-                        "porelo-ai",
+                        true,
                         List.of(made));
 
         assertThat(Edits.unlisted(offering, "porelo-store#7"))

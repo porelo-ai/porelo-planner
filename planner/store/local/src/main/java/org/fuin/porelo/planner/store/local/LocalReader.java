@@ -576,7 +576,7 @@ final class LocalReader {
                             warnings,
                             story.labels()));
         }
-        // No tracker's owner: a local id must never reach a forge as an issue's reference.
+        // No tracker keeps it: a local id must never reach a forge as an issue's reference.
         return new Snapshot(
                 new Board(
                         revision,
@@ -585,7 +585,7 @@ final class LocalReader {
                         issues,
                         project.repositories(),
                         faults,
-                        null),
+                        false),
                 items,
                 scan.numbers(),
                 parts,

@@ -33,7 +33,8 @@ final class BreachRows {
                 "breaches",
                 "Where the board breaks a rule of its stories.",
                 COLUMNS,
-                () -> rows(lookup));
+                () -> rows(lookup),
+                Lookup.sorted(lookup.board));
     }
 
     private static List<@Nullable Object[]> rows(final Lookup lookup) {

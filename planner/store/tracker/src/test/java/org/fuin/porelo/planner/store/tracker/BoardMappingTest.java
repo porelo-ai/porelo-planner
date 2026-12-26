@@ -54,7 +54,7 @@ class BoardMappingTest {
         return new BoardModel.BoardIssue(
                 id,
                 1L,
-                1,
+                org.fuin.porelo.planner.store.ItemNames.of(id),
                 "One",
                 null,
                 "open",
@@ -88,7 +88,6 @@ class BoardMappingTest {
         return new BoardModel.IssueRef(
                 id,
                 9L,
-                9,
                 repository,
                 URI.create("https://github.com/" + repository + "/issues/" + 9));
     }

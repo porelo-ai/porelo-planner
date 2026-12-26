@@ -334,10 +334,7 @@ public class PlanService {
          * @return the issue, or null where the board holds none of that id
          */
         org.fuin.porelo.planner.store.@Nullable Issue issueOf(final String group) {
-            final int kind = group.indexOf('@');
-            final String own = kind < 0 ? group : group.substring(0, kind);
-            final int cut = own.lastIndexOf(':');
-            return issues.get(cut < 0 ? own : own.substring(cut + 1));
+            return issues.get(org.fuin.porelo.planner.core.plan.Placement.last(group));
         }
     }
 
@@ -1324,6 +1321,8 @@ public class PlanService {
         final @Nullable Instant end = placed.end();
         return new PlanPlacement(
                 placed.group(),
+                placed.issue(),
+                issue == null ? null : issue.shortName(),
                 placed.lane(),
                 placed.subLane(),
                 placed.repository(),
@@ -1370,6 +1369,7 @@ public class PlanService {
         return new PlanStory(
                 alone ? null : story,
                 alone ? story : null,
+                issue != null ? issue.shortName() : facts == null ? null : facts.shortName(),
                 baseline == null
                         ? new PlanBaseline(plan.started().toString(), end.toString())
                         : new PlanBaseline(baseline.at().toString(), baseline.end().toString()),

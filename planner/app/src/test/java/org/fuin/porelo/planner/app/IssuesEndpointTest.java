@@ -553,7 +553,7 @@ class IssuesEndpointTest {
                         List.of(),
                         empty.repositories(),
                         List.of(),
-                        null,
+                        false,
                         List.of(
                                 new org.fuin.porelo.planner.store.UnlistedIssue(
                                         "porelo-other#1",
@@ -650,7 +650,7 @@ class IssuesEndpointTest {
                         held.issues(),
                         held.repositories(),
                         held.faults(),
-                        held.owner(),
+                        held.tracked(),
                         held.unlisted(),
                         held.repositoryWarnings(),
                         new org.fuin.porelo.planner.store.Takes(

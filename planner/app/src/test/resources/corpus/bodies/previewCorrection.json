@@ -10,7 +10,7 @@
     "story: twice": {"name":"MoveNotAllowed","parameters":{"from":"","item":"","reason":"The body is no correction.","to":""},"status":422,"type":"application/problem+json","words":"The body is no correction."},
     "story: a number": {"name":"MoveNotAllowed","parameters":{"from":"","item":"","reason":"The body is no correction.","to":""},"status":422,"type":"application/problem+json","words":"The body is no correction."},
     "story: an object": {"name":"MoveNotAllowed","parameters":{"from":"","item":"","reason":"The body is no correction.","to":""},"status":422,"type":"application/problem+json","words":"The body is no correction."},
-    "story: another text": {"name":"InvalidName","parameters":{"project":"<project>"},"status":400,"type":"application/problem+json","words":"The story id is invalid."},
+    "story: another text": {"name":"NoSuchStory","parameters":{"story":"MARKER-SENT-TEXT"},"status":404,"type":"application/problem+json","words":"There is no story MARKER-SENT-TEXT."},
     "warning: left out": {"name":"MoveNotAllowed","parameters":{"from":"","item":"example-project#3","reason":"The body names no warning's kind.","to":""},"status":422,"type":"application/problem+json","words":"The body names no warning's kind."},
     "warning: null": {"name":"MoveNotAllowed","parameters":{"from":"","item":"example-project#3","reason":"The body names no warning's kind.","to":""},"status":422,"type":"application/problem+json","words":"The body names no warning's kind."},
     "warning: twice": {"name":"MoveNotAllowed","parameters":{"from":"","item":"","reason":"The body is no correction.","to":""},"status":422,"type":"application/problem+json","words":"The body is no correction."},

@@ -105,7 +105,7 @@ class WindowEditsTest {
                                 "")),
                 ProjectRepository.named(List.of("porelo-store")),
                 List.of(),
-                null,
+                false,
                 List.of(
                         new UnlistedIssue(
                                 OFFERED,

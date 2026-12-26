@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.planner.store.ItemNames;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Workflow;
@@ -295,6 +296,16 @@ final class LocalItem {
         return repository() + "#" + number();
     }
 
+    /**
+     * The repository of an id this store made.
+     *
+     * @param id the id
+     * @return its repository
+     */
+    static String repositoryOf(final String id) {
+        return id.substring(0, id.lastIndexOf('#'));
+    }
+
     String repository() {
         return head.path("repository").asText();
     }
@@ -478,7 +489,7 @@ final class LocalItem {
                         id(),
                         id(),
                         repository(),
-                        number(),
+                        ItemNames.of(id()),
                         title(),
                         body,
                         closed < 0,

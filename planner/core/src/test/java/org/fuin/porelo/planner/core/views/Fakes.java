@@ -114,7 +114,7 @@ final class Fakes {
                 issues,
                 ProjectRepository.named(List.of("own", "other")),
                 List.of(),
-                null);
+                false);
     }
 
     static org.fuin.porelo.planner.store.Story story(final String id, final String... issues) {
@@ -140,7 +140,7 @@ final class Fakes {
                 issues(),
                 ProjectRepository.named(List.of("own", "other")),
                 List.of(),
-                null);
+                false);
     }
 
     static Run run(final String id, final String comment, final String since) {
@@ -283,6 +283,6 @@ final class Fakes {
                 list,
                 ProjectRepository.named(List.of("own", "other")),
                 List.of(),
-                null);
+                false);
     }
 }

@@ -18,6 +18,7 @@ import org.fuin.porelo.contracts.planner.HeldTry;
 import org.fuin.porelo.contracts.planner.SaveEnding;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.Writes;
@@ -69,11 +70,6 @@ final class HeldSaveLines {
     private static final Pattern COMMAND = Pattern.compile(UUID + "/[0-9]{1,3}");
 
     private static final Pattern FIELD = Pattern.compile("[a-z][A-Za-z]{0,63}");
-
-    private static final Pattern TARGET =
-            Pattern.compile(
-                    "(?!.*\\.\\.)[a-z0-9][a-z0-9._-]{0,99}|ST[0-9]{1,5}|[A-Z]{1,4}[0-9]{1,5}(\\.[0-9]{1,3})?"
-                            + "|(?![^#]*\\.\\.)[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8}");
 
     /** The kinds that make a new item in a repository the outbox names as its source does. */
     private static final Set<String> CREATES =
@@ -213,7 +209,7 @@ final class HeldSaveLines {
                     || changes.stream()
                             .anyMatch(
                                     c ->
-                                            !TARGET.matcher(c.target()).matches()
+                                            !Ids.isIssue(c.target())
                                                     || !FIELD.matcher(c.field()).matches())) {
                 changes = List.of();
             }
@@ -478,7 +474,7 @@ final class HeldSaveLines {
                 || changes.stream()
                         .anyMatch(
                                 c ->
-                                        !TARGET.matcher(c.target()).matches()
+                                        !Ids.isIssue(c.target())
                                                 || !FIELD.matcher(c.field()).matches())) {
             unshown(
                     logged,
@@ -631,7 +627,7 @@ final class HeldSaveLines {
             return Optional.empty();
         }
         final String target = CREATES.contains(kind) ? named(told.target()) : told.target();
-        if (!COMMAND.matcher(told.id()).matches() || !TARGET.matcher(target).matches()) {
+        if (!COMMAND.matcher(told.id()).matches() || !Ids.isIssue(target)) {
             return Optional.empty();
         }
         if (told.state() == CommandOutbox.State.IN_FLIGHT) {

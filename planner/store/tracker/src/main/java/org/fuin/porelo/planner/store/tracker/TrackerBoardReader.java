@@ -38,6 +38,7 @@ import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.AttachmentLimits;
 import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.ItemNames;
 import org.fuin.porelo.planner.store.LookFailure;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
@@ -583,12 +584,12 @@ public final class TrackerBoardReader implements BoardReader {
                                 placed.add(item.issueId());
                             }
                         });
-        // An issue offered off the board is named by its repository and number, as the window adds
+        // An issue offered off the board is named by its id, as the window adds
         // it.
         for (final Snapshot.Unlisted offered : board.unlisted()) {
             final Issue issue = byRef.get(offered.nodeId());
             if (issue != null) {
-                seen.put(offered.repository() + "#" + offered.number(), issue);
+                seen.put(offered.nodeId(), issue);
                 placed.add(offered.nodeId());
             }
         }
@@ -699,13 +700,7 @@ public final class TrackerBoardReader implements BoardReader {
             for (final BoardModel.IssueRef ref : refs.nodes()) {
                 final Issue blocker = named.get(ref.id());
                 if (blocker != null && !held.raw().containsKey(ref.id())) {
-                    waits.put(
-                            ref.id(),
-                            new Waited(
-                                    ref.repository(),
-                                    ref.number(),
-                                    ref.link(),
-                                    !blocker.open() && done(blocker)));
+                    waits.put(ref.id(), new Waited(ref.link(), !blocker.open() && done(blocker)));
                 }
             }
         }
@@ -1440,8 +1435,7 @@ public final class TrackerBoardReader implements BoardReader {
     }
 
     /**
-     * Gives one issue of the board as a project item, with the tracker's version, or answers null
-     * with a fault for one the mapping cannot place: one without a number.
+     * Gives one issue of the board as a project item, with the tracker's version, with its names.
      */
     private BoardModel.@Nullable ProjectItem item(
             final ProjectConfig config,
@@ -1451,11 +1445,6 @@ public final class TrackerBoardReader implements BoardReader {
             final @Nullable Snapshot held,
             final List<String> faults) {
         final String repository = Scopes.repository(config, issue.scope());
-        final Long number = issue.number();
-        if (number == null || number <= 0 || number > Integer.MAX_VALUE) {
-            faults.add("An item has no number in its repository and is left out");
-            return null;
-        }
         final CloseReason why = issue.closeReason();
         final String state = issue.open() ? BoardMapping.OPEN : "closed";
         final String reason =
@@ -1472,7 +1461,7 @@ public final class TrackerBoardReader implements BoardReader {
                 new BoardModel.BoardIssue(
                         issue.ref().value(),
                         0L,
-                        (int) (long) number,
+                        new ItemNames(issue.sortKey(), issue.shortName(), issue.mention()),
                         issue.title(),
                         issue.body(),
                         state,
@@ -1538,16 +1527,14 @@ public final class TrackerBoardReader implements BoardReader {
         final List<BoardModel.IssueRef> mapped = new ArrayList<>();
         for (final IssueRef ref : refs) {
             final Issue issue = named.get(ref.value());
-            final Long number = issue == null ? null : issue.number();
-            if (issue != null && number != null && number > 0 && number <= Integer.MAX_VALUE) {
+            if (issue != null) {
                 mapped.add(
                         new BoardModel.IssueRef(
                                 ref.value(),
                                 0L,
-                                (int) (long) number,
                                 Scopes.repository(config, issue.scope()),
                                 issue.url()));
-            } else if (issue == null && held != null) {
+            } else if (held != null) {
                 // One not read now stands as the board held it, on the board or off it.
                 final BoardModel.IssueRef was = heldRef(held, ref.value());
                 if (was != null) {
@@ -1565,17 +1552,10 @@ public final class TrackerBoardReader implements BoardReader {
         final BoardModel.BoardIssue issue = item == null ? null : item.issue();
         if (issue != null) {
             return new BoardModel.IssueRef(
-                    reference,
-                    issue.databaseId(),
-                    issue.number(),
-                    issue.repository(),
-                    issue.link());
+                    reference, issue.databaseId(), issue.repository(), issue.link());
         }
         final Waited wait = held.waits().get(reference);
-        return wait == null
-                ? null
-                : new BoardModel.IssueRef(
-                        reference, 0L, wait.number(), wait.repository(), wait.link());
+        return wait == null ? null : new BoardModel.IssueRef(reference, 0L, "", wait.link());
     }
 
     /**
@@ -1658,8 +1638,6 @@ public final class TrackerBoardReader implements BoardReader {
             waits.put(
                     blocker.getKey(),
                     new Waited(
-                            ref.repository(),
-                            ref.number(),
                             ref.link(),
                             issue != null
                                     ? Boolean.valueOf(!issue.open() && done(issue))
@@ -1680,18 +1658,14 @@ public final class TrackerBoardReader implements BoardReader {
         final List<Snapshot.Unlisted> unlisted = new ArrayList<>();
         for (final Issue issue : issues) {
             final String repository = Scopes.repository(config, issue.scope());
-            final Long number = issue.number();
-            if (number == null
-                    || number <= 0
-                    || number > Integer.MAX_VALUE
-                    || !repository.toLowerCase(Locale.ROOT).startsWith(owner)) {
+            if (!repository.toLowerCase(Locale.ROOT).startsWith(owner)) {
                 continue;
             }
             unlisted.add(
                     new Snapshot.Unlisted(
                             issue.ref().value(),
                             repository.substring(owner.length()).toLowerCase(Locale.ROOT),
-                            (int) (long) number,
+                            issue.mention(),
                             issue.url(),
                             issue.title(),
                             issue.type(),
@@ -1716,25 +1690,20 @@ public final class TrackerBoardReader implements BoardReader {
     }
 
     /**
-     * The planner's id of an issue, {@code <repository>#<number>} with the repository's name
-     * lowercased, as the board names one.
+     * The planner's id of an issue, which is the tracker's own.
      *
      * @param config the project's files, whose owner and forge the issue's scope must lie under
      * @param issue the issue as the tracker answered it
-     * @return the id, or null for an issue of another owner or forge or without a number
+     * @return the id, or null for an issue of another owner or forge
      */
     static @Nullable String plannerId(final ProjectConfig config, final Issue issue) {
         final String owner = config.owner().toLowerCase(Locale.ROOT) + "/";
         final String repository = Scopes.repository(config, issue.scope()).toLowerCase(Locale.ROOT);
-        final Long number = issue.number();
-        if (number == null
-                || number <= 0
-                || number > Integer.MAX_VALUE
-                || !repository.startsWith(owner)
+        if (!repository.startsWith(owner)
                 || repository.length() == owner.length()
                 || repository.indexOf('/', owner.length()) >= 0) {
             return null;
         }
-        return repository.substring(owner.length()) + "#" + number;
+        return issue.ref().value();
     }
 }

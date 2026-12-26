@@ -31,7 +31,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.Fields;
-import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
@@ -1135,7 +1134,7 @@ public final class LocalDirectoryStore implements PlanningStore {
             final StoreException.PartlySaved partly =
                     StoreException.PartlySaved.unforced(
                             own,
-                            standing.stream().map(Ids::repositoryOf).distinct().toList(),
+                            standing.stream().map(LocalItem::repositoryOf).distinct().toList(),
                             standing,
                             mayBeLost(standing, made));
             partly.initCause(cause);
@@ -1329,8 +1328,11 @@ public final class LocalDirectoryStore implements PlanningStore {
                     }
                     final StoreException.PartlySaved partly =
                             new StoreException.PartlySaved(
-                                    Ids.repositoryOf(id),
-                                    written.stream().map(Ids::repositoryOf).distinct().toList(),
+                                    LocalItem.repositoryOf(id),
+                                    written.stream()
+                                            .map(LocalItem::repositoryOf)
+                                            .distinct()
+                                            .toList(),
                                     "The files of "
                                             + String.join(", ", written)
                                             + " were written, but not the file of "

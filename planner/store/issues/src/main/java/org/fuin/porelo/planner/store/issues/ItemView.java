@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.store.ItemNames;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * @param itemId the project item's node id, which a field value is written to
  * @param issueId the issue's node id, which a comment, a body or a state is written to
  * @param repository the name of the repository that holds the issue
- * @param number the issue's number in its repository
+ * @param names how the tracker names, shortens and sorts the issue
  * @param title its title
  * @param body its body
  * @param open whether the tracker has it open
@@ -30,8 +31,8 @@ import org.jspecify.annotations.Nullable;
  * @param link where a person reads it
  * @param updatedAt when the tracker last changed it
  * @param archived whether the item is archived in the project
- * @param blockers the issues it is blocked by, each with its repository and number, in the order of
- *     {@code blockedByIds}; empty when the read named only their ids
+ * @param blockers the issues it is blocked by, each with its link, in the order of {@code
+ *     blockedByIds}; empty when the read named only their ids
  * @param unseenBlockers how many more issues the tracker counts among its blockers than it names,
  *     as it leaves out one the person's login cannot read
  * @param issueType the name of its issue type, which makes it a story when it is {@link
@@ -51,7 +52,7 @@ public record ItemView(
         String itemId,
         String issueId,
         String repository,
-        int number,
+        ItemNames names,
         String title,
         String body,
         boolean open,
@@ -81,7 +82,7 @@ public record ItemView(
             final String itemId,
             final String issueId,
             final String repository,
-            final int number,
+            final ItemNames names,
             final String title,
             final String body,
             final boolean open,
@@ -108,7 +109,7 @@ public record ItemView(
                 itemId,
                 issueId,
                 repository,
-                number,
+                names,
                 title,
                 body,
                 open,
@@ -139,7 +140,7 @@ public record ItemView(
             final String itemId,
             final String issueId,
             final String repository,
-            final int number,
+            final ItemNames names,
             final String title,
             final String body,
             final boolean open,
@@ -165,7 +166,7 @@ public record ItemView(
                 itemId,
                 issueId,
                 repository,
-                number,
+                names,
                 title,
                 body,
                 open,
@@ -194,11 +195,9 @@ public record ItemView(
      * An issue that blocks the item's, as the tracker names it.
      *
      * @param issueId its node id
-     * @param repository its repository with its owner, as the tracker names it
-     * @param number its number in its repository
      * @param link where a person reads it, as the tracker names it
      */
-    public record Blocker(String issueId, String repository, int number, URI link) {}
+    public record Blocker(String issueId, URI link) {}
 
     /** Copies the map and the lists, keeping their order. */
     public ItemView {
@@ -226,7 +225,7 @@ public record ItemView(
      * @param itemId the project item's node id
      * @param issueId the issue's node id
      * @param repository the name of the repository that holds the issue
-     * @param number the issue's number in its repository
+     * @param names how the tracker names, shortens and sorts the issue
      * @param title its title
      * @param body its body
      * @param open whether the tracker has it open
@@ -239,7 +238,7 @@ public record ItemView(
      * @param link where a person reads it
      * @param updatedAt when the tracker last changed it
      * @param archived whether the item is archived in the project
-     * @param blockers the issues it is blocked by, each with its repository and number
+     * @param blockers the issues it is blocked by, each with its link
      * @param unseenBlockers how many more blockers the tracker counts than it names
      * @param issueType the name of its issue type, or null when it has none
      * @param closedAt when the tracker last closed it, or null while it was never closed
@@ -248,7 +247,7 @@ public record ItemView(
             final String itemId,
             final String issueId,
             final String repository,
-            final int number,
+            final ItemNames names,
             final String title,
             final String body,
             final boolean open,
@@ -269,7 +268,7 @@ public record ItemView(
                 itemId,
                 issueId,
                 repository,
-                number,
+                names,
                 title,
                 body,
                 open,
@@ -299,7 +298,7 @@ public record ItemView(
      * @param itemId the project item's node id
      * @param issueId the issue's node id
      * @param repository the name of the repository that holds the issue
-     * @param number the issue's number in its repository
+     * @param names how the tracker names, shortens and sorts the issue
      * @param title its title
      * @param body its body
      * @param open whether the tracker has it open
@@ -312,13 +311,13 @@ public record ItemView(
      * @param link where a person reads it
      * @param updatedAt when the tracker last changed it
      * @param archived whether the item is archived in the project
-     * @param blockers the issues it is blocked by, each with its repository and number
+     * @param blockers the issues it is blocked by, each with its link
      */
     public ItemView(
             final String itemId,
             final String issueId,
             final String repository,
-            final int number,
+            final ItemNames names,
             final String title,
             final String body,
             final boolean open,
@@ -336,7 +335,7 @@ public record ItemView(
                 itemId,
                 issueId,
                 repository,
-                number,
+                names,
                 title,
                 body,
                 open,
@@ -361,7 +360,7 @@ public record ItemView(
      * @param itemId the project item's node id
      * @param issueId the issue's node id
      * @param repository the name of the repository that holds the issue
-     * @param number the issue's number in its repository
+     * @param names how the tracker names, shortens and sorts the issue
      * @param title its title
      * @param body its body
      * @param open whether the tracker has it open
@@ -374,7 +373,7 @@ public record ItemView(
      * @param link where a person reads it
      * @param updatedAt when the tracker last changed it
      * @param archived whether the item is archived in the project
-     * @param blockers the issues it is blocked by, each with its repository and number
+     * @param blockers the issues it is blocked by, each with its link
      * @param unseenBlockers how many more issues the tracker counts among its blockers than it
      *     names
      */
@@ -382,7 +381,7 @@ public record ItemView(
             final String itemId,
             final String issueId,
             final String repository,
-            final int number,
+            final ItemNames names,
             final String title,
             final String body,
             final boolean open,
@@ -401,7 +400,7 @@ public record ItemView(
                 itemId,
                 issueId,
                 repository,
-                number,
+                names,
                 title,
                 body,
                 open,
@@ -431,7 +430,7 @@ public record ItemView(
                 itemId,
                 issueId,
                 repository,
-                number,
+                names,
                 title,
                 body,
                 open,
@@ -468,7 +467,7 @@ public record ItemView(
                 itemId,
                 issueId,
                 repository,
-                number,
+                names,
                 title,
                 body,
                 open,
@@ -500,7 +499,7 @@ public record ItemView(
      * @param itemId the project item's node id
      * @param issueId the issue's node id
      * @param repository the name of the repository that holds the issue
-     * @param number the issue's number in its repository
+     * @param names how the tracker names, shortens and sorts the issue
      * @param title its title
      * @param body its body
      * @param open whether the tracker has it open
@@ -518,7 +517,7 @@ public record ItemView(
             final String itemId,
             final String issueId,
             final String repository,
-            final int number,
+            final ItemNames names,
             final String title,
             final String body,
             final boolean open,
@@ -535,7 +534,7 @@ public record ItemView(
                 itemId,
                 issueId,
                 repository,
-                number,
+                names,
                 title,
                 body,
                 open,

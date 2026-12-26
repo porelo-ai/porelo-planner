@@ -387,7 +387,7 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
                         nowIssues,
                         board.repositories(),
                         board.faults(),
-                        board.owner(),
+                        board.tracked(),
                         board.unlisted(),
                         List.of(),
                         board.takes());
@@ -419,14 +419,14 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
     }
 
     /**
-     * Whether two views of one item have the same links: the same item, issue, repository, number,
+     * Whether two views of one item have the same links: the same item, issue, repository, names,
      * type, archived state, parent, sub-issues and blockers, so every other item maps as before.
      */
     private static boolean sameLinks(final ItemView before, final ItemView after) {
         return before.itemId().equals(after.itemId())
                 && before.issueId().equals(after.issueId())
                 && before.repository().equals(after.repository())
-                && before.number() == after.number()
+                && before.names().equals(after.names())
                 && before.archived() == after.archived()
                 && Objects.equals(before.issueType(), after.issueType())
                 && Objects.equals(before.parentIssueId(), after.parentIssueId())
@@ -579,8 +579,8 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
         }
 
         @Override
-        public boolean known(final String id) {
-            return shape.ids.contains(id);
+        public @Nullable String named(final String word) {
+            return IssueMapping.named(shape.ids, word);
         }
 
         @Override

@@ -54,7 +54,7 @@ class RulesTest {
                 issues,
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("sample", "other")),
                 List.of(),
-                null,
+                false,
                 List.of(
                         unlisted("sample#7", UnlistedIssue.Kind.ISSUE),
                         unlisted("sample#8", UnlistedIssue.Kind.STORY),

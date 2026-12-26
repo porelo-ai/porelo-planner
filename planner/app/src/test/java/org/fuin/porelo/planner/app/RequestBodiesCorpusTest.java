@@ -73,7 +73,10 @@ class RequestBodiesCorpusTest {
     /** What is sent as a value, and as the name of an unknown or a doubled member. */
     static final String MARKER = "MARKER-SENT-TEXT";
 
-    /** The refusals that repeat {@link #MARKER}, each as {@code <form> <case>: <where>}. */
+    /**
+     * The refusals that repeat {@link #MARKER}, each as {@code <form> <case>: <where>}; as an id it
+     * is well formed, so it is named as the item the board does not hold.
+     */
     private static final Set<String> REPEATED =
             Set.of(
                     "setStoryText labels/0: another text: the answer",
@@ -100,7 +103,28 @@ class RequestBodiesCorpusTest {
                     "applyBoardChange creates/0/story: another text: an item's refusal",
                     "applyBoardChange updates/0/blockedBy/0: another text: an item's refusal",
                     "applyBoardChange updates/0/state: another text: an item's refusal",
-                    "applyBoardChange updates/0/story: another text: an item's refusal");
+                    "applyBoardChange updates/0/story: another text: an item's refusal",
+                    "addUnlistedIssue issue: another text: the answer",
+                    "applyBoardChange updates/0/issue: another text: an item's refusal",
+                    "chooseReading story: another text: the answer",
+                    "createStory-existing existing/0: another text: the answer",
+                    "makeAnalysis stories/0: another text: the answer",
+                    "moveIssues moves/0/issue: another text: an item's refusal",
+                    "movesOverWork moves/0/issue: another text: the answer",
+                    "movesOverWork moves/1/story: another text: the answer",
+                    "previewCorrection story: another text: the answer",
+                    "previewMoves moves/0/issue: another text: the answer",
+                    "previewMoves moves/1/story: another text: the answer",
+                    "previewPlan story: another text: the answer",
+                    "saveCorrection story: another text: the answer",
+                    "saveMoves moves/0/issue: another text: the answer",
+                    "saveMoves moves/1/story: another text: the answer",
+                    "setBlockedBy blockedBy/0: another text: the answer",
+                    "setFieldsOfMany issues/0/issue: another text: an item's refusal",
+                    "setFieldsOfMany issues/0/story: another text: an item's refusal",
+                    "setFieldsOfMany stories/0/story: another text: an item's refusal",
+                    "setStoryIssues issues/0: another text: the answer",
+                    "stopStoryWork move/moves/0/issue: another text: the answer");
 
     /** What differs from run to run in any text of an answer, and what stands for it. */
     private static final Map<Pattern, String> MASKED = masked();
@@ -336,6 +360,47 @@ class RequestBodiesCorpusTest {
         assertThat(text)
                 .as("the call and the good body of %s", file)
                 .isEqualTo(Files.readString(file, StandardCharsets.UTF_8));
+    }
+
+    static Stream<Form> formsOnATracker() {
+        return forms().filter(form -> !form.local());
+    }
+
+    // Harm: a project whose tracker names its issues in a form of its own, with no repository and
+    // no number sign in it, cannot be read, planned, changed or worked.
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("formsOnATracker")
+    void everyGoodBodyIsTakenAlikeWithTheIdsOfATrackerWithKeys(final Form form) throws Exception {
+        final BodiesRig.World world = RIG.keyed();
+        final Calls calls = new Calls(world);
+        final Prepared prepared = form.prepare().of(calls);
+
+        final Received answer =
+                calls.send(
+                        form.method(), prepared.path(), JSON.writeValueAsString(prepared.body()));
+
+        assertThat(answer.status()).as("%s: %s", form.name(), answer.body()).isBetween(200, 299);
+        assertThat(refusalsWithin(answer)).as("the items of %s refused", form.name()).isEmpty();
+        final JsonNode kept =
+                JSON.readTree(
+                                Files.readString(
+                                        FILES.resolve(form.name() + ".json"),
+                                        StandardCharsets.UTF_8))
+                        .path("answers")
+                        .path(RequestBodiesCorpus.GOOD);
+        assertThat(unnamed(JSON.readTree(recorded(answer, prepared.after()))))
+                .as("what %s wrote, but for how the tracker names it", form.name())
+                .isEqualTo(unnamed(kept));
+        world.leave();
+    }
+
+    /** The node without what a tracker says of an id: its address, its order and its short name. */
+    private static JsonNode unnamed(final JsonNode node) {
+        if (node instanceof final ObjectNode object) {
+            object.remove(List.of("link", "sortKey", "shortName"));
+        }
+        node.forEach(RequestBodiesCorpusTest::unnamed);
+        return node;
     }
 
     /** Waits for the call's own line, which may follow its answer, so what is logged is heard. */
@@ -931,12 +996,21 @@ class RequestBodiesCorpusTest {
                     new PlannerClient(
                                     RuntimeDirectories.read(RUNTIME).planner(),
                                     Duration.ofSeconds(30))
-                            .call(new PlannerClient.Call(method, path, List.of(), type, body));
-            return new Received(answer.status(), PersonCalls.headers(answer), Sockets.text(answer));
+                            .call(
+                                    new PlannerClient.Call(
+                                            method, world.here(path), List.of(), type, body));
+            return new Received(
+                    answer.status(),
+                    PersonCalls.headers(answer),
+                    world.there(Sockets.text(answer)));
         }
 
         Received send(final String method, final String path, final String body) throws Exception {
-            return send(method, path, "application/json", body.getBytes(StandardCharsets.UTF_8));
+            return send(
+                    method,
+                    path,
+                    "application/json",
+                    world.here(body).getBytes(StandardCharsets.UTF_8));
         }
 
         /** A call that makes ready what a body needs. */

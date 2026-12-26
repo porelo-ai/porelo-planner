@@ -41,7 +41,7 @@ class TargetsTest {
                 List.of(issue("AB1"), issue("AB2"), issue("AB3"), issue("AB4")),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("sample")),
                 List.of(),
-                null,
+                false,
                 List.of(
                         new UnlistedIssue(
                                 "sample#7",
@@ -133,7 +133,7 @@ class TargetsTest {
                                 .toList(),
                         before.repositories(),
                         before.faults(),
-                        before.owner(),
+                        before.tracked(),
                         before.unlisted());
         Basis basis = Basis.none();
         for (final Issue issue : before.issues()) {

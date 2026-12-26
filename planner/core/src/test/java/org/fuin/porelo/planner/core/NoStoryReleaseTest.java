@@ -105,8 +105,18 @@ class NoStoryReleaseTest {
                                         List.of("Building", "Reading", "Review"))
                                 .marked(workflow.working(), workflow.review()),
                         source.stories(),
-                        issues,
-                        source.repositories());
+                        issues.stream().map(NoStoryReleaseTest::named).toList(),
+                        source.repositories(),
+                        List.of(),
+                        // A tracker keeps the board of an issue that can be worked alone.
+                        alone.equals(ALONE));
+    }
+
+    /** The issue with the names a tracker gives it. */
+    private static Issue named(final Issue issue) {
+        return issue.withNames(
+                new org.fuin.porelo.planner.store.ItemNames(
+                        issue.id(), issue.id(), "example-org/" + issue.id()));
     }
 
     /** The issue with an estimate, as a draft asks of each issue it releases. */
@@ -328,7 +338,9 @@ class NoStoryReleaseTest {
                                         story.description(),
                                         story.link())),
                         before.issues(),
-                        before.repositories());
+                        before.repositories(),
+                        List.of(),
+                        before.tracked());
         // The person hangs the issue into the story through the gate a story's issue list is
         // set through; no run owns it there, so nothing refuses it.
         run.itemSaves()
@@ -419,7 +431,9 @@ class NoStoryReleaseTest {
                         before.workflow(),
                         before.stories(),
                         before.issues().stream().filter(i -> !i.id().equals(ALONE)).toList(),
-                        before.repositories());
+                        before.repositories(),
+                        List.of(),
+                        before.tracked());
 
         run.looked(f.store.current);
         run.looked(f.store.current);
@@ -457,7 +471,9 @@ class NoStoryReleaseTest {
                                         story.description(),
                                         story.link())),
                         before.issues(),
-                        before.repositories());
+                        before.repositories(),
+                        List.of(),
+                        before.tracked());
 
         final Boolean saved =
                 run.itemSaves()

@@ -65,7 +65,7 @@ public final class Edits {
      * the issues that are no items of the project.
      *
      * @param board the board the store holds
-     * @param issue the issue's tracker reference
+     * @param issue the issue's id
      * @return the issue as the board offers it
      * @throws Moves.Refused {@value #NOT_UNLISTED} for an issue the board does not offer, one on
      *     the board or outside its workflow among them
@@ -83,7 +83,7 @@ public final class Edits {
      * A refusal of an add of an issue the board does not offer, or no longer offers: the window
      * reads the board again.
      *
-     * @param issue the issue's tracker reference
+     * @param issue the issue's id
      * @return the refusal
      */
     public static Moves.Refused notUnlisted(final String issue) {

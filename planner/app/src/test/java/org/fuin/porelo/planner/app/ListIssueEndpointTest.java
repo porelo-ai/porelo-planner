@@ -57,18 +57,23 @@ class ListIssueEndpointTest {
                 List.of(),
                 List.of(
                         new Issue(
-                                "porelo-lib#3",
-                                "porelo-lib",
-                                "On the board",
-                                "Idea",
-                                null,
-                                List.of(),
-                                null,
-                                null,
-                                "")),
+                                        "porelo-lib#3",
+                                        "porelo-lib",
+                                        "On the board",
+                                        "Idea",
+                                        null,
+                                        List.of(),
+                                        null,
+                                        null,
+                                        "")
+                                .withNames(
+                                        new org.fuin.porelo.planner.store.ItemNames(
+                                                "porelo-lib#3",
+                                                "porelo-lib#3",
+                                                "example-org/porelo-lib#3"))),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-lib")),
                 List.of(),
-                "porelo-ai",
+                true,
                 offering
                         ? List.of(
                                 new UnlistedIssue(
@@ -182,11 +187,11 @@ class ListIssueEndpointTest {
 
     @Test
     void aBodyThatIsNoAddIsRefusedBeforeTheBoardIsRead() throws Exception {
-        // Harm: a fixed alias, an old id's form or a member nobody named was taken as
+        // Harm: a text that is no id or a member nobody named was taken as
         // an issue to add, and a refusal repeated what was sent.
         for (final String body :
                 List.of(
-                        "{\"issue\": \"PL4\", \"seen\": " + Seens.of(current) + "}",
+                        "{\"issue\": \"-PL4\", \"seen\": " + Seens.of(current) + "}",
                         "{\"issue\": 7, \"seen\": " + Seens.of(current) + "}",
                         "{\"issue\": \"porelo-lib#7\"}",
                         "{\"issue\": \"porelo-lib#7\", \"seen\": "
@@ -197,7 +202,7 @@ class ListIssueEndpointTest {
                     .andExpect(status().isUnprocessableContent())
                     .andExpect(jsonPath("$.title").value("EditNotAllowed"));
         }
-        add("{\"issue\": \"PL4\", \"seen\": " + Seens.of(current) + "}")
+        add("{\"issue\": \"-PL4\", \"seen\": " + Seens.of(current) + "}")
                 .andExpect(jsonPath("$.parameters.field").value("issue"));
         assertThat(written).as("nothing written").isEmpty();
     }

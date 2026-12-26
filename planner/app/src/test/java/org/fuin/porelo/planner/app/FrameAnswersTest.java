@@ -386,7 +386,7 @@ class FrameAnswersTest {
                 all,
                 ProjectRepository.named(List.of(REPOSITORY)),
                 List.copyOf(faults),
-                null,
+                false,
                 unlisted,
                 warnings);
     }

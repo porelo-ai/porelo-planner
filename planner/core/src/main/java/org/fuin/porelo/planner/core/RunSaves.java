@@ -1892,11 +1892,12 @@ final class RunSaves {
                                                         i.priority(),
                                                         i.warnings(),
                                                         i.waitsOn())
-                                                .withPlan(i.plan()))
+                                                .withPlan(i.plan())
+                                                .withNames(i.names()))
                         .toList(),
                 board.repositories(),
                 board.faults(),
-                board.owner(),
+                board.tracked(),
                 board.unlisted(),
                 List.of(),
                 board.takes());

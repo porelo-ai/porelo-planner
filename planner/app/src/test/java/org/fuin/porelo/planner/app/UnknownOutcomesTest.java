@@ -199,10 +199,16 @@ class UnknownOutcomesTest {
                 new Revision("r2"),
                 FLOW,
                 List.of(),
-                issues,
+                issues.stream()
+                        .map(
+                                i ->
+                                        i.withNames(
+                                                new org.fuin.porelo.planner.store.ItemNames(
+                                                        i.id(), i.id(), "porelo-ai/" + i.id())))
+                        .toList(),
                 List.of(new ProjectRepository(REPOSITORY, "project.name")),
                 List.of(),
-                "porelo-ai",
+                true,
                 unlisted);
     }
 
@@ -776,7 +782,7 @@ class UnknownOutcomesTest {
                         List.of(),
                         List.of(new ProjectRepository(REPOSITORY, "project.name")),
                         List.of(Board.UNLISTED_CUT_SHORT),
-                        "porelo-ai",
+                        true,
                         List.of());
 
         judged(saves, cutShort, read, new Moved(read));

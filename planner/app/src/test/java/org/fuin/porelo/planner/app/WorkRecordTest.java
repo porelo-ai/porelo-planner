@@ -1033,7 +1033,7 @@ class WorkRecordTest {
                                     "PHASE",
                                     List.of("build")));
             final ObjectNode forged = arguments.putObject("parameters");
-            forged.putArray("ISSUE").add("example-org/porelo-x#4");
+            forged.putArray("ISSUE").add("example-org/porelo-x#3").add("example-org/porelo-x#4");
             forged.putArray("PHASE").add("build");
             Files.writeString(file, json.writeValueAsString(document));
             // The record is read once, at open, so it is opened anew to read the change.
@@ -1042,7 +1042,7 @@ class WorkRecordTest {
                             () ->
                                     records.open("project", "https://example.org/store.git", null)
                                             .locked(session -> session.read()))
-                    .as("parameters naming an issue the task does not work are refused")
+                    .as("parameters naming more issues than the task works are refused")
                     .isInstanceOf(WorkRefusal.class);
         }
     }

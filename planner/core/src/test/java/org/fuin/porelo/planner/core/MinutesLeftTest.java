@@ -100,7 +100,7 @@ class MinutesLeftTest {
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("own", "other")),
                         List.of(),
-                        null);
+                        false);
 
         assertThat(MinutesLeft.of(board))
                 .as("the analyzed and the estimated issue are left to build")
@@ -169,7 +169,7 @@ class MinutesLeftTest {
                 List.copyOf(issues),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("own", "other")),
                 List.of(),
-                null);
+                false);
     }
 
     private Issue issue(

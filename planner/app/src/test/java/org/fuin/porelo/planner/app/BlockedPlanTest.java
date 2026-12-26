@@ -885,27 +885,33 @@ class BlockedPlanTest {
                                 issue("AA3", "beta"),
                                 issue("BB2", "beta"),
                                 issue(ALONE, "delta")),
-                        ProjectRepository.named(List.of("project", "alpha", "beta", "delta")));
+                        ProjectRepository.named(List.of("project", "alpha", "beta", "delta")),
+                        List.of(),
+                        true);
 
         private static Story story(final String id, final String... issues) {
             return new Story(id, "Story " + id, "Backlog", "High", null, List.of(issues), "", null);
         }
 
         private static Issue issue(final String id, final String repository) {
+            // A tracker's board, on which an issue of no story is worked under its mention.
             return new Issue(
-                    id,
-                    repository,
-                    "Issue " + id,
-                    "Backlog",
-                    null,
-                    List.of(),
-                    null,
-                    null,
-                    "",
-                    Worker.AGENT,
-                    Risk.ORDINARY,
-                    30.0,
-                    null);
+                            id,
+                            repository,
+                            "Issue " + id,
+                            "Backlog",
+                            null,
+                            List.of(),
+                            null,
+                            null,
+                            "",
+                            Worker.AGENT,
+                            Risk.ORDINARY,
+                            30.0,
+                            null)
+                    .withNames(
+                            new org.fuin.porelo.planner.store.ItemNames(
+                                    id, id, "example-org/" + id));
         }
 
         String state(final String id) {
@@ -931,7 +937,9 @@ class BlockedPlanTest {
                             board.workflow(),
                             board.stories(),
                             issues,
-                            board.repositories());
+                            board.repositories(),
+                            List.of(),
+                            true);
         }
 
         synchronized void worker(final String id, final Worker worker) {
@@ -952,7 +960,9 @@ class BlockedPlanTest {
                             board.issues().stream()
                                     .map(i -> i.id().equals(issue.id()) ? issue : i)
                                     .toList(),
-                            board.repositories());
+                            board.repositories(),
+                            List.of(),
+                            true);
         }
 
         private static Issue with(
@@ -961,27 +971,28 @@ class BlockedPlanTest {
                 final Worker worker,
                 final @Nullable String parent) {
             return new Issue(
-                    i.id(),
-                    i.repository(),
-                    i.title(),
-                    i.state(),
-                    i.size(),
-                    by,
-                    parent,
-                    i.link(),
-                    i.text(),
-                    worker,
-                    i.risk(),
-                    i.estimate(),
-                    i.minutes(),
-                    i.priority(),
-                    i.warnings(),
-                    i.waitsOn(),
-                    i.version(),
-                    i.labels(),
-                    i.stateSince(),
-                    i.created(),
-                    i.plan());
+                            i.id(),
+                            i.repository(),
+                            i.title(),
+                            i.state(),
+                            i.size(),
+                            by,
+                            parent,
+                            i.link(),
+                            i.text(),
+                            worker,
+                            i.risk(),
+                            i.estimate(),
+                            i.minutes(),
+                            i.priority(),
+                            i.warnings(),
+                            i.waitsOn(),
+                            i.version(),
+                            i.labels(),
+                            i.stateSince(),
+                            i.created(),
+                            i.plan())
+                    .withNames(i.names());
         }
 
         @Override

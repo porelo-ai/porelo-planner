@@ -41,7 +41,7 @@ class TrackerStoreCreatesTest {
     private final TrackerStore store = (TrackerStore) boards.store();
 
     /** The tracker's reference of the next issue made: the seeded story and issue are 1 and 2. */
-    private static final IssueRef NEXT = new IssueRef("example-org/example-project#3");
+    private static final IssueRef NEXT = new IssueRef("example-project#3");
 
     /** The planner's id of that issue. */
     private static final String NEXT_ID = "example-project#3";
@@ -294,7 +294,7 @@ class TrackerStoreCreatesTest {
                 .as("both moves")
                 .hasSize(2)
                 .allMatch(CommandWritten.Done.class::isInstance);
-        assertThat(boards.memory.copyOf(new IssueRef("example-org/" + other)).column)
+        assertThat(boards.memory.copyOf(new IssueRef(other)).column)
                 .as("the other issue's column")
                 .isEqualTo("Finished");
     }
@@ -334,7 +334,7 @@ class TrackerStoreCreatesTest {
         save(idea("idea"));
         final Basis seen = Basis.of(store.board());
         boards.memory.asPerson(
-                NEXT, story -> story.children.add(new IssueRef("example-org/example-project#2")));
+                NEXT, story -> story.children.add(new IssueRef("example-project#2")));
 
         final GroupWritten hung =
                 save(
@@ -1010,7 +1010,7 @@ class TrackerStoreCreatesTest {
     /** The issue the idea makes under its story. */
     private static final String PART_ID = "example-project#4";
 
-    private static final IssueRef PART = new IssueRef("example-org/example-project#4");
+    private static final IssueRef PART = new IssueRef("example-project#4");
 
     private static final org.fuin.porelo.issues.api.model.FieldName PRIORITY =
             new org.fuin.porelo.issues.api.model.FieldName("Priority");
@@ -1286,8 +1286,8 @@ class TrackerStoreCreatesTest {
         store.board();
         boards.memory.answerCreated(MemoryTracker.Created.WITHOUT_LINKS);
         final Basis seen = Basis.of(java.util.Objects.requireNonNull(save(idea("idea")).board()));
-        final IssueRef story = new IssueRef("example-org/example-project#4");
-        final IssueRef part = new IssueRef("example-org/example-project#5");
+        final IssueRef story = new IssueRef("example-project#4");
+        final IssueRef part = new IssueRef("example-project#5");
         boards.memory.linksShown(story);
         boards.memory.linksShown(part);
         boards.beforeExecute.set(
@@ -1419,13 +1419,13 @@ class TrackerStoreCreatesTest {
         // one no write is judged on and every write of the story is refused.
         final IssueRef other = boards.memory.seed("Other", "Backlog");
         final String otherId = "example-project#3";
-        final IssueRef story = new IssueRef("example-org/example-project#4");
+        final IssueRef story = new IssueRef("example-project#4");
         final String storyId = "example-project#4";
         store.board();
         boards.memory.answerCreated(MemoryTracker.Created.NOT_ON_PROJECT);
         save(idea("idea"));
         boards.memory.offProject(story, false);
-        boards.memory.offProject(new IssueRef("example-org/example-project#5"), false);
+        boards.memory.offProject(new IssueRef("example-project#5"), false);
         store.refresh();
         assertThat(other.value()).as("the other issue").endsWith("#3");
         boards.memory.asPerson(story, entry -> entry.title = "A title a person gave");

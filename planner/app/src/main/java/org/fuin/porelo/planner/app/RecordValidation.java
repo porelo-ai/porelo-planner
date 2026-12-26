@@ -534,8 +534,7 @@ final class RecordValidation {
             all += bytes;
             if (bytes > StageOrder.MOST_TEXT
                     || !names.add(given.name())
-                    || task.issues().stream()
-                            .noneMatch(id -> given.name().equals(StageOrder.given(id)))) {
+                    || task.issues().stream().noneMatch(id -> StageOrder.names(given.name(), id))) {
                 return false;
             }
         }

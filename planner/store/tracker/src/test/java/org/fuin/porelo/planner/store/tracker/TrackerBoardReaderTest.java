@@ -297,9 +297,8 @@ class TrackerBoardReaderTest {
     }
 
     @Test
-    void anIssueOffTheBoardOfTheProjectsOwnerIsSeenByThePlannersId() {
-        // Harm: an issue held off the board named by the tracker's reference, owner and all, so a
-        // user of the issues seen takes that reference for the planner's id of an issue.
+    void anIssueOffTheBoardOfTheProjectsOwnerIsSeenByTheIdItsTrackerGives() {
+        // Harm: a blocker closed long ago is on no board, so a save that names it finds nothing.
         final IssueRef done = boards.memory.seed("Done long ago", null);
         boards.memory.asPerson(
                 done,
@@ -311,14 +310,10 @@ class TrackerBoardReaderTest {
         final Snapshot held = reader.read(config);
         // Taken in as the store does once it holds the board the whole read gives.
         reader.takeIn();
-        final String id =
-                "example-project#" + done.value().substring(done.value().lastIndexOf('#') + 1);
-
         final Seen seen = reader.seen(held);
 
-        assertThat(seen.find(id)).as("the issue off the board, by the planner's id").isNotNull();
-        assertThat(seen.idOf(done)).as("the id its reference answers").isEqualTo(id);
-        assertThat(seen.ids()).as("the ids seen").doesNotContain(done.value());
+        assertThat(seen.find(done.value())).as("the issue off the board, by its id").isNotNull();
+        assertThat(seen.idOf(done)).as("the id its reference answers").isEqualTo(done.value());
     }
 
     @Test
@@ -351,7 +346,9 @@ class TrackerBoardReaderTest {
             final org.fuin.porelo.issues.api.model.ScopeRef scope) {
         return new org.fuin.porelo.issues.api.model.Issue(
                 issue.ref(),
-                issue.number(),
+                issue.sortKey(),
+                issue.shortName(),
+                issue.mention(),
                 issue.url(),
                 scope,
                 issue.version(),

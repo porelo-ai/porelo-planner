@@ -90,7 +90,9 @@ abstract class WorkRunSupport {
                                                 null, null, "")))
                         .toList(),
                 org.fuin.porelo.planner.store.ProjectRepository.named(
-                        List.of("project", "alpha", "beta")));
+                        List.of("project", "alpha", "beta")),
+                List.of(),
+                board.tracked());
     }
 
     /** A story's issues on a board, without one. */
@@ -124,7 +126,8 @@ abstract class WorkRunSupport {
                 stories,
                 board.issues(),
                 board.repositories(),
-                board.faults());
+                board.faults(),
+                board.tracked());
     }
 
     /** The board with one more issue, made elsewhere, that no reading choice touches. */
@@ -142,7 +145,13 @@ abstract class WorkRunSupport {
                         null,
                         "Made by another client."));
         return new Board(
-                board.revision(), board.workflow(), board.stories(), issues, board.repositories());
+                board.revision(),
+                board.workflow(),
+                board.stories(),
+                issues,
+                board.repositories(),
+                List.of(),
+                board.tracked());
     }
 
     /** Builds AA1 and lets its reader end with a block that cannot be read. */
@@ -211,7 +220,9 @@ abstract class WorkRunSupport {
                                                 s.link()))
                         .toList(),
                 board.issues(),
-                board.repositories());
+                board.repositories(),
+                List.of(),
+                board.tracked());
     }
 
     /** The offer of the given id in a run. */
@@ -485,7 +496,9 @@ abstract class WorkRunSupport {
                                 null,
                                 null,
                                 "")),
-                board.repositories());
+                board.repositories(),
+                List.of(),
+                board.tracked());
     }
 
     static Offered waiting(final Fixture f) {
@@ -806,7 +819,9 @@ abstract class WorkRunSupport {
                                                         i.worker(),
                                                         i.risk()))
                         .toList(),
-                board.repositories());
+                board.repositories(),
+                List.of(),
+                board.tracked());
     }
 
     /**
@@ -1243,7 +1258,9 @@ abstract class WorkRunSupport {
                                                         : story)
                                 .toList(),
                         before.issues(),
-                        before.repositories());
+                        before.repositories(),
+                        List.of(),
+                        before.tracked());
     }
 
     /** ST1 gains AA2, which its started task was not given, and ST2 without a run holds AA3. */
@@ -1280,7 +1297,9 @@ abstract class WorkRunSupport {
                                 new Issue(
                                         "AA3", "alpha", "Other", "Backlog", null, List.of(), null,
                                         null, "")),
-                        before.repositories());
+                        before.repositories(),
+                        List.of(),
+                        before.tracked());
     }
 
     static Offered role(final List<Offered> tasks, final String role) {
@@ -1348,7 +1367,9 @@ abstract class WorkRunSupport {
                         held.workflow(),
                         held.stories(),
                         issues,
-                        held.repositories());
+                        held.repositories(),
+                        List.of(),
+                        held.tracked());
         f.store.current = board;
         f.store.github = board;
         f.store.itemsChecked = true;
@@ -1379,7 +1400,9 @@ abstract class WorkRunSupport {
                                                         i.worker(),
                                                         i.risk()))
                         .toList(),
-                board.repositories());
+                board.repositories(),
+                List.of(),
+                board.tracked());
     }
 
     /** The board with an issue closed on the tracker. */
@@ -1406,7 +1429,9 @@ abstract class WorkRunSupport {
                                                         i.worker(),
                                                         i.risk()))
                         .toList(),
-                board.repositories());
+                board.repositories(),
+                List.of(),
+                board.tracked());
     }
 
     /** An issue outside the story, in its first state. */
@@ -1474,7 +1499,9 @@ abstract class WorkRunSupport {
                                                 s.link()))
                         .toList(),
                 board.issues(),
-                board.repositories());
+                board.repositories(),
+                List.of(),
+                board.tracked());
     }
 
     /** The board with no measured state, so its workflow tells no backlog state. */
@@ -1489,7 +1516,9 @@ abstract class WorkRunSupport {
                         .marked(board.workflow().working(), board.workflow().review()),
                 board.stories(),
                 board.issues(),
-                board.repositories());
+                board.repositories(),
+                List.of(),
+                board.tracked());
     }
 
     /** An issue of alpha in Backlog that the given issue blocks. */
@@ -1530,7 +1559,9 @@ abstract class WorkRunSupport {
                                 })
                         .toList(),
                 issues,
-                board.repositories());
+                board.repositories(),
+                List.of(),
+                board.tracked());
     }
 
     /** The board with story ST1 warned about in a way that holds its work. */
@@ -1557,7 +1588,9 @@ abstract class WorkRunSupport {
                                                 s.labels()))
                         .toList(),
                 board.issues(),
-                board.repositories());
+                board.repositories(),
+                List.of(),
+                board.tracked());
     }
 
     /** The run with a save's mark set, keeping what it holds back. */
@@ -1627,7 +1660,9 @@ abstract class WorkRunSupport {
                                         null,
                                         null,
                                         "**What must be true.** Second.")),
-                        source.repositories());
+                        source.repositories(),
+                        List.of(),
+                        source.tracked());
         return f;
     }
 
@@ -1666,7 +1701,9 @@ abstract class WorkRunSupport {
                 board.workflow(),
                 board.stories(),
                 board.issues().stream().map(i -> i.id().equals(id) ? change.apply(i) : i).toList(),
-                board.repositories());
+                board.repositories(),
+                List.of(),
+                board.tracked());
     }
 
     /** The board with an issue in another repository. */
@@ -1678,7 +1715,9 @@ abstract class WorkRunSupport {
                         board.stories(),
                         board.issues(),
                         org.fuin.porelo.planner.store.ProjectRepository.named(
-                                List.of("alpha", repository)));
+                                List.of("alpha", repository)),
+                        List.of(),
+                        board.tracked());
         return changed(
                 wider,
                 id,
@@ -2120,7 +2159,9 @@ abstract class WorkRunSupport {
                             current.issues().stream()
                                     .map(i -> marked.contains(i.id()) ? i.withPlan(mark) : i)
                                     .toList(),
-                            current.repositories());
+                            current.repositories(),
+                            List.of(),
+                            current.tracked());
         }
 
         @Nullable StoreException failure;
@@ -2163,7 +2204,9 @@ abstract class WorkRunSupport {
                             source.workflow(),
                             source.stories(),
                             List.of(source.issues().getFirst()),
-                            source.repositories());
+                            source.repositories(),
+                            List.of(),
+                            source.tracked());
         }
 
         /** The board reads asked for. */
@@ -2323,7 +2366,9 @@ abstract class WorkRunSupport {
                     held.workflow(),
                     stories,
                     issues,
-                    held.repositories());
+                    held.repositories(),
+                    List.of(),
+                    held.tracked());
         }
 
         /** Runs at the start of each save, as a GitHub call that takes its time. */
@@ -2349,7 +2394,9 @@ abstract class WorkRunSupport {
                                 other.workflow(),
                                 other.stories(),
                                 other.issues(),
-                                other.repositories());
+                                other.repositories(),
+                                List.of(),
+                                other.tracked());
             }
             if (!revision.equals(current.revision())) {
                 throw new StoreException.StaleRevision(current.revision().value());
@@ -2389,7 +2436,8 @@ abstract class WorkRunSupport {
                                                                 i.minutes())
                                                         // The field Plan stays, or takes the
                                                         // text written; an empty one frees it.
-                                                        .withPlan(planOf(writes, i));
+                                                        .withPlan(planOf(writes, i))
+                                                        .withNames(i.names());
                                         final java.time.Instant stamp = stamps;
                                         if (stamp == null) {
                                             return written;
@@ -2439,7 +2487,9 @@ abstract class WorkRunSupport {
                             current.workflow(),
                             stories,
                             issues,
-                            current.repositories());
+                            current.repositories(),
+                            List.of(),
+                            current.tracked());
             return current;
         }
 

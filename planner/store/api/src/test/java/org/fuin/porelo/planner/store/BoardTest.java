@@ -261,10 +261,12 @@ class BoardTest {
                 new Revision("r"),
                 WORKFLOW,
                 List.of(),
-                issues,
+                issues.stream()
+                        .map(i -> i.withNames(new ItemNames(i.id(), i.id(), "porelo-ai/" + i.id())))
+                        .toList(),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-planner")),
                 List.of(),
-                "porelo-ai",
+                true,
                 unlisted);
     }
 
@@ -332,25 +334,6 @@ class BoardTest {
                                         List.of()))
                 .as("a phase naming an unknown state")
                 .hasMessage("Phase 'Open' names an unknown state 'Done'");
-    }
-
-    @Test
-    void aSubIssueMustCarryItsParentsId() {
-        // A sub-issue's file sits beside its parent's; a mismatched parent reads someone else's.
-        assertThatThrownBy(
-                        () ->
-                                new Issue(
-                                        "XY03.1",
-                                        "porelo-planner",
-                                        "Sub",
-                                        "Idea",
-                                        null,
-                                        List.of(),
-                                        "XY04",
-                                        null,
-                                        ""))
-                .as("XY03.1 under XY04")
-                .hasMessage("Sub-issue XY03.1 does not carry its parent's id XY04");
     }
 
     private static Board board(final List<Story> stories, final List<Issue> issues) {

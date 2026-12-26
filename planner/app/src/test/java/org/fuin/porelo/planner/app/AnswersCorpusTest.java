@@ -132,7 +132,7 @@ class AnswersCorpusTest {
                 project + "/moves/preview",
                 "{\"moves\": [{\"issue\": \"B542\", \"to\": \"Review\"}]}");
         get(answers, "problem-unknown-issue", project + "/issues/B1");
-        get(answers, "problem-invalid-name", project + "/issues/porelo-store%2307");
+        get(answers, "problem-invalid-name", project + "/issues/porelo-store%20%237");
         get(answers, "problem-unknown-plan", project + "/plans/another-plan");
         post(
                 answers,

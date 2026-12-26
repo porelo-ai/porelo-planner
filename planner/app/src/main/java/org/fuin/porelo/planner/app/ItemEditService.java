@@ -747,7 +747,7 @@ public class ItemEditService {
      * issue; then core checks the offer, and the store checks it again under its save's lock.
      *
      * @param project the project's checked name
-     * @param issue the issue's checked tracker reference
+     * @param issue the issue's checked id
      * @param seen the versions the caller saw
      * @return the saved board and versions
      * @throws UnsupportedOperationException when the store adds no issue made outside the project

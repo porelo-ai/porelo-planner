@@ -104,11 +104,6 @@ public final class HandedIdeas {
         }
     }
 
-    /** Whether an id may be a new story's, as {@link #validate} takes it. */
-    private static boolean isStory(final String id) {
-        return Ids.isReference(id) || id.matches("ST[1-9][0-9]{0,4}");
-    }
-
     /**
      * Checks a report's idea as the record keeps it.
      *
@@ -127,8 +122,7 @@ public final class HandedIdeas {
         final String story = handed.story();
         switch (handed.status()) {
             case DONE -> {
-                // A tracker answers the new story's reference, the mock board an ST number.
-                if (story == null || !isStory(story)) {
+                if (story == null || !Ids.isIssue(story)) {
                     throw new IllegalArgumentException("a handed idea fails its check");
                 }
                 Ids.story(story);
@@ -257,7 +251,8 @@ public final class HandedIdeas {
             final String before = group(key, known);
             switch (queue.known(before)) {
                 case CommandQueue.Known.Written written
-                        when !written.items().isEmpty() && isStory(written.items().getFirst()) -> {
+                        when !written.items().isEmpty()
+                                && Ids.isIssue(written.items().getFirst()) -> {
                     final String story = written.items().getFirst();
                     session.write(taken.apply(done(snapshot, key, story)));
                     return new Stands(story);

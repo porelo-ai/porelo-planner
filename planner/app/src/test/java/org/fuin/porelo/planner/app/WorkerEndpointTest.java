@@ -221,7 +221,7 @@ class WorkerEndpointTest {
                     .as("the refusal of %s does not repeat it", body)
                     .doesNotContain("token123secret");
         }
-        worker("ab01", "{\"worker\": \"MANUAL\", \"seen\": " + Seens.of(current) + "}")
+        worker("-ab01", "{\"worker\": \"MANUAL\", \"seen\": " + Seens.of(current) + "}")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:InvalidName"));
         assertThat(saved).as("nothing saved").isEmpty();

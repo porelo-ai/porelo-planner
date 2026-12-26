@@ -62,10 +62,13 @@ class NewIdeasFromIssuesTest {
                                             null,
                                             null,
                                             "")
+                                    .withNames(
+                                            new org.fuin.porelo.planner.store.ItemNames(
+                                                    "o#7", "o#7", "example-org/o#7"))
                                     .withWarnings(List.of(Warning.stateOutsideWorkflow()))),
                     org.fuin.porelo.planner.store.ProjectRepository.named(List.of("a", "o")),
                     List.of(),
-                    "example-org");
+                    true);
 
     private static Story story(
             final String id, final String title, final String body, final String... issues) {
@@ -73,7 +76,9 @@ class NewIdeasFromIssuesTest {
     }
 
     private static Issue issue(final String id, final String state, final String parent) {
-        return new Issue(id, "a", "Issue " + id, state, null, List.of(), parent, null, "");
+        return new Issue(id, "a", "Issue " + id, state, null, List.of(), parent, null, "")
+                .withNames(
+                        new org.fuin.porelo.planner.store.ItemNames(id, id, "example-org/" + id));
     }
 
     private static NewIdeas.Story head(final String title) {
@@ -166,7 +171,7 @@ class NewIdeasFromIssuesTest {
                         BOARD.issues(),
                         BOARD.repositories(),
                         List.of(),
-                        "example-org");
+                        true);
         assertThat(held.holdsWork("ST1")).as("ST1 held back").isPresent();
         final WorkRefusal refused =
                 catchThrowableOfType(
@@ -198,7 +203,7 @@ class NewIdeasFromIssuesTest {
                                         .withWarnings(List.of(Warning.closedUnderOpenState()))),
                         BOARD.repositories(),
                         List.of(),
-                        "example-org");
+                        true);
         final WorkRefusal refused =
                 catchThrowableOfType(
                         WorkRefusal.class,

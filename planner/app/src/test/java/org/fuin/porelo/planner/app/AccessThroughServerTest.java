@@ -92,9 +92,9 @@ class AccessThroughServerTest {
         assertThat(Sockets.text(taken)).as("the refusal's type").contains("NoSuchProject");
         final PlannerClient.Answer refused =
                 Sockets.person(
-                        RUNTIME, "GET", "/projects/alpha/issues/porelo-store%2307", null, null);
+                        RUNTIME, "GET", "/projects/alpha/issues/porelo-store%20%237", null, null);
         assertThat(refused.status())
-                .as("a reference with a leading zero refused as no id: %s", Sockets.text(refused))
+                .as("a reference with a space refused as no id: %s", Sockets.text(refused))
                 .isEqualTo(400);
         assertThat(Sockets.text(refused)).as("the refusal's type").contains("InvalidName");
     }

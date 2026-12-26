@@ -12,7 +12,6 @@ import org.fuin.porelo.contracts.planner.HeldStanding;
 import org.fuin.porelo.contracts.planner.SaveEnding;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandShown;
-import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Rebasing;
@@ -794,9 +793,8 @@ final class UnknownOutcomes {
                 repository = own(board);
                 title = changes.values().get("title");
                 for (final Story story : board.stories()) {
-                    final String in =
-                            Ids.isReference(story.id()) ? Ids.repositoryOf(story.id()) : repository;
-                    if (in.equals(repository) && story.title().equals(title)) {
+                    // Every story of a board stands in the project's own repository.
+                    if (story.title().equals(title)) {
                         found.add(standing(story.id(), story.title(), story.link()));
                     }
                 }
@@ -1027,9 +1025,8 @@ final class UnknownOutcomes {
         }
         final List<Made> made = new ArrayList<>();
         for (final Story story : board.stories()) {
-            final String in =
-                    Ids.isReference(story.id()) ? Ids.repositoryOf(story.id()) : repository;
-            if (in.equals(repository) && story.title().equals(title)) {
+            // Every story of a board stands in the project's own repository.
+            if (story.title().equals(title)) {
                 made.add(new Made(story.id(), story.created()));
             }
         }
@@ -1098,7 +1095,7 @@ final class UnknownOutcomes {
      * one of the project's, and the open issues outside the project all read.
      */
     private static boolean covers(final Board board, final String repository) {
-        return board.owner() != null
+        return board.tracked()
                 && board.repositories().stream()
                         .map(ProjectRepository::name)
                         .anyMatch(repository::equals)

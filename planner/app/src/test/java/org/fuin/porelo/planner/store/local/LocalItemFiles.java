@@ -5,7 +5,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.store.Ids;
 import org.jspecify.annotations.Nullable;
 
 /** Item files of a local directory laid down for a test, in the form the local store writes. */
@@ -37,7 +36,7 @@ public final class LocalItemFiles {
             throws IOException {
         final LocalItem item =
                 LocalItem.fresh(
-                        Ids.repositoryOf(id),
+                        LocalItem.repositoryOf(id),
                         Integer.parseInt(id.substring(id.indexOf('#') + 1)),
                         story,
                         title,

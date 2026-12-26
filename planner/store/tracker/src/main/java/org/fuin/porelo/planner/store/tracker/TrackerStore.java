@@ -24,6 +24,7 @@ import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ReadProgress;
 import org.fuin.porelo.planner.store.Recheck;
@@ -1311,8 +1312,6 @@ public final class TrackerStore implements PlanningStore {
                                         Map.of(
                                                 ref.id(),
                                                 new Waited(
-                                                        ref.repository(),
-                                                        ref.number(),
                                                         ref.link(),
                                                         held.board()
                                                                 .workflow()
@@ -1492,7 +1491,7 @@ public final class TrackerStore implements PlanningStore {
         for (final org.fuin.porelo.issues.api.model.IssueRef ref : refs) {
             final org.fuin.porelo.issues.api.model.Issue fresh = read.get(ref);
             if (fresh == null || !reader.asMade(fresh)) {
-                throw new StoreException.Changed(ids(seen, Set.copyOf(refs)));
+                throw new StoreException.Changed(ids(Set.copyOf(refs)));
             }
             lay.add(fresh);
         }
@@ -1500,15 +1499,9 @@ public final class TrackerStore implements PlanningStore {
         merged(reader.answered(current(), lay), began);
     }
 
-    /** The planner's ids of issues seen, or their references where it has none. */
-    private static List<String> ids(
-            final Seen seen, final Set<org.fuin.porelo.issues.api.model.IssueRef> refs) {
-        final List<String> ids = new ArrayList<>();
-        for (final org.fuin.porelo.issues.api.model.IssueRef ref : refs) {
-            final String id = seen.idOf(ref);
-            ids.add(id == null ? ref.value() : id);
-        }
-        return ids;
+    /** The ids of issues. */
+    private static List<String> ids(final Set<org.fuin.porelo.issues.api.model.IssueRef> refs) {
+        return refs.stream().map(org.fuin.porelo.issues.api.model.IssueRef::value).toList();
     }
 
     /**
@@ -1560,7 +1553,7 @@ public final class TrackerStore implements PlanningStore {
         }
         if (!first.seen().toRead().isEmpty()) {
             // Fail closed: a column or field is never written unguarded.
-            throw new StoreException.Changed(ids(first.seen(), first.seen().toRead()));
+            throw new StoreException.Changed(ids(first.seen().toRead()));
         }
         final Snapshot held = first.held();
         final ProjectConfig now = held.config();
@@ -1580,7 +1573,7 @@ public final class TrackerStore implements PlanningStore {
             if (limited != null) {
                 throw limited;
             }
-            // Read before the ids are told, so a made issue is named repository#number and laid
+            // Read before the ids are told, so a made issue is named as the board names it and laid
             // with its version. The read runs outside `holding`, which only marking unread and
             // laying the answer take after it, never around a call to the tracker.
             final MadeReads.Completed completed =
@@ -1589,12 +1582,7 @@ public final class TrackerStore implements PlanningStore {
             final Shown shown = shown(reader, now, window, moves(commands, completed), completed);
             final Map<String, org.fuin.porelo.planner.store.CommandWritten> byId =
                     new LinkedHashMap<>();
-            shown.commands()
-                    .forEach(
-                            each ->
-                                    byId.put(
-                                            each.command(),
-                                            told(now, window, shown.issues(), ran.made(), each)));
+            shown.commands().forEach(each -> byId.put(each.command(), told(each)));
             final List<org.fuin.porelo.planner.store.CommandWritten> ordered = new ArrayList<>();
             for (final Command command : commands) {
                 final org.fuin.porelo.planner.store.CommandWritten each =
@@ -2195,21 +2183,13 @@ public final class TrackerStore implements PlanningStore {
         return written;
     }
 
-    /** A command's outcome with an issue it made named by the planner's id, never the reference. */
+    /** A command's outcome, an issue it made named only by an id a board can hold. */
     private static org.fuin.porelo.planner.store.CommandWritten told(
-            final ProjectConfig config,
-            final Seen seen,
-            final List<org.fuin.porelo.issues.api.model.Issue> answered,
-            final Map<org.fuin.porelo.issues.api.model.IssueRef, PlanRun.Made> made,
             final org.fuin.porelo.planner.store.CommandWritten written) {
         if (written instanceof org.fuin.porelo.planner.store.CommandWritten.Partly partly
                 && partly.created() != null) {
             // What stands of a create is named as a whole one's is, so nobody makes it again.
             return told(
-                                    config,
-                                    seen,
-                                    answered,
-                                    made,
                                     new org.fuin.porelo.planner.store.CommandWritten.Done(
                                             partly.command(), partly.created()))
                             instanceof org.fuin.porelo.planner.store.CommandWritten.Done named
@@ -2218,84 +2198,15 @@ public final class TrackerStore implements PlanningStore {
                     : partly;
         }
         if (written instanceof org.fuin.porelo.planner.store.CommandWritten.Done done
-                && done.created() != null) {
-            final CommandOutcome.Created created = done.created();
-            final String item = idOf(config, seen, answered, made, created.item());
-            final List<String> issues = new ArrayList<>();
-            for (final String ref : created.issues()) {
-                final String id = idOf(config, seen, answered, made, ref);
-                if (id == null) {
-                    issues.clear();
-                    break;
-                }
-                issues.add(id);
-            }
-            if (item == null || issues.size() != created.issues().size()) {
-                // No id the board names it by: the create stood, so it is told as made with
-                // nothing named, which the caller answers as saved without its name, never as
-                // failed and never by an id no board holds.
-                LOG.info(
-                        "A create stood and what it made could not be named as the board names"
-                                + " it");
-                return new org.fuin.porelo.planner.store.CommandWritten.Done(done.command(), null);
-            }
-            return new org.fuin.porelo.planner.store.CommandWritten.Done(
-                    done.command(), new CommandOutcome.Created(item, issues));
-        }
-        if (written instanceof org.fuin.porelo.planner.store.CommandWritten.Conflict conflict
-                && !conflict.items().isEmpty()) {
-            // An issue the answer leaves out is named as the board names it: its repository's name
-            // alone, lowercased, and its number; the tracker's reference would be no item at all.
-            final Set<String> items = new LinkedHashSet<>();
-            for (final String ref : conflict.items()) {
-                final @Nullable String id = idOf(config, seen, answered, made, ref);
-                items.add(
-                        id != null
-                                ? id
-                                : ref.substring(ref.lastIndexOf('/') + 1)
-                                        .toLowerCase(java.util.Locale.ROOT));
-            }
-            return new org.fuin.porelo.planner.store.CommandWritten.Conflict(
-                    conflict.command(), conflict.places(), List.copyOf(items));
+                && done.created() != null
+                && !(Ids.isIssue(done.created().item())
+                        && done.created().issues().stream().allMatch(Ids::isIssue))) {
+            // No id a board can hold: the create stood, so it is told as made with nothing named,
+            // which the caller answers as saved without its name, never as failed.
+            LOG.info("A create stood and what it made has no id a board can hold");
+            return new org.fuin.porelo.planner.store.CommandWritten.Done(done.command(), null);
         }
         return written;
-    }
-
-    /**
-     * The planner's id of an issue the tracker named by its reference, repository#number, as the
-     * board names it: from the answer or a read by name, else from the scope the batch made it in
-     * and the number its reference ends in, else as the window saw it; null when none tells it.
-     */
-    private static @Nullable String idOf(
-            final ProjectConfig config,
-            final Seen seen,
-            final List<org.fuin.porelo.issues.api.model.Issue> answered,
-            final Map<org.fuin.porelo.issues.api.model.IssueRef, PlanRun.Made> made,
-            final String reference) {
-        for (final org.fuin.porelo.issues.api.model.Issue issue : answered) {
-            if (issue.ref().value().equals(reference) && issue.number() != null) {
-                return boardId(config, issue.scope(), issue.number());
-            }
-        }
-        final PlanRun.Made batch =
-                made.get(new org.fuin.porelo.issues.api.model.IssueRef(reference));
-        final int hash = reference.lastIndexOf('#');
-        if (batch != null && hash >= 0 && reference.substring(hash + 1).matches("[0-9]{1,18}")) {
-            return boardId(config, batch.scope(), Long.parseLong(reference.substring(hash + 1)));
-        }
-        // One an earlier try made is answered by nothing when nothing was left to write on it.
-        return seen.idOf(new org.fuin.porelo.issues.api.model.IssueRef(reference));
-    }
-
-    /** As the board names an issue: its repository's name alone, lowercased, and its number. */
-    private static String boardId(
-            final ProjectConfig config,
-            final org.fuin.porelo.issues.api.model.ScopeRef scope,
-            final long number) {
-        final String repository = Scopes.repository(config, scope);
-        return repository.substring(repository.indexOf('/') + 1).toLowerCase(java.util.Locale.ROOT)
-                + "#"
-                + number;
     }
 
     @Override

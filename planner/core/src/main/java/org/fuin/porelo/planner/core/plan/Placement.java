@@ -178,4 +178,27 @@ public record Placement(
             throw new IllegalArgumentException("A placement's end is not before its start");
         }
     }
+
+    /**
+     * The issue the group belongs to: for a step, a sub-issue's too, the issue it is a step of.
+     *
+     * @return the issue's id; the repository's name in a plan written before issues were placed one
+     *     by one
+     */
+    public String issue() {
+        return last(parent == null ? group : parent);
+    }
+
+    /**
+     * What a group names last: its issue, or for a sub-issue's step that sub-issue; a step beside
+     * an issue's build names that issue. No id holds the {@code :} or the {@code @} that joins one.
+     *
+     * @param group the group
+     * @return the id
+     */
+    public static String last(final String group) {
+        final int kind = group.indexOf('@');
+        final String own = kind < 0 ? group : group.substring(0, kind);
+        return own.substring(own.lastIndexOf(':') + 1);
+    }
 }

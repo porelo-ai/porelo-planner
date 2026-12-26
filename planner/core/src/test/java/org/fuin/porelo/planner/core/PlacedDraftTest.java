@@ -104,7 +104,9 @@ class PlacedDraftTest {
                                 issue("AA3", "alpha", 20.0),
                                 issue("BB1", "beta", 45.0, ALONE),
                                 issue(ALONE, "beta", 15.0)),
-                        ProjectRepository.named(List.of("project", "alpha", "beta")));
+                        ProjectRepository.named(List.of("project", "alpha", "beta")),
+                        List.of(),
+                        true);
     }
 
     private static Story story(final String id, final String priority, final String... issues) {
@@ -118,19 +120,21 @@ class PlacedDraftTest {
             final @Nullable Double estimate,
             final String... blockedBy) {
         return new Issue(
-                id,
-                repository,
-                "Issue " + id,
-                "Backlog",
-                null,
-                List.of(blockedBy),
-                null,
-                null,
-                "**What must be true.** It is built.",
-                Worker.AGENT,
-                Risk.ORDINARY,
-                estimate,
-                null);
+                        id,
+                        repository,
+                        "Issue " + id,
+                        "Backlog",
+                        null,
+                        List.of(blockedBy),
+                        null,
+                        null,
+                        "**What must be true.** It is built.",
+                        Worker.AGENT,
+                        Risk.ORDINARY,
+                        estimate,
+                        null)
+                .withNames(
+                        new org.fuin.porelo.planner.store.ItemNames(id, id, "example-org/" + id));
     }
 
     private static Scope.Entry entry(final String issue, final String story) {

@@ -230,6 +230,33 @@ class CommandOutboxTest {
         assertThat(outbox.pending()).as("dropped by the person").isEmpty();
     }
 
+    /** A move of an issue GitHub names, begun by the planner before and never told an end. */
+    private static final String BEGUN_MOVE_OF_OLD =
+            "{\"format\":8,\"project\":\"porelo\",\"source\":{\"repository\":\"git@github.com:porelo-ai/porelo-project.git\",\"branch\":\"\"},\"entries\":[{\"group\":\"0c69b05b-80ff-48cc-a9e4-b2423df6a543\",\"id\":\"0c69b05b-80ff-48cc-a9e4-b2423df6a543/0\",\"kind\":\"write\",\"target\":\"example-app#1\",\"judged\":{\"example-app#1\":\"read-before\"},\"changes\":{\"issueStates\":{\"example-app#1\":\"Building\"},\"storyStates\":{},\"workers\":{},\"priorities\":{},\"issueReasons\":{},\"storyReasons\":{},\"values\":{},\"parts\":{},\"removed\":[],\"labels\":[],\"labelsSet\":false,\"ids\":[],\"calls\":[],\"text\":\"\",\"issues\":[],\"landings\":{}},\"state\":\"IN_FLIGHT\",\"why\":{\"name\":\"\",\"subject\":\"\",\"right\":\"\",\"places\":[]},\"resumed\":false,\"story\":\"\",\"caller\":\"\",\"tries\":[],\"notBefore\":\"1970-01-01T00:00:00Z\",\"plan\":{\"plan\":\"\",\"since\":0,\"moves\":[]},\"window\":\"\",\"behind\":[]}],\"earlier\":[],\"recordsDue\":[],\"written\":[]}";
+
+    @Test
+    void aMoveBegunBeforeAnUpgradeIsShownHeldWhenItsIssueStandsAtAnotherVersion()
+            throws IOException {
+        // Harm: a save held by the planner before is lost with the upgrade, or written over what
+        // a person changed at the tracker meanwhile.
+        writeOld(BEGUN_MOVE_OF_OLD);
+        final CommandOutbox outbox = oldOutbox(OLD_SOURCE);
+
+        outbox.open(ids -> board(issue("example-app#1", "Review", List.of())));
+
+        assertThat(outbox.pending())
+                .as("the save, shown to the person")
+                .singleElement()
+                .satisfies(
+                        group -> {
+                            final CommandOutbox.Told told = group.commands().getFirst();
+                            assertThat(told.state()).isEqualTo(State.HELD);
+                            assertThat(told.why().name()).isEqualTo("Changed");
+                            assertThat(told.why().subject()).isEqualTo("example-app#1");
+                        });
+        assertThat(Files.readString(file())).as("kept on the disk").contains("example-app#1");
+    }
+
     private static final String OLD_GROUP = "0c69b05b-80ff-48cc-a9e4-b2423df6a543";
 
     private static final String OLD_SOURCE = "git@github.com:porelo-ai/porelo-project.git";

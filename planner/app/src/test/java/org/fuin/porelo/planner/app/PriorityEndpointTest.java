@@ -206,7 +206,7 @@ class PriorityEndpointTest {
                     .as("the refusal of %s does not repeat it", body)
                     .doesNotContain("token123secret");
         }
-        priority("st1", "{\"priority\": \"Low\", \"seen\": " + Seens.of(current) + "}")
+        priority("-st1", "{\"priority\": \"Low\", \"seen\": " + Seens.of(current) + "}")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:InvalidName"));
         assertThat(saved).as("nothing saved").isEmpty();

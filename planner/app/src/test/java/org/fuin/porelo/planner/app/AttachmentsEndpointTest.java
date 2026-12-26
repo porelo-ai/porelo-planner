@@ -111,7 +111,7 @@ class AttachmentsEndpointTest {
                                 .withVersion(Version.of(text))),
                 ProjectRepository.named(List.of("porelo-store")),
                 List.of(),
-                null,
+                false,
                 List.of(),
                 List.of(),
                 new Takes(

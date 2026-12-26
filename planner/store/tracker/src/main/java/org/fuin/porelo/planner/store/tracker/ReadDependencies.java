@@ -13,7 +13,6 @@ import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.view.IssueSet;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Dependencies;
-import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
@@ -180,7 +179,7 @@ final class ReadDependencies implements Dependencies {
                 issues,
                 held.repositories(),
                 held.faults(),
-                held.owner(),
+                held.tracked(),
                 held.unlisted(),
                 held.repositoryWarnings(),
                 held.takes());
@@ -213,7 +212,7 @@ final class ReadDependencies implements Dependencies {
                 stateOf(now, item.state(), false),
                 item.size(),
                 blockers,
-                parentOf(item, parent == null ? null : seen.idOf(parent), held),
+                parentOf(now, parent == null ? null : seen.idOf(parent), held),
                 item.link(),
                 item.text(),
                 item.worker(),
@@ -227,24 +226,23 @@ final class ReadDependencies implements Dependencies {
                 item.labels(),
                 item.stateSince(),
                 item.created(),
-                item.plan());
+                item.plan(),
+                item.names());
     }
 
     /**
      * The parent an issue keeps as the whole read maps it: an issue of its own repository, never a
      * story, whose issues it is one of, nor an issue of another repository.
      */
-    private static @Nullable String parentOf(
-            final Issue item, final @Nullable String parent, final Board held) {
-        if (parent == null || held.story(parent).isPresent() || !Ids.isIssue(parent)) {
+    private @Nullable String parentOf(
+            final org.fuin.porelo.issues.api.model.Issue now,
+            final @Nullable String parent,
+            final Board held) {
+        if (parent == null || held.story(parent).isPresent()) {
             return null;
         }
-        if (Ids.isReference(item.id())
-                && !(Ids.isReference(parent)
-                        && Ids.repositoryOf(parent).equals(item.repository()))) {
-            return null;
-        }
-        return parent;
+        final org.fuin.porelo.issues.api.model.Issue above = seen.find(parent);
+        return above != null && above.scope().equals(now.scope()) ? parent : null;
     }
 
     private Story story(final Story item, final Map<String, String> states) {
@@ -300,7 +298,8 @@ final class ReadDependencies implements Dependencies {
                 item.warnings(),
                 item.version(),
                 item.labels(),
-                item.created());
+                item.created(),
+                item.names());
     }
 
     /**

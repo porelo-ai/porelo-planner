@@ -461,7 +461,7 @@ final class StartAcceptance {
                 board.issues().stream().map(i -> byId.getOrDefault(i.id(), i)).toList(),
                 board.repositories(),
                 board.faults(),
-                board.owner(),
+                board.tracked(),
                 board.unlisted(),
                 board.repositoryWarnings(),
                 board.takes());

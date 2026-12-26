@@ -2,11 +2,12 @@ package org.fuin.porelo.planner.core;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Workflow;
@@ -38,15 +39,42 @@ public final class StageOrder {
 
     private StageOrder() {}
 
+    private static final String FILE = ".md";
+
     /**
-     * Answers the plain name of the file an issue's text is given in: its id with {@code .md}, a
-     * tracker reference's {@code #} written as {@code -}, so no file name Porelo mounts holds one.
+     * Answers the plain name of the file an issue's text is given in: its id with {@code .md}, each
+     * character that is not safe in a file's name written as {@code -}. Where that name is taken by
+     * an earlier issue of the order, a number follows, so no text stands in another's place.
      *
      * @param issue the issue's id
+     * @param taken the names the order's earlier issues have
      * @return the file's name
      */
-    public static String given(final String issue) {
-        return issue.replace('#', '-') + ".md";
+    public static String given(final String issue, final Set<String> taken) {
+        final String plain = plain(issue);
+        String name = plain + FILE;
+        for (int next = 2; taken.contains(name); next++) {
+            name = plain + "-" + next + FILE;
+        }
+        return name;
+    }
+
+    /**
+     * Whether a file's name is one {@link #given(String, Set)} can answer for an issue.
+     *
+     * @param name the file's name
+     * @param issue the issue's id
+     * @return whether it is
+     */
+    public static boolean names(final String name, final String issue) {
+        final String plain = plain(issue);
+        return name.startsWith(plain)
+                && name.substring(plain.length()).matches("(-[1-9][0-9]{0,2})?\\.md");
+    }
+
+    private static String plain(final String issue) {
+        // A dot at the end would meet the one of the file's ending.
+        return issue.replaceAll("[^A-Za-z0-9._-]|\\.$", "-");
     }
 
     /**
@@ -104,6 +132,7 @@ public final class StageOrder {
             return working;
         }
         final List<WorkOrder.Given> given = new ArrayList<>();
+        final Set<String> names = new HashSet<>();
         int all = 0;
         for (final String id : owned) {
             BoardHolds.unlessFree(board, id, "", to);
@@ -120,7 +149,9 @@ public final class StageOrder {
                                 + " UTF-8 bytes, more than a task is given.");
             }
             all += bytes;
-            given.add(new WorkOrder.Given(given(id), text));
+            final String name = given(id, names);
+            names.add(name);
+            given.add(new WorkOrder.Given(name, text));
         }
         if (given.size() > MOST_FILES || all > MOST_ALL) {
             throw WorkRefusal.notAllowed(
@@ -157,7 +188,7 @@ public final class StageOrder {
     }
 
     /**
-     * The parameters a task names to Start: every issue it owns with the tracker's owner, and the
+     * The parameters a task names to Start: every issue it owns by the name a commit uses, and the
      * phase its working state stands in, the state itself where no phase names it; empty for a
      * project no tracker keeps, for a discussion and for a task that owns no issue.
      */
@@ -166,11 +197,7 @@ public final class StageOrder {
             final String to,
             final WorkOrder.Task task,
             final List<String> owned) {
-        final String owner = board.owner();
-        if (owner == null
-                || task.discussion()
-                || owned.isEmpty()
-                || !owned.stream().allMatch(Ids::isReference)) {
+        if (!board.tracked() || task.discussion() || owned.isEmpty()) {
             return Map.of();
         }
         // Never cut: a task naming fewer issues than it owns would work some unnamed.
@@ -195,7 +222,17 @@ public final class StageOrder {
                     "", to, "The stage's phase name is not one line of at most 64 characters.");
         }
         final Map<String, List<String>> named = new LinkedHashMap<>();
-        named.put(StartParameters.ISSUE, owned.stream().map(id -> owner + "/" + id).toList());
+        final List<String> mentions = new ArrayList<>();
+        for (final String id : owned) {
+            // The one place a task's names are made, so none names an issue it does not work.
+            final Issue issue = task.issues().contains(id) ? board.issue(id).orElse(null) : null;
+            if (issue == null || issue.mention() == null) {
+                throw WorkRefusal.notAllowed(
+                        "", to, id + " is no issue of the board the task works.");
+            }
+            mentions.add(issue.mention());
+        }
+        named.put(StartParameters.ISSUE, mentions);
         named.put(StartParameters.PHASE, List.of(phase));
         try {
             return StartParameters.checked(named);

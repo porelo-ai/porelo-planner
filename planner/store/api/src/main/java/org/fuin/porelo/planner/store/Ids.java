@@ -1,80 +1,55 @@
 package org.fuin.porelo.planner.store;
 
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** The shapes an id or a name must have before the planner lets it reach a path or a command. */
 public final class Ids {
 
-    private static final Pattern STORY = Pattern.compile("ST[0-9]{1,5}");
+    /** The most characters of an id. */
+    public static final int MOST = 128;
 
-    private static final Pattern ISSUE = Pattern.compile("[A-Z]{1,4}[0-9]{1,5}(\\.[0-9]{1,3})?");
+    /**
+     * The one bound of every id, whatever tracker gives it: none of the characters the planner
+     * joins ids with ({@code :}, {@code @}, {@code ,}), none that leaves a directory and none that
+     * reads as an option.
+     */
+    private static final Pattern ID =
+            Pattern.compile("(?!.*\\.\\.)[A-Za-z0-9][A-Za-z0-9._#-]{0," + (MOST - 1) + "}");
 
     private static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9._-]{0,99}");
-
-    private static final Pattern REFERENCE =
-            Pattern.compile("(" + NAME.pattern() + ")#([1-9][0-9]{0,8})");
 
     private static final Pattern TASK = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}");
 
     private Ids() {}
 
     /**
-     * Refuses a story id that is neither {@code ST} and a number nor a tracker reference.
+     * Refuses a story id out of the bound of every id.
      *
      * @param id the id to check
      * @return the id
      */
     public static String story(final String id) {
-        return checked(STORY, id, "story id");
+        return checked(id, "story id");
     }
 
     /**
-     * Refuses an issue id that is neither a prefix of capitals, a number and an optional sub-issue
-     * number nor a tracker reference.
+     * Refuses an issue id out of the bound of every id.
      *
      * @param id the id to check
      * @return the id
      */
     public static String issue(final String id) {
-        return checked(ISSUE, id, "issue id");
+        return checked(id, "issue id");
     }
 
     /**
-     * Whether an id has an issue id's shape, as {@link #issue} takes it.
+     * Whether a text can be an id: its store alone knows more of its form.
      *
-     * @param id the id to look at
-     * @return whether it is one
+     * @param id the text to look at
+     * @return whether it can
      */
     public static boolean isIssue(final String id) {
-        return ISSUE.matcher(id).matches() || isReference(id);
-    }
-
-    /**
-     * Whether an id is a tracker reference within the project, {@code <repository>#<number>}: a
-     * repository's name as {@link #name} takes it and a number of one to nine digits without a
-     * leading zero.
-     *
-     * @param id the id to look at
-     * @return whether it is one
-     */
-    public static boolean isReference(final String id) {
-        final Matcher matcher = REFERENCE.matcher(id);
-        return matcher.matches() && !matcher.group(1).contains("..");
-    }
-
-    /**
-     * The repository a tracker reference names.
-     *
-     * @param reference a tracker reference, {@code <repository>#<number>}
-     * @return the repository's name
-     */
-    public static String repositoryOf(final String reference) {
-        if (!isReference(reference)) {
-            throw new IllegalArgumentException(
-                    "Not a tracker reference, " + reference.length() + " characters");
-        }
-        return reference.substring(0, reference.indexOf('#'));
+        return ID.matcher(id).matches();
     }
 
     /**
@@ -122,20 +97,11 @@ public final class Ids {
         return task;
     }
 
-    private static String checked(final Pattern pattern, final String value, final String what) {
-        return shaped(
-                pattern.matcher(value).matches() || isReference(value),
-                pattern.pattern() + " or <repository>#<number>",
-                value,
-                what);
-    }
-
     // A refused id is never shown: what a caller put in its place may be a token or a URL.
-    private static String shaped(
-            final boolean fits, final String shape, final String value, final String what) {
-        if (!fits) {
+    private static String checked(final String value, final String what) {
+        if (!isIssue(value)) {
             throw new IllegalArgumentException(
-                    "Not a " + what + " (" + shape + "), " + value.length() + " characters");
+                    "Not a " + what + " (" + ID.pattern() + "), " + value.length() + " characters");
         }
         return value;
     }

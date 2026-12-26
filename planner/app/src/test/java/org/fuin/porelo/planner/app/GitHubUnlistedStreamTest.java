@@ -87,7 +87,7 @@ class GitHubUnlistedStreamTest {
                                                                 List.of(),
                                                                 config.repositories(),
                                                                 List.of(),
-                                                                "example-org",
+                                                                true,
                                                                 List.of(
                                                                         new UnlistedIssue(
                                                                                 "porelo-other#3",

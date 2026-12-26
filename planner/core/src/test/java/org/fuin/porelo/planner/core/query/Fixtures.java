@@ -87,7 +87,7 @@ final class Fixtures {
     static Catalog catalog(final Supplier<List<@Nullable Object[]>> rows) {
         return Catalog.of(
                 List.of(
-                        new View("issues", "The issues.", ISSUE_COLUMNS, rows),
+                        new View("issues", "The issues.", ISSUE_COLUMNS, rows, Fixtures::sortKey),
                         new View(
                                 "other",
                                 "Another view.",
@@ -95,6 +95,13 @@ final class Fixtures {
                                 () -> {
                                     throw new AssertionError("the other view must not be built");
                                 })));
+    }
+
+    /** The key a tracker sorts an id by; words that name no issue have none. */
+    static @Nullable String sortKey(final String id) {
+        return id.indexOf(' ') >= 0
+                ? null
+                : org.fuin.porelo.planner.store.ItemNames.of(id).sortKey();
     }
 
     static Catalog issues() {

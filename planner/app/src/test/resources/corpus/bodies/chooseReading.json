@@ -10,7 +10,7 @@
     "story: twice": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "story: a number": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "story: an object": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
-    "story: another text": {"name":"InvalidName","parameters":{"project":"<project>"},"status":400,"type":"application/problem+json","words":"The story id is invalid."},
+    "story: another text": {"name":"NoSuchStory","parameters":{"story":"MARKER-SENT-TEXT"},"status":404,"type":"application/problem+json","words":"The board has no such story."},
     "round: left out": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "round: null": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "round: twice": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},

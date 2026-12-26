@@ -344,8 +344,6 @@ class IssueMappingTest {
             named.add(
                     new ItemView.Blocker(
                             node,
-                            repository,
-                            number,
                             URI.create(
                                     "https://github.com/"
                                             + repository.replace(' ', '-')
@@ -360,7 +358,7 @@ class IssueMappingTest {
         }
 
         private String node() {
-            return "I_" + repository + "_" + number;
+            return repository + "#" + number;
         }
 
         private ItemView view() {
@@ -368,7 +366,10 @@ class IssueMappingTest {
                     "PVTI_" + repository + "_" + number,
                     node(),
                     repository,
-                    number,
+                    new org.fuin.porelo.planner.store.ItemNames(
+                            repository + "#" + String.format("%010d", number),
+                            "#" + number,
+                            "example-org/" + node()),
                     SECRET_TITLE,
                     body,
                     open,
@@ -608,7 +609,7 @@ class IssueMappingTest {
                 .as("each item left out, named by its repository and number")
                 .containsExactly(
                         "Item elsewhere#9 lies outside the project's repositories and is left out",
-                        "Item Example-Lib#3 has no valid tracker reference and is left out");
+                        "Item Example-Lib#3 lies outside the project's repositories and is left out");
         assertThat(mapped.stories().get(0).warnings())
                 .as("the story warned once for its sub-issues outside the project")
                 .containsExactly(Warning.issueOutsideProject());
@@ -960,7 +961,13 @@ class IssueMappingTest {
 
         assertThat(read(item).issues())
                 .as("the issue read back, with GitHub's version of its item")
-                .containsExactly(issue.withVersion(ItemVersions.of(item.view())));
+                .containsExactly(
+                        issue.withVersion(ItemVersions.of(item.view()))
+                                .withNames(
+                                        new org.fuin.porelo.planner.store.ItemNames(
+                                                "example-lib#0000000001",
+                                                "#1",
+                                                "example-org/example-lib#1")));
     }
 
     @Test
@@ -981,7 +988,13 @@ class IssueMappingTest {
 
         assertThat(read(item).stories())
                 .as("the story read back, with GitHub's version of its item")
-                .containsExactly(story.withVersion(ItemVersions.of(item.view())));
+                .containsExactly(
+                        story.withVersion(ItemVersions.of(item.view()))
+                                .withNames(
+                                        new org.fuin.porelo.planner.store.ItemNames(
+                                                "example-project#0000000001",
+                                                "#1",
+                                                "example-org/example-project#1")));
     }
 
     @Test
@@ -1264,7 +1277,7 @@ class IssueMappingTest {
                 new Item("example-project", 1)
                         .story()
                         .field(FieldNames.PRIORITY, "")
-                        .subNode("I_elsewhere_9");
+                        .subNode("elsewhere#9");
 
         final IssueMapping.Mapped mapped = read(story);
 
@@ -1287,7 +1300,7 @@ class IssueMappingTest {
                 new Item("example-project", 1)
                         .story()
                         .field(FieldNames.PRIORITY, "High")
-                        .subNode("I_elsewhere_9");
+                        .subNode("elsewhere#9");
         final Item done =
                 new Item("example-project", 2).field(FieldNames.STATUS, "Finished").closed();
         partial.sub(done);
@@ -1343,7 +1356,7 @@ class IssueMappingTest {
                 new Item("example-project", 6)
                         .story()
                         .field(FieldNames.STATUS, "Backlog")
-                        .subNode("I_elsewhere_9");
+                        .subNode("elsewhere#9");
         final Item droppedAlso =
                 new Item("example-project", 7)
                         .field(FieldNames.STATUS, "Rejected")
@@ -1401,7 +1414,7 @@ class IssueMappingTest {
                 new Item("example-project", 1)
                         .story()
                         .field(FieldNames.STATUS, "Idea")
-                        .subNode("I_elsewhere_9");
+                        .subNode("elsewhere#9");
 
         final IssueMapping.Mapped mapped = read(story);
 
@@ -1425,7 +1438,7 @@ class IssueMappingTest {
                 new Item("example-project", 4)
                         .story()
                         .field(FieldNames.STATUS, "Backlog")
-                        .subNode("I_elsewhere_9");
+                        .subNode("elsewhere#9");
         final Item droppedAlso =
                 new Item("example-project", 5)
                         .field(FieldNames.STATUS, "Rejected")
@@ -1583,7 +1596,7 @@ class IssueMappingTest {
                                 List.of(),
                                 List.of(
                                         new Wait(
-                                                "example-org/example-lib#3",
+                                                "example-lib#3",
                                                 true,
                                                 URI.create(
                                                         "https://github.com/example-org/example-lib/issues/3"))),
@@ -1620,8 +1633,8 @@ class IssueMappingTest {
         final Item blocked =
                 new Item("example-lib", 2)
                         .field(FieldNames.STATUS, "Backlog")
-                        .blockedByElsewhere("I_far_7", "other-org/elsewhere", 7)
-                        .blockedByElsewhere("I_far_8", "other-org/elsewhere", 8);
+                        .blockedByElsewhere("other-org/elsewhere#7", "other-org/elsewhere", 7)
+                        .blockedByElsewhere("other-org/elsewhere#8", "other-org/elsewhere", 8);
         final Item part = new Item("example-lib", 3).field(FieldNames.STATUS, "Backlog");
         final Item after =
                 new Item("example-lib", 4).field(FieldNames.STATUS, "Backlog").blockedBy(blocked);
@@ -1631,17 +1644,13 @@ class IssueMappingTest {
         final IssueMapping.Mapped mapped =
                 read(
                         Map.of(
-                                "I_far_7",
+                                "other-org/elsewhere#7",
                                         new Waited(
-                                                "other-org/elsewhere",
-                                                7,
                                                 URI.create(
                                                         "https://github.com/other-org/elsewhere/issues/7"),
                                                 false),
-                                "I_far_8",
+                                "other-org/elsewhere#8",
                                         new Waited(
-                                                "other-org/elsewhere",
-                                                8,
                                                 URI.create(
                                                         "https://github.com/other-org/elsewhere/issues/8"),
                                                 true)),
@@ -1689,16 +1698,14 @@ class IssueMappingTest {
         final Item blocked =
                 new Item("example-lib", 2)
                         .field(FieldNames.STATUS, "Backlog")
-                        .blockedByElsewhere("I_far_7", "other-org/private", 7)
-                        .blockedByElsewhere("I_odd", "no owner", 3);
+                        .blockedByElsewhere("other-org/private#7", "other-org/private", 7)
+                        .blockedByElsewhere("no owner#3", "no owner", 3);
 
         final IssueMapping.Mapped mapped =
                 read(
                         Map.of(
-                                "I_far_7",
+                                "other-org/private#7",
                                 new Waited(
-                                        "other-org/private",
-                                        7,
                                         URI.create("https://github.com/other-org/private/issues/7"),
                                         null)),
                         blocked);
@@ -1798,7 +1805,7 @@ class IssueMappingTest {
                                         mapped.issues(),
                                         CONFIG.repositories(),
                                         mapped.faults(),
-                                        "example-org")
+                                        true)
                                 .issues())
                 .as("the board built")
                 .hasSize(2);
@@ -1880,7 +1887,7 @@ class IssueMappingTest {
                         .field(FieldNames.STATUS, "Accepted")
                         .blockedBy(blockedByStory);
         final Item orphan = new Item("example-lib", 9).field(FieldNames.STATUS, "Accepted");
-        orphan.parent = "I_elsewhere_7";
+        orphan.parent = "elsewhere#7";
 
         final IssueMapping.Mapped mapped =
                 read(
@@ -2175,7 +2182,7 @@ class IssueMappingTest {
                         view.itemId(),
                         view.issueId(),
                         view.repository(),
-                        view.number(),
+                        view.names(),
                         view.title(),
                         view.body(),
                         view.open(),

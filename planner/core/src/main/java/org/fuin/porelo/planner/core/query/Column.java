@@ -9,8 +9,7 @@ import java.util.regex.Pattern;
  * @param type the type of its cells
  * @param nullable whether a cell may be null
  * @param description what the column holds, in words
- * @param reference whether strings in reference form sort by repository and number before other
- *     text
+ * @param reference whether its texts are ids, which sort by the keys the view knows for them
  */
 public record Column(
         String name, Type type, boolean nullable, String description, boolean reference) {
@@ -19,7 +18,7 @@ public record Column(
     private static final Pattern NAME = Pattern.compile("[A-Za-z][A-Za-z0-9]{0,63}");
 
     /**
-     * A column without reference ordering.
+     * A column that holds no ids.
      *
      * @param name the name, a letter and up to 63 letters or digits
      * @param type the type of its cells

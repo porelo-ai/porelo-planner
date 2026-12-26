@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /** Runs a plan over a view's rows: filter, order, project. The rows given are never changed. */
@@ -26,7 +27,7 @@ final class Evaluator {
             }
         }
         if (!plan.order().isEmpty()) {
-            kept.sort(comparator(plan.order()));
+            kept.sort(comparator(plan.order(), plan.view().sortKeys()));
         }
         final List<List<@Nullable Object>> out = new ArrayList<>(kept.size());
         for (final @Nullable Object[] row : kept) {
@@ -42,7 +43,8 @@ final class Evaluator {
     }
 
     /** Orders by the keys in turn; NULL is the largest value, so it ends an ascending order. */
-    private static Comparator<@Nullable Object[]> comparator(final List<Plan.SortKey> keys) {
+    private static Comparator<@Nullable Object[]> comparator(
+            final List<Plan.SortKey> keys, final Function<String, @Nullable String> sortKeys) {
         return (a, b) -> {
             for (final Plan.SortKey key : keys) {
                 final Object x = a[key.index()];
@@ -53,7 +55,7 @@ final class Evaluator {
                 } else {
                     compared =
                             key.identity()
-                                    ? Values.compareIds((String) x, (String) y)
+                                    ? Values.compareIds((String) x, (String) y, sortKeys)
                                     : Values.compare(x, y);
                 }
                 if (compared != 0) {

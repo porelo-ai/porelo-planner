@@ -309,11 +309,12 @@ final class GiveBacks {
                                                         i.labels(),
                                                         i.stateSince(),
                                                         i.created(),
-                                                        i.plan()))
+                                                        i.plan(),
+                                                        i.names()))
                         .toList(),
                 board.repositories(),
                 board.faults(),
-                board.owner(),
+                board.tracked(),
                 board.unlisted(),
                 List.of(),
                 board.takes());

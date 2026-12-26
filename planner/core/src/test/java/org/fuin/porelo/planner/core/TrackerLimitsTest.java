@@ -72,7 +72,7 @@ class TrackerLimitsTest {
                 issues,
                 ProjectRepository.named(List.of("porelo-store")),
                 List.of(),
-                null,
+                false,
                 List.of(
                         new UnlistedIssue(
                                 "porelo-store#7",
@@ -381,7 +381,7 @@ class TrackerLimitsTest {
                                         held.issues(),
                                         held.repositories(),
                                         held.faults(),
-                                        held.owner(),
+                                        held.tracked(),
                                         held.unlisted(),
                                         held.repositoryWarnings(),
                                         ELSEWHERE),

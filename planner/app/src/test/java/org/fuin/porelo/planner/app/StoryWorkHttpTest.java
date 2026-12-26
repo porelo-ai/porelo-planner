@@ -776,12 +776,12 @@ class StoryWorkHttpTest {
         assertThat(badPath.get("parameters").isEmpty())
                 .as("an invalid project is never echoed")
                 .isTrue();
-        final JsonNode badStory = json(call("/projects/project/stories/BAD/work", "{"), 400);
+        final JsonNode badStory = json(call("/projects/project/stories/-BAD/work", "{"), 400);
         assertThat(badStory.get("parameters").propertyNames())
                 .as("only the checked project survives")
                 .containsExactly("project");
         final MockHttpServletResponse privatePath =
-                call("/projects/project/stories/private-password/work", "{");
+                call("/projects/project/stories/-private-password/work", "{");
         assertThat(json(privatePath, 400).get("title").asString())
                 .as("an invalid story path remains InvalidName")
                 .isEqualTo("InvalidName");

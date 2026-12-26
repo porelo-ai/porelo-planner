@@ -34,7 +34,12 @@ final class BlockerRows {
     private BlockerRows() {}
 
     static View view(final Lookup lookup) {
-        return new View("blockers", "Every wait of every issue.", COLUMNS, () -> rows(lookup));
+        return new View(
+                "blockers",
+                "Every wait of every issue.",
+                COLUMNS,
+                () -> rows(lookup),
+                Lookup.sorted(lookup.board));
     }
 
     private static List<@Nullable Object[]> rows(final Lookup lookup) {

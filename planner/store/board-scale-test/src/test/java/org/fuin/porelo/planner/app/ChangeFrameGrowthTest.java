@@ -113,7 +113,7 @@ class ChangeFrameGrowthTest {
                 issues.with(middle, moved),
                 before.repositories(),
                 before.faults(),
-                before.owner(),
+                before.tracked(),
                 before.unlisted(),
                 before.repositoryWarnings());
     }

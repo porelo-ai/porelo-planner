@@ -98,6 +98,8 @@
   "placements": [
     {
       "group": "ST291:B540:B540.1",
+      "issue": "B540",
+      "shortName": "B540.1",
       "lane": "Core",
       "repository": "porelo",
       "kind": "GROUP",
@@ -118,6 +120,8 @@
     },
     {
       "group": "ST291:B541",
+      "issue": "B541",
+      "shortName": "B541",
       "lane": "Core",
       "subLane": "sub-agent 1",
       "repository": "porelo",
@@ -136,6 +140,8 @@
     },
     {
       "group": "ST72:FC03",
+      "issue": "FC03",
+      "shortName": "FC03",
       "lane": "Gorge",
       "repository": "porelo-forge-clients",
       "kind": "GROUP",
@@ -153,6 +159,8 @@
     },
     {
       "group": "ST72:FC10",
+      "issue": "FC10",
+      "shortName": "FC10",
       "lane": "Gorge",
       "subLane": "sub-agent 1",
       "repository": "porelo-forge-clients",
@@ -171,6 +179,8 @@
     },
     {
       "group": "ST291:HO156",
+      "issue": "HO156",
+      "shortName": "HO156",
       "lane": "Machines",
       "repository": "porelo-host",
       "kind": "GROUP",
@@ -188,6 +198,8 @@
     },
     {
       "group": "ST295:SL38",
+      "issue": "SL38",
+      "shortName": "SL38",
       "lane": "Sluice",
       "repository": "porelo-message-sluice",
       "kind": "GROUP",
@@ -205,6 +217,8 @@
     },
     {
       "group": "ST291:B540",
+      "issue": "B540",
+      "shortName": "B540",
       "lane": "Core",
       "repository": "porelo",
       "kind": "GROUP",
@@ -222,6 +236,8 @@
     },
     {
       "group": "ST291:B542",
+      "issue": "B542",
+      "shortName": "B542",
       "lane": "Core",
       "subLane": "sub-agent 2",
       "repository": "porelo",
@@ -244,6 +260,8 @@
     },
     {
       "group": "ST292:F444",
+      "issue": "F444",
+      "shortName": "F444",
       "lane": "Frontend",
       "repository": "porelo-frontend",
       "kind": "GROUP",
@@ -264,6 +282,8 @@
     },
     {
       "group": "ST291:HO157",
+      "issue": "HO157",
+      "shortName": "HO157",
       "lane": "Machines",
       "repository": "porelo-host",
       "kind": "GROUP",
@@ -281,6 +301,8 @@
     },
     {
       "group": "ST72:FC11",
+      "issue": "FC11",
+      "shortName": "FC11",
       "lane": "Gorge",
       "subLane": "sub-agent 1",
       "repository": "porelo-forge-clients",
@@ -299,6 +321,8 @@
     },
     {
       "group": "ST291:B543",
+      "issue": "B543",
+      "shortName": "B543",
       "lane": "Core",
       "repository": "porelo",
       "kind": "GROUP",
@@ -316,6 +340,8 @@
     },
     {
       "group": "ST292:F445",
+      "issue": "F445",
+      "shortName": "F445",
       "lane": "Frontend",
       "repository": "porelo-frontend",
       "kind": "GROUP",
@@ -336,6 +362,8 @@
     },
     {
       "group": "ST292:MX89",
+      "issue": "MX89",
+      "shortName": "MX89",
       "lane": "Matrix",
       "repository": "porelo-message-matrix",
       "kind": "GROUP",
@@ -356,6 +384,8 @@
     },
     {
       "group": "ST291:B544",
+      "issue": "B544",
+      "shortName": "B544",
       "lane": "Core",
       "subLane": "sub-agent 2",
       "repository": "porelo",
@@ -375,6 +405,8 @@
     },
     {
       "group": "ST291:B545",
+      "issue": "B545",
+      "shortName": "B545",
       "lane": "Core",
       "subLane": "sub-agent 1",
       "repository": "porelo",
@@ -393,6 +425,8 @@
     },
     {
       "group": "ST292:MX90",
+      "issue": "MX90",
+      "shortName": "MX90",
       "lane": "Matrix",
       "repository": "porelo-message-matrix",
       "kind": "GROUP",
@@ -413,6 +447,8 @@
     },
     {
       "group": "ST72:FC13",
+      "issue": "FC13",
+      "shortName": "FC13",
       "lane": "Gorge",
       "subLane": "sub-agent 1",
       "repository": "porelo-forge-clients",
@@ -431,6 +467,8 @@
     },
     {
       "group": "ST291:B546",
+      "issue": "B546",
+      "shortName": "B546",
       "lane": "Core",
       "repository": "porelo",
       "kind": "GROUP",
@@ -448,6 +486,8 @@
     },
     {
       "group": "ST292:MX91",
+      "issue": "MX91",
+      "shortName": "MX91",
       "lane": "Matrix",
       "repository": "porelo-message-matrix",
       "kind": "GROUP",
@@ -465,6 +505,8 @@
     },
     {
       "group": "ST291:B547",
+      "issue": "B547",
+      "shortName": "B547",
       "lane": "Core",
       "subLane": "sub-agent 2",
       "repository": "porelo",
@@ -484,6 +526,8 @@
     },
     {
       "group": "ST291:B548",
+      "issue": "B548",
+      "shortName": "B548",
       "lane": "Core",
       "subLane": "sub-agent 1",
       "repository": "porelo",
@@ -502,6 +546,8 @@
     },
     {
       "group": "ST291:B549",
+      "issue": "B549",
+      "shortName": "B549",
       "lane": "Core",
       "repository": "porelo",
       "kind": "GROUP",
@@ -519,6 +565,8 @@
     },
     {
       "group": "ST291:B550",
+      "issue": "B550",
+      "shortName": "B550",
       "lane": "Core",
       "subLane": "sub-agent 2",
       "repository": "porelo",
@@ -538,6 +586,8 @@
     },
     {
       "group": "ST291:B551",
+      "issue": "B551",
+      "shortName": "B551",
       "lane": "Core",
       "subLane": "sub-agent 1",
       "repository": "porelo",
@@ -556,6 +606,8 @@
     },
     {
       "group": "ST291:B552",
+      "issue": "B552",
+      "shortName": "B552",
       "lane": "Core",
       "repository": "porelo",
       "kind": "GROUP",
@@ -573,6 +625,8 @@
     },
     {
       "group": "ST292:B553",
+      "issue": "B553",
+      "shortName": "B553",
       "lane": "Core",
       "subLane": "sub-agent 2",
       "repository": "porelo",
@@ -595,6 +649,8 @@
     },
     {
       "group": "ST292:B554",
+      "issue": "B554",
+      "shortName": "B554",
       "lane": "Core",
       "subLane": "sub-agent 1",
       "repository": "porelo",
@@ -613,6 +669,8 @@
     },
     {
       "group": "ST72:PJ74",
+      "issue": "PJ74",
+      "shortName": "PJ74",
       "lane": "Core",
       "repository": "porelo",
       "kind": "GROUP",
@@ -630,6 +688,8 @@
     },
     {
       "group": "ST23:B231",
+      "issue": "B231",
+      "shortName": "B231",
       "lane": "Core",
       "subLane": "sub-agent 1",
       "repository": "porelo",
@@ -648,6 +708,8 @@
     },
     {
       "group": "ST292:HO158",
+      "issue": "HO158",
+      "shortName": "HO158",
       "lane": "Machines",
       "repository": "porelo-host",
       "kind": "GROUP",
@@ -669,6 +731,8 @@
     },
     {
       "group": "ST72:FC09",
+      "issue": "FC09",
+      "shortName": "FC09",
       "lane": "Gorge",
       "repository": "porelo-forge-clients",
       "kind": "GROUP",
@@ -689,6 +753,8 @@
     },
     {
       "group": "ST23:HO07",
+      "issue": "HO07",
+      "shortName": "HO07",
       "lane": "Machines",
       "repository": "porelo-host",
       "kind": "GROUP",
@@ -710,6 +776,8 @@
     },
     {
       "group": "B900",
+      "issue": "B900",
+      "shortName": "B900",
       "lane": "Core",
       "repository": "porelo",
       "kind": "GROUP",

@@ -92,13 +92,11 @@ public record WorkOrder(
             readLanded = List.copyOf(readLanded);
             given = List.copyOf(given);
             parameters = StartParameters.checked(parameters);
-            // Start names the tracker's issues the planner ordered, never one beyond the task's
-            // own.
-            for (final String issue : parameters.getOrDefault(StartParameters.ISSUE, List.of())) {
-                if (!issues.contains(StartParameters.reference(issue))) {
-                    throw new IllegalArgumentException(
-                            "A task's parameters name an issue it does not work");
-                }
+            // StageOrder names each issue from the board and checks that the task works it; here
+            // the names stand for themselves, and only their number can be held against the task.
+            if (parameters.getOrDefault(StartParameters.ISSUE, List.of()).size() > issues.size()) {
+                throw new IllegalArgumentException(
+                        "A task's parameters name more issues than it works");
             }
         }
 

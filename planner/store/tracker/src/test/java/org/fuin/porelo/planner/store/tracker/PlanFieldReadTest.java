@@ -60,7 +60,7 @@ class PlanFieldReadTest {
                     "F_risk", FieldNames.RISK);
 
     private static String node(final int index) {
-        return "I_" + index;
+        return REPOSITORY.substring(REPOSITORY.indexOf('/') + 1) + "#" + (index + 1);
     }
 
     private static BoardModel.ProjectItem item(
@@ -73,7 +73,8 @@ class PlanFieldReadTest {
                 new BoardModel.BoardIssue(
                         node(index),
                         index + 1L,
-                        index + 1,
+                        new org.fuin.porelo.planner.store.ItemNames(
+                                node(index), node(index), "example-org/" + node(index)),
                         (story ? "Story " : "Issue ") + index,
                         "",
                         "open",
@@ -90,7 +91,6 @@ class PlanFieldReadTest {
                                                         new BoardModel.IssueRef(
                                                                 node(sub),
                                                                 sub + 1L,
-                                                                sub + 1,
                                                                 REPOSITORY,
                                                                 URI.create(
                                                                         "https://github.com/"

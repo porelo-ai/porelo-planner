@@ -3,7 +3,7 @@
   "body": {"moves":[{"issue":"example-app#5","to":"Idea","through":["Analyzed"]},{"issue":"example-app#6","to":"Idea","through":["Analyzed"]}]},
   "answers": {
     "the good body": {"status":202,"type":"application/json"},
-    "moves: no issue's id, then a state of a wrong type": {"name":"InvalidName","parameters":{"project":"<project>"},"status":400,"type":"application/problem+json","words":"The issue id is invalid."},
+    "moves: no issue's id, then a state of a wrong type": {"name":"MoveNotAllowed","parameters":{"from":"","item":"example-app#6","reason":"The destination must be a state's name.","to":""},"status":422,"type":"application/problem+json","words":"The destination must be a state's name."},
     "moves: a state of a wrong type, then no issue's id": {"name":"MoveNotAllowed","parameters":{"from":"","item":"example-app#5","reason":"The destination must be a state's name.","to":""},"status":422,"type":"application/problem+json","words":"The destination must be a state's name."},
     "moves: a state of no name, then an issue of a wrong type": {"name":"MoveNotAllowed","parameters":{"from":"","item":"example-app#5","reason":"The destination must be a state's name.","to":""},"status":422,"type":"application/problem+json","words":"The destination must be a state's name."},
     "an unknown member": {"name":"MoveNotAllowed","parameters":{"from":"","item":"","reason":"The body must hold only moves, a list of 1 to 200.","to":""},"status":422,"type":"application/problem+json","words":"The body must hold only moves, a list of 1 to 200."},
@@ -23,7 +23,7 @@
     "moves/0/issue: twice": {"name":"MoveNotAllowed","parameters":{"from":"","item":"","reason":"The body is not one JSON object of its size.","to":""},"status":422,"type":"application/problem+json","words":"The body is not one JSON object of its size."},
     "moves/0/issue: a number": {"name":"InvalidName","parameters":{"project":"<project>"},"status":400,"type":"application/problem+json","words":"The issue id is invalid."},
     "moves/0/issue: an object": {"name":"InvalidName","parameters":{"project":"<project>"},"status":400,"type":"application/problem+json","words":"The issue id is invalid."},
-    "moves/0/issue: another text": {"name":"InvalidName","parameters":{"project":"<project>"},"status":400,"type":"application/problem+json","words":"The issue id is invalid."},
+    "moves/0/issue: another text": {"items":[{"id":"MARKER-SENT-TEXT","refusal":{"detail":"There is no issue MARKER-SENT-TEXT.","parameters":{"issue":"MARKER-SENT-TEXT"},"status":404,"title":"NoSuchIssue","type":"urn:porelo-planner:NoSuchIssue"},"state":"REFUSED"},{"id":"example-app#6","state":"QUEUED"}],"status":202,"type":"application/json"},
     "moves/0/to: left out": {"name":"MoveNotAllowed","parameters":{"from":"","item":"","reason":"Each move must hold an issue and a state, and at most a reason and the states it passes.","to":""},"status":422,"type":"application/problem+json","words":"Each move must hold an issue and a state, and at most a reason and the states it passes."},
     "moves/0/to: null": {"name":"MoveNotAllowed","parameters":{"from":"","item":"example-app#5","reason":"The destination must be a state's name.","to":""},"status":422,"type":"application/problem+json","words":"The destination must be a state's name."},
     "moves/0/to: twice": {"name":"MoveNotAllowed","parameters":{"from":"","item":"","reason":"The body is not one JSON object of its size.","to":""},"status":422,"type":"application/problem+json","words":"The body is not one JSON object of its size."},

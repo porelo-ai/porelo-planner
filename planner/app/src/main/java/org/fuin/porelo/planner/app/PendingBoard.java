@@ -118,7 +118,7 @@ final class PendingBoard {
                 laidIssues,
                 board.repositories(),
                 board.faults(),
-                board.owner(),
+                board.tracked(),
                 board.unlisted(),
                 board.repositoryWarnings(),
                 board.takes());
@@ -148,6 +148,7 @@ final class PendingBoard {
                 story.warnings(),
                 story.version(),
                 story.labels(),
-                story.created());
+                story.created(),
+                story.names());
     }
 }

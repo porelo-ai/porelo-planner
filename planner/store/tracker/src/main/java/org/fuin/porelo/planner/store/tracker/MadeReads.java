@@ -334,7 +334,9 @@ final class MadeReads {
             laid.add(
                     new Issue(
                             issue.ref(),
-                            issue.number(),
+                            issue.sortKey(),
+                            issue.shortName(),
+                            issue.mention(),
                             issue.url(),
                             issue.scope(),
                             issue.version(),

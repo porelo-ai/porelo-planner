@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -26,8 +25,8 @@ import org.jspecify.annotations.Nullable;
  *     reading the whole project finds it in
  * @param faults what has no place on the board at all, such as a file that names no item, naming it
  *     and why; an item the store could not fully read is on the board with its warnings instead
- * @param owner the owner of the tracker that keeps the stories and issues, as the store verified it
- *     for the project; null for a board the project's own files hold
+ * @param tracked whether a tracker keeps the stories and issues; false for a board the project's
+ *     own files hold
  * @param unlisted the open issues of the project's repositories that are no items of the project,
  *     none on the board; empty for a store without a tracker
  * @param repositoryWarnings what is wrong in the project's repositories themselves, at most one of
@@ -42,12 +41,10 @@ public record Board(
         List<Issue> issues,
         List<ProjectRepository> repositories,
         List<String> faults,
-        @Nullable String owner,
+        boolean tracked,
         List<UnlistedIssue> unlisted,
         List<RepositoryWarning> repositoryWarnings,
         Takes takes) {
-
-    private static final Pattern OWNER = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,99}");
 
     /**
      * How a fault starts that says the open issues outside the project were not all read: on a
@@ -65,7 +62,7 @@ public record Board(
      * @param issues every issue of every repository
      * @param repositories the project's repositories, its own first
      * @param faults what has no place on the board at all
-     * @param owner the owner of the tracker that keeps the stories and issues, or null
+     * @param tracked whether a tracker keeps the stories and issues
      * @param unlisted the open issues of the project's repositories that are no items of it
      * @param repositoryWarnings what is wrong in the project's repositories themselves
      */
@@ -76,7 +73,7 @@ public record Board(
             final List<Issue> issues,
             final List<ProjectRepository> repositories,
             final List<String> faults,
-            final @Nullable String owner,
+            final boolean tracked,
             final List<UnlistedIssue> unlisted,
             final List<RepositoryWarning> repositoryWarnings) {
         this(
@@ -86,7 +83,7 @@ public record Board(
                 issues,
                 repositories,
                 faults,
-                owner,
+                tracked,
                 unlisted,
                 repositoryWarnings,
                 Takes.ALL);
@@ -101,7 +98,7 @@ public record Board(
      * @param issues every issue of every repository
      * @param repositories the project's repositories, its own first
      * @param faults what has no place on the board at all
-     * @param owner the owner of the tracker that keeps the stories and issues, or null
+     * @param tracked whether a tracker keeps the stories and issues
      * @param unlisted the open issues of the project's repositories that are no items of it
      */
     public Board(
@@ -111,9 +108,18 @@ public record Board(
             final List<Issue> issues,
             final List<ProjectRepository> repositories,
             final List<String> faults,
-            final @Nullable String owner,
+            final boolean tracked,
             final List<UnlistedIssue> unlisted) {
-        this(revision, workflow, stories, issues, repositories, faults, owner, unlisted, List.of());
+        this(
+                revision,
+                workflow,
+                stories,
+                issues,
+                repositories,
+                faults,
+                tracked,
+                unlisted,
+                List.of());
     }
 
     /**
@@ -133,7 +139,7 @@ public record Board(
                 issues,
                 repositories,
                 all,
-                owner,
+                tracked,
                 unlisted,
                 warnings,
                 takes);
@@ -163,7 +169,7 @@ public record Board(
                 issues,
                 repositories,
                 faults,
-                owner,
+                tracked,
                 unlisted,
                 repositoryWarnings,
                 takes);
@@ -178,7 +184,7 @@ public record Board(
      * @param issues every issue of every repository
      * @param repositories the project's repositories, its own first
      * @param faults each file or reference left out because it could not be read, naming it and why
-     * @param owner the owner of the tracker that keeps the stories and issues; null for a board the
+     * @param tracked whether a tracker keeps the stories and issues; false for a board the
      *     project's own files hold
      */
     public Board(
@@ -188,8 +194,8 @@ public record Board(
             final List<Issue> issues,
             final List<ProjectRepository> repositories,
             final List<String> faults,
-            final @Nullable String owner) {
-        this(revision, workflow, stories, issues, repositories, faults, owner, List.of());
+            final boolean tracked) {
+        this(revision, workflow, stories, issues, repositories, faults, tracked, List.of());
     }
 
     /**
@@ -209,7 +215,7 @@ public record Board(
             final List<Issue> issues,
             final List<ProjectRepository> repositories,
             final List<String> faults) {
-        this(revision, workflow, stories, issues, repositories, faults, null);
+        this(revision, workflow, stories, issues, repositories, faults, false);
     }
 
     /**
@@ -248,14 +254,9 @@ public record Board(
     /**
      * Copies the lists, holding stories and issues as {@link ItemList}s, which no one changes and
      * which a board given them takes as they are, and refuses an id twice, a state the workflow
-     * does not know or an owner that could name more than one.
+     * does not know or an issue of a tracker without the name a commit uses.
      */
     public Board {
-        // The owner reaches Porelo's Start as part of an issue's reference.
-        if (owner != null && (!OWNER.matcher(owner).matches() || owner.contains(".."))) {
-            throw new IllegalArgumentException(
-                    "Not a tracker's owner, " + owner.length() + " characters");
-        }
         repositories = List.copyOf(repositories);
         faults = List.copyOf(faults);
         unlisted = List.copyOf(unlisted);
@@ -269,15 +270,15 @@ public record Board(
                 != repositories.size()) {
             throw new IllegalArgumentException("A board gives two repositories one folder");
         }
-        final Checked check = new Checked(workflow, repositories, unlisted);
+        final Checked check = new Checked(workflow, repositories, unlisted, tracked);
         if (stories instanceof ItemList<Story> heldStories
                 && issues instanceof ItemList<Issue> heldIssues) {
             // Lists a board checked under the same workflow, repositories and offered issues need
             // only their elements changed since checked.
             if (!(check.holds(heldStories.check())
                     && check.holds(heldIssues.check())
-                    && changedFit(workflow, names, heldStories, heldIssues, unlisted))) {
-                checkAll(workflow, heldStories, heldIssues, names, unlisted);
+                    && changedFit(workflow, names, heldStories, heldIssues, unlisted, tracked))) {
+                checkAll(workflow, heldStories, heldIssues, names, unlisted, tracked);
             }
             // A list with nothing put in or taken out, checked as this board checks, is kept as it
             // is, so a board that changes only its stories shares its issues' list.
@@ -286,7 +287,7 @@ public record Board(
         } else {
             final List<Story> givenStories = List.copyOf(stories);
             final List<Issue> givenIssues = List.copyOf(issues);
-            checkAll(workflow, givenStories, givenIssues, names, unlisted);
+            checkAll(workflow, givenStories, givenIssues, names, unlisted, tracked);
             // Held as item lists, so each list holds its own half of the board's index.
             stories = ItemList.of(givenStories).checked(check);
             issues = ItemList.of(givenIssues).checked(check);
@@ -312,11 +313,15 @@ public record Board(
      * offered issues, whose ids its stories' and issues' must not take.
      */
     private record Checked(
-            Workflow workflow, List<ProjectRepository> repositories, List<UnlistedIssue> unlisted) {
+            Workflow workflow,
+            List<ProjectRepository> repositories,
+            List<UnlistedIssue> unlisted,
+            boolean tracked) {
 
         private boolean holds(final @Nullable Object other) {
             return other instanceof Checked given
                     && given.unlisted == unlisted
+                    && given.tracked == tracked
                     && given.workflow.equals(workflow)
                     && given.repositories.equals(repositories);
         }
@@ -333,7 +338,8 @@ public record Board(
             final List<String> names,
             final ItemList<Story> stories,
             final ItemList<Issue> issues,
-            final List<UnlistedIssue> unlisted) {
+            final List<UnlistedIssue> unlisted,
+            final boolean tracked) {
         final List<String> storiesIn = new java.util.ArrayList<>();
         final List<String> storiesOut = new java.util.ArrayList<>();
         for (final Story story : stories.added()) {
@@ -352,6 +358,7 @@ public record Board(
         final List<String> issuesOut = new java.util.ArrayList<>();
         for (final Issue issue : issues.added()) {
             if (twice(issue.warnings())
+                    || tracked && issue.mention() == null
                     || !names.contains(issue.repository())
                     || !knows(workflow, issue.state(), issue.warnings())) {
                 return false;
@@ -388,7 +395,8 @@ public record Board(
             final List<Story> stories,
             final List<Issue> issues,
             final List<String> names,
-            final List<UnlistedIssue> unlisted) {
+            final List<UnlistedIssue> unlisted,
+            final boolean tracked) {
         final Map<String, Story> storyIds = new LinkedHashMap<>();
         for (final Story story : stories) {
             final Story before = storyIds.put(story.id(), story);
@@ -403,6 +411,11 @@ public record Board(
             if (!names.contains(issue.repository())) {
                 throw new IllegalArgumentException(
                         "An issue names a repository outside the project");
+            }
+            // A task on it could name it to nobody, so its commits would reach no issue.
+            if (tracked && issue.mention() == null) {
+                throw new IllegalArgumentException(
+                        "Issue " + issue.id() + " of a tracker has no name for a commit");
             }
             final Issue before = issueIds.put(issue.id(), issue);
             if (before != null && !(twice(before.warnings()) && twice(issue.warnings()))) {

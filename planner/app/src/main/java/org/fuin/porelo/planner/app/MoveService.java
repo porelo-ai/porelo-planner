@@ -1179,7 +1179,7 @@ public class MoveService {
                         .toList(),
                 held.repositories(),
                 held.faults(),
-                held.owner(),
+                held.tracked(),
                 held.unlisted(),
                 held.repositoryWarnings(),
                 held.takes());
@@ -1532,7 +1532,7 @@ public class MoveService {
                         .toList(),
                 board.repositories(),
                 board.faults(),
-                board.owner(),
+                board.tracked(),
                 board.unlisted(),
                 board.repositoryWarnings(),
                 board.takes());

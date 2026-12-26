@@ -57,7 +57,8 @@ final class IssueRows {
                 "issues",
                 "Every issue of the board, with its story, minutes left and first open blocker.",
                 COLUMNS,
-                () -> rows(lookup));
+                () -> rows(lookup),
+                Lookup.sorted(lookup.board));
     }
 
     private static List<@Nullable Object[]> rows(final Lookup lookup) {

@@ -10,7 +10,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -104,12 +103,13 @@ public final class IssueMapping {
         boolean twice(String issueId);
 
         /**
-         * Whether an id names an item of the project's repositories, an archived one too.
+         * The id of the item of the project's repositories a person's word names, an archived one
+         * too: the same word, else the one id that differs from it in upper and lower case alone.
          *
-         * @param id the id
-         * @return true for one it names
+         * @param word the word
+         * @return the id, or null when it names none, or more than one
          */
-        boolean known(String id);
+        @Nullable String named(String word);
 
         /**
          * Whether an id names issues the board holds twice.
@@ -129,15 +129,15 @@ public final class IssueMapping {
     }
 
     /**
-     * Where an item stands in the board's order: by priority, then rank, then its repository and
-     * number.
+     * Where an item stands in the board's order: by priority, then rank, then the text its tracker
+     * sorts it by, and its id where two share one.
      *
      * @param priority the index of its priority among {@link Story#PRIORITIES}
      * @param rank its rank, past {@link #MOST_RANK} for none readable
-     * @param repository its repository
-     * @param number its number
+     * @param sortKey the text its tracker sorts it by, compared character by character
+     * @param id its id
      */
-    public record Place(int priority, int rank, String repository, int number)
+    public record Place(int priority, int rank, String sortKey, String id)
             implements Comparable<Place> {
 
         @Override
@@ -147,9 +147,9 @@ public final class IssueMapping {
                 order = Integer.compare(rank, other.rank);
             }
             if (order == 0) {
-                order = repository.compareTo(other.repository);
+                order = sortKey.compareTo(other.sortKey);
             }
-            return order == 0 ? Integer.compare(number, other.number) : order;
+            return order == 0 ? id.compareTo(other.id) : order;
         }
     }
 
@@ -178,7 +178,7 @@ public final class IssueMapping {
      */
     public static Place placeOf(final ItemView item, final PriorityOptions options) {
         return new Place(
-                priorityIndex(item, options), rankOf(item), item.repository(), item.number());
+                priorityIndex(item, options), rankOf(item), item.names().sortKey(), item.issueId());
     }
 
     /**
@@ -247,7 +247,6 @@ public final class IssueMapping {
                         item,
                         around,
                         pastPage,
-                        config.repositories(),
                         states,
                         workflow,
                         config.options(),
@@ -290,8 +289,10 @@ public final class IssueMapping {
     /** The heading of a story's section that lists the issues of other stories it needs too. */
     public static final String ALSO_NEEDS = "Also needs";
 
-    private static final Pattern REFERENCE =
-            Pattern.compile("^[-*]?\\s*([A-Za-z0-9._-]{1,100})#([0-9]{1,9})\\s*$");
+    /**
+     * A line that names one issue, as an entry of a list or alone; its id is not read for a form.
+     */
+    private static final Pattern REFERENCE = Pattern.compile("(?:[-*]\\s*)?(\\S+)");
 
     private IssueMapping() {}
 
@@ -424,7 +425,7 @@ public final class IssueMapping {
         for (final ItemView item : items) {
             final String id = idOf(item);
             if (id == null) {
-                faults.add(where(item) + " has no valid tracker reference and is left out");
+                faults.add(where(item) + " has no id a board can hold and is left out");
                 continue;
             }
             if (!config.repositories().contains(item.repository())) {
@@ -536,7 +537,6 @@ public final class IssueMapping {
                                     entry.getValue(),
                                     context,
                                     pastPage,
-                                    config.repositories(),
                                     states,
                                     workflow,
                                     config.options(),
@@ -552,7 +552,6 @@ public final class IssueMapping {
                             item,
                             context,
                             pastPage,
-                            config.repositories(),
                             states,
                             workflow,
                             config.options(),
@@ -662,8 +661,8 @@ public final class IssueMapping {
         }
 
         @Override
-        public boolean known(final String id) {
-            return ids.contains(id);
+        public @Nullable String named(final String word) {
+            return IssueMapping.named(ids, word);
         }
 
         @Override
@@ -675,6 +674,22 @@ public final class IssueMapping {
         public @Nullable Issue placed(final String id) {
             return placed.get(id);
         }
+    }
+
+    /**
+     * The one id a person's word names: the same, else the only one that differs from it in upper
+     * and lower case alone.
+     *
+     * @param ids the ids
+     * @param word the word
+     * @return the id, or null when it names none, or more than one
+     */
+    public static @Nullable String named(final Set<String> ids, final String word) {
+        if (ids.contains(word)) {
+            return word;
+        }
+        final List<String> alike = ids.stream().filter(word::equalsIgnoreCase).limit(2).toList();
+        return alike.size() == 1 ? alike.getFirst() : null;
     }
 
     /** Whether an item is a story: typed Story, in the repository that holds the stories. */
@@ -713,7 +728,8 @@ public final class IssueMapping {
                 issue.labels(),
                 issue.stateSince(),
                 issue.created(),
-                issue.plan());
+                issue.plan(),
+                issue.names());
     }
 
     /** The warnings with one more, each kind once. */
@@ -831,14 +847,9 @@ public final class IssueMapping {
                     // done
                     // wait, as a closed blocker outside the project is.
                     waitsOn.add(
-                            new Wait(
-                                    config.owner()
-                                            + "/"
-                                            + blocking.repository()
-                                            + "#"
-                                            + blocking.number(),
-                                    true,
-                                    blocking.link()));
+                            Wait.isReference(blocker)
+                                    ? new Wait(blocker, true, blocking.link())
+                                    : Wait.unreadable());
                 }
             } else if (around.twice(blocking.issueId())) {
                 warnings = withAdded(warnings, Warning.dependsOnUnplaced());
@@ -910,11 +921,9 @@ public final class IssueMapping {
                 item.created(),
                 // An empty field, or a project without it, holds the issue in no plan; its text is
                 // read as it stands and judged where a plan reads it.
-                item.fields().get(FieldNames.PLAN));
+                item.fields().get(FieldNames.PLAN),
+                item.names());
     }
-
-    /** An owner's or a repository's name as the tracker allows it in an address. */
-    private static final Pattern REPOSITORY_PART = Pattern.compile("[A-Za-z0-9._-]{1,100}");
 
     /**
      * The wait on a blocker that is no item of the project: named as the tracker names it, done
@@ -924,28 +933,17 @@ public final class IssueMapping {
     public static Wait wait(
             final ItemView item, final String blocker, final Map<String, Waited> waits) {
         final Waited read = waits.get(blocker);
-        String repository = read == null ? null : read.repository();
-        int number = read == null ? 0 : read.number();
         URI link = read == null ? null : read.link();
-        if (repository == null) {
-            for (final ItemView.Blocker named : item.blockers()) {
-                if (named.issueId().equals(blocker)) {
-                    repository = named.repository();
-                    number = named.number();
-                    link = named.link();
-                    break;
-                }
+        for (final ItemView.Blocker named : item.blockers()) {
+            if (link == null && named.issueId().equals(blocker)) {
+                link = named.link();
             }
         }
-        final int slash = repository == null ? -1 : repository.indexOf('/');
-        if (repository == null
-                || number < 1
-                || slash < 1
-                || !REPOSITORY_PART.matcher(repository.substring(0, slash)).matches()
-                || !REPOSITORY_PART.matcher(repository.substring(slash + 1)).matches()) {
+        // Without a link nothing told of it but its id, so what it names is not known.
+        if (link == null || !Wait.isReference(blocker)) {
             return Wait.unreadable();
         }
-        return new Wait(repository + "#" + number, read == null ? null : read.closed(), link);
+        return new Wait(blocker, read == null ? null : read.closed(), link);
     }
 
     /** The most minutes an issue's work is read as having taken, its stages together. */
@@ -1034,7 +1032,6 @@ public final class IssueMapping {
             final ItemView item,
             final Around around,
             final Set<String> pastPage,
-            final List<String> repositories,
             final StoryStates states,
             final Workflow workflow,
             final PriorityOptions options,
@@ -1077,11 +1074,7 @@ public final class IssueMapping {
                 continue;
             }
             final Matcher matcher = REFERENCE.matcher(line);
-            final String repository =
-                    matcher.matches() ? matcher.group(1).toLowerCase(Locale.ROOT) : "";
-            final String named = repository + "#" + (matcher.matches() ? matcher.group(2) : "");
-            final String neededId =
-                    repositories.contains(repository) && around.known(named) ? named : null;
+            final String neededId = matcher.matches() ? around.named(matcher.group(1)) : null;
             if (neededId != null && around.placed(neededId) != null) {
                 if (!own.contains(neededId)) {
                     own.add(neededId);
@@ -1178,7 +1171,8 @@ public final class IssueMapping {
                 warnings,
                 ItemVersions.of(item),
                 labels(item),
-                item.created());
+                item.created(),
+                item.names());
     }
 
     /**
@@ -1373,8 +1367,8 @@ public final class IssueMapping {
     private static Comparator<ItemView> byPriorityThenRank(final PriorityOptions options) {
         return Comparator.<ItemView>comparingInt(item -> priorityIndex(item, options))
                 .thenComparingInt(IssueMapping::rankOf)
-                .thenComparing(ItemView::repository)
-                .thenComparingInt(ItemView::number);
+                .thenComparing(item -> item.names().sortKey())
+                .thenComparing(ItemView::issueId);
     }
 
     private static int priorityIndex(final ItemView item, final PriorityOptions options) {
@@ -1405,15 +1399,14 @@ public final class IssueMapping {
     }
 
     /**
-     * Answers an item's id, its tracker reference: its repository, as the reader took it
-     * lowercased, and the tracker's number.
+     * Answers an item's id, as its tracker gives it.
      *
      * @param item the item
-     * @return the reference, or null when the repository or the number cannot make one
+     * @return the id, or null for one outside the bound of an id
      */
     public static @Nullable String idOf(final ItemView item) {
-        final String id = item.repository() + "#" + item.number();
-        return Ids.isReference(id) ? id : null;
+        final String id = item.issueId();
+        return Ids.isIssue(id) ? id : null;
     }
 
     /**
@@ -1444,8 +1437,8 @@ public final class IssueMapping {
                                 + what);
     }
 
-    /** Names an item by its repository and number alone, never its title or body. */
+    /** Names an item by its id alone, never its title or body. */
     private static String where(final ItemView item) {
-        return "Item " + item.repository() + "#" + item.number();
+        return Ids.isIssue(item.issueId()) ? "Item " + item.issueId() : "An item";
     }
 }

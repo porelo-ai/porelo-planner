@@ -64,17 +64,13 @@ class ChangeLaidTest {
 
     private static final Instant WHEN = Instant.parse("2026-11-20T10:00:00Z");
 
-    private static final String BLOCKER = "X_9";
+    private static final String BLOCKER = "example-org/other#9";
 
     /** The blocker off the board an issue waits on, open. */
     private static final Map<String, Waited> OPEN_WAIT =
             Map.of(
                     BLOCKER,
-                    new Waited(
-                            "example-org/other",
-                            9,
-                            URI.create("https://github.com/example-org/other/issues/9"),
-                            false));
+                    new Waited(URI.create("https://github.com/example-org/other/issues/9"), false));
 
     /** The story holding the parent and the waiting issue. */
     private static final int STORY = 0;
@@ -99,14 +95,13 @@ class ChangeLaidTest {
     private static final int OTHER_ISSUE = 7;
 
     private static String node(final int index) {
-        return "I_" + index;
+        return REPOSITORY.substring(REPOSITORY.indexOf('/') + 1) + "#" + (index + 1);
     }
 
     private static BoardModel.IssueRef ref(final int index) {
         return new BoardModel.IssueRef(
                 node(index),
                 index + 1L,
-                index + 1,
                 REPOSITORY,
                 URI.create("https://github.com/" + REPOSITORY + "/issues/" + (index + 1)));
     }
@@ -199,7 +194,8 @@ class ChangeLaidTest {
                     new BoardModel.BoardIssue(
                             node(index),
                             index + 1L,
-                            index + 1,
+                            new org.fuin.porelo.planner.store.ItemNames(
+                                    node(index), node(index), "example-org/" + node(index)),
                             (story ? "Story " : "Issue ") + index,
                             "",
                             "open",
@@ -260,7 +256,6 @@ class ChangeLaidTest {
                                                 new BoardModel.IssueRef(
                                                         BLOCKER,
                                                         99L,
-                                                        9,
                                                         "example-org/other",
                                                         URI.create(
                                                                 "https://github.com/example-org/other/issues/9"))),
@@ -368,10 +363,7 @@ class ChangeLaidTest {
                 Map.of(
                         BLOCKER,
                         new Waited(
-                                "example-org/other",
-                                9,
-                                URI.create("https://github.com/example-org/other/issues/9"),
-                                true));
+                                URI.create("https://github.com/example-org/other/issues/9"), true));
 
         final Snapshot laid =
                 laidAlone(base, new Reread(CONFIG, Map.of(), Set.of(), Map.of(), closed));

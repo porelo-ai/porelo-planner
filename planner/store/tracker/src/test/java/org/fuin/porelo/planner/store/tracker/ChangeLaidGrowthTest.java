@@ -61,14 +61,13 @@ class ChangeLaidGrowthTest {
     private static final Instant WHEN = Instant.parse("2026-11-20T10:00:00Z");
 
     private static String node(final int index) {
-        return "I_" + index;
+        return REPOSITORY.substring(REPOSITORY.indexOf('/') + 1) + "#" + (index + 1);
     }
 
     private static BoardModel.IssueRef ref(final int index) {
         return new BoardModel.IssueRef(
                 node(index),
                 index + 1L,
-                index + 1,
                 REPOSITORY,
                 URI.create("https://github.com/" + REPOSITORY + "/issues/" + (index + 1)));
     }
@@ -87,7 +86,8 @@ class ChangeLaidGrowthTest {
                 new BoardModel.BoardIssue(
                         node(index),
                         index + 1L,
-                        index + 1,
+                        new org.fuin.porelo.planner.store.ItemNames(
+                                node(index), node(index), "example-org/" + node(index)),
                         (story ? "Story " : "Issue ") + index,
                         "",
                         "open",

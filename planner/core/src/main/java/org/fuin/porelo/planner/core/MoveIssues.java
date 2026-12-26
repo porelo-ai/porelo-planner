@@ -381,7 +381,7 @@ public final class MoveIssues {
                         .toList(),
                 board.repositories(),
                 board.faults(),
-                board.owner(),
+                board.tracked(),
                 board.unlisted(),
                 board.repositoryWarnings(),
                 board.takes());

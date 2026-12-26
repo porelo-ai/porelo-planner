@@ -611,7 +611,7 @@ class AgentReadsEndpointTest {
         mvc.perform(get("/projects/alpha/issues/ZZ9/parts"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:NoSuchIssue"));
-        mvc.perform(get("/projects/alpha/issues/bad/parts"))
+        mvc.perform(get("/projects/alpha/issues/-bad/parts"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:InvalidName"));
         mvc.perform(get("/projects/none/outline"))

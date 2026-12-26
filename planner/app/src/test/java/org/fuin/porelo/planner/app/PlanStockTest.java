@@ -1523,27 +1523,33 @@ class PlanStockTest {
                                 // Porelo calls it otherwise than the forge.
                                 new ProjectRepository("beta", "key-b"),
                                 ProjectRepository.named("gamma"),
-                                ProjectRepository.named("delta")));
+                                ProjectRepository.named("delta")),
+                        List.of(),
+                        true);
 
         private static Story story(final String id, final String issue) {
             return new Story(id, "Story " + id, "Backlog", "High", null, List.of(issue), "", null);
         }
 
         private static Issue issue(final String id, final String repository) {
+            // A tracker's board, on which an issue of no story is worked under its mention.
             return new Issue(
-                    id,
-                    repository,
-                    "Issue " + id,
-                    "Backlog",
-                    null,
-                    List.of(),
-                    null,
-                    null,
-                    "",
-                    Worker.AGENT,
-                    Risk.ORDINARY,
-                    30.0,
-                    null);
+                            id,
+                            repository,
+                            "Issue " + id,
+                            "Backlog",
+                            null,
+                            List.of(),
+                            null,
+                            null,
+                            "",
+                            Worker.AGENT,
+                            Risk.ORDINARY,
+                            30.0,
+                            null)
+                    .withNames(
+                            new org.fuin.porelo.planner.store.ItemNames(
+                                    id, id, "example-org/" + id));
         }
 
         /** Adds an issue of an agent to a story, in a repository the project gains with it. */
@@ -1580,7 +1586,9 @@ class PlanStockTest {
                             board.workflow(),
                             stories,
                             issues,
-                            repositories);
+                            repositories,
+                            List.of(),
+                            true);
         }
 
         @Override

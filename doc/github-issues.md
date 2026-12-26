@@ -19,7 +19,7 @@ the workflow or the work rules it carries.
 | A Porelo sub-issue | Under its issue, in that issue's repository, with its own number; never under another sub-issue |
 | `blockedBy` | GitHub's issue dependency, "blocked by", on an issue of the project |
 | `waitsOn` | GitHub's "blocked by" on an issue the project does not hold, such as one of another owner's repository |
-| The id | Tracker reference alone, `<repository>#<number>`: its repository, lowercased, and GitHub's number |
+| The id | As the GitHub adapter gives it, `<repository>#<number>`: its repository, lowercased, and GitHub's number |
 | The state | The project's own field `Status`, whose options are the workflow's states in order |
 | Priority | The organization's single-select issue field `Priority` |
 | Size, risk, worker | The project's single-select fields `Size`, `Risk`, `Worker` |
@@ -176,9 +176,12 @@ shows each `Status` change with its time, its actor and the states before and af
   first state in no story, a story ranked below its open issues, a story with no issue and no given state, a given
   state its issues do not fit, a finished issue that waits on an open one, a closed issue with an open sub-issue, and a
   finished story with an issue neither closed nor in review. A breach leaves nothing out and holds no move back.
-- **Tracker reference:** An item is known by its tracker reference alone, its repository and GitHub's number, and no
-  field holds another id. An old id, of an item carried over from the former Markdown files, is matched to nothing: old commits, velocity
-  rows and task records stay under it.
+- **Tracker reference:** An item is known by the reference its tracker's adapter gives alone, and no field holds another
+  id. The planner takes that id as it is and reads nothing out of its form, so another tracker's may look otherwise; the
+  adapter also gives the key ids are sorted by, a short name to show and the name a commit uses. An id is at most 128
+  ASCII letters, digits, `.`, `_`, `#` and `-`, starts with a letter or digit and holds no `..`. An old id, of an item
+  carried over from the former Markdown files, is matched to nothing: old commits, velocity rows and task records stay
+  under it.
 - **Issue types:** An item of the issue type `Story` is a story; every other item of the project is an issue, and the
   label `story` is neither read nor written. Issue types exist only on an organization's repositories, so a project of a
   personal account holds no story. An item of the type `Story` outside the project's own repository is shown as an
@@ -245,7 +248,7 @@ Every other item a person edited into something the board cannot hold is shown, 
 ### Waits and building work
 
 - **External blockers:** A blocker the project does not hold leaves its issue on the board, waiting on it: `waitsOn`
-  names it as `owner/repository#number` with whether it is done and its link. A blocker the person's token cannot read
+  names it by the adapter's reference, `owner/repository#number`, with whether it is done and its link. A blocker the person's token cannot read
   is named as a wait on something not readable, never as done; so is each blocker GitHub counts but leaves out of the
   ones it names, with no reference.
 - **Building work:** Building never starts on an issue while a blocker of it is open: a blocker on the board neither

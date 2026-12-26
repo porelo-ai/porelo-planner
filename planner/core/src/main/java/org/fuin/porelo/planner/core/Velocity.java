@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
@@ -98,7 +99,8 @@ public final class Velocity {
         final Map<String, Double> minutes = minutes(records);
         final Map<String, Map<String, List<Double>>> samples = new LinkedHashMap<>();
         for (final Issue issue : board.issues()) {
-            final Double taken = minutes.get(issue.id());
+            final String mention = issue.mention();
+            final Double taken = minutes.get(folded(mention == null ? issue.id() : mention));
             final String size = issue.size();
             // A task of no length measured nothing.
             if (taken != null && taken > 0 && size != null && finished(board, issue.state())) {
@@ -138,6 +140,11 @@ public final class Velocity {
         return sorted.get((4 * sorted.size() + 4) / 5 - 1);
     }
 
+    /** A recorded name as it is compared: a tracker takes a mention in any case. */
+    private static String folded(final String issue) {
+        return issue.toLowerCase(Locale.ROOT);
+    }
+
     /** Whether a state ended the work with a result. */
     private static boolean finished(final Board board, final String state) {
         return board.workflow().closed().contains(state) && !REJECTED.equals(state);
@@ -161,13 +168,14 @@ public final class Velocity {
             if (ended == null) {
                 continue;
             }
-            final Set<String> issues = new LinkedHashSet<>(record.issues());
+            final Set<String> issues = new LinkedHashSet<>();
+            record.issues().forEach(issue -> issues.add(folded(issue)));
             final Map<String, List<Instant[]>> intervals = new LinkedHashMap<>();
             for (final TaskRecord.Call call : record.calls()) {
-                final String issue = call.issue();
-                if (issue == null) {
+                if (call.issue() == null) {
                     continue;
                 }
+                final String issue = folded(call.issue());
                 issues.add(issue);
                 final Instant[] cut = within(call, record.startedAt(), ended);
                 if (cut != null) {

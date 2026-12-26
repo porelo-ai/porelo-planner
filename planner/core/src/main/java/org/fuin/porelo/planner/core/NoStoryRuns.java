@@ -7,7 +7,6 @@ import java.util.Map;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
-import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
 import org.jspecify.annotations.Nullable;
@@ -16,23 +15,21 @@ import org.jspecify.annotations.Nullable;
  * The board a run of an issue of no story is worked on: beside the board's own stories, a story of
  * that one issue under the issue's own id, so the run is ordered, offered and followed as a story's
  * run is. The story stands for reading alone: nothing is ever written to it, the board the window
- * lists is the store's own, and a version check reads the id as the issue's. Only a tracker
- * reference can stand as such a story's id; a local directory's issue id cannot.
+ * lists is the store's own, and a version check reads the id as the issue's. Only a board a tracker
+ * keeps has such runs; a local directory's has none.
  */
 final class NoStoryRuns {
 
     private NoStoryRuns() {}
 
     /**
-     * Whether an issue of no story can be worked as a story of its own: its id is a tracker
-     * reference, which a story id may be; a local directory's issue id is none, and an id of a
-     * story's own shape ({@code ST} and a number) names a story, never an issue.
+     * Whether an issue of no story can be worked as a story of its own: a tracker keeps the board.
      *
-     * @param issue the issue's id
+     * @param board the board that holds the issue
      * @return whether it can
      */
-    static boolean workable(final String issue) {
-        return Ids.isReference(issue);
+    static boolean workable(final Board board) {
+        return board.tracked();
     }
 
     /**
@@ -114,7 +111,7 @@ final class NoStoryRuns {
 
     /** The story of the one issue the key names, or null when it names no such issue. */
     private static @Nullable Story alone(final Board board, final String key) {
-        if (!workable(key) || !board.story(key).isEmpty() || board.twice(key).isPresent()) {
+        if (!workable(board) || !board.story(key).isEmpty() || board.twice(key).isPresent()) {
             return null;
         }
         final @Nullable Issue issue = board.issue(key).orElse(null);
@@ -136,6 +133,7 @@ final class NoStoryRuns {
                 List.of(),
                 issue.version(),
                 List.of(),
-                issue.created());
+                issue.created(),
+                issue.names());
     }
 }

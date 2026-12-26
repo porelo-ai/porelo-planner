@@ -20,7 +20,6 @@ import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
@@ -784,18 +783,18 @@ class BoardReadsTest {
                 org.fuin.porelo.planner.store.ProjectRepository.named(
                         List.of("porelo-store", "porelo-other")),
                 List.of(),
-                null);
+                false);
     }
 
     private static Issue unassignedIssue(
             final String id, final String state, final @Nullable String parent) {
         return new Issue(
                 id,
-                Ids.repositoryOf(id),
+                id.substring(0, id.indexOf('#')),
                 "Work",
                 state,
                 "S",
-                List.of(Ids.repositoryOf(id) + "#9"),
+                List.of(id.substring(0, id.indexOf('#')) + "#9"),
                 parent,
                 URI.create("https://example.org/work"),
                 "The issue's text.");
@@ -829,7 +828,7 @@ class BoardReadsTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:NoSuchIssue"))
                 .andExpect(jsonPath("$.parameters.issue").value("ZZ9"));
-        mvc.perform(get("/projects/alpha/stories/bad"))
+        mvc.perform(get("/projects/alpha/stories/-bad"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.type").value("urn:porelo-planner:InvalidName"));
         mvc.perform(get("/projects/Bad..Name/workflow"))

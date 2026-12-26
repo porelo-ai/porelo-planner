@@ -273,6 +273,46 @@ class AdapterTrackerHttpTest {
     }
 
     @Test
+    void theBoardOfATrackerWithKeysIsReadByTheIdsItGives() throws Exception {
+        // Harm: a tracker that names its issues in another form shows an empty or broken board.
+        tracker.keyed("NOMBA", 123456);
+        board();
+        serve();
+
+        final JsonNode stories = read("/projects/alpha/stories");
+        final JsonNode issues = read("/projects/alpha/stories/{story}/issues", "NOMBA-123456");
+
+        assertThat(stories.path("stories")).as("the one story").hasSize(1);
+        assertThat(stories.path("stories").get(0).path("id").asText()).isEqualTo("NOMBA-123456");
+        assertThat(issues.path("issues")).as("the story's one issue").hasSize(1);
+        assertThat(issues.path("issues").get(0).path("id").asText()).isEqualTo("NOMBA-123457");
+        assertThat(issues.path("issues").get(0).path("repository").asText())
+                .isEqualTo("example-lib");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {"other/repo#12", "example-org/.github#3"})
+    void anIssueWhoseIdThePlannerCannotTakeIsLeftOutWithAFaultAndTheRestIsRead(final String id)
+            throws Exception {
+        // Harm: one item of another repository on the board takes the whole board from the person.
+        board();
+        tracker.nextNamed(id);
+        tracker.describe(tracker.add("example-lib", null, "Idea"), "Elsewhere", "", "S");
+        serve();
+
+        final JsonNode stories = read("/projects/alpha/stories");
+        final JsonNode issues = read("/projects/alpha/stories/{story}/issues", STORY);
+
+        assertThat(stories.path("stories")).as("the board's story").hasSize(1);
+        assertThat(issues.path("issues")).as("the story's issue").hasSize(1);
+        assertThat(projects.tracker().store("alpha").board().faults())
+                .as("the person is told that one is left out")
+                .anyMatch(fault -> fault.contains("is left out"));
+        assertThat(stories.toString()).as("nothing of the other").doesNotContain("Elsewhere");
+    }
+
+    @Test
     void aMoveIsSavedAsOneExecuteAtTheVersionReadAndTheBoardShowsIt() throws Exception {
         // Harm: a move that writes more than the one change, or at a version nobody read, or that
         // the board does not show after it.

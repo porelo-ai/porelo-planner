@@ -17,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
@@ -57,6 +58,10 @@ final class BodiesRig {
     static final String OTHER_FREE = "example-app#6";
 
     private static final String APP = "example-app";
+
+    private static final Pattern COUNTED = Pattern.compile("(example-[a-z]+)(?:#|%23)([0-9]+)");
+
+    private static final Pattern KEYED = Pattern.compile("NOMBA-[0-9]+");
 
     private final Map<String, World> worlds = new ConcurrentHashMap<>();
 
@@ -203,12 +208,20 @@ final class BodiesRig {
 
     /** A new project on a tracker. */
     World world() {
-        return given(new World("corpus-" + made.incrementAndGet(), false));
+        return given(new World("corpus-" + made.incrementAndGet(), false, false));
+    }
+
+    /**
+     * A new project on a tracker with keys, whose ids name no repository and grow by a digit on the
+     * way. It is asked and answers by the ids {@link #world()} has for the same items.
+     */
+    World keyed() {
+        return given(new World("corpus-" + made.incrementAndGet(), false, true));
     }
 
     /** A new project whose items lie in a directory on this computer. */
     World local() {
-        return given(new World("corpus-" + made.incrementAndGet(), true));
+        return given(new World("corpus-" + made.incrementAndGet(), true, false));
     }
 
     private World given(final World world) {
@@ -225,6 +238,8 @@ final class BodiesRig {
 
         private final boolean local;
 
+        private final boolean keyed;
+
         private final VirtualClock clock = new VirtualClock();
 
         private final StandInTracker held =
@@ -232,12 +247,40 @@ final class BodiesRig {
 
         private final List<TaskRecord> spent = new ArrayList<>();
 
-        private World(final String project, final boolean local) {
+        private World(final String project, final boolean local, final boolean keyed) {
             this.project = project;
             this.local = local;
+            this.keyed = keyed;
+            if (keyed) {
+                held.keyed("NOMBA", 99_998);
+            }
             if (!local) {
                 fill();
             }
+        }
+
+        /** A text to the planner, each id in it as this project's tracker has it. */
+        String here(final String text) {
+            if (!keyed) {
+                return text;
+            }
+            final Map<String, String> ids = new HashMap<>();
+            held.counted().forEach((id, counted) -> ids.put(counted, id));
+            return COUNTED.matcher(text)
+                    .replaceAll(
+                            found ->
+                                    ids.getOrDefault(
+                                            found.group(1) + "#" + found.group(2), found.group()));
+        }
+
+        /** A text of the planner, each id in it as {@link #world()} has it. */
+        String there(final String text) {
+            if (!keyed) {
+                return text;
+            }
+            final Map<String, String> ids = held.counted();
+            return KEYED.matcher(text)
+                    .replaceAll(found -> ids.getOrDefault(found.group(), found.group()));
         }
 
         private boolean saving() {
@@ -258,12 +301,12 @@ final class BodiesRig {
                                 + "## Notes\n\nOwn words.\n",
                         null);
             }
-            held.withoutPriority(held.held(UNPRIORITIZED));
-            held.under(held.held(STORY), issue(APP));
+            held.withoutPriority(held.held(here(UNPRIORITIZED)));
+            held.under(held.held(here(STORY)), issue(APP));
             final StandInTracker.Held parent = issue(APP);
-            held.under(held.held(TWO_ISSUES), parent);
+            held.under(held.held(here(TWO_ISSUES)), parent);
             held.under(parent, issue(APP));
-            held.under(held.held(TWO_ISSUES), issue(APP));
+            held.under(held.held(here(TWO_ISSUES)), issue(APP));
             for (int at = 0; at < 4; at++) {
                 issue(APP);
             }
@@ -322,7 +365,8 @@ final class BodiesRig {
 
         /** The unlisted issue's id. */
         String unlisted() {
-            return APP + "#" + held.unlisted(APP).getFirst();
+            final int number = held.unlisted(APP).getFirst();
+            return keyed ? there("NOMBA-" + number) : APP + "#" + number;
         }
 
         /** The versions of the items named, as a window that saw them sends them. */
@@ -330,7 +374,7 @@ final class BodiesRig {
             final ObjectNode seen = JSON.createObjectNode();
             final var all = Basis.of(projects.store(project).board()).items();
             for (final String id : ids) {
-                seen.put(id, Objects.requireNonNull(all.get(id), id).value());
+                seen.put(id, Objects.requireNonNull(all.get(here(id)), id).value());
             }
             return seen;
         }
@@ -339,7 +383,7 @@ final class BodiesRig {
         ObjectNode seenAll() {
             final ObjectNode seen = JSON.createObjectNode();
             new TreeMap<>(Basis.of(projects.store(project).board()).items())
-                    .forEach((id, version) -> seen.put(id, version.value()));
+                    .forEach((id, version) -> seen.put(there(id), version.value()));
             return seen;
         }
 
@@ -363,7 +407,7 @@ final class BodiesRig {
 
         /** The run of a story. */
         org.fuin.porelo.planner.core.work.Run run(final String story) {
-            return Objects.requireNonNull(projects.work(project).work(story), story);
+            return Objects.requireNonNull(projects.work(project).work(here(story)), story);
         }
 
         /** The run of a plan. */
@@ -384,7 +428,7 @@ final class BodiesRig {
                     .answer(
                             project,
                             plan,
-                            issue,
+                            here(issue),
                             asked,
                             work -> null,
                             org.fuin.porelo.planner.core.DeputyAnswers.Hold.GOES_ON);
@@ -397,7 +441,7 @@ final class BodiesRig {
                         agent.path("task").path("name").asString(),
                         "{\"format\":\"porelo-analysis-result-1\",\"revision\":1,"
                                 + "\"state\":\"RUNNING\","
-                                + members
+                                + here(members)
                                 + "}");
             }
             tick();

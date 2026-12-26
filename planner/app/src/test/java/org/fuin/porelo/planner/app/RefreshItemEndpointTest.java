@@ -53,7 +53,7 @@ class RefreshItemEndpointTest {
                 List.of(),
                 current.repositories(),
                 List.of(),
-                "porelo-ai",
+                true,
                 List.of());
     }
 
@@ -78,18 +78,23 @@ class RefreshItemEndpointTest {
                                 null)),
                 List.of(
                         new Issue(
-                                "porelo-lib#2",
-                                "porelo-lib",
-                                title,
-                                state,
-                                null,
-                                List.of(),
-                                null,
-                                null,
-                                "")),
+                                        "porelo-lib#2",
+                                        "porelo-lib",
+                                        title,
+                                        state,
+                                        null,
+                                        List.of(),
+                                        null,
+                                        null,
+                                        "")
+                                .withNames(
+                                        new org.fuin.porelo.planner.store.ItemNames(
+                                                "porelo-lib#2",
+                                                "porelo-lib#2",
+                                                "example-org/porelo-lib#2"))),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-lib")),
                 List.of(),
-                "porelo-ai",
+                true,
                 List.of());
     }
 

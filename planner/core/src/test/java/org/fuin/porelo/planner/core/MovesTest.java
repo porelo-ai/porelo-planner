@@ -862,7 +862,7 @@ class MovesTest {
                 issues,
                 board.repositories(),
                 List.of(),
-                null);
+                false);
     }
 
     private static Outside outside(

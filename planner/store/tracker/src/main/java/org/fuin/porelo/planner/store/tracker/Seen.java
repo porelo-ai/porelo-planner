@@ -130,7 +130,7 @@ final class Seen {
 
     /**
      * The issues of an answer, each named by its own reference, which is the planner's id for an
-     * issue it names by its tracker reference.
+     * issue it names by its id.
      *
      * @param set the answer of a read
      * @return what was seen

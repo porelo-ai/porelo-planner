@@ -61,7 +61,11 @@ final class RunIssueRows {
 
     static View view(final RunLookup lookup) {
         return new View(
-                "runIssues", "The issues of the runs you see.", COLUMNS, () -> rows(lookup));
+                "runIssues",
+                "The issues of the runs you see.",
+                COLUMNS,
+                () -> rows(lookup),
+                Lookup.sorted(lookup.board()));
     }
 
     private static List<@Nullable Object[]> rows(final RunLookup lookup) {

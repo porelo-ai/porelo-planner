@@ -135,7 +135,7 @@ class QueryEndpointTest {
                 list,
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("own")),
                 List.of(),
-                null);
+                false);
     }
 
     private static String body(final String text, final @Nullable String after) {
@@ -496,7 +496,7 @@ class QueryEndpointTest {
                         current.issues(),
                         current.repositories(),
                         List.of(),
-                        null);
+                        false);
 
         ask("SELECT id, closedAt, issueCount, issues FROM stories")
                 .andExpect(status().isOk())

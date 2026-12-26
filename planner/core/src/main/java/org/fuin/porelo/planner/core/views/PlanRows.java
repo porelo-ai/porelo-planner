@@ -67,17 +67,24 @@ final class PlanRows {
      */
     static List<View> views(final RunLookup lookup, final PlanReads plan) {
         return List.of(
-                new View("plan", "The project's plan.", PLAN, () -> head(lookup, plan)),
+                new View(
+                        "plan",
+                        "The project's plan.",
+                        PLAN,
+                        () -> head(lookup, plan),
+                        Lookup.sorted(lookup.board())),
                 new View(
                         "placements",
                         "The plan's placements, in order.",
                         PLACEMENTS,
-                        () -> placements(lookup, plan)),
+                        () -> placements(lookup, plan),
+                        Lookup.sorted(lookup.board())),
                 new View(
                         "planEvents",
                         "The plan's events, in revision order.",
                         EVENTS,
-                        () -> events(lookup, plan)));
+                        () -> events(lookup, plan),
+                        Lookup.sorted(lookup.board())));
     }
 
     private static List<@Nullable Object[]> head(final RunLookup lookup, final PlanReads reads) {

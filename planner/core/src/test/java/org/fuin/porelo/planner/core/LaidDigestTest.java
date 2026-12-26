@@ -144,7 +144,7 @@ class LaidDigestTest extends WorkRunSupport {
                 issues,
                 board.repositories(),
                 board.faults(),
-                board.owner(),
+                board.tracked(),
                 board.unlisted());
     }
 }

@@ -36,7 +36,7 @@ class UnchangedTest {
                                 .withVersion(SEEN)),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("sample")),
                 List.of(),
-                null,
+                false,
                 List.of(
                         new UnlistedIssue(
                                 "sample#7",

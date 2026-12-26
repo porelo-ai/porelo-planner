@@ -1013,7 +1013,7 @@ class EventsStreamTest {
                                 board.issues(),
                                 board.repositories(),
                                 board.faults(),
-                                board.owner(),
+                                board.tracked(),
                                 board.unlisted(),
                                 board.repositoryWarnings(),
                                 org.fuin.porelo.planner.store.Takes.ALL.withPriorities(

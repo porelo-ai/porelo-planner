@@ -640,7 +640,7 @@ public final class MockStore implements PlanningStore {
                         issues,
                         board.repositories(),
                         board.faults(),
-                        null,
+                        false,
                         List.of(),
                         List.of(),
                         board.takes());
@@ -974,7 +974,7 @@ public final class MockStore implements PlanningStore {
                 issues,
                 board.repositories(),
                 board.faults(),
-                null,
+                false,
                 List.of(),
                 List.of(),
                 board.takes());
@@ -1167,7 +1167,7 @@ public final class MockStore implements PlanningStore {
                         issues,
                         board.repositories(),
                         board.faults(),
-                        null,
+                        false,
                         List.of(),
                         List.of(),
                         board.takes());
@@ -1377,7 +1377,7 @@ public final class MockStore implements PlanningStore {
                         issues,
                         board.repositories(),
                         board.faults(),
-                        null,
+                        false,
                         List.of(),
                         List.of(),
                         board.takes());

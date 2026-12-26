@@ -8,8 +8,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * An issue as its repository's index and its head state it.
  *
- * @param id the issue's id, its prefix and number, and for a sub-issue its parent's id, a dot and a
- *     number; or a tracker reference {@code <repository>#<number>} naming its own repository
+ * @param id the issue's id, as its store or its tracker's adapter gives it
  * @param repository the name of the repository that holds it
  * @param title its title
  * @param state its state, one of the workflow's
@@ -42,6 +41,8 @@ import org.jspecify.annotations.Nullable;
  * @param plan the text of its tracker's field {@code Plan}, which names the plan that holds it as
  *     {@code <host id>/<plan id>}, as read and never checked here; null when the field is empty, is
  *     missing from the project, or its store keeps no such field
+ * @param names how its tracker names it beside its id: its sort key, its short name and the name a
+ *     commit uses
  */
 public record Issue(
         String id,
@@ -64,7 +65,8 @@ public record Issue(
         List<String> labels,
         @Nullable Instant stateSince,
         @Nullable Instant created,
-        @Nullable String plan) {
+        @Nullable String plan,
+        ItemNames names) {
 
     /**
      * Checks the ids, the repository's name, the priority and the labels, copies the lists and
@@ -77,19 +79,10 @@ public record Issue(
         blockedBy = List.copyOf(blockedBy);
         blockedBy.forEach(Ids::issue);
         waitsOn = List.copyOf(waitsOn);
-        final boolean reference = Ids.isReference(id);
-        // A reference into another repository would read or write an issue there.
-        if (reference && !Ids.repositoryOf(id).equals(repository)) {
-            throw new IllegalArgumentException(
-                    "Issue " + id + " does not stand in its repository " + repository);
-        }
         if (parent != null) {
             Ids.issue(parent);
-            if (reference
-                    ? !Ids.isReference(parent) || !Ids.repositoryOf(parent).equals(repository)
-                    : !id.startsWith(parent + ".")) {
-                throw new IllegalArgumentException(
-                        "Sub-issue " + id + " does not carry its parent's id " + parent);
+            if (parent.equals(id)) {
+                throw new IllegalArgumentException("Issue " + id + " is its own parent");
             }
         }
         if (estimate != null && !(estimate >= 0 && Double.isFinite(estimate))) {
@@ -106,6 +99,137 @@ public record Issue(
         if (plan != null && plan.isBlank()) {
             plan = null;
         }
+    }
+
+    /**
+     * An issue of a store without a tracker, which knows it by its id alone.
+     *
+     * @param id the id
+     * @param repository the repository
+     * @param title the title
+     * @param state the state
+     * @param size the size, or null
+     * @param blockedBy the blockers
+     * @param parent the parent, or null
+     * @param link the link, or null
+     * @param text the text
+     * @param worker the worker
+     * @param risk the risk
+     * @param estimate the estimate, or null
+     * @param minutes the minutes taken, or null
+     * @param priority the priority, or null
+     * @param warnings the warnings
+     * @param waitsOn the waits outside the board
+     * @param version the version
+     * @param labels the labels
+     * @param stateSince when it entered its state, or null
+     * @param created when it was made on its tracker, or null
+     * @param plan the text of its field {@code Plan}, or null
+     */
+    public Issue(
+            final String id,
+            final String repository,
+            final String title,
+            final String state,
+            final @Nullable String size,
+            final List<String> blockedBy,
+            final @Nullable String parent,
+            final @Nullable URI link,
+            final String text,
+            final Worker worker,
+            final Risk risk,
+            final @Nullable Double estimate,
+            final @Nullable Double minutes,
+            final @Nullable String priority,
+            final List<Warning> warnings,
+            final List<Wait> waitsOn,
+            final Version version,
+            final List<String> labels,
+            final @Nullable Instant stateSince,
+            final @Nullable Instant created,
+            final @Nullable String plan) {
+        this(
+                id,
+                repository,
+                title,
+                state,
+                size,
+                blockedBy,
+                parent,
+                link,
+                text,
+                worker,
+                risk,
+                estimate,
+                minutes,
+                priority,
+                warnings,
+                waitsOn,
+                version,
+                labels,
+                stateSince,
+                created,
+                plan,
+                ItemNames.of(id));
+    }
+
+    /**
+     * This item with the names its tracker's adapter gives it.
+     *
+     * @param given the names
+     * @return the item
+     */
+    public Issue withNames(final ItemNames given) {
+        return new Issue(
+                id,
+                repository,
+                title,
+                state,
+                size,
+                blockedBy,
+                parent,
+                link,
+                text,
+                worker,
+                risk,
+                estimate,
+                minutes,
+                priority,
+                warnings,
+                waitsOn,
+                version,
+                labels,
+                stateSince,
+                created,
+                plan,
+                given);
+    }
+
+    /**
+     * The text that sorts it among its tracker's items, compared character by character.
+     *
+     * @return the sort key
+     */
+    public String sortKey() {
+        return names.sortKey();
+    }
+
+    /**
+     * The shortest name people of its tracker use inside the project, for showing alone.
+     *
+     * @return the short name
+     */
+    public String shortName() {
+        return names.shortName();
+    }
+
+    /**
+     * The name a commit uses so that the tracker finds it.
+     *
+     * @return the name, or null for a store without a tracker
+     */
+    public @Nullable String mention() {
+        return names.mention();
     }
 
     /**
@@ -551,7 +675,8 @@ public record Issue(
                 labels,
                 stateSince,
                 created,
-                plan);
+                plan,
+                names);
     }
 
     /**
@@ -582,7 +707,8 @@ public record Issue(
                 labels,
                 null,
                 created,
-                plan);
+                plan,
+                names);
     }
 
     /**
@@ -613,7 +739,8 @@ public record Issue(
                 labels,
                 since,
                 created,
-                plan);
+                plan,
+                names);
     }
 
     /**
@@ -644,7 +771,8 @@ public record Issue(
                 labels,
                 stateSince,
                 made,
-                plan);
+                plan,
+                names);
     }
 
     /**
@@ -676,7 +804,8 @@ public record Issue(
                 labels,
                 stateSince,
                 created,
-                plan);
+                plan,
+                names);
     }
 
     /**
@@ -768,7 +897,8 @@ public record Issue(
                 labels,
                 stateSince,
                 created,
-                plan);
+                plan,
+                names);
     }
 
     /**
@@ -799,7 +929,8 @@ public record Issue(
                 labels,
                 stateSince,
                 created,
-                plan);
+                plan,
+                names);
     }
 
     /**
@@ -832,7 +963,8 @@ public record Issue(
                 labels,
                 stateSince,
                 created,
-                plan);
+                plan,
+                names);
     }
 
     /**
@@ -863,7 +995,8 @@ public record Issue(
                 labels,
                 stateSince,
                 created,
-                plan);
+                plan,
+                names);
     }
 
     /**
@@ -894,7 +1027,8 @@ public record Issue(
                 labels,
                 stateSince,
                 created,
-                plan);
+                plan,
+                names);
     }
 
     /**
@@ -925,7 +1059,8 @@ public record Issue(
                 labels,
                 stateSince,
                 created,
-                plan);
+                plan,
+                names);
     }
 
     /**

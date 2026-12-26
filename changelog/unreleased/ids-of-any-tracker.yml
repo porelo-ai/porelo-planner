@@ -1,0 +1,2 @@
+title: The planner takes the id of a story or an issue as its tracker's adapter gives it, so a project whose tracker names its issues in another form than a repository, a # and a number is read, planned and worked like any other; every item's version changes once with the update, so a save held during it is shown as held to send again or drop.
+type: fixed

@@ -1043,7 +1043,7 @@ class WorkRunHttpTest {
                 .as("the order offers work for the chosen issue")
                 .isEqualTo("AA1");
         for (final String issues :
-                List.of("[]", "[\"AA1\",\"AA1\"]", "[\"aa1\"]", "\"AA1\"", "[1]", "null")) {
+                List.of("[]", "[\"AA1\",\"AA1\"]", "[\"-aa1\"]", "\"AA1\"", "[1]", "null")) {
             assertThat(
                             call(
                                             "/stories/ST1/proposal",

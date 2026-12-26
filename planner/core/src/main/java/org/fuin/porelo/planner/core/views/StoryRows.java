@@ -31,7 +31,12 @@ final class StoryRows {
     private StoryRows() {}
 
     static View view(final Lookup lookup) {
-        return new View("stories", "Every story of the board.", COLUMNS, () -> rows(lookup));
+        return new View(
+                "stories",
+                "Every story of the board.",
+                COLUMNS,
+                () -> rows(lookup),
+                Lookup.sorted(lookup.board));
     }
 
     private static List<@Nullable Object[]> rows(final Lookup lookup) {

@@ -417,7 +417,7 @@ public final class PlanReleases {
         final List<RunModes> modes = new ArrayList<>();
         for (final Map.Entry<String, List<String>> run : scope.byRun().entrySet()) {
             final String key = run.getKey();
-            if (scope.noStory(key) && !NoStoryRuns.workable(key)) {
+            if (scope.noStory(key) && !NoStoryRuns.workable(board)) {
                 continue;
             }
             final Board on = NoStoryRuns.with(board, key);
@@ -965,8 +965,8 @@ public final class PlanReleases {
      * else in the rule's first mode; a mode chosen its rule no longer offers refuses the order; an
      * issue whose blockers all go into one task goes there with them, and any other only a blocker
      * or a wait holds back waits in the run made, which makes no offer where all of them wait. An
-     * issue of no story is ordered as a story of that one issue, under the issue's id, unless its
-     * id cannot stand as a story's.
+     * issue of no story is ordered as a story of that one issue, under the issue's id, unless no
+     * tracker keeps the board.
      */
     private Order orderOne(
             final String plan,
@@ -974,7 +974,7 @@ public final class PlanReleases {
             final String run,
             final List<String> issues,
             final @Nullable String chosen) {
-        if (story == null && !NoStoryRuns.workable(run)) {
+        if (story == null && !NoStoryRuns.workable(store.board())) {
             throw WorkRefusal.issueOfNoStory(run);
         }
         final String key = story == null ? run : story;

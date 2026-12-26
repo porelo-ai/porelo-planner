@@ -64,7 +64,12 @@ final class OfferRows {
     private OfferRows() {}
 
     static View view(final RunLookup lookup) {
-        return new View("offers", "The offers of the runs you see.", COLUMNS, () -> rows(lookup));
+        return new View(
+                "offers",
+                "The offers of the runs you see.",
+                COLUMNS,
+                () -> rows(lookup),
+                Lookup.sorted(lookup.board()));
     }
 
     private static List<@Nullable Object[]> rows(final RunLookup lookup) {

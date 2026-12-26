@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import org.fuin.porelo.planner.core.Blockers;
 import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.StoryState;
@@ -43,6 +44,21 @@ final class Lookup {
             byId = map;
         }
         return byId;
+    }
+
+    /**
+     * The text each id of the board sorts by, a story's and an issue's alike, or null for an id the
+     * board does not hold; the board is walked once, when the first id is asked.
+     */
+    static Function<String, @Nullable String> sorted(final Board board) {
+        final Map<String, String> keys = new HashMap<>();
+        return id -> {
+            if (keys.isEmpty()) {
+                board.stories().forEach(story -> keys.put(story.id(), story.sortKey()));
+                board.issues().forEach(issue -> keys.put(issue.id(), issue.sortKey()));
+            }
+            return keys.get(id);
+        };
     }
 
     /** The story that names an issue or its nearest ancestor; the first in board order. */

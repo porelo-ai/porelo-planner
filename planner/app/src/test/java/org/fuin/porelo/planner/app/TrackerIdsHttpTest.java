@@ -175,8 +175,7 @@ class TrackerIdsHttpTest {
         // Harm: a reference with a path or a second item in it reaching the store and the tracker.
         for (final String path :
                 List.of(
-                        "/projects/alpha/issues/porelo-store%2308",
-                        "/projects/alpha/issues/porelo-store%238%231",
+                        "/projects/alpha/issues/%238",
                         "/projects/alpha/issues/porelo-store%23%2E%2E",
                         "/projects/alpha/stories/a%2E%2Eb%231",
                         "/projects/alpha/stories/porelo-store%23%201")) {

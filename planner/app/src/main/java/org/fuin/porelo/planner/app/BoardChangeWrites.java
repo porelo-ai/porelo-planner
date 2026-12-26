@@ -891,7 +891,7 @@ final class BoardChangeWrites {
                 board.issues().stream().map(issue).toList(),
                 board.repositories(),
                 board.faults(),
-                board.owner(),
+                board.tracked(),
                 board.unlisted(),
                 board.repositoryWarnings(),
                 board.takes());
@@ -912,7 +912,8 @@ final class BoardChangeWrites {
                 story.warnings(),
                 story.version(),
                 story.labels(),
-                story.created());
+                story.created(),
+                story.names());
     }
 
     private static Issue blocked(final Issue issue, final List<String> by) {
@@ -937,6 +938,7 @@ final class BoardChangeWrites {
                 issue.labels(),
                 issue.stateSince(),
                 issue.created(),
-                issue.plan());
+                issue.plan(),
+                issue.names());
     }
 }

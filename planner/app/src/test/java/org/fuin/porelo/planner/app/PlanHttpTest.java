@@ -572,7 +572,7 @@ class PlanHttpTest {
         bare.forEach(
                 each ->
                         ((tools.jackson.databind.node.ObjectNode) each)
-                                .remove(List.of("title", "size", "priority", "link")));
+                                .remove(List.of("title", "size", "priority", "link", "shortName")));
         assertThat(bare).as("the placements read").isEqualTo(placed.path("placements"));
         assertThat(board.revision().value()).as("the board's revision").isEqualTo("board@1");
         // Harm: offers the new placements start or take back wait for another change.

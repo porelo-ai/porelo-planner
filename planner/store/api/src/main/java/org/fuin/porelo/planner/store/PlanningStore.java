@@ -359,7 +359,7 @@ public interface PlanningStore {
      * enters the workflow's first state, a story follows its issues.
      *
      * @param revision the revision the caller read
-     * @param issue the issue's tracker reference
+     * @param issue the issue's id
      * @return the board after the save
      * @throws StoreException.StaleRevision if the store moved since that revision, or the issue
      *     changed on the tracker since the board was read
@@ -783,7 +783,7 @@ public interface PlanningStore {
      * Adds an issue made outside the project against the version the caller saw of it.
      *
      * @param basis the unlisted issue's version the caller saw
-     * @param issue the issue's tracker reference
+     * @param issue the issue's id
      * @param recheck the rules checked again on dependencies read now
      * @return the board after the save
      */

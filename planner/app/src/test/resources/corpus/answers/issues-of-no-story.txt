@@ -1,3 +1,3 @@
 200
 application/json
-{"revision":"mock@1","issues":[{"version":"018f8e233e36b8f6e66288c5bc29148bfaaeea6a9e80eeb091878d02d45d60de","id":"B900","repository":"porelo","title":"Planning work in no story","state":"Backlog","stateSince":null,"size":"S","priority":"Medium","labels":[],"minutesLeft":null,"blockedBy":[],"waitsOn":[],"parent":null,"link":"https://example.org/issues/B900","worker":"AGENT","warnings":[]}],"next":null}
+{"revision":"mock@1","issues":[{"version":"018f8e233e36b8f6e66288c5bc29148bfaaeea6a9e80eeb091878d02d45d60de","id":"B900","sortKey":"B0000000900","shortName":"B900","repository":"porelo","title":"Planning work in no story","state":"Backlog","stateSince":null,"size":"S","priority":"Medium","labels":[],"minutesLeft":null,"blockedBy":[],"waitsOn":[],"parent":null,"link":"https://example.org/issues/B900","worker":"AGENT","warnings":[]}],"next":null}

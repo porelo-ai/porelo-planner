@@ -651,7 +651,7 @@ class EditsEndpointTest {
                 .andExpect(jsonPath("$.title").value("IdeaRefused"));
         send(
                         "PUT",
-                        "/issues/ab-1/blockedBy",
+                        "/issues/-ab1/blockedBy",
                         "{\"blockedBy\": [], \"seen\": " + Seens.of(current) + "}")
                 .andExpect(status().isBadRequest());
         assertThat(written).as("nothing written").isEmpty();

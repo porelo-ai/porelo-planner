@@ -64,9 +64,9 @@ class TrackerStoreWaitsTest {
         final ItemView item =
                 new ItemView(
                         "PVTI_3",
-                        "I_lib_3",
+                        "example-lib#3",
                         "example-lib",
-                        3,
+                        org.fuin.porelo.planner.store.ItemNames.of("example-lib#3"),
                         "Waiting",
                         "",
                         true,
@@ -75,13 +75,11 @@ class TrackerStoreWaitsTest {
                         List.of(),
                         null,
                         List.of(),
-                        List.of("I_far_7"),
+                        List.of("other-org/elsewhere#7"),
                         URI.create("https://github.com/example-org/example-lib/issues/3"),
                         Instant.EPOCH,
                         false,
-                        List.of(
-                                new ItemView.Blocker(
-                                        "I_far_7", "other-org/elsewhere", 7, FAR_LINK)),
+                        List.of(new ItemView.Blocker("other-org/elsewhere#7", FAR_LINK)),
                         hidden ? 1 : 0);
         final Issue issue =
                 new Issue(
@@ -119,10 +117,8 @@ class TrackerStoreWaitsTest {
                 Map.of(),
                 Map.of(),
                 Map.of(
-                        "I_far_7",
+                        "other-org/elsewhere#7",
                         new Waited(
-                                "other-org/elsewhere",
-                                7,
                                 URI.create("https://github.com/other-org/elsewhere/issues/7"),
                                 done)),
                 List.of());
@@ -164,10 +160,8 @@ class TrackerStoreWaitsTest {
 
         private volatile Map<String, Waited> now =
                 Map.of(
-                        "I_far_7",
+                        "other-org/elsewhere#7",
                         new Waited(
-                                "other-org/elsewhere",
-                                7,
                                 URI.create("https://github.com/other-org/elsewhere/issues/7"),
                                 false));
 
@@ -196,7 +190,9 @@ class TrackerStoreWaitsTest {
         @Override
         public StartRead waitsOf(
                 final ProjectConfig config, final Snapshot held, final Set<String> issueIds) {
-            assertThat(issueIds).as("the issues whose waits are read").containsExactly("I_lib_3");
+            assertThat(issueIds)
+                    .as("the issues whose waits are read")
+                    .containsExactly("example-lib#3");
             return new StartRead(blockersNow, unread, now);
         }
     }
@@ -245,10 +241,8 @@ class TrackerStoreWaitsTest {
                 .containsExactly(false);
         reader.now =
                 Map.of(
-                        "I_far_7",
+                        "other-org/elsewhere#7",
                         new Waited(
-                                "other-org/elsewhere",
-                                7,
                                 URI.create("https://github.com/other-org/elsewhere/issues/7"),
                                 null));
 
@@ -269,34 +263,28 @@ class TrackerStoreWaitsTest {
         store.refresh();
         reader.now =
                 Map.of(
-                        "I_far_7",
+                        "other-org/elsewhere#7",
                                 new Waited(
-                                        "other-org/elsewhere",
-                                        7,
                                         URI.create(
                                                 "https://github.com/other-org/elsewhere/issues/7"),
                                         true),
-                        "I_new_9",
+                        "other-org/new#9",
                                 new Waited(
-                                        "other-org/new",
-                                        9,
                                         URI.create("https://github.com/other-org/new/issues/9"),
                                         null));
         reader.blockersNow =
                 Map.of(
-                        "I_lib_3",
+                        "example-lib#3",
                         List.of(
                                 new BoardModel.IssueRef(
-                                        "I_far_7",
+                                        "other-org/elsewhere#7",
                                         70L,
-                                        7,
                                         "other-org/elsewhere",
                                         URI.create(
                                                 "https://github.com/other-org/elsewhere/issues/7")),
                                 new BoardModel.IssueRef(
-                                        "I_new_9",
+                                        "other-org/new#9",
                                         90L,
-                                        9,
                                         "other-org/new",
                                         URI.create("https://github.com/other-org/new/issues/9"))));
 
@@ -308,7 +296,7 @@ class TrackerStoreWaitsTest {
                         org.assertj.core.groups.Tuple.tuple("other-org/new#9", null));
 
         reader.blockersNow = Map.of();
-        reader.unread = Set.of("I_lib_3");
+        reader.unread = Set.of("example-lib#3");
         assertThat(store.waitsNow(List.of("example-lib#3")).get("example-lib#3"))
                 .as("an issue whose blockers could not be read whole")
                 .contains(Wait.unreadable());
@@ -324,24 +312,21 @@ class TrackerStoreWaitsTest {
         store.refresh();
         reader.now =
                 Map.of(
-                        "I_far_7",
+                        "other-org/elsewhere#7",
                         new Waited(
-                                "other-org/elsewhere",
-                                7,
                                 URI.create("https://github.com/other-org/elsewhere/issues/7"),
                                 true));
         reader.blockersNow =
                 Map.of(
-                        "I_lib_3",
+                        "example-lib#3",
                         List.of(
                                 new BoardModel.IssueRef(
-                                        "I_far_7",
+                                        "other-org/elsewhere#7",
                                         70L,
-                                        7,
                                         "other-org/elsewhere",
                                         URI.create(
                                                 "https://github.com/other-org/elsewhere/issues/7"))));
-        reader.unread = Set.of("I_lib_3");
+        reader.unread = Set.of("example-lib#3");
 
         assertThat(store.waitsNow(List.of("example-lib#3")).get("example-lib#3"))
                 .as("the named wait read now, and the one not readable once")

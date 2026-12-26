@@ -72,7 +72,12 @@ final class RunRows {
     }
 
     static View view(final RunLookup lookup, final Held held) {
-        return new View("runs", "The runs of work you see.", COLUMNS, () -> rows(lookup, held));
+        return new View(
+                "runs",
+                "The runs of work you see.",
+                COLUMNS,
+                () -> rows(lookup, held),
+                Lookup.sorted(lookup.board()));
     }
 
     private static List<@Nullable Object[]> rows(final RunLookup lookup, final Held held) {

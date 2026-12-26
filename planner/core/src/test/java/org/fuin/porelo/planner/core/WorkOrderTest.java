@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -224,13 +225,38 @@ class WorkOrderTest {
     // never told of.
     @Test
     void aTaskOwningMoreIssuesThanStartTakesOfOneParameterIsRefusedNotCut() {
-        final Board board = tracked("Example-Org", true);
         final WorkRule rule =
                 WorkProposalTest.rules(WorkRule.Per.REPOSITORY).rules().get("Building");
         final List<String> owned = new ArrayList<>();
         for (int i = 1; i <= 17; i++) {
             owned.add("alpha#" + i);
         }
+        final Board board =
+                new Board(
+                        new Revision("board@1"),
+                        tracked("Example-Org", true).workflow(),
+                        List.of(),
+                        owned.stream()
+                                .map(
+                                        id ->
+                                                WorkProposalTest.issue(
+                                                                id,
+                                                                "alpha",
+                                                                "Issue " + id,
+                                                                "Backlog",
+                                                                null,
+                                                                "Holds.")
+                                                        .withNames(
+                                                                new org.fuin.porelo.planner.store
+                                                                        .ItemNames(
+                                                                        id,
+                                                                        id,
+                                                                        "example-org/" + id)))
+                                .toList(),
+                        org.fuin.porelo.planner.store.ProjectRepository.named(
+                                List.of("project", "alpha")),
+                        List.of(),
+                        true);
         final WorkOrder.Task task =
                 new WorkOrder.Task(
                         "alpha", owned, rule.role(), "codex", "model", null, "AGENT", "Build.");
@@ -292,7 +318,9 @@ class WorkOrderTest {
                                 task.working(
                                         Map.of(
                                                 "ISSUE",
-                                                List.of("Example-Org/alpha#3"),
+                                                List.of(
+                                                        "Example-Org/alpha#2",
+                                                        "Example-Org/alpha#3"),
                                                 "PHASE",
                                                 List.of("build"))))
                 .as("an issue beyond the task's own")
@@ -389,16 +417,41 @@ class WorkOrderTest {
                                 List.of("alpha#2", "alpha#3", "alpha#4"),
                                 "",
                                 null)),
-                List.of(
-                        WorkProposalTest.issue(
-                                "alpha#2", "alpha", "Parent", "Backlog", null, "Parent holds."),
-                        WorkProposalTest.issue(
-                                "alpha#3", "alpha", "Child", "Backlog", "alpha#2", "Keep it."),
-                        WorkProposalTest.issue(
-                                "alpha#4", "alpha", "Other", "Backlog", null, "Other holds.")),
+                Stream.of(
+                                WorkProposalTest.issue(
+                                        "alpha#2",
+                                        "alpha",
+                                        "Parent",
+                                        "Backlog",
+                                        null,
+                                        "Parent holds."),
+                                WorkProposalTest.issue(
+                                        "alpha#3",
+                                        "alpha",
+                                        "Child",
+                                        "Backlog",
+                                        "alpha#2",
+                                        "Keep it."),
+                                WorkProposalTest.issue(
+                                        "alpha#4",
+                                        "alpha",
+                                        "Other",
+                                        "Backlog",
+                                        null,
+                                        "Other holds."))
+                        .map(
+                                i ->
+                                        owner == null
+                                                ? i
+                                                : i.withNames(
+                                                        new org.fuin.porelo.planner.store.ItemNames(
+                                                                i.id(),
+                                                                i.id(),
+                                                                owner + "/" + i.id())))
+                        .toList(),
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("project", "alpha")),
                 List.of(),
-                owner);
+                owner != null);
     }
 
     // Prevents a task that reads half an issue: a text over the bound refuses the start.

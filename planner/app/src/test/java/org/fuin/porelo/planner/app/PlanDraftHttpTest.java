@@ -1306,7 +1306,9 @@ class PlanDraftHttpTest {
                                             : moved.withPlan(text.isEmpty() ? null : text);
                                 })
                         .toList(),
-                board.repositories());
+                board.repositories(),
+                List.of(),
+                board.tracked());
     }
 
     /** The kinds of a plan's events written after those given. */

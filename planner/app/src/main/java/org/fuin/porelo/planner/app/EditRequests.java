@@ -164,7 +164,7 @@ final class EditRequests {
     /**
      * An add of an issue made outside the project, as the description names it.
      *
-     * @param issue the issue's checked tracker reference
+     * @param issue the issue's checked id
      * @param seen the versions the caller saw
      */
     record ListRequest(String issue, Basis seen) {}
@@ -372,8 +372,8 @@ final class EditRequests {
 
     /**
      * Reads an add of an issue made outside the project: at most 65536 bytes, one JSON object with
-     * exactly an issue's tracker reference and the versions seen; a fixed alias names no issue the
-     * tracker holds outside the project, so it is refused as any other id.
+     * exactly an issue's id and the versions seen; whether the board offers that issue is judged
+     * where the board is known.
      *
      * @param request the request
      * @return the issue and the versions seen
@@ -385,8 +385,8 @@ final class EditRequests {
                 body(request, SentBody.MOST, "", ListIssueRequest::readDraft);
         exactly(body, "", "issue", "seen");
         final String issue = body.read().issue();
-        if (issue == null || !Ids.isReference(issue)) {
-            throw Edits.refused("", "issue", "The issue must be a tracker reference.");
+        if (issue == null || !Ids.isIssue(issue)) {
+            throw Edits.refused("", "issue", "The issue must be an issue's id.");
         }
         return new ListRequest(issue, seen(body.read().seen(), ""));
     }

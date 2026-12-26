@@ -94,6 +94,7 @@ final class BoardViews {
                 new StoryDetail(
                         story.version().value(),
                         story.id(),
+                        story.shortName(),
                         story.title(),
                         story.state(),
                         closedAt(story),
@@ -148,6 +149,7 @@ final class BoardViews {
                 new IssueDetail(
                         issue.version().value(),
                         issue.id(),
+                        issue.shortName(),
                         issue.repository(),
                         issue.title(),
                         issue.state(),
@@ -189,6 +191,8 @@ final class BoardViews {
         return new org.fuin.porelo.contracts.planner.Story(
                 story.version().value(),
                 story.id(),
+                story.sortKey(),
+                story.shortName(),
                 story.title(),
                 story.state(),
                 closedAt(story),
@@ -237,6 +241,8 @@ final class BoardViews {
         return new org.fuin.porelo.contracts.planner.Issue(
                 issue.version().value(),
                 issue.id(),
+                issue.sortKey(),
+                issue.shortName(),
                 issue.repository(),
                 issue.title(),
                 issue.state(),

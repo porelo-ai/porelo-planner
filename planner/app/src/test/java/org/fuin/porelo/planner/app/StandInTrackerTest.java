@@ -309,7 +309,7 @@ class StandInTrackerTest {
 
         assertThat(((BatchResult.Written) result).created())
                 .as("the issue made, by its local id")
-                .containsEntry(made, new IssueRef(StandInTracker.scope(REPOSITORY) + "#2"));
+                .containsEntry(made, new IssueRef(REPOSITORY + "#2"));
         assertThat(tracker.last(REPOSITORY).title()).as("the repository's last").isEqualTo("Added");
         assertThat(tracker.last(REPOSITORY).at("Idea")).as("its column").isTrue();
     }

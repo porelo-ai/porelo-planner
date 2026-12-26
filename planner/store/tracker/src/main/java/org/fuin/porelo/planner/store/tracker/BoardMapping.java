@@ -22,9 +22,11 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.ItemList;
+import org.fuin.porelo.planner.store.ItemNames;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.UnlistedIssue;
+import org.fuin.porelo.planner.store.Wait;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.fuin.porelo.planner.store.issues.ItemView;
@@ -177,7 +179,7 @@ final class BoardMapping {
                         ItemList.of(mapped.issues()),
                         read.repositories(),
                         boardFaults,
-                        read.owner(),
+                        true,
                         unlistedIssues,
                         List.of(),
                         read.takes());
@@ -362,16 +364,18 @@ final class BoardMapping {
                 continue;
             }
             final String repository = issue.repository();
-            final String id = repository + "#" + issue.number();
+            final String id = issue.nodeId();
             // A repository's name reaches a fault only in a form an address can have.
             final String where =
                     REPOSITORY_PART.matcher(repository).matches()
                             ? "An open issue of " + repository
                             : "An open issue";
-            if (!Ids.isReference(id) || !read.names().contains(repository)) {
+            if (!read.names().contains(repository)
+                    || !Ids.isIssue(id)
+                    || !ItemNames.isMention(issue.mention())) {
                 faults.add(
                         where
-                                + " outside the project has no reference into its repositories"
+                                + " outside the project has no id in its repositories"
                                 + " and is left out");
                 continue;
             }
@@ -379,7 +383,7 @@ final class BoardMapping {
                 faults.add(
                         "The open issue "
                                 + id
-                                + " outside the project bears the reference of another issue and"
+                                + " outside the project bears the id of another issue and"
                                 + " is left out");
                 continue;
             }
@@ -405,7 +409,8 @@ final class BoardMapping {
                                     // Tracker text outside the known form is left out.
                                     author(issue.author()),
                                     association(issue.authorAssociation()))
-                            .withCreated(issue.created()));
+                            .withCreated(issue.created())
+                            .withMention(issue.mention()));
         }
         return unlisted;
     }
@@ -572,7 +577,7 @@ final class BoardMapping {
                 slash > 0
                         && REPOSITORY_PART.matcher(nameWithOwner.substring(0, slash)).matches()
                         && REPOSITORY_PART.matcher(nameWithOwner.substring(slash + 1)).matches();
-        final String where = shaped ? "Item " + nameWithOwner + "#" + issue.number() : "An item";
+        final String where = Wait.isReference(issue.id()) ? "Item " + issue.id() : "An item";
         if (!shaped || !nameWithOwner.substring(0, slash).equalsIgnoreCase(config.owner())) {
             faults.add(where + " lies outside the project's owner and is left out");
             return null;
@@ -595,7 +600,7 @@ final class BoardMapping {
                 item.id(),
                 issue.id(),
                 repository,
-                issue.number(),
+                issue.names(),
                 issue.title(),
                 Objects.requireNonNullElse(issue.body(), ""),
                 OPEN.equals(issue.state()),
@@ -609,13 +614,7 @@ final class BoardMapping {
                 issue.updatedAt(),
                 item.archived(),
                 issue.blockedBy().nodes().stream()
-                        .map(
-                                ref ->
-                                        new ItemView.Blocker(
-                                                ref.id(),
-                                                ref.repository(),
-                                                ref.number(),
-                                                ref.link()))
+                        .map(ref -> new ItemView.Blocker(ref.id(), ref.link()))
                         .toList(),
                 unseen(issue.blockedBy()),
                 issue.issueType(),
@@ -785,8 +784,6 @@ final class BoardMapping {
         add(digest, Integer.toString(sortedWaits.size()));
         for (final Map.Entry<String, Waited> wait : sortedWaits.entrySet()) {
             add(digest, wait.getKey());
-            add(digest, wait.getValue().repository());
-            add(digest, Integer.toString(wait.getValue().number()));
             addNullable(digest, String.valueOf(wait.getValue().closed()));
         }
         // An issue made outside the project, or a new title or author of one, is told to the window
@@ -825,7 +822,9 @@ final class BoardMapping {
             digest.update(SOME);
             add(digest, issue.id());
             add(digest, issue.repository());
-            add(digest, Integer.toString(issue.number()));
+            add(digest, issue.names().sortKey());
+            add(digest, issue.names().shortName());
+            addNullable(digest, issue.names().mention());
             add(digest, issue.title());
             addNullable(digest, issue.body());
             add(digest, issue.labels());

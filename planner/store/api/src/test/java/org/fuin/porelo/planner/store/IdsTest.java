@@ -10,9 +10,22 @@ import org.junit.jupiter.params.provider.ValueSource;
 class IdsTest {
 
     @ParameterizedTest
-    @ValueSource(strings = {"XY03", "Z08", "QZ63", "XY03.2", "ABCD12345"})
-    void anIssueIdOfPrefixAndNumberIsTaken(final String id) {
-        assertThat(Ids.issue(id)).as("a real issue id passes unchanged").isEqualTo(id);
+    @ValueSource(
+            strings = {
+                "XY03",
+                "XY03.2",
+                "ST1",
+                "porelo-planner#1",
+                "porelo-ai.github.io#123456789",
+                "NOMBA-123456",
+                "a_b",
+                "7",
+                "ends-in-a-dot."
+            })
+    void anIdOfAnyTrackerIsTakenAsAStoryIdAndAnIssueId(final String id) {
+        assertThat(Ids.issue(id)).as("the issue id passes unchanged").isEqualTo(id);
+        assertThat(Ids.story(id)).as("the story id passes unchanged").isEqualTo(id);
+        assertThat(Ids.isIssue(id)).as("the id is one").isTrue();
     }
 
     @ParameterizedTest
@@ -21,27 +34,40 @@ class IdsTest {
                 "",
                 "../XY03",
                 "XY03/..",
-                "pl03",
-                "XY03.",
-                "PL",
+                "other/repo#12",
+                "a..b#1",
+                ".repo#1",
                 "-XY03",
+                "#1",
                 "XY03\n",
-                "XY03.1.2"
+                "repo #1",
+                "repo#1 ",
+                "repo\t#1",
+                "re\u0000po#1",
+                "a:b",
+                "a@b",
+                "a,b",
+                "a=b",
+                "\u00c4B-1",
+                "https://host/repo#1"
             })
-    void anIssueIdThatCouldReachAnotherPathIsRefused(final String id) {
-        // An id reaches a file name in the clone; one that leaves it reads or writes someone else's
-        // file.
+    void anIdThatCouldReachAnotherPathOrReadAsTwoIsRefused(final String id) {
+        // Harm: an id reaches a file's name, an option and the keys the planner joins; one that
+        // leaves its place reads or writes someone else's item.
+        assertThat(Ids.isIssue(id)).as("'%s' is no id", id).isFalse();
         assertThatThrownBy(() -> Ids.issue(id))
                 .as("'%s' is no issue id", id)
                 .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"", "ST", "st1", "ST1/../x", "XY03", "ST1.2"})
-    void aStoryIdThatIsNotStAndANumberIsRefused(final String id) {
         assertThatThrownBy(() -> Ids.story(id))
                 .as("'%s' is no story id", id)
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void anIdIsTakenUpToItsLongestAndNoLonger() {
+        // Harm: a longer id makes a file's name the disk refuses, so the work cannot start.
+        assertThat(Ids.isIssue("a".repeat(Ids.MOST))).as("the longest").isTrue();
+        assertThat(Ids.isIssue("a".repeat(Ids.MOST + 1))).as("one longer").isFalse();
     }
 
     @ParameterizedTest
@@ -125,68 +151,8 @@ class IdsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"porelo-planner#1", "porelo-ai.github.io#123456789", "a#9", "x_y-z#40"})
-    void aTrackerReferenceIsTakenAsAStoryIdAndAnIssueId(final String id) {
-        assertThat(Ids.story(id)).as("a tracker's story reference passes unchanged").isEqualTo(id);
-        assertThat(Ids.issue(id)).as("a tracker's issue reference passes unchanged").isEqualTo(id);
-        assertThat(Ids.repositoryOf(id))
-                .as("the repository the reference names")
-                .isEqualTo(id.substring(0, id.indexOf('#')));
-    }
-
-    @ParameterizedTest
     @ValueSource(
-            strings = {
-                "#1",
-                "repo#",
-                "repo#0",
-                "repo#01",
-                "repo#1234567890",
-                "repo#-1",
-                "repo#1#2",
-                "repo#1.1",
-                "Repo#1",
-                "../repo#1",
-                "a/b#1",
-                "a..b#1",
-                "..#1",
-                ".repo#1",
-                "-repo#1",
-                "repo #1",
-                "repo# 1",
-                "repo#1 ",
-                "repo#1\n",
-                "repo\t#1",
-                "re\u0000po#1",
-                "repo#1/../x",
-                "https://host/repo#1"
-            })
-    void aTrackerReferenceThatCouldReachAnotherPathOrItemIsRefused(final String id) {
-        // Harm: a reference reaches a path and the tracker's API; one that leaves its repository or
-        // reads as two items reads or writes another one.
-        assertThat(Ids.isReference(id)).as("'%s' is no tracker reference", id).isFalse();
-        assertThatThrownBy(() -> Ids.issue(id))
-                .as("'%s' is no issue id", id)
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> Ids.story(id))
-                .as("'%s' is no story id", id)
-                .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @Test
-    void aTrackerReferenceWithARepositoryNameLongerThanANameIsRefused() {
-        // Harm: a reference whose repository no project names reaches the tracker's API as given.
-        assertThat(Ids.isReference("a".repeat(100) + "#1"))
-                .as("a repository name of 100 characters")
-                .isTrue();
-        assertThatThrownBy(() -> Ids.issue("a".repeat(101) + "#1"))
-                .as("a repository name of 101 characters")
-                .isInstanceOf(IllegalArgumentException.class);
-    }
-
-    @ParameterizedTest
-    @ValueSource(
-            strings = {"ghp_secret0123456789", "https://user:secret@host/r#1", "XY\u001b[2Jsecret"})
+            strings = {"ghp secret0123456789", "https://user:secret@host/r#1", "XY\u001b[2Jsecret"})
     void aRefusedIdIsNeverShown(final String id) {
         // Harm: what a caller passed as an id may be a token, and a refusal reaches a log and an
         // answer.
@@ -196,9 +162,6 @@ class IdsTest {
                 .hasMessageNotContaining("\u001b");
         assertThatThrownBy(() -> Ids.story(id))
                 .as("the story id's refusal does not repeat what it refused")
-                .hasMessageNotContaining("secret");
-        assertThatThrownBy(() -> Ids.repositoryOf(id))
-                .as("the reference's refusal does not repeat what it refused")
                 .hasMessageNotContaining("secret");
     }
 }

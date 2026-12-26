@@ -454,9 +454,7 @@ class HandedIdeasTest {
         assertThat(
                         List.of(
                                 new HandedIdeas.Handed(HandedIdeas.DONE, null, List.of(), 1),
-                                new HandedIdeas.Handed(HandedIdeas.DONE, "ST01", List.of(), 1),
-                                new HandedIdeas.Handed(
-                                        HandedIdeas.DONE, "porelo-x#01", List.of(), 1),
+                                new HandedIdeas.Handed(HandedIdeas.DONE, "a/b#1", List.of(), 1),
                                 new HandedIdeas.Handed(HandedIdeas.DONE, "a..b#1", List.of(), 1),
                                 new HandedIdeas.Handed(HandedIdeas.PENDING, "ST1", List.of(), 1),
                                 new HandedIdeas.Handed(

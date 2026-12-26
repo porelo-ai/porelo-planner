@@ -18,6 +18,7 @@ import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.ItemNames;
 import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -38,6 +39,9 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class IssueCreation {
+
+    /** The id an issue not saved yet stands under while its move is judged; no answer shows it. */
+    private static final String PLACEHOLDER = "new-issue-not-saved-yet";
 
     private static final Logger LOG = LoggerFactory.getLogger(IssueCreation.class);
 
@@ -418,30 +422,29 @@ public class IssueCreation {
         if (first.equals(state)) {
             return;
         }
-        // A valid id absent from all board items lets the move rules judge an issue not saved yet.
-        final java.util.Set<String> taken = new java.util.HashSet<>();
-        board.issues().forEach(i -> taken.add(i.id()));
-        board.stories().forEach(s -> taken.add(s.id()));
-        board.unlisted().forEach(i -> taken.add(i.id()));
-        int number = 1;
-        while (taken.contains(issue.repository() + "#" + number)) {
-            number++;
+        // The issue has no id before its tracker made it; this one lets the move rules judge it.
+        String unused = PLACEHOLDER;
+        while (board.issue(unused).isPresent()
+                || board.story(unused).isPresent()
+                || board.twice(unused).isPresent()) {
+            unused += "-x";
         }
-        final String placeholder = issue.repository() + "#" + number;
+        final String placeholder = unused;
         final List<Issue> issues = new ArrayList<>(board.issues());
         issues.add(
                 new Issue(
-                        placeholder,
-                        issue.repository(),
-                        issue.title(),
-                        first,
-                        issue.size(),
-                        List.of(),
-                        null,
-                        null,
-                        "",
-                        issue.worker(),
-                        Risk.ORDINARY));
+                                placeholder,
+                                issue.repository(),
+                                issue.title(),
+                                first,
+                                issue.size(),
+                                List.of(),
+                                null,
+                                null,
+                                "",
+                                issue.worker(),
+                                Risk.ORDINARY)
+                        .withNames(new ItemNames(placeholder, placeholder, placeholder)));
         final List<Story> stories =
                 board.stories().stream()
                         .map(
@@ -452,16 +455,17 @@ public class IssueCreation {
                                     final List<String> under = new ArrayList<>(story.issues());
                                     under.add(placeholder);
                                     return new Story(
-                                            story.id(),
-                                            story.title(),
-                                            story.state(),
-                                            story.priority(),
-                                            story.size(),
-                                            under,
-                                            story.description(),
-                                            story.link(),
-                                            story.issuesWhole(),
-                                            story.warnings());
+                                                    story.id(),
+                                                    story.title(),
+                                                    story.state(),
+                                                    story.priority(),
+                                                    story.size(),
+                                                    under,
+                                                    story.description(),
+                                                    story.link(),
+                                                    story.issuesWhole(),
+                                                    story.warnings())
+                                            .withNames(story.names());
                                 })
                         .toList();
         final Board withNew =
@@ -472,7 +476,7 @@ public class IssueCreation {
                         issues,
                         board.repositories(),
                         board.faults(),
-                        board.owner(),
+                        board.tracked(),
                         board.unlisted(),
                         List.of(),
                         board.takes());

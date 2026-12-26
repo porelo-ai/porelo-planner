@@ -60,7 +60,7 @@ public record PendingSave(String id, List<String> items, @Nullable Taking take) 
         if (id.isEmpty() ? !mark.items().isEmpty() : !UUID.fromString(id).toString().equals(id)) {
             throw new IllegalArgumentException("a mark fails its check");
         }
-        // An issue's id takes a story's too, ST and a number, and a tracker reference.
+        // An issue's id takes a story's too.
         mark.items().forEach(Ids::issue);
         final Taking take = mark.take();
         if (take != null) {

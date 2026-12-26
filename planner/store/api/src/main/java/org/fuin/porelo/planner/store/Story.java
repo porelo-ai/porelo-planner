@@ -9,8 +9,7 @@ import org.jspecify.annotations.Nullable;
  * A story as its store holds it. An open story has no state of its own: it stands where its issues
  * stand, and it ends by being closed.
  *
- * @param id the story's id, {@code ST} and a number, or a tracker reference {@code
- *     <repository>#<number>}
+ * @param id the story's id, as its store or its tracker's adapter gives it
  * @param title its title
  * @param state its state, one of the workflow's: while it is open, the one its issues give it,
  *     never a closed one; once closed, the closed state it was closed into
@@ -33,6 +32,8 @@ import org.jspecify.annotations.Nullable;
  *     any label of the person's own; empty for a store that holds none
  * @param created when the story was made on its tracker, or null when its store cannot tell: never
  *     a read time or a guess
+ * @param names how its tracker names it beside its id: its sort key, its short name and the name a
+ *     commit uses
  */
 public record Story(
         String id,
@@ -48,7 +49,8 @@ public record Story(
         List<Warning> warnings,
         Version version,
         List<String> labels,
-        @Nullable Instant created) {
+        @Nullable Instant created,
+        ItemNames names) {
 
     /** The priorities a story may have, the highest first. */
     public static final List<String> PRIORITIES =
@@ -61,6 +63,109 @@ public record Story(
         issues = List.copyOf(issues);
         issues.forEach(Ids::issue);
         warnings = Warning.offerable(warnings);
+    }
+
+    /**
+     * A story of a store without a tracker, which knows it by its id alone.
+     *
+     * @param id the story's id
+     * @param title its title
+     * @param state its state
+     * @param priority its priority
+     * @param size its size, or null
+     * @param issues the ids of the issues it needs, in its order
+     * @param description its body
+     * @param link where a person reads it, if known
+     * @param issuesWhole whether {@code issues} holds every issue its head names
+     * @param closedAt when it was closed as completed, or null
+     * @param warnings what the store could not read in it
+     * @param version its own stored edit basis
+     * @param labels its labels, in the store's order
+     * @param created when it was made on its tracker, or null
+     */
+    public Story(
+            final String id,
+            final String title,
+            final String state,
+            final String priority,
+            final @Nullable String size,
+            final List<String> issues,
+            final String description,
+            final @Nullable URI link,
+            final boolean issuesWhole,
+            final @Nullable Instant closedAt,
+            final List<Warning> warnings,
+            final Version version,
+            final List<String> labels,
+            final @Nullable Instant created) {
+        this(
+                id,
+                title,
+                state,
+                priority,
+                size,
+                issues,
+                description,
+                link,
+                issuesWhole,
+                closedAt,
+                warnings,
+                version,
+                labels,
+                created,
+                ItemNames.of(id));
+    }
+
+    /**
+     * This item with the names its tracker's adapter gives it.
+     *
+     * @param given the names
+     * @return the item
+     */
+    public Story withNames(final ItemNames given) {
+        return new Story(
+                id,
+                title,
+                state,
+                priority,
+                size,
+                issues,
+                description,
+                link,
+                issuesWhole,
+                closedAt,
+                warnings,
+                version,
+                labels,
+                created,
+                given);
+    }
+
+    /**
+     * The text that sorts it among its tracker's items, compared character by character.
+     *
+     * @return the sort key
+     */
+    public String sortKey() {
+        return names.sortKey();
+    }
+
+    /**
+     * The shortest name people of its tracker use inside the project, for showing alone.
+     *
+     * @return the short name
+     */
+    public String shortName() {
+        return names.shortName();
+    }
+
+    /**
+     * The name a commit uses so that the tracker finds it.
+     *
+     * @return the name, or null for a store without a tracker
+     */
+    public @Nullable String mention() {
+        return names.mention();
     }
 
     /**
@@ -132,7 +237,8 @@ public record Story(
                 warnings,
                 version,
                 labels,
-                made);
+                made,
+                names);
     }
 
     /**
@@ -409,7 +515,8 @@ public record Story(
                 warnings,
                 version,
                 labels,
-                created);
+                created,
+                names);
     }
 
     /**
@@ -433,7 +540,8 @@ public record Story(
                 warnings,
                 version,
                 labels,
-                created);
+                created,
+                names);
     }
 
     /**
@@ -457,7 +565,8 @@ public record Story(
                 warnings,
                 version,
                 labels,
-                created);
+                created,
+                names);
     }
 
     /**
@@ -481,6 +590,7 @@ public record Story(
                 warnings,
                 version,
                 labels,
-                created);
+                created,
+                names);
     }
 }
