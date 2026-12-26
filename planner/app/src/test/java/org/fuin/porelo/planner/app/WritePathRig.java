@@ -322,6 +322,8 @@ final class WritePathRig implements AutoCloseable {
                         new SplitIssues(
                                 project, projects.tracker(), creation, queues, Problems.ITEMS));
         projects.put(PROJECT, StandInBoard.CLONE, null);
+        // Waits for the work rules: until they are read, a task's move is refused.
+        projects.work(PROJECT);
         projects.store(PROJECT).refresh();
         labelsRead();
         started = tracker.take();

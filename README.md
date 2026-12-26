@@ -22,9 +22,10 @@ task's issue on in the tracker with the person's own login.
 
 ## How it is installed
 
-From the same package repositories as Porelo, as `porelo-planner`: a `.deb` and an `.rpm` for x86-64, for Linux, the Linux of WSL
-included; a person on Windows uses the planner of the WSL distribution. It runs as the account's service. The
-[documentation](doc/index.md#how-it-is-installed) names what each package needs and how to check where it came from.
+From the same package repositories as Porelo, as `porelo-planner`: a `.deb` and an `.rpm` for x86-64 and for
+arm64, for Linux, the Linux of WSL included; a person on Windows uses the planner of the WSL distribution. It runs as
+the account's service. The [documentation](doc/index.md#how-it-is-installed) names what each package needs and how to
+check where it came from.
 
 ## In short, technically
 

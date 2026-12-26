@@ -219,6 +219,8 @@ class TaskCallerTest {
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
+        // Waits for the work rules: until they are read, a task's move is refused.
+        projects.work("alpha");
     }
 
     private ResultActions move(final @Nullable Caller caller) throws Exception {
