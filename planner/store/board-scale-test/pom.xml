@@ -27,7 +27,7 @@
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-acceptance-kit</artifactId>
-            <version>0.5.1-SNAPSHOT</version>
+            <version>0.5.2-SNAPSHOT</version>
             <scope>test</scope>
             <!-- Only the kit's growth package is used: it needs the JDK, JUnit Jupiter, opentest4j and JSpecify alone.
                  Its Cucumber and suite engines would also run beside Jupiter on this module's test classpath. -->
