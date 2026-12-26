@@ -3,7 +3,8 @@
 # it, with the planning screen's tests. A push to main publishes them to the snapshots channel, a tag v<version> to the
 # releases channel; a release depends only on releases. Each library's native test image and the app's JVM tests run in
 # jobs of their own beside the build, since native-image holds a runner's cores alone; publishing waits for all of them,
-# so a version comes for both architectures or for neither.
+# so a version comes for both architectures or for neither. A release whose upload broke off is finished by "Re-run
+# failed jobs", which uploads what that run built and is not there yet.
 name: Build
 
 on:
@@ -353,9 +354,11 @@ jobs:
                   key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
 
     # Only after every test: both builds, each native test leg and the app's JVM tests. It publishes what the build jobs
-    # built and checked, taken from their artifacts; the client jar alone is built again here, by the publishing plugin.
-    publish:
-        name: Publish
+    # built and checked, taken from their artifacts.
+    # First Maven Central, in a job of its own: Central takes a version once, so finishing a release whose packages
+    # broke off must leave it out. The client jar alone is built again here, by the publishing plugin.
+    central:
+        name: The client jar
         needs: [build, arm64, native-tests, app-tests]
         # A dispatch on main with publish_only runs neither test job, so only its builds are asked for there.
         if: >-
@@ -364,7 +367,10 @@ jobs:
                     && needs.native-tests.result == 'success' && needs.app-tests.result == 'success')
                 || (github.event_name == 'workflow_dispatch' && inputs.publish_only && github.ref == 'refs/heads/main'))
         runs-on: ubuntu-24.04
-        timeout-minutes: 100
+        timeout-minutes: 75
+        outputs:
+            channel: ${{ steps.channel.outputs.channel }}
+            version: ${{ steps.files.outputs.version }}
         env:
             ARCHITECTURES: amd64 arm64
         steps:
@@ -427,38 +433,24 @@ jobs:
                   [ "$CHANNEL" = snapshots ] || [[ "$FILES" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
                       || { echo "::error::a release's version '$FILES' is not x.y.z"; exit 1; }
                   bash tool/packages-complete.sh target/packages "$FILES" $ARCHITECTURES
-                  exe="target/packages/amd64/porelo-planner-${FILES}-linux-x86_64"
-                  mv target/packages/amd64/porelo-planner "$exe"
+                  mv target/packages/amd64/porelo-planner "target/packages/amd64/porelo-planner-${FILES}-linux-x86_64"
                   echo "version=$FILES" >> "$GITHUB_OUTPUT"
-                  echo "executable=$exe" >> "$GITHUB_OUTPUT"
 
-            # Before the first upload, of all of them, and without the token, which asking does not need. A pinned
-            # executable is never replaced, a snapshot's neither: its version names one run.
+            # Fetched here, before any step holds a publishing secret.
+            - name: The shared build tools
+              run: |
+                  set -eu
+                  ./mvnw -B -q -U -s settings.xml -N exec:exec@release-classpath
+                  [ -s target/release-classpath ] || { echo "::error::porelo-release has no class path"; exit 1; }
+
+            # Before the first upload, of all of them, and without a token, which asking does not need.
             - name: Nothing of this version is published yet
-              timeout-minutes: 10
+              timeout-minutes: 15
               env:
                   JF_URL: ${{ vars.JF_URL }}
                   CHANNEL: ${{ steps.channel.outputs.channel }}
                   VERSION: ${{ steps.files.outputs.version }}
-                  EXECUTABLE: ${{ steps.files.outputs.executable }}
-              run: |
-                  set -euo pipefail
-                  case "$JF_URL" in
-                      https://?*) ;;
-                      *) echo "::error::variable JF_URL is '$JF_URL', not an https:// address"; exit 1 ;;
-                  esac
-                  # shellcheck disable=SC2034 # read by the functions below
-                  base="${JF_URL%/}/artifactory"
-                  . tool/artifactory.sh
-                  if [ "$CHANNEL" = releases ]; then
-                      for deb in target/packages/*/*.deb; do
-                          absent "porelo-dist-deb/pool/main/p/porelo-planner/$(basename "$deb")"
-                      done
-                      for rpm in target/packages/*/*.rpm; do
-                          absent "porelo-dist-rpm/releases/$(basename "$rpm")"
-                      done
-                  fi
-                  absent "porelo-files/porelo-planner/${VERSION}/$(basename "$EXECUTABLE")"
+              run: bash tool/release-left.sh --first "$CHANNEL" target/packages "$VERSION"
 
             # Every -SNAPSHOT in the effective pom - dependencies, the imported BOM, plugins and their dependencies such as
             # porelo-release, inactive profiles too - refuses the tag.
@@ -484,8 +476,8 @@ jobs:
 
             # The client module alone, its pom flattened so it names no parent of the planner's. A snapshot goes unsigned,
             # without sources and javadoc jars; a release carries them all. Central answers 429 to a burst of uploads:
-            # fewer at once, and each throttled request tried again after a pause. Before the packages, as porelo's job: a
-            # failed deploy then leaves no release package behind that a rerun would refuse as published already.
+            # fewer at once, and each throttled request tried again after a pause. Before the packages: a failed
+            # deploy then leaves no release package behind.
             - name: Deploy the client jar
               timeout-minutes: 20
               env:
@@ -509,16 +501,68 @@ jobs:
                       -Daether.connector.http.retryHandler.interval=15000 \
                       -Daether.connector.basic.threads=2 "$@"
 
-            # tool/artifactory.sh says how the token reaches curl and when a file counts as published. A .deb without its
-            # properties is stored and never indexed.
+    # The packages and the executable, once the client jar is out. Run again after an upload broke off, it uploads what is
+    # still missing; its artifacts are those of the first attempt.
+    publish:
+        name: Publish
+        needs: central
+        # Asked by its result: a skipped test job, as under publish_only, would skip this one too.
+        if: "!cancelled() && needs.central.result == 'success'"
+        runs-on: ubuntu-24.04
+        timeout-minutes: 100
+        env:
+            ARCHITECTURES: amd64 arm64
+            CHANNEL: ${{ needs.central.outputs.channel }}
+            VERSION: ${{ needs.central.outputs.version }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: The pinned GraalVM
+              uses: ./.github/actions/pinned-jdk
+
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: packages-amd64
+                  path: target/packages/amd64
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: packages-arm64
+                  path: target/packages/arm64
+
+            - name: The packages of both architectures, all at this run's version
+              id: files
+              run: |
+                  set -euo pipefail
+                  bash tool/packages-complete.sh target/packages "$VERSION" $ARCHITECTURES
+                  exe="target/packages/amd64/porelo-planner-${VERSION}-linux-x86_64"
+                  mv target/packages/amd64/porelo-planner "$exe"
+                  echo "executable=$exe" >> "$GITHUB_OUTPUT"
+
+            # Fetched here, before any step holds a publishing secret.
+            - name: The shared build tools
+              run: |
+                  set -eu
+                  ./mvnw -B -q -U -s settings.xml -N exec:exec@release-classpath
+                  [ -s target/release-classpath ] || { echo "::error::porelo-release has no class path"; exit 1; }
+
+            - name: What is still to be uploaded
+              timeout-minutes: 15
+              env:
+                  JF_URL: ${{ vars.JF_URL }}
+              run: |
+                  set -euo pipefail
+                  bash tool/release-left.sh "$CHANNEL" target/packages "$VERSION" > "$RUNNER_TEMP/left"
+                  cat "$RUNNER_TEMP/left"
+
+            # tool/artifactory.sh says how the token reaches curl. A .deb without its properties is stored and never
+            # indexed.
             - name: Publish the packages
               timeout-minutes: 30
               env:
                   JF_URL: ${{ vars.JF_URL }}
                   JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
-                  CHANNEL: ${{ steps.channel.outputs.channel }}
-                  VERSION: ${{ steps.files.outputs.version }}
-                  EXECUTABLE: ${{ steps.files.outputs.executable }}
               run: |
                   set -euo pipefail
                   case "$JF_URL" in
@@ -529,15 +573,18 @@ jobs:
                   base="${JF_URL%/}/artifactory"
                   . tool/artifactory.sh
                   [ -n "$JF_ACCESS_TOKEN" ] || { echo "::error::secret JF_ACCESS_TOKEN is not set"; exit 1; }
-                  for arch in $ARCHITECTURES; do
-                      put "target/packages/$arch/porelo-planner_${VERSION}_$arch.deb" "porelo-dist-deb/pool/main/p/porelo-planner/" \
-                          "deb.distribution=${CHANNEL};deb.component=main;deb.architecture=$arch"
-                  done
-                  for rpm in target/packages/*/*.rpm; do
-                      put "$rpm" "porelo-dist-rpm/${CHANNEL}/"
-                  done
-                  # Last: once it is there, a rerun of this job is refused.
-                  put "$EXECUTABLE" "porelo-files/porelo-planner/${VERSION}/"
+                  # The executable comes last: once it is there, the version is whole.
+                  while IFS= read -r file; do
+                      case $file in
+                          *.deb)
+                              arch=$(dpkg-deb -f "$file" Architecture)
+                              put "$file" "porelo-dist-deb/pool/main/p/porelo-planner/" \
+                                  "deb.distribution=${CHANNEL};deb.component=main;deb.architecture=$arch" ;;
+                          *.rpm) put "$file" "porelo-dist-rpm/${CHANNEL}/" ;;
+                          *-linux-x86_64) put "$file" "porelo-files/porelo-planner/${VERSION}/" ;;
+                          *) echo "::error::$file has no place in the channel"; exit 1 ;;
+                      esac
+                  done < "$RUNNER_TEMP/left"
 
             # Uploaded is not installable. Read anonymously, as an installer sees it, into a variable before grep: grep
             # leaving a pipe early would fail curl under pipefail on a large index.
@@ -545,8 +592,6 @@ jobs:
               timeout-minutes: 30
               env:
                   JF_URL: ${{ vars.JF_URL }}
-                  CHANNEL: ${{ steps.channel.outputs.channel }}
-                  VERSION: ${{ steps.files.outputs.version }}
               run: |
                   set -euo pipefail
                   . tool/artifactory.sh
@@ -617,7 +662,6 @@ jobs:
               timeout-minutes: 3
               env:
                   JF_URL: ${{ vars.JF_URL }}
-                  VERSION: ${{ steps.files.outputs.version }}
                   EXECUTABLE: ${{ steps.files.outputs.executable }}
               run: |
                   set -euo pipefail
