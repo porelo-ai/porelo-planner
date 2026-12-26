@@ -15,8 +15,8 @@ abstract final class BoardJson {
 
   /// [correction] with each member checked before it leaves the window.
   static CorrectionRequest correction(CorrectionRequest correction) {
-    if (correction.story case final story?) PlanningJson.checked('story', story, PlanningJson.storyId);
-    if (correction.issue case final issue?) PlanningJson.checked('issue', issue, PlanningJson.issueId);
+    if (correction.story case final story?) PlanningJson.checked('story', story, PlanningJson.itemId);
+    if (correction.issue case final issue?) PlanningJson.checked('issue', issue, PlanningJson.itemId);
     if (correction.repository case final repository?) {
       PlanningJson.checked('repository', repository, PlanningJson.projectName);
     }
@@ -163,9 +163,8 @@ abstract final class BoardJson {
     final named = <String>{};
     if (snapshot.unlisted.any(
       (issue) =>
-          !PlanningJson.issueId.hasMatch(issue.id) ||
+          !PlanningJson.itemId.hasMatch(issue.id) ||
           !PlanningJson.projectName.hasMatch(issue.repository) ||
-          !issue.id.startsWith('${issue.repository}#') ||
           held.contains(issue.id) ||
           !named.add(issue.id) ||
           issue.authorName.isNotEmpty && !_login.hasMatch(issue.authorName) ||

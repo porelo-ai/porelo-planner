@@ -469,7 +469,7 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
 
   @override
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) async {
-    PlanningJson.checked('story', story, PlanningJson.storyId);
+    PlanningJson.checked('story', story, PlanningJson.itemId);
     final proposal = await _wire.ofProject(
       project,
       (client) => client.proposeStoryWork(project, story, StoryWorkProposalRequest(to: to, issues: issues)),
@@ -494,7 +494,7 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
     // Capture the decision before yielding, since a dialog may keep mutable choice collections.
     final captured = StoryWorkRequest.fromJson(jsonDecode(jsonEncode(request)));
     final StoryWorkRequest(:project, :story, :to, :issues) = captured;
-    PlanningJson.checked('story', story, PlanningJson.storyId);
+    PlanningJson.checked('story', story, PlanningJson.itemId);
     final key = (project, story, to, PlanningJson.chosen(issues));
     var proposal = _proposals[key];
     if (proposal == null) {
@@ -552,7 +552,7 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
 
   @override
   Future<StoryWorkReply> getStoryWork(String project, String story) async {
-    PlanningJson.checked('story', story, PlanningJson.storyId);
+    PlanningJson.checked('story', story, PlanningJson.itemId);
     final status = await _wire.ofProject(project, (client) => client.getStoryWork(project, story));
     _accepted(() => status.work?.check());
     PlanningRun.on(this, project, story).observe(status.work);
@@ -568,7 +568,7 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
     bool texts(List<String> listed) => listed.every((each) => each.trim().isNotEmpty);
     // An answer read as no run would send the move over running tasks unasked.
     if (!answer.runs.every(
-      (run) => PlanningJson.storyId.hasMatch(run.story) && texts([run.run]) && texts(run.tasks) && texts(run.offers),
+      (run) => PlanningJson.itemId.hasMatch(run.story) && texts([run.run]) && texts(run.tasks) && texts(run.offers),
     )) {
       throw const PlanningRefusal('BadAnswer', {}, 'The planner did not answer a readable list of the runs at work.');
     }
@@ -584,7 +584,7 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
     List<String>? offers,
     Moves? move,
   }) async {
-    PlanningJson.checked('story', story, PlanningJson.storyId);
+    PlanningJson.checked('story', story, PlanningJson.itemId);
     final local = PlanningRun.on(this, project, story);
     // A stop made for a move may be refused with it, and then the run goes on.
     if (move == null) local.cancel();
@@ -612,7 +612,7 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
 
   @override
   Future<StoryWorkReply> resaveWork(String project, String story, String save) async {
-    PlanningJson.checked('story', story, PlanningJson.storyId);
+    PlanningJson.checked('story', story, PlanningJson.itemId);
     final status = await _wire.ofProject(
       project,
       (client) => client.resaveWork(project, story, ResaveRequest(save: save)),
@@ -623,7 +623,7 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
 
   @override
   Future<IssueWorkReply> getPlanningIssue(String project, String issue) async {
-    PlanningJson.checked('issue', issue, PlanningJson.issueId);
+    PlanningJson.checked('issue', issue, PlanningJson.itemId);
     final answer = await _wire.ofProject(
       project,
       (client) => client.getIssueWork(project, issue),
@@ -646,8 +646,8 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
     String? comment,
     PlanningRework? rework,
   }) async {
-    PlanningJson.checked('story', story, PlanningJson.storyId);
-    PlanningJson.checked('issue', issue, PlanningJson.issueId);
+    PlanningJson.checked('story', story, PlanningJson.itemId);
+    PlanningJson.checked('issue', issue, PlanningJson.itemId);
     final run = PlanningRun.on(this, project, story);
     final request = ReadingRequest(
       story: story,

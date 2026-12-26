@@ -25,6 +25,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         TaskWorkspace;
 
 import 'run_models.dart';
+import '../shared/http/planning_json.dart';
 import '../shared/reading.dart';
 import '../shared/task_role.dart';
 
@@ -39,11 +40,10 @@ final _pullRequestAddress = RegExp(
   r'(?::(?<port>[0-9]*))?'
   r"(?:/(?:[A-Za-z0-9\-_.!~*'();:@&=+$,/]|%[0-9A-Fa-f]{2})*)?$",
 );
-// An issue id in the mock mode's form or a tracker's reference within the project, as the description gives them.
-final _trackedIssue = RegExp(r'^(?![^#]*\.\.)[A-Za-z0-9][A-Za-z0-9._-]*/[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8}$');
-final _issueName = RegExp(
-  r'^([A-Z]{1,4}[0-9]{1,5}(\.[0-9]{1,3})?|(?![^#]*\.\.)[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8})$',
-);
+// The name an issue's file is given, as the description bounds it.
+final _fileName = RegExp(r'^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,139}\.md$');
+// An issue as the start names it to the tracker: a name of the tracker's own.
+final _mention = RegExp(r'^(?!-)(?!.*\.\.)[!-~]{1,200}$');
 const _modes = {'SHELL', 'AGENT', 'UNATTENDED'};
 const _stageResults = {'analysis.json', 'estimate.json', 'readiness.json'};
 
@@ -85,7 +85,7 @@ void _rounds(int rounds) {
 
 void _repository(PlanRepositoryWork repo) {
   if (!_repositoryName.hasMatch(repo.repository)) _invalid('The repository name is invalid.');
-  _names(repo.issues, pattern: _issueName);
+  _names(repo.issues, pattern: PlanningJson.itemId);
   final main = repo.main;
   main.role.check();
   if (main.role.readsWork && repo.subAgents.isNotEmpty) _invalid('A reading has no helpers.');
@@ -235,7 +235,7 @@ extension StoryWorkProposalCheck on StoryWorkProposal {
       _rounds(limit.rounds);
     }
     // An issue a person works that is named beside a task would be worked twice.
-    _names(manual, pattern: _issueName);
+    _names(manual, pattern: PlanningJson.itemId);
     if (manual.any(issues.contains)) _invalid('The proposal gives an issue a person works to a task.');
   }
 }
@@ -265,9 +265,6 @@ bool _pullRequestTaken(String address) {
   return (ipv4 == null || ipv4.split('.').every((part) => (int.tryParse(part) ?? 256) <= 255)) &&
       (port == null || port.isEmpty || (int.tryParse(port) ?? 0x80000000) <= 0x7fffffff);
 }
-
-/// The plain name of an issue's given file without `.md`: its id, a tracker's `#` as `-`, so no mounted name holds one.
-String _givenName(String issue) => issue.replaceAll('#', '-');
 
 /// The checks of where a run works, as Start is handed it: exactly one of a push at the gate, a pull request by the
 /// branch it comes from, or the task's own pull request.
@@ -380,7 +377,7 @@ extension PlanningStartTaskView on PlanningStartTask {
     final role = this.role;
     if (discussion != (role == null)) _invalid('Work names its role and a discussion none.');
     role?.check();
-    _names(issues, pattern: _issueName);
+    _names(issues, pattern: PlanningJson.itemId);
     if (!_modes.contains(mode)) _invalid('The task mode is invalid.');
     final result = this.result;
     if (discussion) {
@@ -473,14 +470,14 @@ extension PlanningStartTaskView on PlanningStartTask {
   }
 }
 
-/// Refuses [parameters] that name other tracker issues than the task's [issues], or not one phase.
+/// Refuses [parameters] that name more issues than the task's [issues], or not one phase.
 void _parameters(PlanningStartParameters parameters, List<String> issues) {
   final tracked = parameters.ISSUE;
-  _names(tracked, pattern: _trackedIssue);
+  _names(tracked, pattern: _mention);
   // One to sixteen issues, as the planner orders them.
   if (tracked.isEmpty || tracked.length > 16) _invalid('The task parameters name between 1 and 16 issues.');
   // Start names the tracker's issues the planner ordered, never one beyond the task's own issues.
-  if (tracked.any((issue) => !issues.contains(issue.substring(issue.indexOf('/') + 1)))) {
+  if (tracked.length > issues.length) {
     _invalid('The task parameters name an issue the task does not work.');
   }
   final phase = parameters.PHASE;
@@ -492,12 +489,12 @@ void _parameters(PlanningStartParameters parameters, List<String> issues) {
   }
 }
 
-/// Refuses [files] that are not each owned issue's text once, by its id, within what one task is given.
+/// Refuses [files] that are more than the task's [issues], share a name, or are beyond what one task is given.
 void _given(List<GivenFile> files, List<String> issues) {
   final names = <String>{};
   var all = 0;
   for (final GivenFile(:name, :text) in files) {
-    if (!issues.any((issue) => name == '${_givenName(issue)}.md') || !names.add(name)) {
+    if (files.length > issues.length || !_fileName.hasMatch(name) || !names.add(name)) {
       _invalid('A given file is not one of the task\'s issues, once.');
     }
     final bytes = utf8.encode(text).length;

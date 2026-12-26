@@ -97,6 +97,9 @@ class _Board implements AnalysisBoard {
   String? storyTitle(String story) => board.stories.where((each) => each.id == story).firstOrNull?.title;
 
   @override
+  String storyName(String story) => board.snapshot?.storyNames[story] ?? story;
+
+  @override
   List<String> issuesOf(String story) => [
     for (final issue in board.stories.where((each) => each.id == story).firstOrNull?.issues ?? const <Issue>[])
       issue.id,

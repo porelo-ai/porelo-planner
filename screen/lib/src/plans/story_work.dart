@@ -685,6 +685,8 @@ class StoryWork extends ChangeNotifier {
         Story(
           version: '',
           id: id,
+          sortKey: id,
+          shortName: id,
           title: '',
           state: '',
           closedAt: null,

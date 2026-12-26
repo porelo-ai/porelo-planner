@@ -4,6 +4,7 @@ library;
 
 import 'package:porelo_contracts_planner/planner.dart' show Plan;
 import 'package:porelo_planning/src/plans/plan_read.dart';
+import 'package:porelo_planning/src/fake/whole_answers.dart';
 
 export 'package:porelo_planning/src/fake/whole_answers.dart';
 
@@ -57,7 +58,7 @@ Map<String, dynamic> wholeCorrectionPreview(Map<String, dynamic> named) => {
 
 /// A plan, as getPlan or a draft names it, with the members [named]; a story that names no baseline was promised the
 /// end it has.
-Map<String, dynamic> wholePlan(Map<String, dynamic> named) => {
+Map<String, dynamic> wholePlan(Map<String, dynamic> named) => wholePlacements({
   'held': <Object>[],
   'calibration': {'factor': 1, 'source': 'NONE', 'stories': 0, 'plans': 0},
   ...named,
@@ -70,7 +71,7 @@ Map<String, dynamic> wholePlan(Map<String, dynamic> named) => {
         ...story,
       },
   ],
-};
+});
 
 /// A plan's bounds with the members [named].
 Map<String, dynamic> wholePlanBounds([Map<String, dynamic>? named]) => {

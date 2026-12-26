@@ -20,6 +20,9 @@ abstract interface class AnalysisBoard {
   /// The story's title, or null where the board does not hold it.
   String? storyTitle(String story);
 
+  /// The story's name where its whole id takes too much room.
+  String storyName(String story);
+
   /// The story's issues in the board's order.
   List<String> issuesOf(String story);
 
@@ -925,7 +928,7 @@ class _AnalysisViewState extends State<AnalysisView> {
           if (!across) TextSpan(text: '  ${widget.board.issueTitle(name) ?? ''}', style: const TextStyle(fontSize: 15)),
           if (story != null)
             TextSpan(
-              text: '   story ${story.contains('#') ? story.substring(story.indexOf('#')) : story}',
+              text: '   story ${widget.board.storyName(story)}',
               style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
             ),
         ],

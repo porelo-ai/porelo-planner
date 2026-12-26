@@ -719,6 +719,8 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
           Story(
             version: issue.version,
             id: issue.id,
+            sortKey: issue.sortKey,
+            shortName: issue.shortName,
             title: issue.title,
             state: issue.state,
             closedAt: null,

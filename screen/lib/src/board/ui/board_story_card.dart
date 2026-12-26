@@ -231,12 +231,11 @@ class _StoryHeader extends StatelessWidget {
   /// The board shown.
   ProjectBoard get board => model.board;
 
-  /// The card's header line: the story's id and marks, standing as they do without labels, and its labels on one line
-  /// in the room they leave, none when that is too little for a chip; so labels never add a line to the header.
+  /// The card's header line: the story's id and marks; its labels stand beside its counters.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final marks = Wrap(
+    return Wrap(
       spacing: Space.small,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
@@ -255,25 +254,6 @@ class _StoryHeader extends StatelessWidget {
         ),
         ?sizeBadge(context, story.sizeName, key: 'planning-size ${story.id}'),
       ],
-    );
-    final labels = planningLabelsLine(story.id, story.labels);
-    if (labels == null) return marks;
-    return LayoutBuilder(
-      builder: (context, constraints) => Row(
-        children: [
-          // The marks take what they need of the whole line; the labels take the rest.
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: constraints.maxWidth),
-            child: marks,
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(start: Space.small),
-              child: labels,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

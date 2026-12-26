@@ -108,7 +108,7 @@
     "issues" : [ ],
     "warnings" : [ ]
   }, {
-    "version" : "dde996310e935dcabdcab795d13b084d98bc32a3dda02994f15f47ef250b9c2f",
+    "version" : "634fc71bac908b7f06617d5a18bd565fd0bd7fecc69f5663937460b368c7029d",
     "id" : "ST72",
     "sortKey" : "ST0000000072",
     "shortName" : "ST72",
@@ -118,7 +118,7 @@
     "priority" : "Medium",
     "leastPriority" : "Medium",
     "size" : null,
-    "labels" : [ ],
+    "labels" : [ "needs-design" ],
     "link" : "https://example.org/stories/ST72",
     "issues" : [ {
       "version" : "ef236d96360854e30ef474fddf9143c1a421911ce861c2c11995ecc3522aab00",
@@ -506,7 +506,7 @@
     "issues" : [ ],
     "warnings" : [ ]
   }, {
-    "version" : "d62bf863af41cf1c689ee11482359786b63223ff9af15cf881d4cbdeaa9613b8",
+    "version" : "16066f937f6ed2cc963679782a32f2e29e7f6fe34984d53ae1d92a88d78d953d",
     "id" : "ST291",
     "sortKey" : "ST0000000291",
     "shortName" : "ST291",
@@ -516,7 +516,7 @@
     "priority" : "Highest",
     "leastPriority" : "Highest",
     "size" : null,
-    "labels" : [ ],
+    "labels" : [ "build", "macos", "security" ],
     "link" : "https://example.org/stories/ST291",
     "issues" : [ {
       "version" : "31248a16175fd72cbb97ccebd0088e9cfae88cf527c244982d76d0ae8bd4f72b",
@@ -1138,7 +1138,7 @@
     "issues" : [ ],
     "warnings" : [ ]
   }, {
-    "version" : "1439549871cd646c87481fcb59a3a474a13c023c9e2db2946f5e1b96270633be",
+    "version" : "6df965f78e43225ff88bf8178ab4b4c9a5cbfbc899caa71212984298c6ae8b97",
     "id" : "ST27",
     "sortKey" : "ST0000000027",
     "shortName" : "ST27",
@@ -1148,7 +1148,7 @@
     "priority" : "Highest",
     "leastPriority" : "Highest",
     "size" : null,
-    "labels" : [ ],
+    "labels" : [ "documentation", "security", "tests", "build", "dependencies", "performance", "usability", "windows", "macos" ],
     "link" : "https://example.org/stories/ST27",
     "issues" : [ {
       "version" : "5093c122d29ebf692d7f45094224f9e0e7e661ae27e93c2b51d052e160a9f920",

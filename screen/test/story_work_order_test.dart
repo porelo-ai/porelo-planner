@@ -315,9 +315,9 @@ void main() {
       'an idea result': stage()..['result'] = 'idea.json',
       'a reading with a stage result': servedFollowUp(1)..['result'] = 'analysis.json',
       'given without a result': stage()..remove('result'),
-      'a file of another issue': stage()
+      'more files than issues': stage()
         ..['given'] = [
-          {'name': 'PR2.md', 'text': ''},
+          for (var file = 0; file <= (stage()['issues'] as List).length; file++) {'name': 'PR$file.md', 'text': ''},
         ],
       'a path': stage()
         ..['given'] = [
@@ -357,19 +357,17 @@ void main() {
   });
 
   // Harm: a stage over a tracker's issue cannot start, or Porelo mounts a file whose name holds a '#'.
-  test('a tracker issue\'s given file is named with a dash in place of the hash', () {
+  test('a given file is named as the planner names it, within the bounds of a file name', () {
     Map<String, dynamic> stage(String name) => _stage()
       ..['issues'] = ['porelo-x#3']
       ..['result'] = 'analysis.json'
       ..['given'] = [
         {'name': name, 'text': '# x\n'},
       ];
-    expect(
-      [for (final file in readTask(stage('porelo-x-3.md')).given!) file.name],
-      ['porelo-x-3.md'],
-      reason: 'the planner names the tracker issue\'s file without a hash',
-    );
-    for (final name in ['porelo-x#3.md', 'porelo-x-4.md', 'porelo-x.md']) {
+    for (final name in ['porelo-x-3.md', 'porelo-x-3-2.md']) {
+      expect([for (final file in readTask(stage(name)).given!) file.name], [name], reason: 'the name the order gives');
+    }
+    for (final name in ['porelo-x#3.md', '../porelo-x-3.md', 'porelo-x-3', '-x.md', 'a..b.md']) {
       expect(() => readTask(stage(name)), throwsNoAnswer, reason: name);
     }
   });
@@ -391,9 +389,9 @@ void main() {
       'parameters without a name': stage()..['parameters'] = <String, dynamic>{},
       'no screening switch': stage()..remove('screenGiven'),
       'a screening switch that is no flag': stage()..['screenGiven'] = 'true',
-      'no owner': stage()..['parameters'] = params(['porelo-x#3'], ['Analysis']),
       'white space': stage()..['parameters'] = params(['porelo-ai/porelo-x #3'], ['Analysis']),
-      'a second item in a reference': stage()..['parameters'] = params(['porelo-ai/porelo-x#3#4'], ['Analysis']),
+      'an option': stage()..['parameters'] = params(['-x'], ['Analysis']),
+      'a way up a path': stage()..['parameters'] = params(['porelo-ai/../x#3'], ['Analysis']),
       'a value that is no list': stage()..['parameters'] = params('porelo-ai/porelo-x#3', ['Analysis']),
       'a list of something else': stage()..['parameters'] = params([3], ['Analysis']),
       'no issue': stage()..['parameters'] = params(<String>[], ['Analysis']),
@@ -408,8 +406,11 @@ void main() {
       'two phases': stage()..['parameters'] = params(['porelo-ai/porelo-x#3'], ['A', 'B']),
       'a phase that is no list': stage()..['parameters'] = params(['porelo-ai/porelo-x#3'], 'Analysis'),
       'a discussion': _discussion()..['parameters'] = params(['porelo-ai/porelo-x#3'], ['Analysis']),
-      'another issue than the task\'s': stage()..['parameters'] = params(['porelo-ai/other-repo#99'], ['Analysis']),
-      'another number than the task\'s': stage()..['parameters'] = params(['porelo-ai/porelo-x#5'], ['Analysis']),
+      'more issues than the task\'s': stage()
+        ..['parameters'] = params(
+          ['porelo-ai/porelo-x#3', 'porelo-ai/porelo-x#4', 'porelo-ai/porelo-x#5'],
+          ['Analysis'],
+        ),
       'a blank phase': stage()..['parameters'] = params(['porelo-ai/porelo-x#3'], ['   ']),
       'an issue twice': stage()
         ..['parameters'] = params(['porelo-ai/porelo-x#3', 'porelo-ai/porelo-x#3'], ['Analysis']),
@@ -420,11 +421,11 @@ void main() {
   });
 
   // Harm: a task over an issue a tracker keeps cannot be started, or one naming a path or two items is.
-  test('a task order names an issue by its tracker reference and refuses one that is no id', () {
-    expect(readTask(servedFollowUp(1)..['issues'] = ['porelo-x#3']).issues, [
-      'porelo-x#3',
-    ], reason: 'a tracker reference is an issue id');
-    for (final id in ['porelo-x#03', 'porelo-x#0', 'a..b#1', 'x/y#1', 'porelo-x#3#4', 'Porelo-x#3', 'porelo-x #3']) {
+  test('a task order names an issue by the id its tracker gives and refuses one that is no id', () {
+    for (final id in ['porelo-x#3', 'NOMBA-123456']) {
+      expect(readTask(servedFollowUp(1)..['issues'] = [id]).issues, [id], reason: 'the id of one tracker or another');
+    }
+    for (final id in ['a..b#1', 'x/y#1', '-x', '#3', 'porelo-x #3', 'a' * 129]) {
       expect(() => readTask(servedFollowUp(1)..['issues'] = [id]), throwsNoAnswer, reason: id);
     }
   });

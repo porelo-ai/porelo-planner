@@ -1415,7 +1415,7 @@ void main() {
     data['stories'] = [
       {
         'id': 'planner#7',
-        'alias': 'ST7',
+        'shortName': '#7',
         'title': 'A carried story',
         'state': 'Ready',
         'priority': 'High',
@@ -1437,7 +1437,7 @@ void main() {
     await settle(tester);
     tester.widget<IconButton>(find.byKey(const Key('planning-fold-phase Work'))).onPressed!();
     await settle(tester);
-    expect(find.text('#7'), findsOneWidget, reason: 'the narrowed tile shows the reference\'s number, not ST7');
+    expect(find.text('#7'), findsOneWidget, reason: 'the narrowed tile shows the short name its tracker gives');
   });
 
   // Harm: an issue searched for by its number lies in a story far down its column, unseen, and is taken for missing.

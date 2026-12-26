@@ -5,6 +5,7 @@ import 'package:porelo_contracts_planner/planner.dart' show Issue, Story;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/board/ui/label_symbols.dart';
 
 import 'support/http_sources.dart';
 
@@ -392,17 +393,16 @@ void main() {
     );
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await settle(tester);
-    final line = find.byKey(const Key('planning-labels-line ST1'));
-    expect(line, findsOneWidget, reason: 'the card keeps labels on one line');
-    final id = find.descendant(of: find.byKey(const Key('planning-story ST1')), matching: find.text('ST1'));
-    final header = tester.getRect(id);
-    final labels = tester.getRect(line);
-    expect(labels.center.dy, closeTo(header.center.dy, 1), reason: 'labels share the card\'s header line');
-    expect(find.byKey(const Key('planning-labels-more ST1')), findsOneWidget);
-    await tester.longPress(line);
-    await tester.pump(const Duration(milliseconds: 800));
-    expect(find.text(storyLabels.join('\n')), findsOneWidget, reason: 'the card\'s tooltip names every label');
-    await tester.tapAt(const Offset(1, 1));
+    final semantics = tester.ensureSemantics();
+    await tester.pump();
+    final line = find.byKey(const Key('planning-symbols ST1'));
+    expect(line, findsOneWidget, reason: 'the card shows its labels as one group of symbols');
+    expect(
+      find.descendant(of: line, matching: find.bySemanticsLabel(planningLabelNames(storyLabels)!), matchRoot: true),
+      findsOneWidget,
+      reason: 'the card says every label by its name',
+    );
+    semantics.dispose();
     await settle(tester);
     await tester.tap(find.byKey(const Key('planning-expand ST1')));
     await settle(tester);

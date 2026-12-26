@@ -21,6 +21,13 @@ Map<String, dynamic> _within(
     if (record[key] is List) key: _each(record[key], value),
 };
 
+/// The names a mock tracker gives the item with [id]: the key it is sorted by, each number in it filled up with zeros
+/// so that text sorts as the numbers do, and its whole id as its short name.
+Map<String, dynamic> _names(Object? id) => {
+  'sortKey': '$id'.replaceAllMapped(RegExp(r'\d+'), (number) => number.group(0)!.padLeft(10, '0')),
+  'shortName': '$id',
+};
+
 /// A warning of a story or an issue with the members [named].
 Map<String, dynamic> wholeItemWarning(Map<String, dynamic> named) => {
   'kind': '',
@@ -39,6 +46,7 @@ Map<String, dynamic> wholeIssue(Map<String, dynamic> named) => _within(
   {
     'version': '',
     'id': '',
+    ..._names(named['id'] ?? ''),
     'repository': '',
     'title': '',
     'state': '',
@@ -71,6 +79,7 @@ Map<String, dynamic> wholeStory(Map<String, dynamic> named) => _within(
   {
     'version': '',
     'id': '',
+    ..._names(named['id'] ?? ''),
     'title': '',
     'state': '',
     'closedAt': null,
@@ -186,6 +195,15 @@ Map<String, dynamic> wholeBoard(Map<String, dynamic> named) => _within(
     'noStory': wholeIssue,
   },
 );
+
+/// A plan's answer whose placements name their issue where a mock left it out: the one its group names last, for a step
+/// the one it is a step of.
+Map<String, dynamic> wholePlacements(Map<String, dynamic> plan) => _within(plan, {
+  'placements': (placed) => {
+    'issue': ((placed['parent'] ?? placed['group']) as String).split(':').last.split('@').first,
+    ...placed,
+  },
+});
 
 /// The board a source answers with the members [named]: a whole board where it names states and stories, the workflow
 /// alone where it names no stories, and a list of stories where it names no states.

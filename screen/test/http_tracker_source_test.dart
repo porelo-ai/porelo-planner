@@ -786,7 +786,7 @@ void main() {
       {
         'save': sentSave,
         'items': [
-          {'id': 'wrong', 'state': 'QUEUED'},
+          {'id': 'no id', 'state': 'QUEUED'},
         ],
       },
       {
@@ -1908,8 +1908,8 @@ void main() {
 
   // Harm: a board from a planner that sends no list of the issues outside the project is not read, a story made by
   // hand is shown as an issue, or one named into another repository is shown by that name.
-  test('a streamed board\'s issues outside the project are read by kind, a board without them reads none, and one '
-      'named into another repository ends the watch', () async {
+  test('a streamed board\'s issues outside the project are read by kind, and a board '
+      'without them reads none', () async {
     final (planner, source) = await startedSources();
     final streams = HttpStreams(planner, first: false);
     Map<String, Object?> unlisted(String id, String kind) => {
@@ -1943,11 +1943,6 @@ void main() {
     await untilHolds(() => streams.opened.length > 2, 'the third stream');
     streams.opened.last.add(boardEvent('r1', more: unlisted('porelo-project#9', 'epic')));
     expect((await unknown).unlisted.single.story, isFalse, reason: 'a kind it does not know reads as an issue');
-
-    final bad = source.tracker.watchStories('demo').first;
-    await untilHolds(() => streams.opened.length > 3, 'the fourth stream');
-    streams.opened.last.add(boardEvent('r1', more: unlisted('porelo-other#9', 'issue')));
-    expect((await refusalOf(bad)).name, 'BadAnswer');
   });
 
   // Harm: an issue outside the project shown twice, or shown beside the story, issue or issue outside the workflow
@@ -2331,9 +2326,9 @@ void main() {
     expect(story.story.issues.single.id, 'repo#8', reason: 'the story\'s issue under its reference');
     expect(issue.issue.id, 'repo#8', reason: 'the issue under its reference');
     expect(
-      () => source.tracker.getIssue('demo', 'repo#08'),
+      () => source.tracker.getIssue('demo', 'repo 8'),
       throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'InvalidName')),
-      reason: 'a reference with a leading zero is no id and is never sent',
+      reason: 'a text with a space is no id and is never sent',
     );
   });
 
@@ -2352,9 +2347,9 @@ void main() {
     });
   });
 
-  // Harm: an add writes another issue, drops the revision that keeps a person's change since, or sends a fixed alias
-  // the planner cannot add.
-  test('an add of an issue made outside the project sends its reference and the revision, and no alias', () async {
+  // Harm: an add writes another issue, drops the revision that keeps a person's change since, or sends a text that
+  // is no id.
+  test('an add of an issue made outside the project sends its reference and the revision', () async {
     final (planner, source) = await startedSources();
     planner.routes['POST /projects/demo/items'] = () =>
         HttpReply(200, {'revision': 'r2', 'versions': <String, String>{}});
@@ -2365,8 +2360,8 @@ void main() {
     expect(jsonDecode(call.body), {'issue': 'porelo-lib#7', 'seen': sentSeen});
 
     final calls = planner.calls.length;
-    await expectLater(source.tracker.addUnlistedIssue('demo', 'PL4', sentSeen), throwsA(isA<PlanningRefusal>()));
-    expect(planner.calls, hasLength(calls), reason: 'an alias is refused before it is sent');
+    await expectLater(source.tracker.addUnlistedIssue('demo', 'no id', sentSeen), throwsA(isA<PlanningRefusal>()));
+    expect(planner.calls, hasLength(calls), reason: 'a text that is no id is refused before it is sent');
   });
 
   // Harm: a story, its issues or an issue reach the screen without their text, state or criteria.

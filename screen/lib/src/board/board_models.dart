@@ -30,6 +30,7 @@ import 'package:porelo_contracts_planner/planner.dart'
 
 import '../shared/directory_path.dart';
 import '../shared/reading.dart';
+import '../shared/shown_names.dart';
 
 /// The line the planner ends a story's body with when it made the story from issues that stand: a hidden mark of the
 /// request, which the screen, rendering no HTML, would show as text.
@@ -225,6 +226,8 @@ extension IssueView on Issue {
   Issue withState(String state) => Issue(
     version: version,
     id: id,
+    sortKey: sortKey,
+    shortName: shortName,
     repository: repository,
     title: title,
     state: state,
@@ -268,6 +271,9 @@ extension IssueDetailView on IssueDetail {
   Issue get onBoard => Issue(
     version: version,
     id: id,
+    // An item read by itself stands in no list, so it has no key to sort it by.
+    sortKey: id,
+    shortName: shortName,
     repository: repository,
     title: title,
     state: state,
@@ -292,6 +298,8 @@ extension StoryView on Story {
   Story withMoves(Map<String, String> moves, String? destination) => Story(
     version: version,
     id: id,
+    sortKey: sortKey,
+    shortName: shortName,
     title: title,
     state: destination ?? state,
     // The day it was closed is known again only from the planner's read after a move of the story itself.
@@ -388,6 +396,9 @@ extension StoryDetailView on StoryDetail {
   Story get onBoard => Story(
     version: version,
     id: id,
+    // An item read by itself stands in no list, so it has no key to sort it by.
+    sortKey: id,
+    shortName: shortName,
     title: title,
     state: state,
     closedAt: closedAt,
@@ -737,6 +748,12 @@ class BoardSnapshot {
   /// The complete story list when present.
   List<Story> get stories => _stories ?? const [];
 
+  /// How each story is named where its whole id takes too much room, by id.
+  Map<String, String> get storyNames =>
+      _storyNames[this] ??= shownNames([for (final story in stories) (story.id, story.shortName)]);
+
+  static final _storyNames = Expando<Map<String, String>>('story names');
+
   /// Whether this is a complete whole-board reply.
   bool get complete => _states != null && _phases != null && _stories != null;
 
@@ -774,7 +791,7 @@ class BoardSnapshot {
 
 /// An issue an issue waits on that the board does not hold.
 extension WaitView on Wait {
-  /// The issue as `owner/repository#number`, or null when the person may not read it.
+  /// The issue as its tracker names it outside the project, or null when the person may not read it.
   String? get referenceNamed => reference?.trim().isEmpty ?? true ? null : reference;
 
   /// The wait in a person's words.

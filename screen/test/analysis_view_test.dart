@@ -116,6 +116,9 @@ class _Board implements AnalysisBoard {
   List<String> issuesOf(String story) => const ['o/p#1', 'o/p#2'];
 
   @override
+  String storyName(String story) => story;
+
+  @override
   String? issueTitle(String issue) => 'Issue $issue';
 }
 

@@ -19,6 +19,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanVariant,
         PlansList;
 
+import '../shared/shown_names.dart';
 import 'plan_deputy.dart';
 
 /// The most sub-agents a lane has, as the planner takes them in the plan's inputs.
@@ -196,7 +197,17 @@ class PlanRead {
     answer.endsAt;
     // The picture draws one bar per issue: the steps beside its build stretch its issue's bar and are no bar of their
     // own, and a kind not known is left out.
-    final read = [for (final placement in answer.placements ?? const <PlanPlacement>[]) PlanPlaced(placement)];
+    final placed = answer.placements ?? const <PlanPlacement>[];
+    // A story and an issue stand in one picture, so none is named by a short name another one has too.
+    final names = shownNames([
+      for (final story in answer.stories) (story.story ?? story.issue ?? '', story.shortName),
+      for (final placement in placed)
+        if (placement.kind == 'GROUP') (_ownIssue(placement), placement.shortName),
+    ]);
+    final read = [
+      for (final placement in placed)
+        PlanPlaced(placement, name: names[_ownIssue(placement)], of: names[placement.issue]),
+    ];
     final steps = [
       for (final placed in read)
         if (_stepKinds.contains(placed.answer.kind) && placed.answer.parent != null) placed,
@@ -213,7 +224,7 @@ class PlanRead {
       answer,
       [
         for (final story in answer.stories)
-          PlanStoryEnd._shownIn(story, placements, draft: answer.state == PlanState.draft),
+          PlanStoryEnd._shownIn(story, placements, names, draft: answer.state == PlanState.draft),
       ],
       placements,
       answer.deputy == null ? null : PlanDeputyRead(answer.deputy!),
@@ -296,7 +307,8 @@ class PlanRead {
 class PlanStoryEnd {
   /// Shows [answer] built at [end], where one is forecast, against the [baseline] it was promised, where it was.
   /// One that names neither or both of story and issue, or a link that is none, is a [FormatException].
-  PlanStoryEnd(this.answer, {required this.end, required this.baseline}) {
+  PlanStoryEnd(this.answer, {required this.end, required this.baseline, String? name})
+    : short = name ?? answer.shortName ?? answer.story ?? answer.issue ?? '' {
     if ((answer.story == null) == (answer.issue == null)) {
       throw const FormatException('a plan story names neither or both of story and issue');
     }
@@ -305,7 +317,12 @@ class PlanStoryEnd {
 
   /// [answer] as a plan of [placements] shows it: without an end where the planner answers the plan's own in place of
   /// a forecast, and in a [draft], which promised nothing yet, without a baseline.
-  factory PlanStoryEnd._shownIn(PlanStory answer, List<PlanPlaced> placements, {required bool draft}) {
+  factory PlanStoryEnd._shownIn(
+    PlanStory answer,
+    List<PlanPlaced> placements,
+    Map<String, String> names, {
+    required bool draft,
+  }) {
     final end = _time(answer.endByEstimates, 'endByEstimates');
     final baseline = _time(answer.baseline.end, 'end');
     final own = placements.where((placed) => placed.story == (answer.story ?? answer.issue));
@@ -313,7 +330,12 @@ class PlanStoryEnd {
     final forecast = draft
         ? estimated.isNotEmpty && estimated.every((placed) => placed.end != null)
         : own.isEmpty || estimated.isNotEmpty;
-    return PlanStoryEnd(answer, end: forecast ? end : null, baseline: draft ? null : baseline);
+    return PlanStoryEnd(
+      answer,
+      end: forecast ? end : null,
+      baseline: draft ? null : baseline,
+      name: names[answer.story ?? answer.issue],
+    );
   }
 
   /// The story as the planner answered it.
@@ -331,9 +353,9 @@ class PlanStoryEnd {
   /// Whether [story] is an issue of no story.
   bool get alone => answer.story == null;
 
-  /// Its short name: a story's number, or an issue of no story's reference without the repositories' common `porelo-`.
-  String get short =>
-      alone ? (story.startsWith('porelo-') ? story.substring('porelo-'.length) : story) : story.split('#').last;
+  /// How the picture names it: by its short name, or by the whole id where it has none or shares it with another one
+  /// shown.
+  final String short;
 
   /// The story on the tracker, where the plan names it.
   Uri? get link => _link(answer.link);
@@ -367,15 +389,28 @@ List<PlanPlaced> _stepsOf(PlanPlaced placed, List<PlanPlaced> groups, List<PlanP
   ];
 }
 
+/// The issue [placement] itself places: for a sub-issue placed as a step that sub-issue, which its group names last.
+String _ownIssue(PlanPlacement placement) =>
+    placement.parent != null && placement.kind == 'GROUP' ? placement.group.split(':').last : placement.issue;
+
 /// One issue's bar: the planner's [answer] for its group, with its times, needs and critical path as they are drawn.
 class PlanPlaced {
   /// Draws [answer]; what is not given stands as the answer has it. A time or a link in it that is none is a
   /// [FormatException].
-  PlanPlaced(this.answer, {List<String>? needs, DateTime? start, DateTime? end, bool? critical})
-    : needs = needs ?? answer.needs ?? const [],
-      start = start ?? _timeOf(answer.start, 'start'),
-      end = end ?? _timeOf(answer.end, 'end'),
-      critical = critical ?? answer.critical ?? false {
+  PlanPlaced(
+    this.answer, {
+    String? name,
+    String? of,
+    List<String>? needs,
+    DateTime? start,
+    DateTime? end,
+    bool? critical,
+  }) : name = name ?? answer.shortName ?? _ownIssue(answer),
+       of = of ?? answer.issue,
+       needs = needs ?? answer.needs ?? const [],
+       start = start ?? _timeOf(answer.start, 'start'),
+       end = end ?? _timeOf(answer.end, 'end'),
+       critical = critical ?? answer.critical ?? false {
     link;
   }
 
@@ -383,6 +418,13 @@ class PlanPlaced {
   /// issue of no story, and `<story>:<issue>:<sub-issue>` or `<issue>:<sub-issue>` for a sub-issue placed as a step of
   /// its issue; a group `<story>:<repository>` of an older plan, with `:2` and on for a later one, still reads.
   final PlanPlacement answer;
+
+  /// How the picture names its issue: by its short name, or by the whole id where it has none or shares it with another
+  /// one shown.
+  final String name;
+
+  /// How the picture names the issue it belongs to: for a sub-issue placed as a step its parent, else its own.
+  final String of;
 
   /// From the first of its steps' starts to the last of their ends; null while it has none.
   final DateTime? start;
@@ -409,7 +451,7 @@ class PlanPlaced {
     if (read.length == needs.length && read.every(needs.contains)) {
       return this;
     }
-    return PlanPlaced(answer, needs: read, start: start, end: end, critical: critical);
+    return PlanPlaced(answer, name: name, of: of, needs: read, start: start, end: end, critical: critical);
   }
 
   /// This issue's bar stretched over the steps beside its build, from the first one's start to the last one's end, and
@@ -428,6 +470,8 @@ class PlanPlaced {
     }
     return PlanPlaced(
       answer,
+      name: name,
+      of: of,
       needs: needs,
       start: first,
       end: last,
@@ -441,14 +485,8 @@ class PlanPlaced {
   /// The group of its issue: its own, or for a sub-issue's step its parent issue's, which the plan's order names.
   String get issueGroup => answer.parent ?? answer.group;
 
-  /// The issue the reason names last, without the repositories' common `porelo-`, else the group.
-  String get title {
-    final match = RegExp(r'[a-z0-9-]+#[0-9]+').allMatches(answer.reason.text).map((m) => m.group(0)!).toList();
-    // A group without a tracker reference names its issue last; a step names its issue's group as its parent.
-    final issue = match.isNotEmpty ? match.last : issueGroup.split(':').last;
-    final short = issue.startsWith('porelo-') ? issue.substring('porelo-'.length) : issue;
-    return answer.step == null ? short : '$short · ${answer.step}';
-  }
+  /// Its issue as the picture names it, with its step where it is one.
+  String get title => answer.step == null ? name : '$of · $name';
 
   /// Whether it has no time to show: none was forecast, or its issue has no estimate and its bar would have no width.
   bool get untimed => switch ((start, end)) {

@@ -15,15 +15,10 @@ abstract final class PlanningJson {
   static const _parameters = 16;
   static const _key = 64;
   static final projectName = RegExp(r'^[a-z0-9][a-z0-9._-]{0,99}$');
-  // An id in the mock mode's form or a tracker's reference within the project, as the description gives them.
-  static final storyId = RegExp(r'^(ST[0-9]{1,5}|(?![^#]*\.\.)[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8})$');
-  static final issueId = RegExp(
-    r'^([A-Z]{1,4}[0-9]{1,5}(\.[0-9]{1,3})?|(?![^#]*\.\.)[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8})$',
-  );
-  // An issue's or a story's id, as the versions seen name them.
-  static final itemId = RegExp('${issueId.pattern}|${storyId.pattern}');
-  // A tracker's reference alone, as an issue made outside the project is named.
-  static final trackerId = RegExp(r'^(?![^#]*\.\.)[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8}$');
+
+  /// A story's or an issue's id: a name its tracker gives, of which the description bounds the characters and the
+  /// length alone.
+  static final itemId = RegExp(r'^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._#-]{0,127}$');
   static final saveId = RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 
   /// A save's id, or the key its caller gave it.

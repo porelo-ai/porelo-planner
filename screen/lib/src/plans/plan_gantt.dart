@@ -111,9 +111,6 @@ String planShiftWords(PlanStoryShift shift) =>
 const _lateInk = Color(0xFFD1495B);
 const _earlyInk = Color(0xFF2B9348);
 
-/// The number a story's id ends in, as its short name.
-String planStoryShort(String story) => story.split('#').last;
-
 const _storyColors = [
   Color(0xFF2F6FDE),
   Color(0xFFE0712C),
@@ -623,7 +620,7 @@ class _PlanGanttState extends State<PlanGantt> {
             key: const Key('plan-bar-remove-story'),
             value: 'story',
             enabled: !off,
-            child: Text('Remove whole story ${owner?.short ?? planStoryShort(placed.story)} from plan'),
+            child: Text('Remove whole story ${owner?.short ?? placed.story} from plan'),
           ),
       ],
     );
@@ -635,7 +632,7 @@ class _PlanGanttState extends State<PlanGantt> {
         await _remove({
           for (final p in _plan.placements)
             if (p.story == placed.story && p.answer.parent == null) p.answer.group,
-        }, 'story ${owner?.short ?? planStoryShort(placed.story)}');
+        }, 'story ${owner?.short ?? placed.story}');
     }
   }
 
@@ -772,7 +769,7 @@ class _PlanGanttState extends State<PlanGantt> {
       ..insert(to, story);
     final before = _issueOrder;
     setState(() => _rank = wanted);
-    final short = _plan.stories.where((end) => end.story == story).firstOrNull?.short ?? planStoryShort(story);
+    final short = _plan.stories.where((end) => end.story == story).firstOrNull?.short ?? story;
     await _sendOrder('Moving $short ${by < 0 ? 'up' : 'down'}', _issueOrder, before: before);
   }
 
@@ -1022,7 +1019,7 @@ class _PlanGanttState extends State<PlanGantt> {
             key: const Key('plan-story-clear'),
             onPressed: () => setState(() => _story = null),
             child: Text(
-              'Show all, not only ${_plan.stories.where((end) => end.story == story).firstOrNull?.short ?? planStoryShort(story)}',
+              'Show all, not only ${_plan.stories.where((end) => end.story == story).firstOrNull?.short ?? story}',
             ),
           ),
       ],
@@ -2174,7 +2171,7 @@ class PlanPlacedFacts extends StatelessWidget {
     // An issue of no story names its own title above, so its line says only that it stands in no story.
     final storyWords = story?.alone ?? false
         ? 'No story'
-        : [placed.story.replaceFirst('porelo-project#', 'Story '), ?story?.answer.title].join(' ');
+        : ['Story ${story?.short ?? placed.story}', ?story?.answer.title].join(' ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,

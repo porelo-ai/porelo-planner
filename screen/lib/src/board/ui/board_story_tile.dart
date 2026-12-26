@@ -7,6 +7,7 @@ import 'board_drag.dart';
 import 'board_marks.dart';
 import 'board_story_card.dart';
 import 'board_view_model.dart';
+import 'label_symbols.dart';
 import '../../shared/ui/style.dart';
 
 /// A story in a folded phase: its priority, id, size and marks on one line.
@@ -21,12 +22,6 @@ class StoryTile extends StatelessWidget {
   /// The board shown.
   ProjectBoard get board => model.board;
 
-  /// An id as a folded column shows it: its number from `#` on, or the whole id where it has none.
-  static String _folded(String id) {
-    final at = id.lastIndexOf('#');
-    return at > 0 && at < id.length - 1 ? id.substring(at) : id;
-  }
-
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: Space.tight),
@@ -37,7 +32,10 @@ class StoryTile extends StatelessWidget {
         key: Key('planning-story ${story.id}'),
         onTap: model.opens(story) ? () => model.settings.onStory(story.id) : null,
         child: Tooltip(
-          message: planningLine('${story.id} — ${story.title} (${story.priority})'),
+          message: [
+            planningLine('${story.id} — ${story.title} (${story.priority})'),
+            ?planningLabelNames(story.labels),
+          ].join('\n'),
           child: Container(
             key: Key(model.cardKey(story)),
             padding: const EdgeInsets.all(Space.tight),
@@ -56,9 +54,13 @@ class StoryTile extends StatelessWidget {
                             : priorityBadge(context, story.priority, mark: true),
                       ),
                     ),
-                    // A folded column is too narrow for a repository's name; the tooltip names the whole id.
+                    // A folded column is too narrow for every whole id; the tooltip names the whole id.
                     Expanded(
-                      child: Text(planningLine(_folded(story.id)), softWrap: false, overflow: TextOverflow.fade),
+                      child: Text(
+                        planningLine(board.snapshot?.storyNames[story.id] ?? story.id),
+                        softWrap: false,
+                        overflow: TextOverflow.fade,
+                      ),
                     ),
                     ?sizeBadge(context, story.sizeName, key: 'planning-size ${story.id}'),
                     if (model.places.needsYou(story))

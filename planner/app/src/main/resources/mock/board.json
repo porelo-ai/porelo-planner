@@ -319,6 +319,9 @@
   "faults": [],
   "labels": {
     "ST294": ["usability"],
+    "ST291": ["build", "macos", "security"],
+    "ST27": ["documentation", "security", "tests", "build", "dependencies", "performance", "usability", "windows", "macos"],
+    "ST72": ["needs-design"],
     "PJ74": ["documentation", "needs-design"],
     "FC03": ["usability", "windows"]
   },

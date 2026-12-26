@@ -126,6 +126,9 @@ class _Board implements AnalysisBoard {
   List<String> issuesOf(String story) => ['$story-1', '$story-2'];
 
   @override
+  String storyName(String story) => story;
+
+  @override
   String? issueTitle(String issue) => 'Issue $issue';
 }
 

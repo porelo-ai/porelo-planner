@@ -235,16 +235,10 @@ extension BoardViewing on ProjectBoard {
     return [...listed.where((state) => state.kind == 'WORKING'), ...listed.where((state) => state.kind != 'WORKING')];
   }
 
-  static final _trailingNumber = RegExp(r'\d+$');
+  /// Each story's words for the search, made once per story read.
+  static final _keys = Expando<(String, String)>('story keys');
 
-  /// Each story's words for the search and its number for the order, made once per story read.
-  static final _keys = Expando<(String, String, int?)>('story keys');
-
-  static (String, String, int?) _keysOf(Story story) => _keys[story] ??= (
-    story.id.toLowerCase(),
-    story.title.toLowerCase(),
-    int.tryParse(_trailingNumber.firstMatch(story.id)?.group(0) ?? ''),
-  );
+  static (String, String) _keysOf(Story story) => _keys[story] ??= (story.id.toLowerCase(), story.title.toLowerCase());
 
   /// Each story's issues with their words for the search, made once per story read.
   static final _issueKeys = Expando<List<(String, String, String)>>('issue keys');
@@ -268,8 +262,8 @@ extension BoardViewing on ProjectBoard {
     return stories.where((story) => _matches(story, query)).toList()..sort((a, b) {
       final priority = ProjectBoard.rank(a.priority).compareTo(ProjectBoard.rank(b.priority));
       if (priority != 0) return priority;
-      final left = _keysOf(a).$3, right = _keysOf(b).$3;
-      return left != null && right != null && left != right ? left.compareTo(right) : a.id.compareTo(b.id);
+      final order = a.sortKey.compareTo(b.sortKey);
+      return order != 0 ? order : a.id.compareTo(b.id);
     });
   }
 

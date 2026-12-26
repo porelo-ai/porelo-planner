@@ -7,8 +7,12 @@ import 'package:porelo_contracts_planner/planner.dart'
     show
         Analysis,
         AnalysisMade,
+        AnalysisPoint,
+        AnalysisPointKind,
+        AnalysisPointStanding,
         AnalysisRelease,
         AnalysisState,
+        AnalysisTask,
         HeldSave,
         IssueList,
         IssueReply,
@@ -79,20 +83,22 @@ class _Source implements AnalysisSource {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Analysis _analysis(List<String> stories, {String state = AnalysisState.made}) => analysisOf(
-  analysis: 'a1',
-  stories: stories,
-  chat: 'analysis-a1',
-  state: state,
-  bound: 40000000,
-  release: const AnalysisRelease(
-    stock: 'planner/analysis/a1',
-    tasksWanted: 1,
-    releaseRepositories: [ReleaseRepository(repository: 'repo', wanted: 1)],
-    wholeProject: false,
-    until: '2026-12-21T23:00:00Z',
-  ),
-);
+Analysis _analysis(List<String> stories, {String state = AnalysisState.made, List<AnalysisPoint> points = const []}) =>
+    analysisOf(
+      analysis: 'a1',
+      points: points,
+      stories: stories,
+      chat: 'analysis-a1',
+      state: state,
+      bound: 40000000,
+      release: const AnalysisRelease(
+        stock: 'planner/analysis/a1',
+        tasksWanted: 1,
+        releaseRepositories: [ReleaseRepository(repository: 'repo', wanted: 1)],
+        wholeProject: false,
+        until: '2026-12-21T23:00:00Z',
+      ),
+    );
 
 /// The places of a board with its analyses alone.
 class _Places extends NoPlaces {
@@ -125,18 +131,18 @@ class _Client extends ChangeNotifier implements BoardClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<(TestHost, _Source)> _shown(WidgetTester tester, {String? story}) async {
+Future<(TestHost, _Source)> _shown(WidgetTester tester, {String? story, Map<String, dynamic>? board}) async {
   tester.view.physicalSize = const Size(1280, 900);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final tracker = _Tracker(smallBoard());
+  final tracker = _Tracker(board ?? smallBoard());
   final boards = MachineBoards(
     _Client([
       BoardProvider(name: 'local', connected: true, projects: const ['demo'], tracker: tracker),
     ]),
   );
   addTearDown(boards.dispose);
-  tracker.boards.add(versioned(smallBoard()));
+  tracker.boards.add(versioned(board ?? smallBoard()));
   final host = TestHost()..go(BoardPlace(project: 'demo', source: 'local', story: story));
   final source = _Source();
   final places = _Places(source, host);
@@ -231,5 +237,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(host.place, const BoardPlace(project: 'demo', source: 'local'));
     expect(find.byKey(const Key('planning-analyze-choice')), findsNothing);
+  });
+
+  // Harm: a point names its story by a piece of the id, which is another story's name or none.
+  testWidgets('a point names its story by its short name, unchanged, else by its whole id', (tester) async {
+    for (final (names, shown) in [
+      (['~one', 'two'], '~one'),
+      (['same', 'same'], 'S1'),
+    ]) {
+      final board = smallBoard();
+      for (final (index, name) in names.indexed) {
+        ((board['stories'] as List)[index] as Map<String, dynamic>)['shortName'] = name;
+      }
+      final (host, source) = await _shown(tester, board: board);
+      source.live.value = _analysis(
+        ['S1', 'S2'],
+        state: AnalysisState.running,
+        points: [
+          analysisPoint(
+            key: 'p1',
+            agent: 'Agent Planner',
+            task: const AnalysisTask(machine: 'here', project: 'demo', name: 'analysis-a1-a'),
+            kind: AnalysisPointKind.issue,
+            standing: AnalysisPointStanding.open,
+            issue: 'I1',
+            plan: 'Its plan.',
+            size: 'S',
+            estimate: 60,
+          ),
+        ],
+      );
+      host.go(const BoardPlace(project: 'demo', source: 'local', analysis: 'a1'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('   story $shown', findRichText: true), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
   });
 }

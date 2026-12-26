@@ -12,6 +12,7 @@ final _durations = PlanDurations.fromRows([
 PlanPlaced _placed(String reason, {String? start, String size = 'M'}) => PlanPlaced(
   PlanPlacement.fromJson({
     'group': 'ST1:IS1',
+    'issue': 'IS1',
     'lane': 'Agent Core',
     'repository': 'porelo',
     'kind': 'GROUP',

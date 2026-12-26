@@ -52,7 +52,6 @@ class BoardIssueFilter {
   }
 
   static const _sizes = ['XS', 'S', 'M', 'L', 'XL'];
-  static final _trailingNumber = RegExp(r'\d+$');
 
   /// The issues of [issues] the search lets through, in the chosen order; an unreported or unknown value stands after
   /// the reported ones either way, issues of an equal key keep their given order, and [issues] itself is never
@@ -78,7 +77,7 @@ class BoardIssueFilter {
   /// 0 for a reported value the sort knows, 1 for one it does not know, 2 for none reported.
   int _tier(Issue issue, List<String> states) {
     final (value, known) = switch (sort) {
-      BoardIssueSort.identifier => (issue.id, _trailingNumber.hasMatch(issue.id)),
+      BoardIssueSort.identifier => (issue.id, true),
       BoardIssueSort.title => (issue.title, true),
       BoardIssueSort.repository => (issue.repository, true),
       BoardIssueSort.size => (issue.sizeName, _sizes.contains(issue.sizeName)),
@@ -92,20 +91,17 @@ class BoardIssueFilter {
   }
 
   int _compare(Issue a, Issue b, List<String> states) => switch (sort) {
-    BoardIssueSort.identifier => byIdentifier(a.id, b.id),
+    BoardIssueSort.identifier => byIdentifier(a, b),
     BoardIssueSort.title => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
     BoardIssueSort.repository => a.repository.toLowerCase().compareTo(b.repository.toLowerCase()),
     BoardIssueSort.size => _byRank(_sizes, a.sizeName, b.sizeName),
     BoardIssueSort.state => _byRank(states, a.state, b.state),
   };
 
-  /// By trailing number, an identifier without one after those with one, then by its text.
-  static int byIdentifier(String a, String b) {
-    final numberA = int.tryParse(_trailingNumber.firstMatch(a)?.group(0) ?? '');
-    final numberB = int.tryParse(_trailingNumber.firstMatch(b)?.group(0) ?? '');
-    if (numberA != null && numberB != null && numberA != numberB) return numberA.compareTo(numberB);
-    if ((numberA == null) != (numberB == null)) return numberA == null ? 1 : -1;
-    return a.compareTo(b);
+  /// By the key the tracker sorts an issue by, compared as text, then by its id.
+  static int byIdentifier(Issue a, Issue b) {
+    final order = a.sortKey.compareTo(b.sortKey);
+    return order != 0 ? order : a.id.compareTo(b.id);
   }
 
   /// By place in [order], a value outside it after those in it, then by its text.

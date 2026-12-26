@@ -77,6 +77,12 @@ import '../plans/planning_client.dart';
 import '../board/tracker_source.dart';
 import '../plans/planner_source.dart';
 
+/// A draft's answer whose plan's placements name their issue.
+Map<String, dynamic> _drafted(Map<String, dynamic> answer) => {
+  ...answer,
+  'plan': wholePlacements(answer['plan'] as Map<String, dynamic>),
+};
+
 /// One provider's planning kept in memory: a whole board per project, answering as the daemon answers.
 ///
 /// A test or a rehearsal sets what the provider does next: refuse, hold a save, fail a watch or change a board.
@@ -146,12 +152,12 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     _plansAllowed(project);
     if (plan != null) {
       return switch ([?plans[project], ...?releasedPlans[project]].where((each) => each['id'] == plan).lastOrNull) {
-        final answer? => PlanRead(Plan.fromJson(answer)),
+        final answer? => PlanRead(Plan.fromJson(wholePlacements(answer))),
         null => throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan $plan of $project.'),
       };
     }
     return switch (plans[project]) {
-      final answer? => PlanRead(Plan.fromJson(answer)),
+      final answer? => PlanRead(Plan.fromJson(wholePlacements(answer))),
       null => throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan of $project.'),
     };
   }
@@ -354,7 +360,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   Future<void> takeVariant(String project, String plan, String name, int seen) async {
     final answer = _runningPlan(project, plan, seen);
     final variant = _variant(project, plan, name);
-    final inputs = PlanRead(Plan.fromJson(answer)).fitting(variant.inputs);
+    final inputs = PlanRead(Plan.fromJson(wholePlacements(answer))).fitting(variant.inputs);
     final end = inputs.end;
     if (end != null && end != (answer['bounds'] as Map)['end'] && !DateTime.parse(end).isAfter(DateTime.now())) {
       throw PlanningRefusal('InvalidInput', const {}, "The end of the variant $name is over.");
@@ -599,9 +605,9 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       final listed = (machinePlans ?? const <Map<String, dynamic>>[])
           .where((each) => each['project'] == project && each['id'] == plan && each['state'] == 'DRAFT')
           .firstOrNull;
-      if (listed != null) return PlanDraft.fromJson(_listedDraftAnswer(listed));
+      if (listed != null) return PlanDraft.fromJson(_drafted(_listedDraftAnswer(listed)));
     }
-    return PlanDraft.fromJson(_draftAnswer(project, _keptDraft(project, plan)));
+    return PlanDraft.fromJson(_drafted(_draftAnswer(project, _keptDraft(project, plan))));
   }
 
   /// A draft the machine's list names alone, answered from its summary: as many issues as it counts, numbered in its
@@ -769,7 +775,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   /// Answers [draft] and keeps the machine's list in step with it: its issues, stories and open checks.
   PlanDraft _draftAnswered(String project, Map<String, dynamic> draft) {
     final answer = _draftAnswer(project, draft);
-    final read = PlanDraft.fromJson(answer);
+    final read = PlanDraft.fromJson(_drafted(answer));
     final found = _boardIssues(project);
     final titles = {
       for (final story in (board(project)['stories'] as List? ?? const []).cast<Map<String, dynamic>>())
@@ -1349,7 +1355,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
         });
       }
     }
-    return PlanReleased.fromJson({'plan': started, 'orders': orders});
+    return PlanReleased.fromJson({'plan': wholePlacements(started), 'orders': orders});
   }
 
   /// The issue a listed check's words begin with, before what stands against it.
@@ -1396,7 +1402,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     ended
       ..['state'] = 'ENDED'
       ..['revision'] = seen + 1;
-    return Plan.fromJson(ended);
+    return Plan.fromJson(wholePlacements(ended));
   }
 
   /// The rows of the view `durations` each project answers: repository (null for the project's own), size and the

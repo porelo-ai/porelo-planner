@@ -168,7 +168,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
           project,
           ListIssueRequest(
             requestKey: requestKey,
-            issue: PlanningJson.checked('issue', issue, PlanningJson.trackerId),
+            issue: PlanningJson.checked('issue', issue, PlanningJson.itemId),
             seen: PlanningJson.seenOf(seen),
           ),
         ),
@@ -277,7 +277,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     if ((save != null && !PlanningJson.saveId.hasMatch(save)) ||
         queued.items.any(
           (item) =>
-              !PlanningJson.issueId.hasMatch(item.id) ||
+              !PlanningJson.itemId.hasMatch(item.id) ||
               (item.state != QueuedItemState.queued && item.state != QueuedItemState.unchanged),
         ) ||
         (save == null && queued.items.any((item) => item.state == QueuedItemState.queued))) {
@@ -366,7 +366,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
       ),
       revision: (answer) => answer.revision,
     );
-    if (!PlanningJson.issueId.hasMatch(added.id)) throw const PlanningRefusal('BadAnswer', {}, unread);
+    if (!PlanningJson.itemId.hasMatch(added.id)) throw const PlanningRefusal('BadAnswer', {}, unread);
     return added;
   }
 
@@ -532,9 +532,9 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
   Future<String> _edited(String project, Future<EditSaved> Function(PlannerClient client) make) async =>
       (await _wire.ofProject(project, make, revision: (answer) => answer.revision)).revision;
 
-  static String _storyId(String story) => PlanningJson.checked('story', story, PlanningJson.storyId);
+  static String _storyId(String story) => PlanningJson.checked('story', story, PlanningJson.itemId);
 
-  static String _issueId(String issue) => PlanningJson.checked('issue', issue, PlanningJson.issueId);
+  static String _issueId(String issue) => PlanningJson.checked('issue', issue, PlanningJson.itemId);
 
   /// The workflow alone: the window takes the board's stories from its stream and pages none.
   Future<BoardSnapshot> _workflow(String project) async {

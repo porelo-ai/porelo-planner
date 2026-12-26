@@ -175,6 +175,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
     {
       "id": "ST72",
       "title": "A forge’s calls in a client that knows nothing of Porelo",
+      "labels": ["needs-design"],
       "state": "Backlog",
       "priority": "Medium",
       "link": "https://example.org/stories/ST72",
@@ -534,6 +535,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
     {
       "id": "ST291",
       "title": "The host run by a program of its own, built like porelo",
+      "labels": ["build", "macos", "security"],
       "state": "Implementing",
       "priority": "Highest",
       "link": "https://example.org/stories/ST291",
@@ -1253,6 +1255,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
     {
       "id": "ST27",
       "title": "Every workflow runs on the local forge as on the central one",
+      "labels": ["documentation", "security", "tests", "build", "dependencies", "performance", "usability", "windows", "macos"],
       "state": "Implementing",
       "priority": "Highest",
       "link": "https://example.org/stories/ST27",
