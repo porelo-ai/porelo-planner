@@ -1,0 +1,2 @@
+title: Saves that wait for the tracker at the same time are written together in one call, so most are confirmed sooner.
+type: changed

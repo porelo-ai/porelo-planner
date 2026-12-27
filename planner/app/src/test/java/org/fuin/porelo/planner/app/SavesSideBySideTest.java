@@ -141,10 +141,13 @@ class SavesSideBySideTest {
             }
 
             final List<StandInTracker.Request> asked = rig.tracker.take();
-            assertThat(asked.stream().filter(StandInTracker.Request::write).limit(4))
-                    .as("the writes after the hanging one, each another save's")
-                    .hasSize(4)
-                    .noneMatch(request -> request.sends("SetField " + hanging));
+            assertThat(asked.stream().filter(StandInTracker.Request::write).findFirst())
+                    .as("the write after the hanging one, which the four other saves share")
+                    .hasValueSatisfying(
+                            request -> {
+                                assertThat(request.batches()).hasSize(4);
+                                assertThat(request.sends("SetField " + hanging)).isFalse();
+                            });
         }
     }
 

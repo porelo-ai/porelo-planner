@@ -1126,16 +1126,25 @@ class ManySavesAtOnceTest {
         nothingLeft(rig);
     }
 
-    /** The turns of the large change before the call that wrote a save beside it. */
+    /**
+     * The turns of the large change before the call that wrote a save beside it. One it shares with
+     * another save is none: that call goes out before this save with the large change or without.
+     */
     private static void oneTurnAtMost(
             final List<StandInTracker.Written> written,
             final int own,
             final List<String> changed,
             final String save) {
+        final Set<Integer> shared =
+                written.stream()
+                        .filter(each -> !changed.contains(each.item()))
+                        .map(StandInTracker.Written::call)
+                        .collect(java.util.stream.Collectors.toSet());
         assertThat(
                         written.stream()
                                 .filter(each -> each.call() < own && changed.contains(each.item()))
                                 .map(StandInTracker.Written::call)
+                                .filter(call -> !shared.contains(call))
                                 .distinct())
                 .as("the turns of the large change %s waited for", save)
                 .hasSizeLessThanOrEqualTo(1);

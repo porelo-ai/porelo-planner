@@ -1369,7 +1369,7 @@ public final class TrackerStore implements PlanningStore {
     public org.fuin.porelo.planner.store.GroupWritten write(
             final org.fuin.porelo.planner.store.Judgment judged, final List<Command> commands) {
         final TrackerBoardReader reader = through();
-        return saving(reader, () -> writtenThrough(reader, commands));
+        return saving(reader, commands, () -> writtenThrough(reader, commands));
     }
 
     /** A save's batches as planned on the board held, with what the planning saw. */
@@ -2033,6 +2033,7 @@ public final class TrackerStore implements PlanningStore {
         final TrackerBoardReader reader = through();
         saving(
                 reader,
+                List.of(new Command.Comment("comment", issue, text)),
                 () -> {
                     commented(reader, issue, text);
                     return null;
@@ -3491,13 +3492,30 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
+     * What decides which saves these commands may have a turn with. One that makes an item goes
+     * alone, so a lost answer of it is never taken for another's; so does a stage's result, for its
+     * size, and a correction of labels, whose calls are its own.
+     */
+    private static BoardTurns.Share share(final List<Command> commands, final Board board) {
+        return new BoardTurns.Share(
+                commands.stream()
+                        .anyMatch(
+                                each ->
+                                        each instanceof Command.Create
+                                                || each instanceof Command.SaveResult
+                                                || each instanceof Command.CorrectLabels),
+                commands.size(),
+                org.fuin.porelo.planner.store.Touched.names(commands, board));
+    }
+
+    /**
      * Runs a write through the issues interface, as a save: the token and the project's files are
      * taken from what is held across calls and asked once for what is not, a board held under files
      * of another shape is read whole first, and the hold is renewed after. Inside a wait the
      * tracker told it asks nothing in its turn and is refused with the time left.
      */
     private <T extends @Nullable Object> T saving(
-            final TrackerBoardReader reader, final Supplier<T> work) {
+            final TrackerBoardReader reader, final List<Command> commands, final Supplier<T> work) {
         final CallHold call = CallHold.open(parts.nanos());
         try {
             return beside(
@@ -3508,8 +3526,8 @@ public final class TrackerStore implements PlanningStore {
                             wholeBesideSaves(now, true, WholeRead.CONFIG);
                         }
                         return parts.turns()
-                                .turn(
-                                        BoardTurns.Rank.SAVE,
+                                .save(
+                                        share(commands, current().board()),
                                         () -> {
                                             reader.refuseInsideWait(now);
                                             return work.get();

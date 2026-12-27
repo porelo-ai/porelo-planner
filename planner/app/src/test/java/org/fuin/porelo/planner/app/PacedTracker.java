@@ -38,6 +38,28 @@ final class PacedTracker implements IssueTracker {
     /** The most issues and comments made within a minute. */
     static final int MADE_A_MINUTE = 80;
 
+    /**
+     * How often as long as with one save's batch a shared call of two, four and eight takes, by
+     * what the batches write: the means of two rounds measured at GitHub with the adapter's own
+     * calls. A kind that was not measured grows as the slowest one did.
+     */
+    private static final Map<String, double[]> GROWTH =
+            Map.of(
+                    "write-queued", new double[] {1.06, 1.15, 1.26},
+                    "write-fields", new double[] {1.17, 1.41, 1.45},
+                    "write-text", new double[] {1.58, 1.99, 2.34},
+                    "write-comment", new double[] {1.00, 1.23, 2.15},
+                    "write-blockers", new double[] {1.24, 1.28, 1.40},
+                    "write-reopened", new double[] {1.21, 1.66, 2.63});
+
+    private static final double[] SLOWEST = {1.99, 2.97, 4.25};
+
+    /**
+     * How much of its slowest kind's time a call of several kinds takes more, however many they
+     * are: the most of five mixes measured at GitHub, each the mean of three rounds.
+     */
+    private static final double OTHER_KINDS = .29;
+
     private static final long MINUTE = Duration.ofMinutes(1).toNanos();
 
     /**
@@ -77,6 +99,7 @@ final class PacedTracker implements IssueTracker {
     private boolean wroteBefore;
     private long wroteAt;
     private boolean walkDue;
+    private int sharedPastTheirTime;
 
     /**
      * Makes the tracker.
@@ -137,6 +160,7 @@ final class PacedTracker implements IssueTracker {
         line.lock();
         try {
             final int contained = contents(batches);
+            final long given = nanos.getAsLong();
             paced(contained);
             final long begun = nanos.getAsLong();
             wroteBefore = true;
@@ -144,7 +168,10 @@ final class PacedTracker implements IssueTracker {
             for (int at = 0; at < contained; at++) {
                 contents.add(begun);
             }
-            pass(drawn(kind(batches)) + (walks && walkDue ? drawn("walk") : 0));
+            pass(time(batches) + (walks && walkDue ? drawn("walk") : 0));
+            if (saves(batches).size() > 1 && nanos.getAsLong() - given > within.toNanos()) {
+                sharedPastTheirTime++;
+            }
             final List<BatchResult> results = tracker.execute(batches, within);
             walkDue = false;
             for (final BatchResult result : results) {
@@ -179,6 +206,89 @@ final class PacedTracker implements IssueTracker {
         } finally {
             line.unlock();
         }
+    }
+
+    /** How many calls shared by several saves took longer than the time they were given. */
+    int sharedPastTheirTime() {
+        line.lock();
+        try {
+            return sharedPastTheirTime;
+        } finally {
+            line.unlock();
+        }
+    }
+
+    /**
+     * The time a call takes: of one save as measured that day; of several, for each kind of save
+     * the time of one and what more batches add to a median one. Kinds beside each other take as
+     * long as the slowest of them and a little more. A long time of that day holds a wait in the
+     * adapter, which a shared call is taken to meet once, not once for each batch.
+     */
+    private long time(final List<Batch> batches) {
+        final List<List<Batch>> saves = saves(batches);
+        if (saves.size() == 1) {
+            return drawn(kind(batches));
+        }
+        final Map<String, Integer> kinds = new java.util.TreeMap<>();
+        final Map<String, String> grows = new HashMap<>();
+        for (final List<Batch> save : saves) {
+            final String kind = kind(save);
+            kinds.merge(kind, save.size(), Integer::sum);
+            grows.merge(kind, growing(save, kind), (one, other) -> one.equals(other) ? one : "");
+        }
+        double slowest = 0;
+        double beside = 0;
+        for (final Map.Entry<String, Integer> kind : kinds.entrySet()) {
+            final long median = load.time(kind.getKey()).median();
+            final double millis =
+                    drawn(kind.getKey())
+                            + median * (growth(grows.get(kind.getKey()), kind.getValue()) - 1);
+            if (millis > slowest) {
+                slowest = millis;
+                beside = kinds.size() > 1 ? median * OTHER_KINDS : 0;
+            }
+        }
+        return Math.round(slowest + beside);
+    }
+
+    /** The batches of each save, which a shared call names by the save's place before a slash. */
+    private static List<List<Batch>> saves(final List<Batch> batches) {
+        final Map<String, List<Batch>> saves = new java.util.LinkedHashMap<>();
+        for (final Batch batch : batches) {
+            final java.util.regex.Matcher shared = SHARED.matcher(batch.id().value());
+            saves.computeIfAbsent(
+                            shared.lookingAt() ? shared.group() : "", save -> new ArrayList<>())
+                    .add(batch);
+        }
+        return List.copyOf(saves.values());
+    }
+
+    private static final java.util.regex.Pattern SHARED = java.util.regex.Pattern.compile("\\d+/");
+
+    /** The kind whose measured growth a save's batches follow. */
+    private static String growing(final List<Batch> save, final String kind) {
+        final List<Command> commands = commands(save);
+        if (any(commands, Command.Close.class)) {
+            return "write-closed";
+        }
+        if (any(commands, Command.Reopen.class)) {
+            return "write-reopened";
+        }
+        return commands.stream().allMatch(Command.AddComment.class::isInstance)
+                ? "write-comment"
+                : kind;
+    }
+
+    /** How often as long as one batch so many take, straight between the measured counts. */
+    static double growth(final @org.jspecify.annotations.Nullable String kind, final int batches) {
+        final double[] measured = GROWTH.getOrDefault(kind == null ? "" : kind, SLOWEST);
+        if (batches <= 2) {
+            return batches <= 1 ? 1 : measured[0];
+        }
+        if (batches <= 4) {
+            return measured[0] + (measured[1] - measured[0]) * (batches - 2) / 2;
+        }
+        return measured[1] + (measured[2] - measured[1]) * (batches - 4) / 4;
     }
 
     /** Whether a thread waits for the call under way to be answered. */

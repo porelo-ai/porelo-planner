@@ -65,11 +65,11 @@ final class CommandRunner implements CommandQueue {
     private static final int MOST_DOUBLINGS = 6;
 
     /**
-     * How many queued saves are under way at once. The tracker writes one save of a board at a
-     * time, so one is written while the next are judged and wait for the board's turn; more would
-     * only wait there, and a stop waits for each of them.
+     * How many queued saves are under way at once. The tracker writes up to four saves of a board
+     * in one call, so four are written while the next four are judged and wait for the board's
+     * turn; more would only wait there, and a stop waits for each of them.
      */
-    static final int MOST_AT_ONCE = 4;
+    static final int MOST_AT_ONCE = 8;
 
     /** How the thread of a queued group is named, before the group's id. */
     static final String SAVE_THREAD = "planner-command-save ";

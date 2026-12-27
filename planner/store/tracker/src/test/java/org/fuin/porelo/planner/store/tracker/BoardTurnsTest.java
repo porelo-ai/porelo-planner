@@ -6,12 +6,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.issues.api.TrackerException;
 import org.fuin.porelo.planner.store.CallPhases;
+import org.fuin.porelo.planner.store.SaveOrder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -279,20 +283,177 @@ class BoardTurnsTest {
         assertThat(ran).containsExactly("under way", "save");
     }
 
+    /** Starts a save that may share its turn, and returns once it waits for it. */
+    private void ready(final String name, final BoardTurns.Share share, final Runnable work)
+            throws InterruptedException {
+        final Thread thread =
+                Thread.ofPlatform()
+                        .name(name)
+                        .start(
+                                () ->
+                                        turns.save(
+                                                share,
+                                                () -> {
+                                                    ran.add(name);
+                                                    work.run();
+                                                    return null;
+                                                }));
+        threads.add(thread);
+        while (thread.getState() != Thread.State.WAITING) {
+            assertThat(thread.isAlive()).as("%s waits for its turn", name).isTrue();
+            Thread.sleep(1);
+        }
+    }
+
+    private static BoardTurns.Share share(
+            final int commands, final Set<String> written, final Set<String> read) {
+        return new BoardTurns.Share(false, commands, new SaveOrder.Names(written, read));
+    }
+
+    private static BoardTurns.Share of(final String item) {
+        return share(1, Set.of(item), Set.of());
+    }
+
+    /** Which saves had a turn together, turn by turn, of those given in the order they came. */
+    private List<Set<String>> together(final Map<String, BoardTurns.Share> saves) throws Exception {
+        final Held held = new Held(BoardTurns.Rank.SAVE, "under way");
+        final Map<Object, Set<String>> turn =
+                Collections.synchronizedMap(new java.util.LinkedHashMap<>());
+        for (final Map.Entry<String, BoardTurns.Share> each : saves.entrySet()) {
+            ready(
+                    each.getKey(),
+                    each.getValue(),
+                    () -> {
+                        final JoinedSaves with = turns.joined();
+                        turn.computeIfAbsent(
+                                        with == null ? each.getKey() : with,
+                                        none -> Collections.synchronizedSet(new TreeSet<>()))
+                                .add(each.getKey());
+                    });
+        }
+        held.release.countDown();
+        ended();
+        return List.copyOf(turn.values());
+    }
+
+    private static Map<String, BoardTurns.Share> inOrder(final Object... namesAndShares) {
+        final Map<String, BoardTurns.Share> saves = new java.util.LinkedHashMap<>();
+        for (int at = 0; at < namesAndShares.length; at += 2) {
+            saves.put((String) namesAndShares[at], (BoardTurns.Share) namesAndShares[at + 1]);
+        }
+        return saves;
+    }
+
     @Test
-    void asManySavesAsTheSettingSaysShareATurnAndNoReadJoinsThem() throws Exception {
+    void asManyReadySavesAsTheSettingSaysHaveTheNextTurnAndNoReadJoinsThem() throws Exception {
         // Harm: the setting changes nothing, or lets a read between two saves of one turn.
         turns = new BoardTurns(2, clock::get);
-        final Held first = new Held(BoardTurns.Rank.SAVE, "first");
-        final Held second = new Held(BoardTurns.Rank.SAVE, "second");
+        final Held held = new Held(BoardTurns.Rank.SAVE, "under way");
+        final CountDownLatch both = new CountDownLatch(2);
+        final Runnable meets =
+                () -> {
+                    both.countDown();
+                    await(both);
+                };
         waits("reload", BoardTurns.Rank.CALLER);
-        waits("third", BoardTurns.Rank.SAVE);
-        assertThat(ran).as("who shares the turn").containsExactly("first", "second");
+        ready("first", of("a"), meets);
+        ready("second", of("b"), meets);
+        ready("third", of("c"), () -> {});
 
-        first.release.countDown();
-        second.release.countDown();
+        held.release.countDown();
         ended();
 
-        assertThat(ran).containsExactly("first", "second", "third", "reload");
+        assertThat(ran).startsWith("under way").endsWith("third", "reload");
+        assertThat(ran.subList(1, 3)).containsExactlyInAnyOrder("first", "second");
+    }
+
+    @Test
+    void savesOfWhichOneWritesWhatTheOtherTouchesHaveNoTurnTogether() throws Exception {
+        // Harm: a rule is judged on a story whose issue moves in the same call, or the later of
+        // two saves of one issue overtakes the first.
+        turns = new BoardTurns(4, clock::get);
+        assertThat(
+                        together(
+                                inOrder(
+                                        "a", share(1, Set.of("i1"), Set.of("s1")),
+                                        "writes what a reads", of("s1"),
+                                        "behind that one", of("s1"),
+                                        "reads the same", share(1, Set.of("i2"), Set.of("i9")),
+                                        "other", of("i3"))))
+                .containsExactly(
+                        Set.of("a", "reads the same", "other"),
+                        Set.of("writes what a reads"),
+                        Set.of("behind that one"));
+    }
+
+    @Test
+    void aSaveThatGoesAloneAndOneTooLargeShareNoTurn() throws Exception {
+        // Harm: a create shares its fate with others, or a call grows past the measured size.
+        turns = new BoardTurns(4, clock::get);
+        assertThat(
+                        together(
+                                inOrder(
+                                        "one", of("i1"),
+                                        "create",
+                                                new BoardTurns.Share(
+                                                        true,
+                                                        1,
+                                                        new SaveOrder.Names(
+                                                                Set.of("made:x"), Set.of())),
+                                        "large",
+                                                share(
+                                                        BoardTurns.COMMANDS_PER_TURN,
+                                                        Set.of("i2"),
+                                                        Set.of()),
+                                        "small", of("i3"))))
+                .containsExactly(Set.of("one", "small"), Set.of("create"), Set.of("large"));
+    }
+
+    @Test
+    void aPollPutOffForAMinuteGoesBetweenTwoTurnsOfSharedSaves() throws Exception {
+        // Harm: under a steady stream of saves that share turns no change is ever seen.
+        turns = new BoardTurns(2, clock::get);
+        final Held held = new Held(BoardTurns.Rank.SAVE, "under way");
+        waits("poll", BoardTurns.Rank.POLL);
+        ready("first", of("a"), () -> clock.addAndGet(BoardTurns.READ_WITHIN.toNanos()));
+        ready("second", of("b"), () -> {});
+        ready("third", of("c"), () -> {});
+
+        held.release.countDown();
+        ended();
+
+        assertThat(ran).endsWith("poll", "third");
+    }
+
+    @Test
+    void aSaveThatGivesItsTurnUpKeepsNoOtherOfItWaiting() throws Exception {
+        // Harm: a save that waits for the adapter's cache keeps the others of its turn for ever.
+        turns = new BoardTurns(2, clock::get);
+        final Held held = new Held(BoardTurns.Rank.SAVE, "under way");
+        final CountDownLatch otherEnded = new CountDownLatch(1);
+        ready(
+                "aside",
+                of("a"),
+                () -> {
+                    turns.aside(
+                            () -> {
+                                await(otherEnded);
+                                return null;
+                            });
+                    assertThat(turns.joined()).as("goes on alone").isNull();
+                    ran.add("aside back");
+                });
+        ready(
+                "other",
+                of("b"),
+                () -> {
+                    java.util.Objects.requireNonNull(turns.joined()).read(() -> "answered");
+                    otherEnded.countDown();
+                });
+
+        held.release.countDown();
+        ended();
+
+        assertThat(ran).endsWith("aside back").contains("other");
     }
 }

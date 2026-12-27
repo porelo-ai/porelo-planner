@@ -34,7 +34,36 @@ far. The report gives each figure as the median of the runs with their lowest an
   not hold it. `BusiestDayTest` refuses a line that holds anything else.
 - **The tracker** answers one call at a time and takes the times the adapter took that day, drawn with the seed. It
   begins writes at least a second apart and makes at most 80 new issues and comments a minute.
+- **A call of several saves** takes the time drawn for one save and what more saves and other kinds add. What is
+  measured, what is worked out and what is assumed stands under
+  [the time of a shared call](#the-time-of-a-shared-call).
 - **A time with nothing under way** is cut to five seconds.
+
+### The time of a shared call
+
+Measured at GitHub with the adapter's own calls, two rounds, each call on issues of its own, the mean time of the whole
+call in ms:
+
+| Kind | 1 save | 2 | 4 | 8 |
+|---|---|---|---|---|
+| Moves | 3548 | 3749 | 4079 | 4457 |
+| Fields | 1696 | 1986 | 2388 | 2465 |
+| Texts | 1998 | 3164 | 3967 | 4677 |
+| Comments | 3134 | 3141 | 3849 | 6723 |
+| Blockers | 3220 | 4002 | 4137 | 4493 |
+| Closing with a reason | 2875 | 5709 | 8530 | 12206 |
+| Reopening | 4274 | 5162 | 7081 | 11220 |
+
+- **Worked out:** how much longer than with one save a call takes, as a share of the call with one: four texts take 0.99
+  of it more. The replay adds that share of the day's median time of the kind, so three more texts add 9.5 s.
+- **Assumed:** the share holds for the day's times too, which are longer than the measured ones. The longest times of
+  the day hold a wait in the adapter, and a shared call meets such a wait once and not once for each save. So the share
+  is taken of the median and not of the time drawn.
+- **Several kinds in one call** take little longer than the slowest of them. Three rounds, the mean time of the call in
+  ms: a text and fields 3396, a text and a move 3290, a text and blockers 3936, fields and a move 3385, a text, fields,
+  a move and blockers 3659; in the same rounds alone, a text 2857, fields 3290, a move 2189, blockers 3058. The replay
+  takes the slowest kind's time and 0.29 of that kind's median more, the most any of these mixes took over its slowest
+  kind.
 
 ## What the figures mean
 
@@ -400,8 +429,8 @@ The ten runs each of Later and Last, by the log of each of their calls:
 | Saves of one issue stand in the order they came | Of the 258 or 259 pairs (Later) and 256 to 261 pairs (Last) of saved calls of one run that name one item, the later one began first in none. A call on an issue that an earlier call makes is sent once that issue is there, and its times count from then. Calls held as changed are in no pair: see [what the last repair changed](#what-the-last-repair-changed) |
 | No save waits for a save of another issue longer than the call under way | **It does not hold**, see below |
 
-**A save waits for more than the call under way.** The board makes one save at a time, in the order the saves come to
-it, so a save that comes while several wait has its turn after all of them:
+**A save waits for more than the call under way.** In both codes the board makes one save at a time, in the order the
+saves come to it, so a save that comes while several wait has its turn after all of them:
 
 | Per run, seconds of the day | Queued, Later | Queued, Last | On the call, Later | On the call, Last |
 |---|---|---|---|---|
@@ -429,18 +458,33 @@ slightly too low: a save that gives its turn up and takes it again has only its 
 
 ## The two decisions
 
-**Joining the saves that wait** into the next call, each planned, judged and answered by itself. A save would then wait
-for the call under way alone.
+**Joining the saves that wait** into the next call, each planned, judged and answered by itself, is built: up to four
+saves that are ready when a call ends share the next one.
 
-- **For it:** 241 to 253 of about 720 saves on the call waited behind further turns in each run of the last code, at the
+- **Why:** 241 to 253 of about 720 saves on the call waited behind further turns in each run of the last code, at the
   median for 21.0 to 21.9 s and at most for 155 s.
-- **Not known:** how long a call of several saves takes. The adapter begins writes at least a second apart. If it writes
-  the saves of one call one after another, each save begins sooner and is confirmed no sooner. The replay cannot tell,
-  since its tracker takes one time for a call whatever is in it.
-- **Against it:** a call whose answer is lost leaves every save in it with an unknown end, and a create and a task's
-  result would still go alone.
-- **Prepared:** first measure calls of one, two, four and eight saves with the adapter itself. Only if the larger call
-  takes clearly less than the single ones together is it built, as a change of its own.
+- **What it gives:** five runs with either of two seeds and one save a call, and as many with up to four, but for one
+  with the first seed that was stopped before its log was whole and is left out:
+
+  | Confirmed, seconds of the day | First seed, one save a call | First, up to four | Second seed, one save a call | Second, up to four |
+  |---|---|---|---|---|
+  | Median | 32.2 (31.5 to 32.5) | 25.8 (25.4 to 26.1) | 37.1 (37.0 to 39.6) | 28.4 (27.1 to 28.7) |
+  | 95 % | 94.6 (89.8 to 97.7) | 84.9 (84.7 to 85.8) | 141.7 (136.3 to 189.1) | 84.5 (82.0 to 87.8) |
+  | 99 % | 155.2 (154.4 to 155.2) | 150.1 (149.0 to 150.4) | 259.6 (244.8 to 348.2) | 176.9 (173.6 to 177.7) |
+  | Longest | 183.8 (183.7 to 205.3) | 183.8 (183.5 to 184.2) | 308.0 (280.8 to 388.1) | 215.4 (212.9 to 217.4) |
+
+  No shared call took longer than the 90 s it is given. The two seeds ran on two machines, so they are not compared with
+  each other.
+- **What it costs:** some saves are confirmed later. By each save's median over its runs, with the first seed 425 of 781
+  were sooner by more than half a second and 226 later, 64 of them by more than 10 s, 14 by more than 30 s and one by
+  67.5 s, the most. With the second seed 438 of 784 were sooner and 248 later, 62 by more than 10 s, 11 by more than 30
+  s and 64.3 s at the most. A part of that is chance: two pairs of runs with one save a call differ too, by more than 10
+  s for 16 to 22 saves with the first seed and for 11 to 159 with the second. With the first seed more saves became
+  later than that explains. The likely cause, not proven, is that the replay draws the times of a kind's calls in their
+  order, so a save in another order of calls takes another time.
+- **What stays alone:** a save that makes an item, so a lost answer of it is never taken for another's, and a task's
+  result, for its size. No two saves share a call of which one writes what the other writes or its rules read.
+- **What a lost answer costs:** each save of the call has an unknown end and is looked up by itself.
 
 **Dividing the adapter's lock**, so that it makes calls of one board side by side.
 
@@ -452,4 +496,4 @@ for the call under way alone.
   longest single calls, of 77 to 85 s, are such writes.
 - **Prepared:** divide it for reads first. The order of the writes stays.
 
-The measured wait speaks for dividing the lock. Joining waits for its own measurement with the adapter.
+The measured wait speaks for dividing the lock.

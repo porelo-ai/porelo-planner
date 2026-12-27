@@ -52,7 +52,13 @@ public final class SaveOrder {
             read = Set.copyOf(read);
         }
 
-        private boolean meets(final Names other) {
+        /**
+         * Whether one of the two writes what the other names.
+         *
+         * @param other the other save's names
+         * @return true when they may not run side by side
+         */
+        public boolean meets(final Names other) {
             return !Collections.disjoint(written, other.written)
                     || !Collections.disjoint(written, other.read)
                     || !Collections.disjoint(read, other.written);

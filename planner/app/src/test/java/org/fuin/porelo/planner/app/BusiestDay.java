@@ -66,6 +66,11 @@ record BusiestDay(List<Call> calls, Map<String, Times> times) {
         /** The shares the file gives a time for. */
         static final List<Double> LEVELS = List.of(0.0, .1, .25, .5, .75, .9, .95, .99, 1.0);
 
+        /** The time in the middle of those measured. */
+        long median() {
+            return millis.get(LEVELS.indexOf(.5));
+        }
+
         /** Draws a time, as often near each of the measured ones as they were measured. */
         long drawn(final RandomGenerator random) {
             final double share = random.nextDouble();

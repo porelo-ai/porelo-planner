@@ -226,7 +226,8 @@ public final class IssuesStoreOpener implements TrackedStores {
         final BoardRef board = new BoardRef(project.board());
         final BoardTurns turns = boards.of(board);
         final IssueTracker lent =
-                new FilledCache(new Lent(trackers, instance, board, turns), turns);
+                new FilledCache(
+                        new JoinedCalls(new Lent(trackers, instance, board, turns), turns), turns);
         final TrackerBoardReader reader =
                 new TrackerBoardReader(
                         lent,

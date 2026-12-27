@@ -317,6 +317,165 @@ class SaveEndingsTest {
         }
     }
 
+    /** Has one save's write under way until the latch given opens; then the next one is set. */
+    private CommandGroup writeUnderWay(
+            final java.util.concurrent.CountDownLatch release,
+            final @Nullable Function<List<Batch>, List<BatchResult>> then)
+            throws InterruptedException {
+        final java.util.concurrent.CountDownLatch under =
+                new java.util.concurrent.CountDownLatch(1);
+        next.set(
+                batches -> {
+                    under.countDown();
+                    try {
+                        assertThat(release.await(20, java.util.concurrent.TimeUnit.SECONDS))
+                                .isTrue();
+                    } catch (final InterruptedException e) {
+                        throw new AssertionError(e);
+                    }
+                    next.set(then);
+                    return memory.execute(batches, WAIT);
+                });
+        final CommandGroup save = noted(0);
+        runner.queue(save);
+        return save;
+    }
+
+    /** A save that writes a comment on an issue, so one written twice is seen twice. */
+    private CommandGroup noted(final int issue) {
+        return new CommandGroup(
+                        "note-" + issue,
+                        List.of(new Command.Comment("note-" + issue, id(issue), "The saved note")))
+                .from("window-" + issue);
+    }
+
+    private long notes(final int issue) {
+        return memory.read(new View.Comments(refs.get(issue))).stream()
+                .filter(comment -> comment.text().contains("The saved note"))
+                .count();
+    }
+
+    /**
+     * Queues a save for each of four issues behind the write under way, each ready for its turn.
+     */
+    private List<CommandGroup> fourReady() throws InterruptedException {
+        final List<CommandGroup> saves = new ArrayList<>();
+        awaited(() -> writes == 1);
+        for (int i = 1; i <= 4; i++) {
+            saves.add(noted(i));
+            runner.queue(saves.getLast());
+        }
+        awaited(
+                () ->
+                        Thread.getAllStackTraces().entrySet().stream()
+                                        .filter(
+                                                each ->
+                                                        each.getKey()
+                                                                .getName()
+                                                                .startsWith(
+                                                                        CommandRunner.SAVE_THREAD))
+                                        .filter(
+                                                each ->
+                                                        java.util.Arrays.stream(each.getValue())
+                                                                .anyMatch(
+                                                                        at ->
+                                                                                at.getClassName()
+                                                                                        .endsWith(
+                                                                                                "BoardTurns")))
+                                        .filter(
+                                                each ->
+                                                        each.getKey().getState()
+                                                                == Thread.State.WAITING)
+                                        .count()
+                                >= 4);
+        return saves;
+    }
+
+    @Test
+    void fourSavesReadyBehindOneUnderWayStandAfterOneFurtherWrite() throws Exception {
+        // Harm: the save under way takes a place of the queue's, so one of four waits a call more.
+        for (int i = 3; i < 5; i++) {
+            refs.add(memory.seed("Issue " + i, "Idea"));
+        }
+        store.refresh();
+        final java.util.concurrent.CountDownLatch release =
+                new java.util.concurrent.CountDownLatch(1);
+        writeUnderWay(release, null);
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
+        try {
+            fourReady();
+            release.countDown();
+            awaited(() -> outbox.pending().isEmpty());
+        } finally {
+            release.countDown();
+            assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+            worker.join(5_000);
+        }
+        assertThat(writes).as("the one under way and one more").isEqualTo(2);
+        for (int i = 0; i < 5; i++) {
+            assertThat(notes(i)).as("the note on issue %s", i).isEqualTo(1);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void ofASharedWriteWhoseAnswerIsLostEachSaveStandsOnceAlsoAfterAStop(final boolean stopped)
+            throws Exception {
+        // Harm: a save of a shared write is sent a second time, or one is never told its end.
+        for (int i = 3; i < 5; i++) {
+            refs.add(memory.seed("Issue " + i, "Idea"));
+        }
+        store.refresh();
+        final java.util.concurrent.CountDownLatch release =
+                new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger lost =
+                new java.util.concurrent.atomic.AtomicInteger();
+        writeUnderWay(
+                release,
+                batches -> {
+                    lost.set(batches.size());
+                    // Two of the four are written before the answer is lost.
+                    memory.execute(batches.subList(0, Math.min(2, batches.size())), WAIT);
+                    throw new org.fuin.porelo.issues.api.TrackerException(
+                            new Failure.Unreachable("The answer was lost."));
+                });
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
+        try {
+            final List<CommandGroup> saves = fourReady();
+            release.countDown();
+            // Those the tracker shows written have ended by then, the others stand as untold.
+            awaited(
+                    () ->
+                            lost.get() > 0
+                                    && outbox.pending().stream()
+                                            .allMatch(
+                                                    each ->
+                                                            UnknownOutcomes.untoldTries(each)
+                                                                    == 1));
+            assertThat(lost).as("the saves of the lost call").hasValue(4);
+            if (stopped) {
+                assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+                restart();
+            }
+
+            for (int time = 0; time < 3; time++) {
+                judgedAgain();
+                runner.resumeDue();
+            }
+
+            for (int i = 1; i <= 4; i++) {
+                assertThat(notes(i)).as("the note on issue %s", i).isEqualTo(1);
+                assertThat(state(saves.get(i - 1)).state())
+                        .as("the save of issue %s", i)
+                        .isEqualTo(SaveState.StateWords.SAVED);
+            }
+        } finally {
+            release.countDown();
+            assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+            worker.join(5_000);
+        }
+    }
+
     private static void awaited(final java.util.function.BooleanSupplier met)
             throws InterruptedException {
         final long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();

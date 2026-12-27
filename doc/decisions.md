@@ -360,9 +360,11 @@ digest and confirmations are judged against the board as it stands, and answered
 tracker. The queue is the project's outbox, and one worker per project, started with the project and ended with its
 retire, has each group run on a thread of its own, a few at a time, whether a window is open or not. A group waits for
 every earlier save that writes what it writes or reads, and for an earlier one of the same window that writes an item
-it was judged on; so a move the tracker does not answer holds up only those that touch the same, while the tracker
-still writes one save of a board at a time. A save put back after a failed try or a rate limit keeps every later one
-of its window behind it until it ended. A restart resumes them from the outbox. A confirmed batch stops the runs at
+it was judged on; so a move the tracker does not answer holds up only those that touch the same. The tracker still
+makes one call for a board at a time, and the saves that are ready when it ends go out together in the next, up to
+four, each judged and answered alone. One that makes an item and a stage's result go alone, and no two share a call of
+which one writes what the other writes or its rules read. A save put back after a failed try or a rate limit keeps
+every later one of its window behind it until it ended. A restart resumes them from the outbox. A confirmed batch stops the runs at
 work over what it moves before it is queued, so the window learns them in the answer. Each save is judged by the
 tracker on the versions its caller saw, or, for an item an earlier pending save of the same window writes, on the
 version that save left as the board held it after its write,

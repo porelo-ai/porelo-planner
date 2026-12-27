@@ -149,8 +149,13 @@ public final class CallHold {
         }
     }
 
-    /** Keeps a token handed out in the call, or the work outside one, on this thread. */
-    static void handed(final String token) {
+    /**
+     * Keeps a token handed out in the call, or the work outside one, on this thread, to be scrubbed
+     * from a failure's words; also one handed out on another thread whose answer this one is given.
+     *
+     * @param token the token
+     */
+    public static void handed(final String token) {
         final CallHold hold = OPEN.get();
         final Set<String> noted = NOTED.get();
         if (hold != null) {

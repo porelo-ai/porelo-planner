@@ -96,6 +96,7 @@ class BusiestDayReplayTest {
         volatile String answer = "";
         @Nullable String save;
         Set<String> changed = Set.of();
+        volatile List<String> items = List.of();
         long begun = -1;
         long inLine;
         int writing;
@@ -414,6 +415,7 @@ class BusiestDayReplayTest {
                     }
                     items.add(id.get());
                 }
+                outcome.items = List.copyOf(items);
                 final String beside = asked.beside().isEmpty() ? "" : ids.get(asked.beside()).get();
                 if (outcome.late) {
                     outcome.sent = rig.clock.planned();
@@ -551,7 +553,7 @@ class BusiestDayReplayTest {
                                             body.toString(), preview.getContentAsString())));
                 }
                 case DROP, RESEND -> {
-                    final var held = rig.projects.held(StandInBoard.PROJECT).groups();
+                    final var held = rig.projects.tracker().held(StandInBoard.PROJECT).groups();
                     final String save =
                             held.stream()
                                     .map(CommandOutbox.Group::id)
@@ -662,7 +664,7 @@ class BusiestDayReplayTest {
             }
             outcome.save = save;
             while (true) {
-                if (rig.projects.held(StandInBoard.PROJECT).working(save).isEmpty()) {
+                if (rig.projects.tracker().held(StandInBoard.PROJECT).working(save).isEmpty()) {
                     final SaveState now = rig.saves.state(StandInBoard.PROJECT, save);
                     if (SaveState.StateWords.SAVED.equals(now.state())) {
                         return;
@@ -710,11 +712,16 @@ class BusiestDayReplayTest {
                 for (final PacedTracker.Made one : all) {
                     by.inLine += one.begun() - one.asked();
                     if (one.write()) {
-                        by.writing++;
-                        by.begun = by.begun < 0 ? one.begun() : by.begun;
                         one.items().forEach(i -> writes.add(new Written(i, one.ended(), by.at)));
                     } else {
                         by.reading++;
+                    }
+                }
+                if (each.write()) {
+                    // A call of several saves began for each of them.
+                    for (final Outcome of : all(each, by)) {
+                        of.writing++;
+                        of.begun = of.begun < 0 ? each.begun() : of.begun;
                     }
                 }
             }
@@ -731,6 +738,12 @@ class BusiestDayReplayTest {
             final long last = outcomes.stream().mapToLong(each -> each.ended).max().orElse(first);
             figures.put("run|length s", (last - first) / 1e9);
             figures.put("run|calls to the adapter of no save", (double) nobody);
+            figures.put(
+                    "run|calls of several saves",
+                    (double) made.stream().filter(Replay::shared).count());
+            figures.put(
+                    "run|calls of several saves past their time",
+                    (double) tracker().sharedPastTheirTime());
             figures.put(
                     "run|calls sent late, their item not made yet",
                     (double) outcomes.stream().filter(each -> each.late).count());
@@ -751,6 +764,39 @@ class BusiestDayReplayTest {
                                                     each.answer))
                             .toList();
             return new Run(figures, answers, causes(writes), calls);
+        }
+
+        /**
+         * Every call a write was made for: the one it is told by, and of a call of several saves,
+         * whose others wrote on no thread of their own, each that waited then with an item of it.
+         */
+        private List<Outcome> all(final PacedTracker.Made write, final Outcome by) {
+            if (!shared(write)) {
+                return List.of(by);
+            }
+            final Set<Outcome> found = new java.util.LinkedHashSet<>(List.of(by));
+            for (final Outcome each : outcomes) {
+                if (each.save != null && write.batches().contains(each.save)) {
+                    found.add(each);
+                }
+            }
+            final Set<String> left = new java.util.HashSet<>(write.items());
+            found.forEach(each -> each.items.forEach(left::remove));
+            for (final Outcome each : outcomes) {
+                if (each.begun < 0
+                        && each.sent <= write.begun()
+                        && each.ended >= write.ended()
+                        && each.items.stream().anyMatch(left::contains)
+                        && found.add(each)) {
+                    each.items.forEach(left::remove);
+                }
+            }
+            return List.copyOf(found);
+        }
+
+        /** Whether a write holds the batches of several saves, which name their place in it. */
+        private static boolean shared(final PacedTracker.Made write) {
+            return write.batches().startsWith("1/") && write.batches().contains("+2/");
         }
 
         /** The call a call to the adapter was made for, or null when only the next write tells. */
@@ -937,6 +983,8 @@ class BusiestDayReplayTest {
                 List.of(
                         "length s",
                         "calls to the adapter of no save",
+                        "calls of several saves",
+                        "calls of several saves past their time",
                         "calls sent late, their item not made yet")) {
             out.append("- ").append(figure).append(": ");
             out.append(spread(runs, "run|" + figure)).append("\n");

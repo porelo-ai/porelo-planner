@@ -21,11 +21,15 @@ import org.junit.jupiter.api.Test;
 /** A measurement decides what is built next, so its tracker must take GitHub's times, not fewer. */
 class PacedTrackerTest {
 
-    /** A text takes 100 ms, a create 200 ms, the walk 5 s, a read 1 ms and one just made 50 ms. */
+    /**
+     * A text takes 100 ms, a move 60 ms, a create 200 ms, the walk 5 s, a read 1 ms and one just
+     * made 50 ms.
+     */
     private static final BusiestDay LOAD =
             BusiestDay.read(
                     List.of(
                             "time write-text 1" + " 100".repeat(9),
+                            "time write-queued 1" + " 60".repeat(9),
                             "time write-issue 1" + " 200".repeat(9),
                             "time walk 1" + " 5000".repeat(9),
                             "time read 1" + " 1".repeat(9),
@@ -87,6 +91,69 @@ class PacedTrackerTest {
 
         assertThat(tracker.take().stream().map(each -> millis(each.begun())))
                 .containsExactly(0L, 1_000L, 2_000L, 3_000L, 60_000L);
+    }
+
+    @Test
+    void aSharedCallTakesTheMeasuredTimeOfItsBatches() {
+        // Harm: a call of several saves looks as short as one of a single save.
+        final PacedTracker tracker = tracker(false);
+        final List<Batch> four = new ArrayList<>();
+        for (int save = 1; save <= 4; save++) {
+            final Batch batch = title(issue());
+            four.add(new Batch(new BatchId(save + "/" + batch.id().value()), batch.commands()));
+        }
+
+        tracker.execute(four.subList(0, 2), WITHIN);
+        tracker.execute(four, WITHIN);
+
+        assertThat(took(tracker)).containsExactly(158L, 199L);
+        assertThat(tracker.sharedPastTheirTime()).isZero();
+        tracker.execute(four, Duration.ofMillis(100));
+        assertThat(tracker.sharedPastTheirTime()).as("over the time it was given").isEqualTo(1);
+    }
+
+    @Test
+    void aSharedCallMeetsALongWaitOnceAndAddsWhatMoreBatchesTake() {
+        // Harm: a wait of the adapter counts for each save of a call, so sharing looks too slow.
+        final BusiestDay varied =
+                BusiestDay.read(
+                        List.of(
+                                "time write-text 1 1000 1100 1200 2000 9000 9100 9200 9300 9400",
+                                "time walk 1" + " 5000".repeat(9)));
+        final List<Batch> two = new ArrayList<>();
+        for (int save = 1; save <= 2; save++) {
+            final Batch batch = title(issue());
+            two.add(new Batch(new BatchId(save + "/" + batch.id().value()), batch.commands()));
+        }
+        final PacedTracker alone = new PacedTracker(held, clock, clock::nanos, varied, 1, false);
+        final PacedTracker shared = new PacedTracker(held, clock, clock::nanos, varied, 1, false);
+
+        for (int call = 0; call < 5; call++) {
+            alone.execute(List.of(title(issue())), WITHIN);
+            shared.execute(two, WITHIN);
+        }
+
+        // Of the median of 2000 ms the measured 0.58 more, whatever time was drawn.
+        final List<Long> single = took(alone);
+        assertThat(single).anyMatch(time -> time > 8_000);
+        assertThat(took(shared))
+                .containsExactlyElementsOf(single.stream().map(time -> time + 1_160).toList());
+    }
+
+    @Test
+    void savesOfSeveralKindsTakeALittleLongerThanTheSlowestOfThem() {
+        // Harm: kinds counted one after the other make a shared call look over its time.
+        final PacedTracker tracker = tracker(false);
+        final CommandId id = new CommandId("m1");
+        final Batch text = title(issue());
+        final Batch move =
+                new Batch(new BatchId("2/m1"), List.of(new Command.MoveTo(id, issue(), "Backlog")));
+
+        tracker.execute(
+                List.of(new Batch(new BatchId("1/" + text.id().value()), text.commands()), move),
+                WITHIN);
+
+        assertThat(took(tracker)).containsExactly(129L);
     }
 
     @Test
