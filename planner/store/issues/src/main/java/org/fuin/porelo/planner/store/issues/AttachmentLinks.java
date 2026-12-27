@@ -38,6 +38,15 @@ public final class AttachmentLinks {
     /** How deep parentheses may nest in a link's address, as Markdown readers bound it. */
     private static final int MOST_NESTED = 32;
 
+    /** The longest tag read, so that many opened and never closed cost no square of the text. */
+    private static final int MOST_TAG = 4_096;
+
+    /** What before an address lets it stand by itself, as Markdown readers link one. */
+    private static final String BEFORE_ADDRESS = "*_~(>";
+
+    /** What at an address's end belongs to the sentence around it. */
+    private static final String AFTER_ADDRESS = "?!.,:;*_~'\"\\";
+
     /** The characters of a name Markdown would read as more than text; {@code <} is an entity. */
     private static final String ESCAPED = "\\`*_~[]()&";
 
@@ -55,6 +64,9 @@ public final class AttachmentLinks {
     private static final Pattern PRE_CLOSED = Pattern.compile("(?i)</pre\\s*>");
 
     private static final Pattern ENTITY = Pattern.compile("&(lt|gt|amp|quot);");
+
+    private static final Pattern NUMBERED =
+            Pattern.compile("&(?:(lt|gt|amp|quot)|#(?:([0-9]{1,7})|[xX]([0-9a-fA-F]{1,6})));");
 
     private AttachmentLinks() {}
 
@@ -102,8 +114,9 @@ public final class AttachmentLinks {
             String entry) {}
 
     /**
-     * Finds the attachments of a text: the entries of its section Attachments, and links elsewhere
-     * outside code blocks, inline code and comments.
+     * Finds the attachments of a text: the entries of its section Attachments, and links, image
+     * tags and addresses standing by themselves elsewhere, outside code blocks, inline code and
+     * comments.
      *
      * @param text the item's text as held
      * @param limits what the tracker declares, whose addresses alone are attachments
@@ -311,13 +324,7 @@ public final class AttachmentLinks {
                 plain.append(text.charAt(at + 1));
                 at += 2;
             } else if (each == '&' && entity.region(at, text.length()).lookingAt()) {
-                plain.append(
-                        switch (entity.group(1)) {
-                            case "lt" -> '<';
-                            case "gt" -> '>';
-                            case "quot" -> '"';
-                            default -> '&';
-                        });
+                plain.append(sign(entity.group(1)));
                 at = entity.end();
             } else {
                 plain.append(each);
@@ -325,6 +332,44 @@ public final class AttachmentLinks {
             }
         }
         return plain.toString();
+    }
+
+    /** An attribute's value as a browser reads it, where a backslash is only itself. */
+    private static String attribute(final String value) {
+        return NUMBERED.matcher(value)
+                .replaceAll(found -> Matcher.quoteReplacement(character(found)));
+    }
+
+    /** The character an entity stands for, or the entity as written for a number of none. */
+    private static String character(final java.util.regex.MatchResult entity) {
+        if (entity.group(1) != null) {
+            return sign(entity.group(1));
+        }
+        final int point =
+                entity.group(2) != null
+                        ? Integer.parseInt(entity.group(2))
+                        : Integer.parseInt(entity.group(3), 16);
+        final boolean stands =
+                point != 0
+                        && Character.isValidCodePoint(point)
+                        && Character.getType(point) != Character.SURROGATE;
+        return stands ? Character.toString(point) : entity.group();
+    }
+
+    private static String sign(final String entity) {
+        return switch (entity) {
+            case "lt" -> "<";
+            case "gt" -> ">";
+            case "quot" -> "\"";
+            default -> "&";
+        };
+    }
+
+    /** The name an address gives its file: its path's last part. */
+    private static String fileName(final String address) {
+        final URI parsed = https(address);
+        final String path = parsed == null ? "" : parsed.getPath();
+        return path.substring(path.lastIndexOf('/') + 1);
     }
 
     private static boolean punctuation(final char each) {
@@ -428,7 +473,8 @@ public final class AttachmentLinks {
     }
 
     /**
-     * Finds every inline link and image outside code and comments, whatever its address.
+     * Finds every inline link and image, image tag and address standing by itself outside code and
+     * comments, whatever its address.
      *
      * @param lines the text's lines without their endings
      * @param fenced which lines stand in a closed code block of the text's own level
@@ -461,6 +507,7 @@ public final class AttachmentLinks {
             }
             scan.block(starts[first], at < lines.size() ? starts[at] : text.length());
         }
+        scan.found.addAll(scan.bare);
         scan.found.sort(Comparator.comparingInt(Link::start));
         return scan.found;
     }
@@ -639,6 +686,9 @@ public final class AttachmentLinks {
 
         private final List<Link> found = new ArrayList<>();
 
+        /** The addresses standing by themselves, in the text's order. */
+        private final List<Link> bare = new ArrayList<>();
+
         /** Where the last comment or pre block ends, which may lie behind its own paragraph. */
         private int hidden;
 
@@ -662,7 +712,8 @@ public final class AttachmentLinks {
                 switch (text.charAt(at)) {
                     case '\\' -> at += 2;
                     case '`' -> at = afterCode(at, end);
-                    case '<' -> at = afterHidden(at);
+                    case '<' -> at = afterTag(at, end);
+                    case 'h' -> at = afterAddress(at, from, end);
                     case '!' -> {
                         if (text.startsWith("![", at)) {
                             openers.add(new Opener(at, at + 2, true));
@@ -700,8 +751,11 @@ public final class AttachmentLinks {
         }
 
         private void add(final Opener opener, final int close, final Target target) {
-            int at = java.util.Arrays.binarySearch(starts, opener.start());
-            at = at >= 0 ? at : -at - 2;
+            // An address in a link's own words is no second one.
+            while (!bare.isEmpty() && bare.getLast().start() > opener.start()) {
+                bare.removeLast();
+            }
+            final int at = line(opener.start());
             final int from = opener.start() - starts[at];
             final int to = target.end() - starts[at];
             final String shown = text.substring(opener.name(), close);
@@ -727,6 +781,137 @@ public final class AttachmentLinks {
                             entry == null ? null : entry.size(),
                             entry != null,
                             entry == null ? "" : String.join("\n", lines.subList(first, at + 1))));
+        }
+
+        /** The index of the line a place of the text stands in. */
+        private int line(final int start) {
+            final int at = java.util.Arrays.binarySearch(starts, start);
+            return at >= 0 ? at : -at - 2;
+        }
+
+        /** A link in a person's own words, which is no entry of the section. */
+        private Link words(
+                final int start, final boolean image, final String name, final String address) {
+            final int at = line(start);
+            return new Link(start, at, at, image, name, address, null, false, "");
+        }
+
+        /**
+         * Reads an address that starts here and stands by itself.
+         *
+         * @return where it ends, or the next character where none stands
+         */
+        private int afterAddress(final int at, final int from, final int end) {
+            if (!text.startsWith("https://", at) || at > from && !parted(at)) {
+                return at + 1;
+            }
+            int to = at;
+            int open = 0;
+            while (to < end
+                    && !Character.isWhitespace(text.charAt(to))
+                    && "<[]`".indexOf(text.charAt(to)) < 0) {
+                open += text.charAt(to) == '(' ? 1 : text.charAt(to) == ')' ? -1 : 0;
+                to++;
+            }
+            final int read = to;
+            while (AFTER_ADDRESS.indexOf(text.charAt(to - 1)) >= 0
+                    || text.charAt(to - 1) == ')' && open < 0) {
+                open += text.charAt(to - 1) == ')' ? 1 : 0;
+                to--;
+            }
+            final String address = text.substring(at, to);
+            final String name = fileName(address);
+            // One that ends in a slash names a folder, no file.
+            if (!name.isEmpty()) {
+                bare.add(words(at, false, name, address));
+            }
+            return read;
+        }
+
+        /** Whether what stands before a place lets an address stand by itself there. */
+        private boolean parted(final int at) {
+            final char before = text.charAt(at - 1);
+            return Character.isWhitespace(before)
+                    || BEFORE_ADDRESS.indexOf(before) >= 0 && !text.startsWith("](", at - 2);
+        }
+
+        /**
+         * Reads a comment, a pre block or a tag that opens here, and the image of an image's tag.
+         *
+         * @return where it ends, or the next character where none opens
+         */
+        private int afterTag(final int from, final int blockEnd) {
+            final int after = afterHidden(from);
+            if (after > from + 1) {
+                return after;
+            }
+            final int end = Math.min(blockEnd, from + MOST_TAG);
+            int at = from + 1;
+            while (at < end && Character.isLetterOrDigit(text.charAt(at))) {
+                at++;
+            }
+            final boolean image = text.substring(from + 1, at).equalsIgnoreCase("img");
+            final Map<String, String> held = new HashMap<>();
+            while (at > from + 1 && at < end) {
+                final int next = blanks(at, end);
+                if (next < end && (text.startsWith(">", next) || text.startsWith("/>", next))) {
+                    final String address = held.getOrDefault("src", "");
+                    if (image && !address.isEmpty()) {
+                        final String name = held.getOrDefault("alt", "");
+                        found.add(
+                                words(
+                                        from,
+                                        true,
+                                        name.isBlank() ? fileName(address) : name,
+                                        address));
+                    }
+                    return text.indexOf('>', next) + 1;
+                }
+                at = next == at ? -1 : afterAttribute(next, end, held);
+            }
+            return from + 1;
+        }
+
+        /** Reads one attribute of a tag, the first of its name held; -1 where none stands. */
+        private int afterAttribute(final int from, final int end, final Map<String, String> held) {
+            final int named = until(from, end, "\"'<>/=");
+            if (named == from) {
+                return -1;
+            }
+            final String name = text.substring(from, named).toLowerCase(Locale.ROOT);
+            int at = blanks(named, end);
+            if (at >= end || text.charAt(at) != '=') {
+                held.putIfAbsent(name, "");
+                return named;
+            }
+            at = blanks(at + 1, end);
+            final boolean quoted = at < end && "\"'".indexOf(text.charAt(at)) >= 0;
+            int to = at;
+            if (quoted) {
+                final char quote = text.charAt(at++);
+                to = at;
+                while (to < end && text.charAt(to) != quote) {
+                    to++;
+                }
+            } else {
+                to = until(at, end, "\"'<>=`");
+            }
+            if (to >= end || !quoted && to == at) {
+                return -1;
+            }
+            held.putIfAbsent(name, attribute(text.substring(at, to)));
+            return quoted ? to + 1 : to;
+        }
+
+        /** Where whitespace or one of the characters given stands next. */
+        private int until(final int from, final int end, final String stops) {
+            int at = from;
+            while (at < end
+                    && !Character.isWhitespace(text.charAt(at))
+                    && stops.indexOf(text.charAt(at)) < 0) {
+                at++;
+            }
+            return at;
         }
 
         /** Where inline code ends that opens here, or the end of its ticks when none closes it. */

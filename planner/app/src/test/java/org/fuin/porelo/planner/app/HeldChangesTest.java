@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.contracts.planner.HeldChange;
+import org.fuin.porelo.planner.store.AttachmentEdit;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -337,6 +338,75 @@ class HeldChangesTest {
                         change("AA1", "title", "Title of AA1", null, READ.toString(), "New title"),
                         change("AA1", "whatMustBeTrue", null, null, null, "It holds."),
                         change("AA1", "plan", null, null, null, null));
+    }
+
+    private static Command.SetText attachment(final String target, final AttachmentEdit edit) {
+        return new Command.SetText(
+                "c1",
+                target,
+                TextEdit.of(TextEdit.Kind.ISSUE, edit),
+                Basis.of(BOARD),
+                Recheck.none());
+    }
+
+    private static AttachmentEdit.Remove removal(final String name) {
+        return new AttachmentEdit.Remove(
+                "https://files.example.org/a/1",
+                "- ![" + name + "](https://files.example.org/a/1)",
+                0);
+    }
+
+    @Test
+    void aHeldAttachOrRemovalNamesItsFile() {
+        // Harm: the person drops or resends a held save without seeing which file it is about.
+        final AttachmentEdit add =
+                new AttachmentEdit.Add(
+                        "https://files.example.org/a/2",
+                        "- a/b.mp4 (1.2 MB)\n\n  [a/b.mp4](https://files.example.org/a/2)");
+
+        assertThat(HeldChanges.of(told(attachment("AA1", removal("plan.png"))), BOARD, AT))
+                .as("a removal by what the board held")
+                .containsExactly(
+                        change("AA1", "attachment", "plan.png", null, READ.toString(), null));
+        assertThat(HeldChanges.of(told(attachment("AA1", add)), BOARD, AT))
+                .as("a file added by its cleaned name")
+                .containsExactly(change("AA1", "attachment", null, null, null, "a_b.mp4"));
+        assertThat(HeldChanges.of(told(attachment("AA1", removal("plan.png")))))
+                .as("a removal where no board was read")
+                .containsExactly(change("AA1", "attachment", null, null, null, null));
+    }
+
+    @Test
+    void heldRemovalsOfTwoFilesStayTwoLines() {
+        // Harm: a removal is folded into another file's, so a resend leaves the file standing.
+        assertThat(
+                        HeldSaveLines.answers(
+                                "alpha",
+                                saves(
+                                        removing("1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", "a.png"),
+                                        removing("2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e", "b.png")),
+                                BOARD,
+                                AT))
+                .extracting(save -> save.changes().getFirst().now())
+                .containsExactly("a.png", "b.png");
+    }
+
+    private CommandOutbox.Group removing(final String save, final String name) {
+        return new CommandOutbox.Group(
+                new CommandOutbox.Source("porelo-lib", ""),
+                save,
+                List.of(
+                        new CommandOutbox.Told(
+                                save + "/0",
+                                "text",
+                                "AA1",
+                                CommandOutbox.State.REFUSED,
+                                new org.fuin.porelo.planner.core.work.SaveFailure(
+                                        "Changed", "AA1", List.of()),
+                                List.of(),
+                                told(attachment("AA1", removal(name))).changes())),
+                false,
+                false);
     }
 
     @Test

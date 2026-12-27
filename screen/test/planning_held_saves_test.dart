@@ -1102,6 +1102,33 @@ void main() {
     expect(source.resent, [create, story]);
   });
 
+  // Harm: a held removal's card names no file, so the person drops or resends it without knowing which one it takes out.
+  testWidgets('a held removal of a file names the file in its title', (tester) async {
+    const removal = '88888888-8888-4888-8888-888888888888';
+    const unread = '99999999-9999-4999-8999-999999999999';
+    Map<String, dynamic> held(String id, Map<String, dynamic> read) => {
+      'id': id,
+      'saves': [id],
+      'reason': 'I2 was changed elsewhere since it was read.',
+      'changes': [
+        {'target': 'I2', 'field': 'attachment', ...read},
+      ],
+      'tries': <dynamic>[],
+      'settledByMaker': false,
+      'earlier': false,
+      'resendable': true,
+      'commands': [_command(id, 0, 'I2', 'REFUSED', 'Changed', 'I2')],
+    };
+    await _shown(tester, [
+      held(removal, {'now': 'plan.png', 'nowAt': '2026-05-06T07:08:09Z'}),
+      held(unread, {}),
+    ]);
+
+    String title(String id) => tester.widget<Text>(find.byKey(Key('held-save-title $id'))).data!;
+    expect(title(removal), 'Attachment plan.png removed');
+    expect(title(unread), 'Attachment removed', reason: 'where no board was read, no file is known');
+  });
+
   // Harm: a held labels correction reads 'A save made on the board' and 'It changes no field the board names', so the
   // person cannot tell what it would write, where it came from or whether the planner still tries it.
   testWidgets('a held labels correction says what it changes, where it came from and when it was last tried', (

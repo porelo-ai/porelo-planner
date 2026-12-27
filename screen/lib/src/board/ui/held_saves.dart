@@ -1157,9 +1157,11 @@ String planningHeldSaveTitle(HeldSave save) {
   }
   final first = save.changes.first;
   final more = save.changes.length - 1;
+  final field = planningHeldField(first.field);
+  // A saved text's line breaks become one space each run, so its paragraphs do not run into each other.
+  final saved = first.saved?.replaceAll(RegExp(r'[\r\n\u2028\u2029]+'), ' ');
   return planningShown(
-    // A saved text's line breaks become one space each run, so its paragraphs do not run into each other.
-    '${planningHeldField(first.field)} to ${first.saved?.replaceAll(RegExp(r'[\r\n\u2028\u2029]+'), ' ') ?? 'removed'}'
+    '${first.field == 'attachment' && saved == null ? [field, ?first.now, 'removed'].join(' ') : '$field to ${saved ?? 'removed'}'}'
     '${more == 0 ? '' : ' and $more more'}',
     multiline: false,
   );

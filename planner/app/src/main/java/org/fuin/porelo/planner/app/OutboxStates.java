@@ -552,7 +552,8 @@ final class OutboxStates {
         }
     }
 
-    private static @Nullable AttachmentEdit attachment(final Map<String, String> values) {
+    /** The change of an attachment a text command's named values keep, or null for none. */
+    static @Nullable AttachmentEdit attachment(final Map<String, String> values) {
         final String kind = values.get(ATTACHMENT);
         if (kind == null) {
             return null;

@@ -8,11 +8,13 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.contracts.planner.HeldChange;
 import org.fuin.porelo.planner.core.HeldValues;
+import org.fuin.porelo.planner.store.AttachmentEdit;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TopicLabels;
+import org.fuin.porelo.planner.store.issues.AttachmentLinks;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -271,6 +273,21 @@ final class HeldChanges {
                                     }
                                 });
                 data.removed().forEach(part -> unheld(id, camel(part), ""));
+                switch (OutboxStates.attachment(data.values())) {
+                    case null -> {
+                        // This edit leaves the attachments.
+                    }
+                    case AttachmentEdit.Add add ->
+                            unheld(id, CommandOutbox.ATTACHMENT, AttachmentLinks.name(add));
+                    case AttachmentEdit.Remove remove ->
+                            held(
+                                    id,
+                                    CommandOutbox.ATTACHMENT,
+                                    "",
+                                    issue(id) == null && story(id) == null
+                                            ? null
+                                            : Now.of(AttachmentLinks.name(remove)));
+                }
                 if (data.labelsSet()) {
                     // The write sets the topic labels alone and keeps every other label.
                     held(

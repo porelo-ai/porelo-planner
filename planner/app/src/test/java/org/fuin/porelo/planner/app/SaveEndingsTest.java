@@ -1762,6 +1762,42 @@ class SaveEndingsTest {
         assertThat(state(save).state()).as("after a restart").isEqualTo(SaveState.StateWords.SAVED);
     }
 
+    @Test
+    void aLostAttachTheBoardShowsMissingIsLeftToThePerson() {
+        // Harm: the person attaches the file anew as told, and the planner's own resend of the
+        // first one writes it a second time.
+        losesTheAnswer();
+        final CommandGroup save = one(Kind.ATTACH);
+        runner.submit(save);
+
+        judgedAgain();
+        judgedAgain();
+
+        assertThat(stands(Kind.ATTACH)).as("never sent again on its own").isZero();
+        final HeldSaves saves = new OutboxHeldSaves(outbox, runner);
+        assertThat(
+                        HeldSaveLines.answers(
+                                "alpha", saves, store.board(), Optional.of(clock.instant())))
+                .as("held for the person, no longer told as being looked up")
+                .singleElement()
+                .satisfies(
+                        held -> {
+                            assertThat(held.ending()).isEqualTo(SaveEnding.HELD);
+                            assertThat(held.reason()).contains("cannot tell");
+                        });
+        final CommandOutbox.Group group = saves.groups().getFirst();
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                saves.resendUntold(
+                                        group.id(),
+                                        group.tries().getLast().at(),
+                                        UnknownOutcomes.Judgment.held(
+                                                UnknownOutcomes.Cause.UNSURE)))
+                .as("nor does the runner take it from another caller")
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(stands(Kind.ATTACH)).isZero();
+    }
+
     @ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
         "COMMENT,true",
@@ -1816,8 +1852,27 @@ class SaveEndingsTest {
         assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
     }
 
+    @Test
+    void anAttachBegunBeforeAStopIsLeftToThePerson() {
+        // Harm: whether it was sent is not known, so the planner's resend writes the file a second
+        // time beside the one the person attached anew.
+        final CommandGroup save = one(Kind.ATTACH);
+        outbox.enqueue(save);
+        outbox.begin(save.commands().getFirst().id());
+        restart();
+        runner.resume(outbox.waiting());
+        judgedAgain();
+        judgedAgain();
+
+        assertThat(stands(Kind.ATTACH)).as("never sent on its own").isZero();
+        assertThat(outbox.pending()).as("held for the person").hasSize(1);
+    }
+
     @ParameterizedTest
-    @org.junit.jupiter.params.provider.EnumSource(Kind.class)
+    @org.junit.jupiter.params.provider.EnumSource(
+            value = Kind.class,
+            mode = org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE,
+            names = "ATTACH")
     void aStopAfterTheBeginAndBeforeTheSendLeavesTheSaveStandingOnce(final Kind kind) {
         // Harm: a save marked begun and never sent waits for a person, or is lost.
         final CommandGroup save = one(kind);

@@ -342,8 +342,8 @@ final class HeldSaveLines {
 
     /**
      * What folds a group with others: its one command not yet written, when that command makes
-     * exactly one change; null for any other group, which stays a line of its own, since a resend
-     * of another group would not write all it holds.
+     * exactly one change and none of an attachment; null for any other group, which stays a line of
+     * its own, since a resend of another group would not write all it holds.
      */
     private static @Nullable Fold fold(final CommandOutbox.Group group) {
         final List<CommandOutbox.Told> open =
@@ -358,6 +358,10 @@ final class HeldSaveLines {
             return null;
         }
         final HeldChange change = changes.getFirst();
+        if (change.field().equals(CommandOutbox.ATTACHMENT)) {
+            // The change does not tell two files apart, and folded, only the newest would be sent.
+            return null;
+        }
         return new Fold(
                 change.target(),
                 change.field(),

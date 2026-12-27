@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.contracts.planner.HeldStanding;
 import org.fuin.porelo.contracts.planner.SaveEnding;
+import org.fuin.porelo.planner.store.AttachmentEdit;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandShown;
 import org.fuin.porelo.planner.store.Issue;
@@ -380,13 +381,23 @@ final class UnknownOutcomes {
 
     /**
      * The untold try of a group the planner may send again by itself: one it may judge and that no
-     * try ended untold before, so it is sent again on its own at most once.
+     * try ended untold before, so it is sent again on its own at most once. One that attaches a
+     * file never is: its caller was told where the file lies and may have attached it anew, and a
+     * second write would show it twice.
      *
      * @param group the group
      * @return its untold try; empty for any other group
      */
     static Optional<CommandOutbox.Try> resendable(final CommandOutbox.Group group) {
-        return untoldTries(group) == 1 ? judgeable(group) : Optional.empty();
+        return untoldTries(group) == 1 && !attaches(group) ? judgeable(group) : Optional.empty();
+    }
+
+    private static boolean attaches(final CommandOutbox.Group group) {
+        return group.commands().stream()
+                .anyMatch(
+                        told ->
+                                OutboxStates.attachment(told.changes().values())
+                                        instanceof AttachmentEdit.Add);
     }
 
     /**
@@ -664,6 +675,10 @@ final class UnknownOutcomes {
             final Optional<Map<String, Sought>> looks = looked.apply(tried);
             if (looks.isPresent()) {
                 final Judgment judged = judge(group, board, readAt.get(), tried, looks.get());
+                if (judged.verdict() == Verdict.NOT_WRITTEN && resendable(group).isEmpty()) {
+                    return new Ended(
+                            SaveEnding.HELD, Optional.of(Cause.UNSURE.words(subject)), List.of());
+                }
                 return judged.verdict() == Verdict.HELD
                         ? new Ended(
                                 SaveEnding.HELD,

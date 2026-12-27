@@ -96,6 +96,10 @@ class AttachmentLinksTest {
                 .as("in the section")
                 .isEmpty();
         assertThat(listed("See [a](" + address + ").")).as("in the text").isEmpty();
+        assertThat(listed("<img alt=\"a.png\" src=\"" + address + "\" />\n"))
+                .as("as an image tag")
+                .isEmpty();
+        assertThat(listed(address + "\n")).as("standing by itself").isEmpty();
         assertThatThrownBy(() -> AttachmentLinks.add(LIMITS, address, "a.png", "image/png", 1))
                 .as("nor is a line written for it")
                 .isInstanceOf(IllegalArgumentException.class);
@@ -126,6 +130,110 @@ class AttachmentLinksTest {
         assertThat(listed("## Attachments\n\n" + around.replace("%s", link)))
                 .as("in the section")
                 .isEmpty();
+        assertThat(listed(around.replace("%s", "<img alt=\"a.png\" src=\"" + AT + "1\" />")))
+                .as("an image tag")
+                .isEmpty();
+        assertThat(listed(around.replace("%s", AT + "1"))).as("a bare address").isEmpty();
+    }
+
+    @Test
+    void anImageTagAndABareAddressAreListedAsLinksInAPersonsWords() {
+        // Harm: a picture or a video everybody sees on the tracker is missing here.
+        final List<Attachment> found =
+                listed(
+                        "<img width=\"1200\" height=\"630\" alt=\"The &quot;new&quot; page\" src=\""
+                                + AT
+                                + "1\" />\n\n"
+                                + AT
+                                + "2\n\nSee **"
+                                + AT
+                                + "3** and ("
+                                + AT
+                                + "a%20(b).mp4).\n<IMG src='"
+                                + AT
+                                + "5/plan%20b.png'><img src="
+                                + AT
+                                + "6 alt=\"\">\n\n## Attachments\n\n<img alt=\"in.png\" src=\""
+                                + AT
+                                + "7\">\n\n"
+                                + AT
+                                + "8\n");
+
+        assertThat(found)
+                .extracting(Attachment::name, Attachment::address, Attachment::image)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("The \"new\" page", AT + "1", true),
+                        org.assertj.core.groups.Tuple.tuple("2", AT + "2", false),
+                        org.assertj.core.groups.Tuple.tuple("3", AT + "3", false),
+                        org.assertj.core.groups.Tuple.tuple("a (b).mp4", AT + "a%20(b).mp4", false),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "plan b.png", AT + "5/plan%20b.png", true),
+                        org.assertj.core.groups.Tuple.tuple("6", AT + "6", true),
+                        org.assertj.core.groups.Tuple.tuple("in.png", AT + "7", true),
+                        org.assertj.core.groups.Tuple.tuple("8", AT + "8", false));
+        assertThat(found)
+                .as("a person's own words, which no removal touches")
+                .allSatisfy(
+                        each -> {
+                            assertThat(each.inSection()).isFalse();
+                            assertThat(each.entry()).isEmpty();
+                        });
+    }
+
+    @Test
+    void anImageTagsNumberedCharactersAreReadAsABrowserReadsThem() {
+        // Harm: a picture is fetched from a wrong address and saved under a wrong name.
+        assertThat(
+                        listed(
+                                "<img alt=\"Bob&#39;s &#x1F4f7;.png\" src=\""
+                                        + AT
+                                        + "1?x=1&#38;y=2&#x26;z=3\">\n"))
+                .extracting(Attachment::name, Attachment::address)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(
+                                "Bob's \ud83d\udcf7.png", AT + "1?x=1&y=2&z=3"));
+        final String none = "&#0; &#xD800; &#1114112; &#99999999999; &#x; &#39.png";
+        assertThat(listed("<img alt=\"" + none + "\" src=\"" + AT + "1\">\n"))
+                .as("a number of no character stays as written")
+                .extracting(Attachment::name)
+                .containsExactly(none);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "<a href=\"%s\">the file</a>",
+                "<img alt=\"%s\">",
+                "<img src=\"https://other.example.org/1\" alt=\"%s\">",
+                "x%s",
+                "https://other.example.org/?to=%s"
+            })
+    void anAddressInsideAnotherTagOrAddressStandsNotByItself(final String around) {
+        // Harm: what a text only mentions in passing is shown as a file somebody attached.
+        assertThat(listed(around.replace("%s", AT + "1") + "\n")).isEmpty();
+    }
+
+    @Test
+    void anEntryOfTheSectionIsListedOnceThoughItsWordsAreAnAddress() {
+        // Harm: one file stands twice in the list, or its entry can no longer be taken out.
+        final String file = "- m.mp4 (1.2 MB)\n\n  [m.mp4](" + AT + "1)";
+        final String image = "- ![a.png](" + AT + "2)";
+        final String own = "- [" + AT + "3](" + AT + "3)";
+        final List<Attachment> found =
+                listed("## Attachments\n\n" + image + "\n" + own + "\n" + file + "\n");
+
+        assertThat(found)
+                .extracting(Attachment::address, Attachment::entry)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(AT + "2", image),
+                        org.assertj.core.groups.Tuple.tuple(AT + "3", own),
+                        org.assertj.core.groups.Tuple.tuple(AT + "1", file));
+        assertThat(found)
+                .allSatisfy(
+                        each ->
+                                assertThat(AttachmentLinks.remove(found, each).entry())
+                                        .as("still removable")
+                                        .isEqualTo(each.entry()));
     }
 
     @Test
@@ -363,7 +471,22 @@ class AttachmentLinksTest {
     @Test
     void aTextOfNothingButOpenedLinksIsReadInTime() {
         // Harm: one text somebody wrote holds the planner's processor for minutes.
-        for (final String piece : List.of("[", "![", "[a](", "](", "[a](<", "`", "<!--", "[]")) {
+        for (final String piece :
+                List.of(
+                        "[",
+                        "![",
+                        "[a](",
+                        "](",
+                        "[a](<",
+                        "`",
+                        "<!--",
+                        "[]",
+                        "<img ",
+                        "<img a=\"",
+                        "<img src='\" a=\"' ",
+                        "https://",
+                        "https://a)",
+                        "[https://a ")) {
             final String text = piece.repeat(BodySections.LONGEST / piece.length());
             org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
                     java.time.Duration.ofSeconds(20), () -> listed(text), piece);
