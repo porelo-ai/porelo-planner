@@ -155,7 +155,7 @@ void main() {
 
     await local.reach();
 
-    expect(local.notReached, plannerNotInstalled);
+    expect(local.notReached, plannerNotInstalled('this computer'));
     expect(local.providers, isEmpty);
 
     final running = await planner();
@@ -182,7 +182,7 @@ void main() {
       );
       await local.reach();
 
-      expect(local.notReached, contains('The socket is not the planner\'s.'));
+      expect(local.notReachedDetails, contains('The socket is not the planner\'s.'));
       expect(local.serviceState, isNull);
       expect(local.providers, isEmpty);
     },
@@ -195,7 +195,7 @@ void main() {
 
     await local.reach();
 
-    expect(local.notReached, contains('the way could not be taken'));
+    expect(local.notReachedDetails, contains('the way could not be taken'));
   });
 
   // Harm: a machine's Planning page opened before the window reached the machine says not connected for minutes
@@ -228,7 +228,7 @@ void main() {
     final started = await planner();
     final local = client(shown: UserService.missing);
     await local.reach();
-    expect(local.notReached, plannerNotInstalled);
+    expect(local.notReached, plannerNotInstalled('this computer'));
 
     here.serve(started);
     await local.reach();
@@ -383,7 +383,7 @@ void main() {
 
       here.refusing = refusal;
       here.drop();
-      await until(local, () => local.notReached?.contains((refusal as BlockRefusal).words) ?? false);
+      await until(local, () => local.notReachedDetails?.contains((refusal as BlockRefusal).words) ?? false);
       final connects = here.connects;
       await Future<void>.delayed(const Duration(milliseconds: 300));
 
@@ -400,7 +400,7 @@ void main() {
     expect(local.notReached, plannerServiceStopped);
 
     here.refusing = const BlockConnectRefused(BlockConnectFailure.notProven, 'notProven', 'Not the planner\'s.');
-    await until(local, () => local.notReached?.contains('Not the planner\'s.') ?? false);
+    await until(local, () => local.notReachedDetails?.contains('Not the planner\'s.') ?? false);
   });
 
   // Harm: the person is told about a computer this window never names, or the same words twice over.
@@ -410,7 +410,8 @@ void main() {
 
     await local.reach();
 
-    expect(local.notReached, 'Build box cannot be reached: no route');
+    expect(local.notReached, 'The planner on Build box cannot be reached.');
+    expect(local.notReachedDetails, 'Build box cannot be reached: no route');
   });
 
   test('another failure is said by the machine\'s name too', () async {
@@ -419,7 +420,7 @@ void main() {
 
     await local.reach();
 
-    expect(local.notReached, 'the planner on Build box cannot be reached: it broke');
+    expect(local.notReachedDetails, 'the planner on Build box cannot be reached: it broke');
   });
 
   // Harm: a level that cannot be told for a reason that is no Exception escapes where nothing catches it.

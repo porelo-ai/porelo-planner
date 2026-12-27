@@ -94,7 +94,11 @@ void main() {
 
     expect(connected, ['a-id', 'b-id'], reason: 'each planner connects to its own machine, once');
     expect(a.notReached, isNull, reason: 'the refusal of the build box is not said of the laptop');
-    expect(b.notReached, allOf(contains('Build box'), contains('The build box says no.'), isNot(contains('Laptop'))));
+    expect(b.notReached, contains('Build box'));
+    expect(
+      b.notReachedDetails,
+      allOf(contains('Build box'), contains('The build box says no.'), isNot(contains('Laptop'))),
+    );
     expect(b.providers, isEmpty, reason: 'nothing of the laptop\'s board is shown for the build box');
     expect(planner.calls.map((call) => call.$2), contains('/projects/demo/workflow'), reason: 'the call reached A');
   });
@@ -174,6 +178,9 @@ class _Service extends FakePlanningClient implements OffersThePlannerService {
 
   @override
   String? get notReached => 'not installed';
+
+  @override
+  String? get notReachedDetails => null;
 
   @override
   String? get installLine => 'sudo apt install porelo-planner';

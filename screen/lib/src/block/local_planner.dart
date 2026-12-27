@@ -17,22 +17,22 @@ import '../plans/planning_client.dart';
 import '../board/http_tracker_source.dart';
 import '../plans/http_planner_source.dart';
 
-/// What the planning place says where this computer has no planner service.
-const plannerNotInstalled =
-    'Planning comes from porelo-planner, which is not installed on this computer. '
-    'Install the porelo-planner package; the planning place finds its service once it runs.';
+/// What the planning place says where [machine] has no planner service: what the planner is, and that a task needs none.
+String plannerNotInstalled(String machine) =>
+    'The planner is not installed on $machine. It shows your project\'s stories and issues as a board and plans the '
+    'agents\' work. You do not need it to start a task.';
 
 /// What the planning place says where the planner's service is installed but does not run.
-const plannerServiceStopped =
-    'Planning comes from the porelo-planner service, which is installed but does not run. Start it to plan here.';
+const plannerServiceStopped = 'The planner is installed, but it does not run. Start it to plan here.';
 
 /// What the planning place says where the planner's service is installed and its last run failed.
-const plannerServiceFailed =
-    'Planning comes from the porelo-planner service, whose last run failed; journalctl --user -u porelo-planner '
-    'says why. Start it again to plan here.';
+const plannerServiceFailed = 'The planner is installed, but its last run failed. Start it again to plan here.';
 
 /// What the planning place says while the planner's service runs but its socket does not answer yet.
-const plannerServiceComing = 'The porelo-planner service runs, but its planner does not answer yet.';
+const plannerServiceComing = 'The planner runs, but it does not answer yet.';
+
+/// Where the planner's own words of a run are found.
+const plannerJournal = '`journalctl --user -u porelo-planner` on that machine shows what the planner says.';
 
 /// What the person is told before the planner's service is started for good: what then stays running and open, and
 /// how to stop it again.
@@ -65,10 +65,20 @@ class PlannerMachineGone extends BlockRefusal {
   const PlannerMachineGone() : super('MachineGone', 'The window lists no machine for this planner.');
 }
 
+/// The window has not listed the planner's machine yet, which it may still do.
+class PlannerMachineNotListed extends BlockConnectRefused {
+  /// Says that the window lists no machine for the planner yet.
+  const PlannerMachineNotListed()
+    : super(BlockConnectFailure.unreachable, 'unreachable', 'The window lists no machine for this planner yet.');
+}
+
 /// A planning client that may not have reached its planning yet, and says why.
 abstract interface class PlanningReach implements Listenable {
   /// What the planning place says instead of a board, or null once planning is reached.
   String? get notReached;
+
+  /// The technical words behind [notReached], which the planning place shows folded; null where there are none.
+  String? get notReachedDetails;
 
   /// Tries again to reach planning, as when the person refreshes.
   Future<void> reach();
@@ -128,6 +138,7 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     this._unplanned,
     PlanningLimits Function()? limits,
     void Function(BlockLogLevel level, String words)? log,
+    this._machineId,
     Future<DateTime?> Function()? packagesChangedAt,
   }) : _packagesChangedAt = packagesChangedAt ?? _packageDatabaseChangedAt,
        _limits = limits ?? _ones,
@@ -135,8 +146,9 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
        _machineName = machineName ?? _thisComputer,
        _given = open {
     _wasReached = _reached?.call() ?? false;
+    _seenMachine = _machineId?.call();
     _changes?.addListener(notifyListeners);
-    _changes?.addListener(_reachedChanged);
+    _changes?.addListener(_machineChanged);
     // The boards open and close with the planner's own list.
     projectList.addListener(notifyListeners);
   }
@@ -149,16 +161,51 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   /// Whether the window reached the planner's machine at the last change.
   bool _wasReached = false;
 
-  /// A machine the window has just reached is looked at again at once, not after the wait the looks that found no
-  /// planner have grown to.
-  void _reachedChanged() {
+  /// Names the machine the planner is of as the window lists it now; null while it lists none.
+  final String? Function()? _machineId;
+
+  /// The machine last listed, kept while the window lists none.
+  String? _seenMachine;
+
+  /// Counts the machines the planner was of, so an answer asked of the one before is dropped.
+  int _machines = 0;
+
+  /// Another machine in the planner's place, as a Lima VM that becomes this computer, is asked for its own planner, and
+  /// nothing of the one before stays. A machine the window has just reached is looked at in full at once, not after the
+  /// wait the looks that found no planner have grown to.
+  void _machineChanged() {
+    if (_disposed) return;
     final now = _reached?.call() ?? false;
     final turned = now && !_wasReached;
     _wasReached = now;
-    if (!turned || _disposed || _source != null) return;
+    final id = _machineId?.call();
+    final moved = id != null && _seenMachine != null && id != _seenMachine;
+    _seenMachine = id ?? _seenMachine;
+    if (moved) {
+      _machines++;
+      _letGo();
+      _lostTimer?.cancel();
+      _reaching = null;
+      _serviceState = null;
+      _installLine = null;
+      _restartOffered = null;
+      _restartedFrom = null;
+      _versionsRead++;
+      _running = null;
+      _log = null;
+      _say(plannerLookedFor);
+    } else if (!turned || _source != null) {
+      return;
+    }
     _missed = 0;
     _lookAfter = null;
-    unawaited(_follow());
+    unawaited(_lookInFull());
+  }
+
+  /// Looks once a look under way ended, which may have begun before the machine was reached.
+  Future<void> _lookInFull() async {
+    await _reaching;
+    if (!_disposed && _source == null) await reach();
   }
 
   /// How long the block waits for a planner whose service it started to answer.
@@ -271,6 +318,16 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   @override
   String? get notReached => _notReached;
 
+  @override
+  String? get notReachedDetails => _notReachedDetails;
+  String? _notReachedDetails;
+
+  /// [notReached] with its technical words, for a place that folds nothing, such as the status line.
+  String get _whyNotReached => switch ([?_notReached, ?_notReachedDetails]) {
+    [] => 'porelo-planner is not reached.',
+    final words => words.join(' '),
+  };
+
   /// The log file the planner named when it was last asked: kept once that planner has gone, whose log tells why.
   String? get log => _log;
 
@@ -278,28 +335,33 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
 
   /// Finds the planner; asked while it looks, it answers that look's end, and after a failed look, it looks again.
   @override
-  Future<void> reach() => _reaching ??= _reach().whenComplete(() {
-    if (_source == null) _reaching = null;
-  });
+  Future<void> reach() {
+    if (_reaching case final under?) return under;
+    final machine = _machines;
+    return _reaching = _reach().whenComplete(() {
+      if (_source == null && machine == _machines) _reaching = null;
+    });
+  }
 
   /// What the planner's source waits for: this computer's own machine asked for its factors, so it follows them from
   /// the start; null where nothing gives them.
   final Future<void> Function()? _limitsAsked;
 
   Future<void> _reach() async {
+    final machine = _machines;
     if (_limitsAsked case final asked?) {
       var given = false;
       unawaited(
         Future<void>.delayed(Duration.zero, () {
-          if (!given) _say(plannerWaitsForLimits);
+          if (!given && machine == _machines) _say(plannerWaitsForLimits);
         }),
       );
       await asked();
       given = true;
     }
-    if (_disposed) return;
+    if (_disposed || machine != _machines) return;
     final found = await _look();
-    if (_disposed) return;
+    if (_disposed || machine != _machines) return;
     if (found == _Look.notRunning) return _reachTheService();
     if (found == _Look.refused || found == _Look.refusedForGood) {
       // What the service said before the refused look may no longer hold: nothing is offered from it.
@@ -314,27 +376,28 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   /// outside the block, or one run by hand, is found.
   Future<void> _reachTheService() async {
     _following ??= Timer.periodic(_limits().pollingOf(follow), (_) => unawaited(_follow()));
+    final machine = _machines;
     final state = await _service.read();
-    if (_disposed) return;
+    if (_disposed || machine != _machines) return;
     _serviceState = state;
     switch (state) {
       case PlannerServiceRunning():
         _installLine = null;
-        _say(plannerServiceComing);
+        _say(plannerServiceComing, details: plannerJournal);
       case PlannerServiceStopped(failed: false):
         _installLine = null;
         _say(plannerServiceStopped);
       case PlannerServiceStopped(failed: true):
         _installLine = null;
-        _say(plannerServiceFailed);
+        _say(plannerServiceFailed, details: plannerJournal);
       case PlannerServiceMissing():
         final line = await _service.installLine();
-        if (_disposed) return;
+        if (_disposed || machine != _machines) return;
         _installLine = line;
-        _say(plannerNotInstalled);
+        _say(plannerNotInstalled(_machineName()));
       case PlannerServiceUnclear(:final words):
         _installLine = null;
-        _say('porelo-planner cannot be reached: $words');
+        _say(_unreached(_machineName()), details: words);
     }
   }
 
@@ -359,12 +422,13 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   }
 
   Future<String?> _stepAndLook(Future<String?> Function() step, String done) async {
+    final machine = _machines;
     final refused = await step();
-    if (_disposed) return refused;
+    if (_disposed || machine != _machines) return refused;
     if (refused != null) {
       // Where no planner answers, said where the place stands, beside the offer to try again. Where one answers, as
       // for a restart, its board stays: the refusal is answered to the caller, which tells the person who asked.
-      if (_source == null) _say('The porelo-planner service could not be $done: $refused');
+      if (_source == null) _say('The planner could not be $done.', details: refused);
       return refused;
     }
     _write(BlockLogLevel.info, 'The porelo-planner service was $done from the window.');
@@ -377,34 +441,33 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     // The planner held is the one the service replaces: it is let go, and the new one reached anew. A look that hangs
     // holds the step no longer than the start's own bound.
     await _reaching?.timeout(_limits().machinesOf(wait), onTimeout: () {});
-    if (_disposed) return null;
+    if (_disposed || machine != _machines) return null;
     _letGo();
     _reaching = null;
-    _notReached = plannerServiceComing;
-    notifyListeners();
+    _say(plannerServiceComing);
     // systemctl answers once the unit is started, before the planner listens, and a unit that fails at once answers
     // the same: the planner is waited for within the start's bound, then the service read again.
     final waited = Stopwatch()..start();
-    while (!_disposed && waited.elapsed < _limits().machinesOf(wait)) {
+    while (!_disposed && machine == _machines && waited.elapsed < _limits().machinesOf(wait)) {
       switch (await _look(quietly: true)) {
         case _Look.found:
           return null;
         case _Look.refusedForGood:
           // The refusal is said; waiting for a planner that is refused would only repeat it.
-          return _notReached;
+          return _whyNotReached;
         case _Look.notRunning || _Look.refused:
       }
       await Future<void>.delayed(_limits().pollingOf(poll));
     }
-    if (_disposed) return null;
+    if (_disposed || machine != _machines) return null;
     final state = await _service.read();
-    if (_disposed) return null;
+    if (_disposed || machine != _machines) return null;
     _serviceState = state;
     final words =
         'The porelo-planner service was $done, but its planner did not answer within '
         '${_limits().machinesOf(wait).inSeconds} s; ${_stateWords(state)} '
         '`journalctl --user -u porelo-planner` says why.';
-    _say(words);
+    _say('The planner was $done, but it did not answer in time.', details: words);
     return words;
   }
 
@@ -457,10 +520,15 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   /// fails. A refusal that no new try mends is said whatever [quietly] says, and ends the looking again.
   Future<_Look> _look({bool quietly = false}) async {
     final BlockConnection connection;
+    final machine = _machines;
     final name = _machineName();
     try {
       connection = await _connect();
+    } on PlannerMachineNotListed catch (unlisted) {
+      if (machine != _machines) return _Look.refused;
+      return _refused(unlisted.words, quietly, forGood: false, plain: true);
     } on BlockConnectRefused catch (refused) {
+      if (machine != _machines) return _Look.refused;
       if (refused.failure == BlockConnectFailure.absent) return _Look.notRunning;
       return _refused(
         plannerRefusalOf(refused, machine: name).description,
@@ -470,18 +538,23 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
           BlockConnectFailure.unreachable || BlockConnectFailure.absent => false,
         },
       );
+    } on PlannerMachineGone catch (gone) {
+      if (machine != _machines) return _Look.refused;
+      return _refused(gone.words, quietly, forGood: true, plain: true);
     } on BlockRefusal catch (refusal) {
-      return _refused(
-        plannerRefusalOfBlock(refusal, machine: name).description,
-        quietly,
-        forGood: refusal.notOffered || refusal is PlannerMachineGone,
-      );
+      if (machine != _machines) return _Look.refused;
+      return _refused(plannerRefusalOfBlock(refusal, machine: name).description, quietly, forGood: refusal.notOffered);
     } on Object catch (error) {
+      if (machine != _machines) return _Look.refused;
       return _refused('the planner on $name cannot be reached: $error', quietly, forGood: false);
     }
     if (_disposed) {
       connection.close();
       return _Look.found;
+    }
+    if (machine != _machines) {
+      connection.close();
+      return _Look.refused;
     }
     final source = _open(connection.open);
     // The boards move to the new source when told, so the old one is closed only after.
@@ -492,6 +565,7 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     _connection = connection;
     _runningRead = false;
     _notReached = null;
+    _notReachedDetails = null;
     projectList.use(source.listProjects);
     _sides?.tracker.boardsMoved.addListener(projectList.renew);
     notifyListeners();
@@ -514,15 +588,17 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
 
   /// Says why the planner was not reached, unless [quietly]; a refusal [forGood] is said anyway and stops the looking
   /// again, until the person asks to look again.
-  _Look _refused(String words, bool quietly, {required bool forGood}) {
+  /// The words stand folded behind a plain sentence, unless they are [plain] themselves.
+  _Look _refused(String words, bool quietly, {required bool forGood, bool plain = false}) {
+    void say() => plain ? _say(words) : _say(_unreached(_machineName()), details: words);
     if (forGood) {
       _following?.cancel();
       _following = null;
       _lostTimer?.cancel();
-      _say(words);
+      say();
       return _Look.refusedForGood;
     }
-    if (!quietly) _say(words);
+    if (!quietly) say();
     return _Look.refused;
   }
 
@@ -531,8 +607,7 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     if (_disposed || !identical(connection, _connection)) return;
     _letGo();
     _reaching = null;
-    _notReached = plannerLookedFor;
-    notifyListeners();
+    _say(plannerLookedFor);
     // Each loss in a row waits longer than the one before, up to the follow period, so a connection the window keeps
     // ending is not asked for in a loop; one that held for that long starts the waits over.
     final base = _limits().pollingOf(poll);
@@ -572,9 +647,14 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
         // Each look that finds none waits longer than the one before, up to the list's period, so a machine with no
         // planner is not connected to at every follow.
         if (_lookAfter case final after? when DateTime.now().isBefore(after)) return;
-        if (await _look(quietly: true) == _Look.found) {
+        final machine = _machines;
+        final found = await _look(quietly: true);
+        if (_disposed || machine != _machines) return;
+        if (found == _Look.found) {
           _reaching = Future<void>.value();
         } else if (_source == null) {
+          // Said before was that the machine is not reached, which this look found to hold no longer.
+          if (found == _Look.notRunning && _serviceState == null) await _reachTheService();
           final most = _limits().pollingOf(listPeriod);
           final every = _limits().pollingOf(follow);
           final wait = every * (1 << (_missed < 16 ? _missed + 1 : 16));
@@ -627,7 +707,7 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   /// Tells the planner reached [level], which the person chose for the window's log.
   Future<BlockLevelAnswer> level(BlockLogLevel level) async {
     if (_source == null || _disposed) {
-      return BlockLevelAnswer(null, whyNot: _notReached ?? 'porelo-planner is not reached.');
+      return BlockLevelAnswer(null, whyNot: _whyNotReached);
     }
     final told = ++_levelsTold;
     final before = _levelOnItsWay;
@@ -645,7 +725,7 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
       answeredAt.complete();
       // A passed level says nothing: the newer choice says it. A planner lost while it waited is said as at the top.
       if (passed) return const BlockLevelAnswer(null);
-      return BlockLevelAnswer(null, whyNot: _notReached ?? 'porelo-planner is not reached.');
+      return BlockLevelAnswer(null, whyNot: _whyNotReached);
     }
     BlockLogLevel? answered;
     String? problem;
@@ -703,9 +783,13 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     null => PlannerConnection(open, machine: _machineName(), limits: _limits()),
   };
 
-  void _say(String words) {
+  /// What the planning place says where the planner of [machine] is not reached and nothing plainer is known.
+  static String _unreached(String machine) => 'The planner on $machine cannot be reached.';
+
+  void _say(String words, {String? details}) {
     if (_disposed) return;
     _notReached = words;
+    _notReachedDetails = details;
     notifyListeners();
   }
 
@@ -750,7 +834,7 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     _following?.cancel();
     _lostTimer?.cancel();
     _changes?.removeListener(notifyListeners);
-    _changes?.removeListener(_reachedChanged);
+    _changes?.removeListener(_machineChanged);
     _letGo();
     projectList.removeListener(notifyListeners);
     projectList.dispose();

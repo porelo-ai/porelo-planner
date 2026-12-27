@@ -21,21 +21,14 @@ LocalPlanner plannerOfMachine(BlockHost host, {String? machine}) {
   }
 
   // A machine the window listed once and no longer is gone for good; one it has not listed yet may still come.
-  String id() =>
-      listed()?.id ??
-      (seen
-          ? throw const PlannerMachineGone()
-          : throw const BlockConnectRefused(
-              BlockConnectFailure.unreachable,
-              'unreachable',
-              'The window lists no machine for this planner yet.',
-            ));
+  String id() => listed()?.id ?? (seen ? throw const PlannerMachineGone() : throw const PlannerMachineNotListed());
   return LocalPlanner(
     changes: Listenable.merge([host.machines, host.chosenProject]),
     reached: () => listed()?.reached ?? false,
     chosen: () => host.chosenProject.value,
     service: PlannerService(run: (argv) async => host.run(id(), argv)),
     connect: () async => host.connect(id(), plannerService),
+    machineId: () => listed()?.id,
     machineName: () => listed()?.name ?? 'this computer',
     limits: () => limitsOf(host, listed()),
     limitsAsked: () => host.limitsAsked,

@@ -158,10 +158,14 @@ void main() {
   ) async {
     final service = await opened(
       tester,
-      _Service(const PlannerServiceMissing(), plannerNotInstalled, installLine: 'sudo apt install porelo-planner'),
+      _Service(
+        const PlannerServiceMissing(),
+        plannerNotInstalled('here'),
+        installLine: 'sudo apt install porelo-planner',
+      ),
     );
 
-    expect(find.text(plannerNotInstalled), findsOneWidget);
+    expect(find.text(plannerNotInstalled('here')), findsOneWidget);
     expect(find.byKey(const Key('planning-start-service')), findsNothing);
     await tap(tester, 'planning-install-planner');
 
@@ -176,7 +180,11 @@ void main() {
     host.terminalRefused = const BlockRefusal('NotOffered', 'This window opens no terminal.', notOffered: true);
     final service = await opened(
       tester,
-      _Service(const PlannerServiceMissing(), plannerNotInstalled, installLine: 'sudo apt install porelo-planner'),
+      _Service(
+        const PlannerServiceMissing(),
+        plannerNotInstalled('here'),
+        installLine: 'sudo apt install porelo-planner',
+      ),
     );
     await tap(tester, 'planning-install-planner');
 
@@ -189,7 +197,11 @@ void main() {
     host.terminalRefused = StateError('no display');
     final service = await opened(
       tester,
-      _Service(const PlannerServiceMissing(), plannerNotInstalled, installLine: 'sudo apt install porelo-planner'),
+      _Service(
+        const PlannerServiceMissing(),
+        plannerNotInstalled('here'),
+        installLine: 'sudo apt install porelo-planner',
+      ),
     );
     await tap(tester, 'planning-install-planner');
 
@@ -199,7 +211,7 @@ void main() {
   });
 
   testWidgets('a missing service on a distribution the package is not built for offers no terminal', (tester) async {
-    await opened(tester, _Service(const PlannerServiceMissing(), plannerNotInstalled));
+    await opened(tester, _Service(const PlannerServiceMissing(), plannerNotInstalled('here')));
 
     expect(find.byKey(const Key('planning-install-planner')), findsNothing);
     expect(find.byKey(const Key('planning-look-again')), findsOneWidget, reason: 'installed by hand, it is found');
@@ -306,7 +318,7 @@ void main() {
       await looked(tester);
 
       expect(find.text(plannerServiceStopped), findsOneWidget);
-      expect(find.text(plannerNotInstalled), findsNothing);
+      expect(find.text(plannerNotInstalled('here')), findsNothing);
       expect(find.byKey(const Key('planning-start-service')), findsOneWidget);
       expect(find.byType(BoardPages), findsNothing);
       expect(block.entries('here').value.map((entry) => entry.count), everyElement(isNull));
@@ -330,6 +342,8 @@ void main() {
       await tap(tester, 'planning-service-yes');
 
       expect(service.changes, ['loginctl enable-linger']);
+      await tester.tap(find.byKey(const Key('planning-not-reached-details')));
+      await tester.pumpAndSettle();
       expect(find.textContaining('Access denied'), findsOneWidget);
       block.dispose();
     });
@@ -393,6 +407,9 @@ class _Service extends FakePlanningClient implements OffersThePlannerService {
 
   @override
   String? notReached;
+
+  @override
+  String? get notReachedDetails => null;
 
   @override
   final String? installLine;

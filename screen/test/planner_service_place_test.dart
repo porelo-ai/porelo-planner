@@ -78,7 +78,7 @@ void main() {
 
     await planning.reach();
 
-    expect(planning.notReached, plannerNotInstalled);
+    expect(planning.notReached, plannerNotInstalled('this computer'));
     expect(planning.serviceState, isA<PlannerServiceMissing>());
     expect(planning.installLine, 'sudo dnf install porelo-planner');
     expect(service.changes, isEmpty);
@@ -166,7 +166,7 @@ void main() {
     final refused = await planning.startService();
 
     expect(refused, contains('is masked'));
-    expect(planning.notReached, contains('is masked'));
+    expect(planning.notReachedDetails, contains('is masked'));
     expect(planning.serviceState, isA<PlannerServiceStopped>());
     expect(planning.serviceBusy, isFalse);
   });
@@ -184,7 +184,7 @@ void main() {
     final said = await planning.startService();
 
     expect(said, allOf(contains('failed'), contains('journalctl --user -u porelo-planner')));
-    expect(planning.notReached, said);
+    expect(planning.notReachedDetails, said);
     expect(planning.serviceState, isA<PlannerServiceStopped>());
   });
 

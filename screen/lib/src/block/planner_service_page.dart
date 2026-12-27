@@ -37,8 +37,7 @@ class PlannerServicePage extends StatelessWidget {
   /// The window's note and info.
   final BlockPageFrame frame;
 
-  /// Whether the page offers the service's commands; without them it says where the service stands and that the board's
-  /// page starts it.
+  /// Whether the page offers to restart an older planner above its screen; one page of the window does.
   final bool offers;
 
   /// The planning screen.
@@ -205,20 +204,17 @@ class PlannerServicePage extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            words,
-            key: const Key('planning-not-reached'),
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium,
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: PlanningStyle.dialog),
+            child: Text(
+              words,
+              key: const Key('planning-not-reached'),
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
           ),
           const SizedBox(height: Space.wide),
-          if (!offers)
-            const Text(
-              'The Board of this machine says how to reach it.',
-              key: Key('planning-service-on-board'),
-              textAlign: TextAlign.center,
-            )
-          else if (service.serviceBusy)
+          if (service.serviceBusy)
             const CircularProgressIndicator(key: Key('planning-service-busy'))
           else
             Wrap(
@@ -246,6 +242,17 @@ class PlannerServicePage extends StatelessWidget {
                   child: const Text('Look again'),
                 ),
               ],
+            ),
+          if (service.notReachedDetails case final details?)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: PlanningStyle.dialog),
+              child: ExpansionTile(
+                key: const Key('planning-not-reached-details'),
+                title: const Text('Technical details'),
+                shape: const Border(),
+                childrenPadding: const EdgeInsets.all(Space.normal),
+                children: [SelectableText(details, style: Theme.of(context).textTheme.bodySmall)],
+              ),
             ),
         ],
       ),

@@ -68,6 +68,8 @@ void main() {
   ) async {
     final block = await opened(tester, 'b-id');
 
+    await tester.tap(find.byKey(const Key('planning-not-reached-details')));
+    await tester.pumpAndSettle();
     expect(find.textContaining('The build box says no.'), findsWidgets, reason: 'its refusal is said on its board');
     expect(
       find.textContaining('The laptop says no.'),
@@ -81,6 +83,8 @@ void main() {
   testWidgets('this computer\'s row still shows this computer\'s planner', (tester) async {
     final block = await opened(tester, null);
 
+    await tester.tap(find.byKey(const Key('planning-not-reached-details')));
+    await tester.pumpAndSettle();
     expect(find.textContaining('The laptop says no.'), findsWidgets, reason: 'its refusal is said on its board');
     expect(
       find.textContaining('The build box says no.'),
