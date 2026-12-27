@@ -1048,12 +1048,18 @@ class ProjectBoard extends ChangeNotifier {
   /// Why the planner holds back an item with [warnings], in the words of those that hold it; null when none does.
   /// Work is held by [ItemWarning.holds]; with [change], moves and edits are, by [ItemWarning.holdsChange].
   static String? heldBy(List<ItemWarning> warnings, {bool change = false}) {
+    final words = holdingWords(warnings, change: change);
+    return words == null ? null : 'the planner holds it: $words';
+  }
+
+  /// The words alone of the [warnings] that [heldBy] names; null when none holds the item.
+  static String? holdingWords(List<ItemWarning> warnings, {bool change = false}) {
     final words = [
       for (final warning in warnings)
         if (change ? warning.holdsChange : warning.holds)
           planningShown(warning.text.isEmpty ? warning.kind : warning.text, multiline: false),
     ];
-    return words.isEmpty ? null : 'the planner holds it: ${words.join(' ')}';
+    return words.isEmpty ? null : words.join(' ');
   }
 
   /// The correction [warnings] offer that the window knows, with the warning offering it; null when none does.

@@ -35,6 +35,17 @@ final class ReadOrder {
     /** The items laid since the newest whole answer held, by their issues' node ids. */
     private final Map<String, Laid> laid = new LinkedHashMap<>();
 
+    /**
+     * Whether a parent off the board is archived, as read by its name.
+     *
+     * @param began when the read that told it began
+     * @param archived whether it is archived
+     */
+    private record Above(long began, boolean archived) {}
+
+    /** The parents off the board read since the newest whole answer held, by their node ids. */
+    private final Map<String, Above> above = new LinkedHashMap<>();
+
     /** Counts the reads and answers begun. */
     private long ticks;
 
@@ -92,7 +103,14 @@ final class ReadOrder {
                         newer.add(issue);
                     }
                 });
-        final Reread kept = delta.without(newer);
+        final Set<String> newerAbove = new LinkedHashSet<>();
+        above.forEach(
+                (parent, each) -> {
+                    if (each.began() > began) {
+                        newerAbove.add(parent);
+                    }
+                });
+        final Reread kept = delta.without(newer, newerAbove);
         final Snapshot fresh = apply.apply(base, kept);
         noted(kept, began);
         return fresh;
@@ -120,6 +138,14 @@ final class ReadOrder {
                         });
         // Read and not put: off the board.
         issues.forEach(issue -> note(issue, new Laid(began, null, named(named, issue))));
+        delta.parents()
+                .read()
+                .forEach(
+                        (parent, archived) ->
+                                above.merge(
+                                        parent,
+                                        new Above(began, archived),
+                                        (had, now) -> had.began() < now.began() ? now : had));
     }
 
     private void note(final String issue, final Laid now) {
@@ -145,6 +171,7 @@ final class ReadOrder {
      */
     synchronized @Nullable Reread over(final Snapshot board, final long began) {
         laid.values().removeIf(each -> each.began() < began);
+        above.values().removeIf(each -> each.began() < began);
         final Map<String, BoardModel.ProjectItem> put = new LinkedHashMap<>();
         final Map<String, Boolean> archived = new LinkedHashMap<>();
         final Map<String, Issue> named = new LinkedHashMap<>();
@@ -168,6 +195,12 @@ final class ReadOrder {
                 differs |= !item.equals(board.raw().get(item.id()));
             }
         }
+        final Map<String, Boolean> parents = new LinkedHashMap<>();
+        for (final Map.Entry<String, Above> each : above.entrySet()) {
+            final boolean told = each.getValue().archived();
+            parents.put(each.getKey(), told);
+            differs |= board.parents().getOrDefault(each.getKey(), told) != told;
+        }
         if (!differs) {
             return null;
         }
@@ -179,6 +212,7 @@ final class ReadOrder {
                 laid.keySet(),
                 archived,
                 Map.of(),
+                new Reread.Parents(parents, Map.of()),
                 unnamed ? null : named);
     }
 
@@ -190,6 +224,7 @@ final class ReadOrder {
     /** Forgets every item laid, as the board is dropped and read anew from the tracker. */
     synchronized void clear() {
         laid.clear();
+        above.clear();
     }
 
     /** How many items laid are held over the next whole answer. */

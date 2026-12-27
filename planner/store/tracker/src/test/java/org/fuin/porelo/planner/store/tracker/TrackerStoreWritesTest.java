@@ -28,6 +28,7 @@ import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextEdit;
+import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.junit.jupiter.api.Test;
@@ -128,6 +129,49 @@ class TrackerStoreWritesTest {
                                                 CommandWritten.Done.class,
                                                 CommandWritten.Unchanged.class));
         assertThat(column(boards.issue)).as("the issue at the tracker").isEqualTo("Backlog");
+    }
+
+    @Test
+    void anIssueLeftOpenUnderAnArchivedParentIsClosedByAMove() {
+        // Harm: an issue set back under a finished story can never be closed once the tracker
+        // archived the story, since the board holds every change of it.
+        for (final boolean underStory : List.of(true, false)) {
+            for (final String to : List.of("Finished", "Rejected")) {
+                final TrackerBoards own = new TrackerBoards();
+                final IssueRef parent =
+                        underStory ? own.story : own.memory.seed("A parent", "Finished");
+                if (!underStory) {
+                    own.memory.asPerson(own.story, entry -> entry.children.clear());
+                    own.memory.asPerson(parent, entry -> entry.children.add(own.issue));
+                    own.memory.asPerson(own.issue, entry -> entry.parent = parent);
+                }
+                TrackerBoards.archive(own.memory, parent);
+                final TrackerStore kept = (TrackerStore) own.store();
+                final String where = to + " under an archived " + (underStory ? "story" : "issue");
+                assertThat(kept.board().issue(TrackerBoards.ISSUE_ID).orElseThrow().warnings())
+                        .as("the warning before the move to " + where)
+                        .containsExactly(Warning.parentArchived(parent.value()));
+                assertThat(kept.board().holdsMove(TrackerBoards.ISSUE_ID))
+                        .as("what holds the move to " + where)
+                        .isEmpty();
+
+                final List<Command> all = List.of(moveReadingBlockers(TrackerBoards.ISSUE_ID, to));
+                final GroupWritten written =
+                        kept.write(kept.judgment(new CommandGroup("group", all)), all);
+
+                assertThat(written.commands())
+                        .as("what became of the move to " + where)
+                        .singleElement()
+                        .isInstanceOf(CommandWritten.Done.class);
+                final MemoryTracker.Entry now = own.memory.copyOf(own.issue);
+                assertThat(now.open).as("open on the tracker after " + where).isFalse();
+                assertThat(now.column).as("its column after " + where).isEqualTo(to);
+                assertThat(kept.board().issue(TrackerBoards.ISSUE_ID).orElseThrow())
+                        .as("the board after " + where)
+                        .extracting(Issue::state, Issue::warnings)
+                        .containsExactly(to, List.of(Warning.parentArchived(parent.value())));
+            }
+        }
     }
 
     /** Closes the issue at the tracker as not planned, its column left as given. */

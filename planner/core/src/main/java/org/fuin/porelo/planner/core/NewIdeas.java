@@ -213,7 +213,7 @@ public final class NewIdeas {
                     + id
                     + " is closed on the tracker; a new story takes open issues only.";
         }
-        final java.util.Optional<String> held = board.holdsWork(id);
+        final java.util.Optional<String> held = board.holdsNewStory(id);
         if (held.isPresent()) {
             // A held issue is neither added to nor taken from a story, whatever else it allows.
             return held.get();

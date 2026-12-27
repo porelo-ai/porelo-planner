@@ -4,7 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_contracts_planner/planner.dart'
-    show Move, MovePreview, MoveWarningKind, Moves, ProjectRow, ProjectRowState, RunAtWork, StoryWorkReply;
+    show Issue, Move, MovePreview, MoveWarningKind, Moves, ProjectRow, ProjectRowState, RunAtWork, StoryWorkReply;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
@@ -100,6 +100,14 @@ Future<(MockPlanningSource, MachinePlans)> _showBoard(
   );
   await settle(tester);
   return (backend, plans);
+}
+
+/// What works every issue of a board.
+class _Worked extends NoBoardWork {
+  const _Worked();
+
+  @override
+  bool holds(Issue issue) => true;
 }
 
 /// Providers a test adds and chooses among, as the window's machines are.
@@ -456,6 +464,102 @@ void main() {
     expect(plans.boards.selected!.noStory.single.state, 'Done');
     expect(find.byKey(const Key('planning-no-story Done')), findsOneWidget);
     expect(find.byKey(const Key('planning-no-story Ready')), findsNothing);
+  });
+
+  // Harm: Move to… of an issue in no story opens with nothing to choose and no word why, or an issue left open under an
+  // archived story is offered no state and can never be closed.
+  testWidgets('Move to… offers the states an issue in no story may enter, and says why when it may enter none', (
+    tester,
+  ) async {
+    const archived = 'Its parent repo#1 is archived and is not shown.';
+    const outside = 'Its parent is outside the project and is not shown.';
+    final (backend, plans) = await _showBoard(tester);
+    tester.view.physicalSize = const Size(1280, 1000);
+    final whole = backend.board('checkout');
+    Future<List<String?>> opened(
+      String revision, {
+      List<Map<String, dynamic>> warnings = const [],
+      List<Map<String, dynamic>>? states,
+      BoardWork work = const NoBoardWork(),
+    }) async {
+      backend.push('checkout', {
+        ...whole,
+        'states': ?states,
+        'phases': [
+          {
+            'name': 'Work',
+            'states': [for (final state in states ?? whole['states'] as List) (state as Map)['name']],
+          },
+        ],
+        'revision': revision,
+        'issues': [
+          {
+            'id': 'B900',
+            'title': 'Planning work in no story',
+            'repository': 'porelo',
+            'state': 'Ready',
+            'worker': 'AGENT',
+            'warnings': warnings,
+          },
+        ],
+      });
+      await settle(tester);
+      plans.boards.selected!.work = work;
+      if (find.byKey(const Key('planning-no-story-menu B900')).evaluate().isEmpty) {
+        await tester.tap(find.byKey(const Key('planning-no-story-expand Ready')));
+        await settle(tester);
+      }
+      await tester.tap(find.byKey(const Key('planning-no-story-menu B900')));
+      await settle(tester);
+      await tester.tap(find.text('Move to…'));
+      await settle(tester);
+      final shown = [
+        for (final text in tester.widgetList<Text>(
+          find.descendant(of: find.byType(SimpleDialog), matching: find.byType(Text)),
+        ))
+          text.data,
+      ];
+      await tester.tapAt(const Offset(5, 5));
+      await settle(tester);
+      expect(find.byType(SimpleDialog), findsNothing);
+      return shown;
+    }
+
+    Map<String, dynamic> warning(String kind, String text, {required bool holdsChange}) => {
+      'kind': kind,
+      'text': text,
+      'holds': true,
+      'holdsChange': holdsChange,
+    };
+
+    expect(await opened('archived', warnings: [warning('ParentArchived', archived, holdsChange: false)]), [
+      'Move to…',
+      'Building',
+      'Done',
+      'Review',
+    ], reason: 'an archived parent holds no move');
+    expect(await opened('outside', warnings: [warning('ParentOutsideProject', outside, holdsChange: true)]), [
+      'Move to…',
+      'B900 cannot be moved: $outside',
+    ]);
+    expect(await opened('wordless', warnings: [warning('', '', holdsChange: true)]), [
+      'Move to…',
+      'B900 cannot be moved: the planner holds it and gives no reason.',
+    ]);
+    const working = [
+      {'name': 'Ready', 'kind': 'WAITING'},
+      {'name': 'Building', 'kind': 'WORKING'},
+    ];
+    expect(await opened('free', states: working), ['Move to…', 'Building'], reason: 'nothing works it');
+    expect(await opened('worked', states: working, work: const _Worked()), [
+      'Move to…',
+      'B900 cannot be moved: it is being worked, or the planner cannot tell, and the workflow has no other state for '
+          'it.',
+    ]);
+    expect(await opened('alone', states: [working.first]), [
+      'Move to…',
+      'B900 cannot be moved: the workflow has no other state for it.',
+    ]);
   });
 
   // Harm: an issue in no story is offered a priority the tracker has no option for, or a choice of none at all.

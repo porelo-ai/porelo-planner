@@ -82,13 +82,7 @@ final class BoardMapping {
      */
     static Map<String, BoardModel.IssueRef> offBoard(
             final Map<String, BoardModel.ProjectItem> items, final ProjectConfig config) {
-        final Set<String> onBoard = new HashSet<>();
-        for (final BoardModel.ProjectItem item : items.values()) {
-            final BoardModel.BoardIssue issue = item.issue();
-            if (issue != null && planned(issue.repository(), config)) {
-                onBoard.add(issue.id());
-            }
-        }
+        final Set<String> onBoard = onBoard(items, config);
         final Map<String, BoardModel.IssueRef> blockers = new LinkedHashMap<>();
         for (final BoardModel.ProjectItem item : items.values()) {
             final BoardModel.BoardIssue issue = item.issue();
@@ -102,6 +96,37 @@ final class BoardMapping {
             }
         }
         return blockers;
+    }
+
+    /**
+     * The parents of the items' issues that are no issues of items in the project's repositories,
+     * by their node ids, each once in the order the items name them; kept apart from the blockers,
+     * since no work waits on them.
+     */
+    static Set<String> parentsOffBoard(
+            final Map<String, BoardModel.ProjectItem> items, final ProjectConfig config) {
+        final Set<String> onBoard = onBoard(items, config);
+        final Set<String> parents = new LinkedHashSet<>();
+        for (final BoardModel.ProjectItem item : items.values()) {
+            final BoardModel.BoardIssue issue = item.issue();
+            final String parent = issue == null ? null : issue.parentId();
+            if (parent != null && !onBoard.contains(parent)) {
+                parents.add(parent);
+            }
+        }
+        return parents;
+    }
+
+    private static Set<String> onBoard(
+            final Map<String, BoardModel.ProjectItem> items, final ProjectConfig config) {
+        final Set<String> onBoard = new HashSet<>();
+        for (final BoardModel.ProjectItem item : items.values()) {
+            final BoardModel.BoardIssue issue = item.issue();
+            if (issue != null && planned(issue.repository(), config)) {
+                onBoard.add(issue.id());
+            }
+        }
+        return onBoard;
     }
 
     /** Whether the tracker's name of a repository is one of the project's, under its owner. */
@@ -137,10 +162,48 @@ final class BoardMapping {
             final Map<String, Waited> waits,
             final List<Snapshot.Unlisted> repositoryIssues,
             final StoryStates states) {
+        return mappedSnapshot(
+                read,
+                faults,
+                items,
+                fieldNames,
+                restFieldIds,
+                waits,
+                Map.of(),
+                repositoryIssues,
+                states);
+    }
+
+    /**
+     * Maps a board's items as {@link #mappedSnapshot(ProjectConfig, List, Map, Map, Map, Map, List,
+     * StoryStates)} does, telling an archived parent from one outside the project.
+     *
+     * @param read what the items were read with, the fields' and options' ids included
+     * @param faults the faults of the board's fields and of its repositories' issue lists
+     * @param items the items by their ids, in the tracker's order
+     * @param fieldNames the fields' names by their ids
+     * @param restFieldIds the fields' numeric ids by their ids, empty where the tracker has none
+     * @param waits the blockers that are no items of the board, by their ids, as last read
+     * @param parents the parents that are no items of the board, by their ids, each with whether it
+     *     is archived
+     * @param repositoryIssues the open issues of the repositories as their lists last gave them
+     * @param states derives a story's state from its issues' when its {@code Status} is empty
+     * @return the snapshot
+     */
+    static Snapshot mappedSnapshot(
+            final ProjectConfig read,
+            final List<String> faults,
+            final Map<String, BoardModel.ProjectItem> items,
+            final Map<String, String> fieldNames,
+            final Map<String, Long> restFieldIds,
+            final Map<String, Waited> waits,
+            final Map<String, Boolean> parents,
+            final List<Snapshot.Unlisted> repositoryIssues,
+            final StoryStates states) {
         return snapshot(
                 read,
                 faults,
-                mapped(items, read, fieldNames, waits, states),
+                mapped(items, read, fieldNames, waits, parents, states),
                 fieldNames,
                 restFieldIds,
                 repositoryIssues,
@@ -166,7 +229,8 @@ final class BoardMapping {
         final List<UnlistedIssue> unlistedIssues =
                 unlisted(read, current.items(), mapped, given, allFaults);
         final List<String> boardFaults = List.copyOf(allFaults);
-        final byte[] rest = rest(read.shape(), boardFaults, current.waits(), unlistedIssues);
+        final byte[] rest =
+                rest(read.shape(), boardFaults, current.waits(), current.parents(), unlistedIssues);
         final long[] sum = new long[LANES];
         for (final BoardModel.ProjectItem item : current.items().values()) {
             plus(sum, digest(item, fieldNames));
@@ -194,7 +258,8 @@ final class BoardMapping {
                                 current.overflowing(),
                                 current.storyPlaces(),
                                 current.issuePlaces(),
-                                current.waits()),
+                                current.waits(),
+                                current.parents()),
                         board,
                         rest,
                         sum,
@@ -209,7 +274,9 @@ final class BoardMapping {
                 fieldNames,
                 restFieldIds,
                 current.waits(),
-                given);
+                current.parents(),
+                given,
+                Snapshot.Tokens.NONE);
     }
 
     /**
@@ -226,7 +293,10 @@ final class BoardMapping {
         if (whole != null) {
             return whole;
         }
-        if (delta.put().isEmpty() && delta.issues().isEmpty() && delta.waits().isEmpty()) {
+        if (delta.put().isEmpty()
+                && delta.issues().isEmpty()
+                && delta.waits().isEmpty()
+                && delta.parents().read().isEmpty()) {
             return newest;
         }
         // A change that keeps every link of the board is laid on its items alone.
@@ -260,6 +330,8 @@ final class BoardMapping {
                 ordered.put(id, wait);
             }
         }
+        final Map<String, Boolean> parents = delta.parents().onto(newest.parents());
+        parents.keySet().retainAll(parentsOffBoard(items, read));
         // An issue now on the board is no longer offered off it.
         final List<Snapshot.Unlisted> unlisted =
                 newest.unlisted().stream()
@@ -273,6 +345,7 @@ final class BoardMapping {
                         newest.fieldNames(),
                         newest.restFieldIds(),
                         ordered,
+                        parents,
                         unlisted,
                         states)
                 .withTokens(newest.tokens());
@@ -440,6 +513,7 @@ final class BoardMapping {
             List<IssueMapping.Place> issuePlaces,
             Set<String> missing,
             Map<String, Waited> waits,
+            Map<String, Boolean> parents,
             Set<String> overflowing) {}
 
     private static boolean incomplete(
@@ -456,6 +530,7 @@ final class BoardMapping {
             final ProjectConfig read,
             final Map<String, String> fieldNames,
             final Map<String, Waited> waits,
+            final Map<String, Boolean> parents,
             final StoryStates states) {
         final List<String> faults = new ArrayList<>();
         final List<ItemView> views = new ArrayList<>();
@@ -474,7 +549,7 @@ final class BoardMapping {
             }
         }
         final IssueMapping.Placed placed =
-                TrackerMapping.readPlaced(views, overflowing, read, states, waits);
+                TrackerMapping.readPlaced(views, overflowing, read, states, waits, parents);
         final IssueMapping.Mapped mapped = placed.mapped();
         faults.addAll(mapped.faults());
         // A sub-issue the list holds lies in a repository the project does not plan: no lag.
@@ -490,6 +565,7 @@ final class BoardMapping {
                 placed.issuePlaces(),
                 missing,
                 waits,
+                parents,
                 Set.copyOf(overflowing));
     }
 
@@ -761,14 +837,15 @@ final class BoardMapping {
     }
 
     /**
-     * Digests the commit of the project's files, the board's faults, its waits and every open issue
-     * outside the project the board names with its title and kind, so a change of any of them, a
-     * fault's alone included, gives another revision.
+     * Digests the commit of the project's files, the board's faults, its waits, the archived
+     * parents of its issues and every open issue outside the project the board names with its title
+     * and kind, so a change of any of them, a fault's alone included, gives another revision.
      */
     static byte[] rest(
             final String commit,
             final List<String> faults,
             final Map<String, Waited> waits,
+            final Map<String, Boolean> parents,
             final List<UnlistedIssue> unlisted) {
         final MessageDigest digest = sha256();
         add(digest, commit);
@@ -786,6 +863,8 @@ final class BoardMapping {
             add(digest, wait.getKey());
             addNullable(digest, String.valueOf(wait.getValue().closed()));
         }
+        // A parent archived or removed changes its issues' warnings while they stay as they are.
+        add(digest, parents.keySet().stream().filter(parents::get).sorted().toList());
         // An issue made outside the project, or a new title or author of one, is told to the window
         // too.
         final Map<String, UnlistedIssue> sortedUnlisted = new TreeMap<>();

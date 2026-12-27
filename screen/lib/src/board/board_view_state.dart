@@ -125,6 +125,34 @@ extension BoardViewing on ProjectBoard {
           ? _heldMayEnter(issue.state, issue.warnings, target)
           : {'WAITING', 'REVIEW', 'CLOSED', if (issue.byHand || !work.holds(issue)) 'WORKING'}.contains(target.kind));
 
+  /// The states a person may move [issue] into from the one it stands in; that one itself only where the move sets
+  /// right what its tracker shows.
+  List<State> statesOpenTo(Issue issue) => [
+    for (final target in states)
+      if ((target.name != issue.state || issue.warnings.repairable) && issueMayEnter(issue, target)) target,
+  ];
+
+  /// Why [statesOpenTo] an issue names none, as the end of a sentence; null while it names one.
+  String? moveUnavailable(Issue issue) {
+    if (statesOpenTo(issue).isNotEmpty) return null;
+    if (issue.warnings.holdingChange) {
+      final told = issue.warnings.any(
+        (warning) => warning.holdsChange && '${warning.text}${warning.kind}'.trim().isNotEmpty,
+      );
+      return told
+          ? ProjectBoard.holdingWords(issue.warnings, change: true)
+          : 'the planner holds it and gives no reason.';
+    }
+    // A working state alone is closed to an issue at work, and to no other.
+    final worked =
+        !issue.byHand &&
+        work.holds(issue) &&
+        states.any((target) => target.kind == 'WORKING' && target.name != issue.state);
+    return worked
+        ? 'it is being worked, or the planner cannot tell, and the workflow has no other state for it.'
+        : 'the workflow has no other state for it.';
+  }
+
   /// Whether a person may move [story] into [target]. An open story follows its issues: a working state starts its
   /// work, and a waiting state's box takes it from a state before it in the workflow. A closed state closes it: the
   /// board offers that only on the state's box, since only the boxes take a drop, and the planner closes a story

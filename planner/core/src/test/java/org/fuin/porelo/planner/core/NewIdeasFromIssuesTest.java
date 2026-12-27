@@ -246,4 +246,28 @@ class NewIdeasFromIssuesTest {
                         "existing[1]: " + BOARD.holdsWork("a#11").orElseThrow(),
                         "existing[2]: " + BOARD.holdsWork("a#12").orElseThrow());
     }
+
+    @Test
+    void anIssueUnderAnArchivedParentIsTakenIntoANewStory() {
+        // Harm: an issue left open under an archived story can be put into no new story, though
+        // every edit of it is free.
+        final Board board =
+                new Board(
+                        BOARD.revision(),
+                        BOARD.workflow(),
+                        List.of(),
+                        List.of(
+                                issue("a#2", "Backlog", null)
+                                        .withWarnings(List.of(Warning.parentArchived("a#9")))),
+                        BOARD.repositories(),
+                        List.of(),
+                        true);
+
+        org.assertj.core.api.Assertions.assertThatCode(
+                        () ->
+                                NewIdeas.checkFromIssues(
+                                        board, head("A new story"), List.of("a#2"), List.of()))
+                .doesNotThrowAnyException();
+        assertThat(board.holdsWork("a#2")).as("work on the issue").isPresent();
+    }
 }

@@ -59,6 +59,11 @@ public record Warning(
          * move or an edit may still name it, and its state is still one of the workflow's.
          */
         TRACKER_STATE,
+        /**
+         * Its parent is archived: no work starts on it, while a move or an edit may still name it,
+         * so it can be closed.
+         */
+        PARENT_ARCHIVED,
         /** Its tracker has it open while its state is a closed one; it holds nothing back. */
         TRACKER_OPEN
     }
@@ -77,12 +82,16 @@ public record Warning(
                     Concern.WORKER,
                     Concern.RISK);
 
-    /** What a warning that holds work back is about: the same, and a close on the tracker. */
+    /**
+     * What a warning that holds work back is about: the same, a close on the tracker, and an
+     * archived parent.
+     */
     private static final Set<Concern> HOLDING = holding();
 
     private static Set<Concern> holding() {
         final Set<Concern> all = EnumSet.copyOf(HOLDING_CHANGE);
         all.add(Concern.TRACKER_STATE);
+        all.add(Concern.PARENT_ARCHIVED);
         return all;
     }
 
@@ -147,7 +156,7 @@ public record Warning(
     /**
      * Whether work never starts on an item with this warning, since it is about the item's state,
      * parent, waits, id, kind, worker or risk, which a hand edit could otherwise slip past a work
-     * rule or a careful gate, or about its close on the tracker.
+     * rule or a careful gate, or about its close on the tracker or its archived parent.
      *
      * @return true when it holds the item's work back
      */
@@ -157,7 +166,8 @@ public record Warning(
 
     /**
      * Whether neither a move nor an edit names an item with this warning: every warning that holds
-     * work back but the one about a close on the tracker alone, which a move sets right.
+     * work back but the one about a close on the tracker alone, which a move sets right, and the
+     * one about an archived parent, under which an issue can still be closed.
      *
      * @return true when it holds the item's changes back
      */
@@ -188,6 +198,9 @@ public record Warning(
 
     /** The kind of a parent outside the project. */
     public static final String PARENT_OUTSIDE_PROJECT = "ParentOutsideProject";
+
+    /** The kind of a parent that is archived. */
+    public static final String PARENT_ARCHIVED = "ParentArchived";
 
     /** The kind of a blocker outside the project. */
     public static final String BLOCKER_OUTSIDE_PROJECT = "BlockerOutsideProject";
@@ -367,6 +380,19 @@ public record Warning(
                 PARENT_OUTSIDE_PROJECT,
                 "Its parent is outside the project and is not shown.",
                 Set.of(Concern.PARENT));
+    }
+
+    /**
+     * An issue whose parent, a story or an issue, is archived, dropped from it.
+     *
+     * @param reference the parent's reference
+     * @return the warning
+     */
+    public static Warning parentArchived(final String reference) {
+        return new Warning(
+                PARENT_ARCHIVED,
+                "Its parent " + reference + " is archived and is not shown.",
+                Set.of(Concern.PARENT_ARCHIVED));
     }
 
     /**

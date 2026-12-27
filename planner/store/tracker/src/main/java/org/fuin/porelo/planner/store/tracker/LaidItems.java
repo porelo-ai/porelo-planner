@@ -55,6 +55,8 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
      * @param storyPlaces each story's place in the board's order, in the stories' order
      * @param issuePlaces each issue's place in the board's order, in the issues' order
      * @param waits the blockers that are no items of the board, by their node ids
+     * @param parents the parents that are no items of the board, by their node ids, each with
+     *     whether it is archived
      */
     record Whole(
             ProjectConfig config,
@@ -65,7 +67,8 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
             Set<String> overflowing,
             List<IssueMapping.Place> storyPlaces,
             List<IssueMapping.Place> issuePlaces,
-            Map<String, Waited> waits) {}
+            Map<String, Waited> waits,
+            Map<String, Boolean> parents) {}
 
     private final Shape shape;
 
@@ -163,7 +166,8 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
     /**
      * Lays a delta of items read by name onto the board held, mapping only what it changes; none
      * when the board held was not mapped with its items laid, or when the delta changes a link of
-     * the board, puts an item on it or takes one off, so it is mapped whole.
+     * the board or whether a parent off it is archived, puts an item on it or takes one off, so it
+     * is mapped whole.
      *
      * @param newest the board held
      * @param delta what was read
@@ -192,6 +196,8 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
                 || newest.unlisted() != repositoryIssues
                 || !newest.fieldNames().equals(shape.fieldNames)
                 || !newest.waits().equals(waits)
+                || !newest.parents().equals(shape.parents)
+                || !delta.parents().onto(shape.parents).equals(shape.parents)
                 || !(board.stories() instanceof ItemList<Story> stories)
                 || !(board.issues() instanceof ItemList<Issue> issues)) {
             return null;
@@ -378,7 +384,11 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
                 changedWaits.isEmpty()
                         ? rest
                         : BoardMapping.rest(
-                                shape.config.shape(), board.faults(), nowWaits, board.unlisted());
+                                shape.config.shape(),
+                                board.faults(),
+                                nowWaits,
+                                shape.parents,
+                                board.unlisted());
         final Board nowBoard =
                 new Board(
                         BoardMapping.revision(nowRest, shape.keys.size(), nowSum),
@@ -414,6 +424,7 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
                 newest.fieldNames(),
                 newest.restFieldIds(),
                 nowWaits,
+                shape.parents,
                 repositoryIssues,
                 newest.tokens());
     }
@@ -539,7 +550,13 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
             final ItemView view = Objects.requireNonNull(nowViews.get(at));
             Issue issue =
                     IssueMapping.issueAgain(
-                            view, shape.mapping, shape.overflowing, nowWaits, this, held(at));
+                            view,
+                            shape.mapping,
+                            shape.overflowing,
+                            nowWaits,
+                            shape.parents,
+                            this,
+                            held(at));
             final String version = nowRaw.get(at).version();
             if (version != null) {
                 issue = issue.withVersion(new Version(version));
@@ -720,6 +737,9 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
         /** The places of the items of the issues waiting on a blocker off the board, by its id. */
         private final Map<String, List<Integer>> waitedBy = new HashMap<>();
 
+        /** The parents that are no items of the board, each with whether it is archived. */
+        private final Map<String, Boolean> parents;
+
         private final Set<String> overflowing;
 
         /** The ids the snapshot holds views by, in its order. */
@@ -744,6 +764,7 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
             this.fieldNames = Collections.unmodifiableMap(new LinkedHashMap<>(whole.fieldNames()));
             this.rule = whole.states().rule();
             this.overflowing = Set.copyOf(whole.overflowing());
+            this.parents = Map.copyOf(whole.parents());
             this.keys = List.copyOf(whole.items().keySet());
             final Map<String, Integer> at = new HashMap<>();
             boolean unique = true;

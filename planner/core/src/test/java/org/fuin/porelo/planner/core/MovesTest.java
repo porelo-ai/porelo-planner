@@ -1081,6 +1081,30 @@ class MovesTest {
                 .isEqualTo("PL1: " + Warning.parentOutsideProject().text());
     }
 
+    @Test
+    void anIssueUnderAnArchivedParentAndOneUnderItMayBeMovedButNotWorked() {
+        // Harm: an issue left open under a story its tracker archived can never be closed.
+        final Warning archived = Warning.parentArchived("example-project#9");
+        final Board board =
+                warnedBoard(
+                        story("ST1", "Backlog", "PL2"),
+                        issue("PL1", "Review", null).withWarnings(List.of(archived)),
+                        issue("PL1.1", "Review", "PL1"),
+                        issue("PL2", "Backlog", null));
+        for (final String to : List.of("Finished", "Rejected")) {
+            assertThat(Moves.check(board, List.of(issue("PL1.1", to), issue("PL1", to))).issues())
+                    .as("moved to " + to)
+                    .contains(entry("PL1", to), entry("PL1.1", to));
+        }
+        for (final String id : List.of("PL1", "PL1.1")) {
+            assertThat(board.holdsMove(id)).as("a move of " + id).isEmpty();
+            assertThat(board.holdsEdit(id)).as("an edit of " + id).isEmpty();
+            assertThat(board.holdsWork(id).orElseThrow())
+                    .as("work on " + id)
+                    .endsWith("PL1: Its parent example-project#9 is archived and is not shown.");
+        }
+    }
+
     /** ST1 at Low holds PL1, built and waiting for review at the highest priority, and PL2. */
     private static Board reviewed(final @Nullable Warning warning) {
         final Story low =

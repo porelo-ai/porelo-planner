@@ -175,7 +175,9 @@ shows each `Status` change with its time, its actor and the states before and af
 - **Story rule breaches:** The board names, as on any store, each breach of the stories' rules: an open issue past the
   first state in no story, a story ranked below its open issues, a story with no issue and no given state, a given
   state its issues do not fit, a finished issue that waits on an open one, a closed issue with an open sub-issue, and a
-  finished story with an issue neither closed nor in review. A breach leaves nothing out and holds no move back.
+  finished story with an issue that is not closed, one in review or in a state outside the workflow too. While a
+  story's issues are not all known, only an issue whose parent is archived is named as in no story, since that story
+  may name any other. A breach leaves nothing out and holds no move back.
 - **Tracker reference:** An item is known by the reference its tracker's adapter gives alone, and no field holds another
   id. The planner takes that id as it is and reads nothing out of its form, so another tracker's may look otherwise; the
   adapter also gives the key ids are sorted by, a short name to show and the name a commit uses. An id is at most 128
@@ -212,11 +214,18 @@ Every other item a person edited into something the board cannot hold is shown, 
 - **Work restrictions:** Most are warned so that no work, move or edit starts on them:
   - **Story type:** an item of the issue type `Story` outside the project's own repository is an issue.
   - **Parents:** a parent outside the project, a parent in another repository, a parent whose parents lead back to the
-    issue, and a parent that is a sub-issue itself are cut.
+    issue, and a parent that is a sub-issue itself are cut. A parent whose item is archived is no parent outside the
+    project: see *Archived parents*.
   - **Story blocker:** a story as a blocker is dropped.
-  - **Unplaced links:** a link to an issue the board does not place - an archived one GitHub has open, an archived
-    parent, or one whose id names two items - is cut.
+  - **Unplaced links:** a link to an issue the board does not place - a blocker archived while GitHub has it open, or
+    one whose id names two items - is cut.
 - **Story under an issue:** A story under another issue is shown without that parent and named as a fault only.
+- **Archived parents:** An issue whose parent, a story or an issue, is archived is shown without it, warned
+  `ParentArchived` with the parent's reference. No work starts on it or on an issue under it, while every move and edit
+  may still name it, so an issue left open under a finished story can be closed. GitHub's list of items leaves out an
+  archived and a removed one alike, so the planner reads each parent off the board by name: at each whole read, when a
+  change names the parent or an issue comes under it, and when the issue is read anew. A parent that read does not
+  tell archived is outside the project (`ParentOutsideProject`).
 - **Archived blockers:** A blocker GitHub has closed and archived, as its own "Auto-archive items" workflow does with
   finished work, is a wait that is done, as a closed blocker outside the project is.
 - **Duplicate ids:** Should two items ever give one id, both are shown, each warned, and neither is worked, moved or
@@ -243,7 +252,8 @@ Every other item a person edited into something the board cannot hold is shown, 
   `StateOutsideWorkflow`, and warned for any other fault besides; no work starts on it, and a move into a state of the
   workflow repairs it.
 - **Board revision:** The board's revision is made of the items as GitHub holds them, whether their labels or field
-  values lie past one page among them, and of the faults, never of the warnings, which follow from the items alone.
+  values lie past one page among them, of the faults, and of the parents off the board that are archived, never of the
+  warnings, which follow from these.
 
 ### Waits and building work
 
@@ -338,8 +348,9 @@ Every other item a person edited into something the board cannot hold is shown, 
 - **Held items:** One the board would show only as a warned issue no work starts on is refused with nothing written,
   naming its warning:
   - **Story type:** of the type `Story` outside the project's own repository (`StoryOutsideOwnRepository`).
-  - **Unplaced parent:** under a parent that is no item of the project (`ParentOutsideProject`) or that the board does
-    not place, as one archived, listed apart outside the workflow or left out (`DependsOnUnplaced`).
+  - **Unplaced parent:** under a parent that is no item of the project (`ParentOutsideProject`), that is archived
+    (`ParentArchived`) or that the board does not place, as one listed apart outside the workflow or left out
+    (`DependsOnUnplaced`).
   - **Nested sub-issue:** under a sub-issue (`SubIssueOfSubIssue`).
   - **Cross-repository parent:** under an issue of another repository (`ParentInOtherRepository`).
   - **Blockers:** blocked by a story (`BlockedByStory`) or by an item the board does not place (`DependsOnUnplaced`).

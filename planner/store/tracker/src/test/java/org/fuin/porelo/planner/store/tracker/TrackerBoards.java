@@ -161,6 +161,22 @@ final class TrackerBoards {
         memory.asPerson(issue, entry -> entry.parent = story);
     }
 
+    /**
+     * Closes an issue and archives its item, as a tracker does with finished work: the item leaves
+     * the board, and the issue tells that it is archived.
+     */
+    static void archive(final MemoryTracker memory, final IssueRef ref) {
+        memory.asPerson(
+                ref,
+                entry -> {
+                    entry.open = false;
+                    entry.closeReason = org.fuin.porelo.issues.api.model.CloseReason.COMPLETED;
+                    entry.onBoard = false;
+                    entry.column = null;
+                    entry.archived = true;
+                });
+    }
+
     /** The project's files as the store opened reads them, for a reader alone. */
     static ProjectConfig config() {
         return new ProjectConfig(

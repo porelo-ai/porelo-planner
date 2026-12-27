@@ -12,6 +12,7 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Wait;
+import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -546,9 +547,9 @@ class StoryRulesTest {
     }
 
     @Test
-    void aFinishedStoryWithAnIssueNeitherClosedNorInReviewIsABreach() {
-        // Harm: a story taken as delivered while work of it is still to be done; or one marked
-        // that the planner itself lets a person finish.
+    void aFinishedStoryWithAnIssueThatIsNotClosedIsABreach() {
+        // Harm: a story taken as delivered while an issue of it is still open, in review or in a
+        // state nobody planned, and nobody is told before the story is archived.
         final List<StoryRules.Breach> found =
                 StoryRules.of(
                         board(
@@ -556,20 +557,32 @@ class StoryRulesTest {
                                         story("ST1", null, "Finished", "PL1", "PL2"),
                                         story("ST2", null, "Finished", "PL3", "PL4"),
                                         story("ST3", null, "Rejected", "PL5"),
-                                        story("ST4", null, "Review", "PL5")),
+                                        story("ST4", null, "Review", "PL5"),
+                                        story("ST5", null, "Finished", "PL6", "PL7"),
+                                        story("ST6", null, "Finished", "PL7", "PL8")),
                                 issue("PL1", null, "Implementing"),
                                 issue("PL2", null, "Review"),
                                 sub("PL2.1", "PL2", "Backlog", null),
                                 issue("PL3", null, "Review"),
                                 issue("PL4", null, "Rejected"),
-                                issue("PL5", null, "Backlog")));
+                                issue("PL5", null, "Backlog"),
+                                issue("PL6", null, "Parked")
+                                        .withWarnings(List.of(Warning.stateOutsideWorkflow())),
+                                issue("PL7", null, "Finished")));
         assertThat(spelled(found))
-                .as("ST2's issues are in review or closed; ST3 and ST4 are not finished")
-                .containsExactly("ST1 StoryFinishedOverOpenIssue");
+                .as("ST3 and ST4 are not finished, ST6 has no open issue the board holds")
+                .containsExactly(
+                        "ST1 StoryFinishedOverOpenIssue",
+                        "ST2 StoryFinishedOverOpenIssue",
+                        "ST5 StoryFinishedOverOpenIssue");
         assertThat(found.get(0).words())
                 .as("the words name the story and its open issues, its sub-issues included")
-                .isEqualTo("ST1 is finished while its issues PL1, PL2.1 are open.");
-        assertThat(found.get(0).issues()).containsExactly("PL1", "PL2.1");
+                .isEqualTo("ST1 is finished while its issues PL1, PL2, PL2.1 are open.");
+        assertThat(found.get(0).issues()).containsExactly("PL1", "PL2", "PL2.1");
+        assertThat(found.get(1).issues()).as("the issue in review").containsExactly("PL3");
+        assertThat(found.get(2).issues())
+                .as("the issue in a state the workflow does not have")
+                .containsExactly("PL6");
     }
 
     @Test
@@ -614,6 +627,32 @@ class StoryRulesTest {
                     .isEqualTo(StoryRules.of(board))
                     .hasSize(allWhole ? 5 : 4);
         }
+    }
+
+    @Test
+    void anIssueUnderAnArchivedParentInNoStoryIsABreachWhileAStorysIssuesAreNotAllKnown() {
+        // Harm: a story elsewhere that names an issue the board lacks turns the note off that an
+        // issue left open under an archived story stands in no story.
+        final Story partly =
+                new Story("ST1", "A story", "Backlog", null, null, List.of("PL4"), "", null, false);
+        final List<Warning> archived = List.of(Warning.parentArchived("example-project#9"));
+        final Board board =
+                board(
+                        List.of(partly),
+                        issue("PL1", null, "Review").withWarnings(archived),
+                        issue("PL2", null, "Backlog"),
+                        issue("PL3", null, "Finished").withWarnings(archived),
+                        issue("PL4", null, "Review").withWarnings(archived));
+        assertThat(spelled(StoryRules.of(board)))
+                .as("PL2 may be one ST1 cannot name, PL3 is closed, ST1 names PL4")
+                .containsExactly("PL1 IssueInNoStory");
+        final StoryRules.Indexed rules = new StoryRules.Indexed(board, BoardIndex.of(board));
+        assertThat(
+                        board.issues().stream()
+                                .flatMap(issue -> rules.ofIssue(issue, false).stream())
+                                .toList())
+                .as("each issue judged alone")
+                .isEqualTo(StoryRules.of(board));
     }
 
     private static List<String> spelled(final List<StoryRules.Breach> breaches) {

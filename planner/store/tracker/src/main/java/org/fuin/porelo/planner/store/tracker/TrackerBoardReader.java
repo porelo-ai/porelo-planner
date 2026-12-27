@@ -299,7 +299,8 @@ public final class TrackerBoardReader implements BoardReader {
     /**
      * The board a whole answer gives: its items, the open issues off it of the project's
      * repositories and the issues off it the items wait on, with the token beside it. Issues the
-     * answer names but does not hold are read by name in one read.
+     * answer names but does not hold are read by name in one read, and with them each parent off
+     * the board: only a read by name tells whether one is archived.
      */
     private Snapshot whole(
             final ProjectConfig config,
@@ -322,11 +323,29 @@ public final class TrackerBoardReader implements BoardReader {
             }
         }
         around.removeIf(ref -> named.containsKey(ref.value()));
+        final Set<String> above = new LinkedHashSet<>();
+        for (final Issue issue : issues) {
+            final IssueRef parent = issue.onBoard() ? issue.parent() : null;
+            final Issue given = parent == null ? null : named.get(parent.value());
+            if (parent != null && (given == null || !given.onBoard())) {
+                above.add(parent.value());
+                around.add(parent);
+            }
+        }
+        final Map<String, Issue> told = new LinkedHashMap<>();
         if (!around.isEmpty()) {
             // The issues the board names that the answer does not hold, for their numbers.
             asked(config, new View.Issues(List.copyOf(around), Set.of()))
                     .issues()
-                    .forEach((ref, issue) -> named.putIfAbsent(ref.value(), issue));
+                    .forEach(
+                            (ref, issue) -> {
+                                told.put(ref.value(), issue);
+                                if (above.contains(ref.value())) {
+                                    named.put(ref.value(), issue);
+                                } else {
+                                    named.putIfAbsent(ref.value(), issue);
+                                }
+                            });
         }
         final Map<String, BoardModel.ProjectItem> items = new LinkedHashMap<>();
         for (final Issue issue : issues) {
@@ -349,6 +368,7 @@ public final class TrackerBoardReader implements BoardReader {
                         fieldNames(defined),
                         Map.of(),
                         waits(mapped, items, named, null),
+                        archived(BoardMapping.parentsOffBoard(items, mapped), told),
                         unlisted(mapped, offered(issues)),
                         states)
                 .withTokens(new Snapshot.Tokens(token.value(), Map.of()));
@@ -402,6 +422,7 @@ public final class TrackerBoardReader implements BoardReader {
         asked.addAll(touched.items());
         // The story each stood under and the issues it held, so the board agrees after a move.
         final Set<String> laid = linked(asked, held);
+        final Set<String> byName = Set.copyOf(laid);
         final IssueSet set =
                 asked(config, new View.Issues(laid.stream().map(IssueRef::new).toList(), AROUND));
         final Map<String, Issue> named = new LinkedHashMap<>();
@@ -415,7 +436,14 @@ public final class TrackerBoardReader implements BoardReader {
                 now.children().forEach(child -> laid.add(child.value()));
             }
         }
-        return delta(held, laid, named, archived);
+        // Only an issue asked for by its own name is told archived, not one answered around it.
+        final Map<String, Boolean> told = archived(byName, named);
+        return delta(
+                held,
+                laid,
+                named,
+                archived,
+                items -> parentsRead(config, items, told, Set.of(), held));
     }
 
     /** Reads the items touched by name, as {@link #fetch} does, and lays them on the board held. */
@@ -456,12 +484,18 @@ public final class TrackerBoardReader implements BoardReader {
         return linked;
     }
 
-    /** What was read by name, as a delta of the board held: each issue laid is put or gone. */
+    /**
+     * What was read by name, as a delta of the board held: each issue laid is put or gone.
+     *
+     * @param parents tells whether each parent off the board of the items laid on is archived
+     */
     private Reread delta(
             final Snapshot held,
             final Set<String> laid,
             final Map<String, Issue> named,
-            final Map<String, Boolean> archived) {
+            final Map<String, Boolean> archived,
+            final java.util.function.Function<Map<String, BoardModel.ProjectItem>, Reread.Parents>
+                    parents) {
         final ProjectConfig config = held.config();
         final Map<String, Field> defined = defined(held);
         final List<String> faults = new ArrayList<>();
@@ -482,7 +516,67 @@ public final class TrackerBoardReader implements BoardReader {
         items.values().removeIf(item -> item.issue() != null && laid.contains(item.issue().id()));
         items.putAll(put);
         return new Reread(
-                config, null, put, laid, archived, waits(config, items, named, held), named);
+                config,
+                null,
+                put,
+                laid,
+                archived,
+                waits(config, items, named, held),
+                parents.apply(items),
+                named);
+    }
+
+    /**
+     * Tells of each parent off the board whether it is archived: as told by a read by its name,
+     * else as the board held knows it, else by one more read by name of all the others.
+     *
+     * @param config the project's files
+     * @param items the board's items
+     * @param told whether each issue a read asked for by its name is archived, one it did not
+     *     answer is not
+     * @param stale the issues the tracker named as changed or gone, of which nothing held stands
+     * @param held the board held
+     * @return what is told of the parents off the board, those the board held knew apart
+     */
+    private Reread.Parents parentsRead(
+            final ProjectConfig config,
+            final Map<String, BoardModel.ProjectItem> items,
+            final Map<String, Boolean> told,
+            final Set<String> stale,
+            final Snapshot held) {
+        final Map<String, Boolean> parents = new LinkedHashMap<>();
+        final Map<String, Boolean> known = new LinkedHashMap<>();
+        final Set<String> unknown = new LinkedHashSet<>();
+        for (final String id : BoardMapping.parentsOffBoard(items, held.config())) {
+            final Boolean read = told.get(id);
+            final Boolean was = stale.contains(id) ? null : held.parents().get(id);
+            if (read != null) {
+                parents.put(id, read);
+            } else if (was != null) {
+                known.put(id, was);
+            } else {
+                unknown.add(id);
+            }
+        }
+        if (!unknown.isEmpty()) {
+            final Map<String, Issue> named = new LinkedHashMap<>();
+            asked(config, new View.Issues(unknown.stream().map(IssueRef::new).toList(), Set.of()))
+                    .issues()
+                    .forEach((ref, issue) -> named.put(ref.value(), issue));
+            parents.putAll(archived(unknown, named));
+        }
+        return new Reread.Parents(parents, known);
+    }
+
+    /** Whether each parent is archived as a read by name gave it; one not answered is not. */
+    private static Map<String, Boolean> archived(
+            final Set<String> parents, final Map<String, Issue> told) {
+        final Map<String, Boolean> archived = new LinkedHashMap<>();
+        for (final String id : parents) {
+            final Issue parent = told.get(id);
+            archived.put(id, parent != null && parent.archived());
+        }
+        return archived;
     }
 
     /**
@@ -711,31 +805,41 @@ public final class TrackerBoardReader implements BoardReader {
     }
 
     /**
-     * Reads the issues the board's issues wait on off the board by name in one read, never the
-     * board whole; null when none changed.
+     * Reads the issues the board's issues wait on and stand under off the board by name in one
+     * read, never the board whole; null when none changed.
      */
     @Override
     public @Nullable Reread fetchWaits(final ProjectConfig config, final Snapshot held) {
         final Map<String, BoardModel.IssueRef> offBoard =
                 BoardMapping.offBoard(held.raw(), held.config());
-        if (offBoard.isEmpty()) {
+        final Set<String> above = BoardMapping.parentsOffBoard(held.raw(), held.config());
+        final Set<String> refs = new LinkedHashSet<>(offBoard.keySet());
+        refs.addAll(above);
+        if (refs.isEmpty()) {
             return null;
         }
         if (!board.equals(held.config().projectId())) {
             throw new StoreException.Unreadable(
-                    config.own(), "the blockers asked for cannot be read by name from the tracker");
+                    config.own(),
+                    "the blockers and parents asked for cannot be read by name from the tracker");
         }
         final IssueSet set =
-                asked(
-                        config,
-                        new View.Issues(
-                                offBoard.keySet().stream().map(IssueRef::new).toList(), Set.of()));
+                asked(config, new View.Issues(refs.stream().map(IssueRef::new).toList(), Set.of()));
         final Map<String, Issue> named = new LinkedHashMap<>();
         set.issues().forEach((ref, issue) -> named.put(ref.value(), issue));
         final Map<String, Waited> waits = waits(held.config(), held.raw(), named, held);
-        return waits.equals(held.waits())
+        final Map<String, Boolean> parents = archived(above, named);
+        return waits.equals(held.waits()) && parents.equals(held.parents())
                 ? null
-                : new Reread(held.config(), Map.of(), Set.of(), Map.of(), waits);
+                : new Reread(
+                        held.config(),
+                        null,
+                        Map.of(),
+                        Set.of(),
+                        Map.of(),
+                        waits,
+                        new Reread.Parents(parents, Map.of()),
+                        null);
     }
 
     @Override
@@ -757,7 +861,13 @@ public final class TrackerBoardReader implements BoardReader {
     Reread answered(final Snapshot held, final List<Issue> issues) {
         final Map<String, Issue> named = new LinkedHashMap<>();
         issues.forEach(issue -> named.put(issue.ref().value(), issue));
-        return delta(held, new LinkedHashSet<>(named.keySet()), named, Map.of());
+        // What the board held knows of the parents stands: an answer does not tell it.
+        return delta(
+                held,
+                new LinkedHashSet<>(named.keySet()),
+                named,
+                Map.of(),
+                items -> new Reread.Parents(Map.of(), held.parents()));
     }
 
     /**
@@ -1085,7 +1195,9 @@ public final class TrackerBoardReader implements BoardReader {
 
     /**
      * The board held with a look's answer laid on and the answer's token beside it. Issues the
-     * answer names that neither it nor the board holds are read by name in one read.
+     * answer names that neither it nor the board holds are read by name in one read, and in one
+     * more the parents off the board that it names or that are new there, since it does not tell
+     * whether one is archived.
      */
     private Snapshot laidOn(final Snapshot current, final Changes answer) {
         final ProjectConfig config = current.config();
@@ -1127,10 +1239,17 @@ public final class TrackerBoardReader implements BoardReader {
                                         current.fieldNames(),
                                         current.restFieldIds(),
                                         current.waits(),
+                                        current.parents(),
                                         offered,
                                         states)
                                 .withTokens(current.tokens());
-        final Reread delta = delta(base, laid, named, Map.of());
+        final Reread delta =
+                delta(
+                        base,
+                        laid,
+                        named,
+                        Map.of(),
+                        items -> parentsRead(config, items, Map.of(), laid, base));
         // Laid as every read by name is, so a save's expectations follow what the look laid; what
         // it laid is kept, so a board the store drops gives them back.
         final Map<String, LookLaid> changes = new LinkedHashMap<>();

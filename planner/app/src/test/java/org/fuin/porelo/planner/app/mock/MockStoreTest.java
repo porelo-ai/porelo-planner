@@ -1267,16 +1267,18 @@ class MockStoreTest {
                                         .equals(List.of(String.class)))) {
                     // A warning naming a field is made as the mock names it, for Minutes; one
                     // naming places is the same kind as its factory without them; one naming the
-                    // tracker names the mock's.
+                    // tracker or a parent names the mock's.
                     made.add(
                             (org.fuin.porelo.planner.store.Warning)
                                     (method.getParameterCount() == 0
                                             ? method.invoke(null)
                                             : method.invoke(
                                                     null,
-                                                    "bodyTooLong".equals(method.getName())
-                                                            ? "Mock tracker"
-                                                            : "Minutes")));
+                                                    switch (method.getName()) {
+                                                        case "bodyTooLong" -> "Mock tracker";
+                                                        case "parentArchived" -> "ST99";
+                                                        default -> "Minutes";
+                                                    })));
                 }
             }
             // A story ahead of its issues names them and its state, as the mock's ST72 is.

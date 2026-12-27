@@ -1779,7 +1779,10 @@ final class Batches {
                             + named
                             + " is not on the board, as one archived, listed apart outside the"
                             + " workflow or left out,"
-                            + warned(Warning.DEPENDS_ON_UNPLACED)
+                            + warned(
+                                    parent.archived()
+                                            ? Warning.PARENT_ARCHIVED
+                                            : Warning.DEPENDS_ON_UNPLACED)
                             + " Repair the parent first.");
         }
         if (!parentStory && board.issue(named).orElseThrow().parent() != null) {

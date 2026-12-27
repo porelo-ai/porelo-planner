@@ -502,6 +502,20 @@ class BatchesRefusalsTest {
                 .hasMessageContaining("It is blocked by a story");
     }
 
+    // Harm: the refusal sends the person to add a parent that is archived, not missing.
+    @Test
+    void anIssueUnderAnArchivedParentIsRefusedNamingThat() {
+        final IssueRef parent = rig.tracker.seed("Archived parent", null);
+        final IssueRef child = rig.tracker.seed("Child", null);
+        link(parent, child);
+        TrackerBoards.archive(rig.tracker, parent);
+
+        assertThatThrownBy(() -> plans(child, parent).plan(add(child)))
+                .as("its parent is archived")
+                .isInstanceOf(StoreException.NotSavable.class)
+                .hasMessageContaining("(" + Warning.PARENT_ARCHIVED + ")");
+    }
+
     /** An archived item that blocks the issue, open or closed as completed. */
     private IssueRef archivedBlocker(final IssueRef blocked, final boolean open) {
         final IssueRef blocker = rig.tracker.seed("Archived blocker", null);

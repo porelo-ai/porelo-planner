@@ -845,7 +845,7 @@ public final class MemoryTracker implements IssueTracker {
 
     private BoardContent wholeBoard() {
         return new BoardContent(
-                entries.values().stream().filter(this::shown).map(this::issue).toList(), token());
+                entries.values().stream().filter(this::shown).map(this::listed).toList(), token());
     }
 
     /**
@@ -916,7 +916,7 @@ public final class MemoryTracker implements IssueTracker {
                 entries.values().stream()
                         .filter(e -> e.changedAt > from && shown(e))
                         .filter(e -> !looksLeaveOutMade || !madeHere.contains(e.ref))
-                        .map(this::issue)
+                        .map(this::listed)
                         .toList();
         final List<IssueRef> gone = new ArrayList<>();
         for (final Entry e : entries.values()) {
@@ -979,6 +979,19 @@ public final class MemoryTracker implements IssueTracker {
         } catch (final NumberFormatException e) {
             return -1;
         }
+    }
+
+    /**
+     * The issue as a list or a look gives it: one off the board is told archived by a read by name
+     * alone, since a list of the board's items leaves out an archived and a removed one alike.
+     */
+    private Issue listed(final Entry held) {
+        if (held.onBoard || !held.archived) {
+            return issue(held);
+        }
+        final Entry e = held.copy();
+        e.archived = false;
+        return issue(e);
     }
 
     private Issue issue(final Entry held) {

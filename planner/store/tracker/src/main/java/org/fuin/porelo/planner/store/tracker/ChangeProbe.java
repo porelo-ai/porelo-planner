@@ -121,15 +121,15 @@ public interface ChangeProbe {
     }
 
     /**
-     * Answers whether an issue the board's issues wait on may have changed in a repository the
-     * project does not plan, so the waits are read again; a probe that cannot tell answers true
-     * whenever the board waits on any.
+     * Answers whether an issue the board's issues wait on, or stand under, may have changed off the
+     * board, so the waits and the parents are read again; a probe that cannot tell answers true
+     * whenever the board names any.
      *
      * @param current the snapshot the store holds
-     * @return whether the waits are to be read again
+     * @return whether they are to be read again
      */
     default boolean waitsChanged(final Snapshot current) {
-        return !current.waits().isEmpty();
+        return !current.waits().isEmpty() || !current.parents().isEmpty();
     }
 
     /**

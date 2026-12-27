@@ -18,6 +18,7 @@ import org.jspecify.annotations.Nullable;
  * @param issues the node ids of the issues read; each one's item on the board is replaced or gone
  * @param archived each item's archived flag as a look's list showed it, by the items' ids
  * @param waits the waits read for the issues read
+ * @param parents what is told of the parents off the board
  * @param named the issues a read by name answered, by their node ids, as the tracker gave them,
  *     which the reader holds for a save's expectations once the read is laid; null for what no read
  *     by name gave
@@ -29,7 +30,35 @@ record Reread(
         Set<String> issues,
         Map<String, Boolean> archived,
         Map<String, Waited> waits,
+        Parents parents,
         @Nullable Map<String, Issue> named) {
+
+    /**
+     * What is told of the parents off the board: whether each is archived, by its node id.
+     *
+     * @param read those the tracker was asked for, which replace what the board held knows
+     * @param known those taken from the board that was held as the read began, which only fill in
+     *     what the board it is laid onto does not know
+     */
+    record Parents(Map<String, Boolean> read, Map<String, Boolean> known) {
+
+        /** Nothing told. */
+        static final Parents NONE = new Parents(Map.of(), Map.of());
+
+        /** Copies the parts. */
+        Parents {
+            read = Map.copyOf(read);
+            known = Map.copyOf(known);
+        }
+
+        /** What a board knows of its parents once this is laid onto it. */
+        Map<String, Boolean> onto(final Map<String, Boolean> held) {
+            final Map<String, Boolean> now = new LinkedHashMap<>(known);
+            now.putAll(held);
+            now.putAll(read);
+            return now;
+        }
+    }
 
     /** Copies the parts. */
     Reread {
@@ -58,7 +87,7 @@ record Reread(
             final Set<String> issues,
             final Map<String, Boolean> archived,
             final Map<String, Waited> waits) {
-        this(read, null, put, issues, archived, waits, null);
+        this(read, null, put, issues, archived, waits, Parents.NONE, null);
     }
 
     /**
@@ -68,17 +97,19 @@ record Reread(
      * @return the reread
      */
     static Reread whole(final Snapshot board) {
-        return new Reread(board.config(), board, Map.of(), Set.of(), Map.of(), Map.of(), null);
+        return new Reread(
+                board.config(), board, Map.of(), Set.of(), Map.of(), Map.of(), Parents.NONE, null);
     }
 
     /**
-     * What was read, less the issues given, which keep the board's value.
+     * What was read, less the issues and parents given, which keep the board's value.
      *
      * @param kept the node ids of the issues to leave out
+     * @param above the node ids of the parents off the board to leave out
      * @return the delta without them
      */
-    Reread without(final Set<String> kept) {
-        if (kept.isEmpty()) {
+    Reread without(final Set<String> kept, final Set<String> above) {
+        if (kept.isEmpty() && above.isEmpty()) {
             return this;
         }
         final Map<String, BoardModel.ProjectItem> left = new LinkedHashMap<>();
@@ -96,7 +127,10 @@ record Reread(
         if (held != null) {
             held.keySet().removeAll(kept);
         }
-        return new Reread(read, null, left, laid, archived, waits, held);
+        final Map<String, Boolean> told = new LinkedHashMap<>(parents.read());
+        told.keySet().removeAll(above);
+        return new Reread(
+                read, null, left, laid, archived, waits, new Parents(told, parents.known()), held);
     }
 
     /**

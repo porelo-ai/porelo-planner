@@ -1922,7 +1922,7 @@
     } ],
     "warnings" : [ ]
   }, {
-    "version" : "100f47084488b6cc6c1ab4a8d5f2227ac0f6b9f3b87a7779d390ff1dd7c0025a",
+    "version" : "543e5574dbdbc461dee5d1242a42268d76f98cd00c3a6fed1bd4e0e7b8af486d",
     "id" : "ST296",
     "sortKey" : "ST0000000296",
     "shortName" : "ST296",
@@ -2540,6 +2540,31 @@
         "kind" : "OpenUnderClosedState",
         "text" : "It is open on the tracker while its state is a closed one, so it counts as done; a move into an open state, or into its own state to close it, sets it right.",
         "holds" : false,
+        "holdsChange" : false,
+        "correction" : null
+      } ]
+    }, {
+      "version" : "a5ffdd51eb4517ecf5d6a91f6c10de64c74bee30138341c0000fea1118960dc1",
+      "id" : "B893",
+      "sortKey" : "B0000000893",
+      "shortName" : "B893",
+      "repository" : "porelo",
+      "title" : "An issue whose parent is archived",
+      "state" : "Backlog",
+      "stateSince" : "2026-10-28T00:00:00Z",
+      "size" : "S",
+      "priority" : "Medium",
+      "labels" : [ ],
+      "minutesLeft" : null,
+      "blockedBy" : [ ],
+      "waitsOn" : [ ],
+      "parent" : null,
+      "link" : "https://example.org/issues/B893",
+      "worker" : "AGENT",
+      "warnings" : [ {
+        "kind" : "ParentArchived",
+        "text" : "Its parent ST99 is archived and is not shown.",
+        "holds" : true,
         "holdsChange" : false,
         "correction" : null
       } ]

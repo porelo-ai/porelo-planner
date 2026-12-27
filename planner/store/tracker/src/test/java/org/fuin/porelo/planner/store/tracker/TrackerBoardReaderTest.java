@@ -11,6 +11,7 @@ import org.fuin.porelo.issues.api.Failure;
 import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.Warning;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -372,5 +373,145 @@ class TrackerBoardReaderTest {
                 issue.movesTo(),
                 issue.fields(),
                 issue.fieldsSet());
+    }
+
+    /** The issue's warnings on a board. */
+    private static List<Warning> warnings(final Snapshot board) {
+        return board.board().issue(TrackerBoards.ISSUE_ID).orElseThrow().warnings();
+    }
+
+    private static final List<Warning> ARCHIVED =
+            List.of(Warning.parentArchived(TrackerBoards.STORY_ID));
+
+    private static final List<Warning> OUTSIDE = List.of(Warning.parentOutsideProject());
+
+    /** Takes the story's item off the board or archives it there, the story open or closed. */
+    private void parentIs(final boolean archived, final boolean open) {
+        TrackerBoards.archive(boards.memory, boards.story);
+        boards.memory.asPerson(
+                boards.story,
+                entry -> {
+                    entry.archived = archived;
+                    entry.open = open;
+                });
+    }
+
+    @Test
+    void aWholeReadTellsAnArchivedParentFromOneOutsideTheProject() {
+        // Harm: an issue under an archived story is told to stand outside the project, and every
+        // change of it is held, so nobody can close it.
+        for (final boolean open : List.of(false, true)) {
+            parentIs(true, open);
+            assertThat(warnings(reader.read(config)))
+                    .as("the parent archived, open: " + open)
+                    .isEqualTo(ARCHIVED);
+            parentIs(false, open);
+            assertThat(warnings(reader.read(config)))
+                    .as("the parent removed, open: " + open)
+                    .isEqualTo(OUTSIDE);
+        }
+    }
+
+    @Test
+    void aLookThatTakesTheParentOffTheBoardTellsWhetherItIsArchived() {
+        // Harm: a story archived while the planner runs holds its open issue until a reload.
+        final Snapshot held = reader.read(config);
+        assertThat(warnings(held)).as("the parent on the board").isEmpty();
+        parentIs(true, false);
+
+        final Snapshot archived = reader.probe().look(held);
+
+        assertThat(archived).as("the board after the story was archived").isNotNull();
+        assertThat(warnings(archived)).as("the parent archived").isEqualTo(ARCHIVED);
+        boards.memory.asPerson(
+                boards.story,
+                entry -> {
+                    entry.archived = false;
+                    entry.onBoard = true;
+                    entry.column = "Backlog";
+                });
+        final Snapshot back = reader.probe().look(archived);
+        assertThat(back).as("the board after the story came back").isNotNull();
+        assertThat(warnings(back)).as("the parent on the board again").isEmpty();
+    }
+
+    @Test
+    void aParentOffTheBoardThatIsArchivedOrRemovedChangesItsIssueWhichStaysAsItWas() {
+        // Harm: the board goes on telling the parent's old place, since only the parent changed,
+        // and holds an issue that may be moved, or lets one move it must hold.
+        final java.util.Map<String, java.util.function.UnaryOperator<Snapshot>> ways =
+                java.util.Map.of(
+                        "a look",
+                        held -> java.util.Objects.requireNonNull(reader.probe().look(held)),
+                        "a read of the issue by name",
+                        held ->
+                                reader.reread(
+                                        config,
+                                        held,
+                                        new Touched.Ids(
+                                                Set.of(boards.issue.value()),
+                                                Set.of(),
+                                                Set.of(),
+                                                Set.of())),
+                        "a read of what lies off the board",
+                        held -> reader.rewait(config, held));
+        ways.forEach(
+                (way, read) -> {
+                    for (final boolean archived : List.of(true, false)) {
+                        parentIs(!archived, false);
+                        final Snapshot held = reader.read(config);
+                        parentIs(archived, false);
+
+                        final Snapshot now = read.apply(held);
+
+                        assertThat(warnings(now))
+                                .as(way + ", the parent now archived: " + archived)
+                                .isEqualTo(archived ? ARCHIVED : OUTSIDE);
+                        assertThat(now.board().revision())
+                                .as("the revision after " + way + ", now archived: " + archived)
+                                .isNotEqualTo(held.board().revision())
+                                .isEqualTo(reader.read(config).board().revision());
+                    }
+                });
+    }
+
+    @Test
+    void anArchivedParentNoLongerAnsweredIsOutsideTheProjectAfterAReadOfItsIssue() {
+        // Harm: a story deleted after it was archived goes on being told archived, and its issue
+        // is moved though the planner no longer knows what it stands under.
+        parentIs(true, false);
+        final Snapshot held = reader.read(config);
+        assertThat(warnings(held)).as("the parent archived").isEqualTo(ARCHIVED);
+        boards.memory.asPersonRemoves(boards.story);
+        boards.counting.reset();
+
+        final Snapshot now =
+                reader.reread(
+                        config,
+                        held,
+                        new Touched.Ids(
+                                Set.of(boards.issue.value()), Set.of(), Set.of(), Set.of()));
+
+        assertThat(warnings(now)).as("the parent left out of the answer").isEqualTo(OUTSIDE);
+        assertThat(boards.counting.reads()).as("the reads by name").hasSize(1);
+    }
+
+    @Test
+    void anUnchangedParentOffTheBoardIsAskedForByNoLookThatDoesNotNameIt() {
+        // Harm: every change of the board costs one more read for each story archived long ago.
+        parentIs(true, false);
+        final Snapshot held = reader.read(config);
+        boards.memory.asPerson(boards.issue, entry -> entry.title = "Renamed at the tracker");
+        boards.counting.reset();
+
+        final Snapshot looked = reader.probe().look(held);
+
+        assertThat(looked).as("the board the look answered").isNotNull();
+        assertThat(title(looked)).as("the change").isEqualTo("Renamed at the tracker");
+        assertThat(warnings(looked)).as("the parent as it was").isEqualTo(ARCHIVED);
+        assertThat(boards.counting.reads())
+                .as("the reads of the look")
+                .singleElement()
+                .isInstanceOf(View.ChangedSince.class);
     }
 }

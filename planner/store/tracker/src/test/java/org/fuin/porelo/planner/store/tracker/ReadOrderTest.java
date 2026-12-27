@@ -403,6 +403,84 @@ class ReadOrderTest {
     }
 
     @Test
+    void anOlderAnswerNeverPutsAParentBackAsItWasBeforeANewerOneToldIt() {
+        // Harm: a story removed from the project is told archived again by an answer that asked
+        // before, and an issue the planner must hold can be moved.
+        final TrackerBoardReader reader = boards.reader();
+        final ProjectConfig config = TrackerBoards.config();
+        parentArchived(true);
+        final Snapshot archived = reader.read(config);
+        parentArchived(false);
+        final Snapshot removed = reader.read(config);
+        final Reread tellsArchived = Objects.requireNonNull(told(reader, config, removed, true));
+        final Reread tellsRemoved = Objects.requireNonNull(told(reader, config, archived, false));
+
+        final ReadOrder order = new ReadOrder();
+        final long whole = order.begin();
+        final long older = order.begin();
+        final long newer = order.begin();
+        final Snapshot now = order.lay(archived, tellsRemoved, newer, reader::apply);
+        assertThat(parentWarning(now)).as("after the newer").isEqualTo("ParentOutsideProject");
+
+        assertThat(parentWarning(order.lay(now, tellsArchived, older, reader::apply)))
+                .as("after the older answer")
+                .isEqualTo("ParentOutsideProject");
+        final Reread over = order.over(archived, whole);
+        assertThat(over).as("what is laid over a whole answer begun before").isNotNull();
+        assertThat(parentWarning(reader.apply(archived, Objects.requireNonNull(over))))
+                .as("over the older whole answer")
+                .isEqualTo("ParentOutsideProject");
+    }
+
+    @Test
+    void whatABoardHeldKnewOfAParentNeverReplacesWhatANewerReadTold() {
+        // Harm: a save's answer, which tells nothing of the parent, puts back what the board held
+        // as it began, and an issue the planner must hold can be moved.
+        final TrackerBoardReader reader = boards.reader();
+        final ProjectConfig config = TrackerBoards.config();
+        parentArchived(true);
+        final Snapshot archived = reader.read(config);
+        final Reread answer =
+                reader.answered(
+                        archived,
+                        List.copyOf(
+                                boards.memory
+                                        .read(new View.Issues(List.of(boards.issue), Set.of()))
+                                        .issues()
+                                        .values()));
+        final Reread tellsRemoved = Objects.requireNonNull(told(reader, config, archived, false));
+
+        final ReadOrder order = new ReadOrder();
+        final long read = order.begin();
+        final long save = order.begin();
+        final Snapshot now = order.lay(archived, tellsRemoved, read, reader::apply);
+
+        assertThat(parentWarning(order.lay(now, answer, save, reader::apply)))
+                .as("after the save's answer")
+                .isEqualTo("ParentOutsideProject");
+    }
+
+    /** Takes the story off the board, archived there or removed. */
+    private void parentArchived(final boolean archived) {
+        TrackerBoards.archive(boards.memory, boards.story);
+        boards.memory.asPerson(boards.story, entry -> entry.archived = archived);
+    }
+
+    /** What a read of what lies off the board tells while the story is archived or removed. */
+    private @org.jspecify.annotations.Nullable Reread told(
+            final TrackerBoardReader reader,
+            final ProjectConfig config,
+            final Snapshot held,
+            final boolean archived) {
+        parentArchived(archived);
+        return reader.fetchWaits(config, held);
+    }
+
+    private static String parentWarning(final Snapshot board) {
+        return issue(board.board()).warnings().getFirst().kind();
+    }
+
+    @Test
     void anOlderWholeAnswerEndingAfterANewerOneIsNotTaken() {
         // Harm: two whole answers end in the other order, and the older one replaces the newer
         // board, laying back every item as it stood before the newer answer began.

@@ -207,13 +207,21 @@ class BoardNoStoryCard extends StatelessWidget {
         builder: (context) => SimpleDialog(
           title: const Text('Move to…'),
           children: [
-            for (final target in board.states)
-              if ((target.name != issue.state || issue.warnings.repairable) && board.issueMayEnter(issue, target))
-                SimpleDialogOption(
-                  key: Key('planning-move-to ${issue.id} ${target.name}'),
-                  onPressed: () => Navigator.pop(context, target.name),
-                  child: Text(planningShown(target.name, multiline: false)),
+            for (final target in board.statesOpenTo(issue))
+              SimpleDialogOption(
+                key: Key('planning-move-to ${issue.id} ${target.name}'),
+                onPressed: () => Navigator.pop(context, target.name),
+                child: Text(planningShown(target.name, multiline: false)),
+              ),
+            if (board.moveUnavailable(issue) case final why?)
+              Padding(
+                key: Key('planning-move-unavailable ${issue.id}'),
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Text('${planningShown(issue.id, multiline: false)} cannot be moved: $why'),
                 ),
+              ),
           ],
         ),
       );

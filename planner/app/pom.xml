@@ -22,10 +22,10 @@
         <package.glibc.floor>2.34</package.glibc.floor>
         <package.zlib.floor>1.2.2</package.zlib.floor>
         <package.glibc.ceiling>2.41</package.glibc.ceiling>
-        <!-- The last package of the GitHub adapter that does not name its priority field: this one and every older one
-             leave the planner without a priority, so both packages ask for a newer one where the adapter is installed.
-             The run number is the adapters' last Build without it, set right before the push. -->
-        <package.adapter.github.outdated>0.5.1~snapshot.83</package.adapter.github.outdated>
+        <!-- The last package of the GitHub adapter that does not tell an archived parent: this one and every older one
+             leave the planner holding an issue under one as if its parent were outside the project, so both packages ask
+             for a newer one where the adapter is installed. The run number is the adapters' last Build without it. -->
+        <package.adapter.github.outdated>0.5.1~snapshot.86</package.adapter.github.outdated>
         <!-- The Build's run number makes each snapshot package newer than the last; 0 for a local build. -->
         <planner.snapshot.run>0</planner.snapshot.run>
         <properties-maven-plugin.version>1.3.0</properties-maven-plugin.version>

@@ -66,7 +66,7 @@ final class TrackerMapping {
             final ProjectConfig config,
             final StoryStates states,
             final Map<String, Waited> waits) {
-        return readPlaced(items, pastPage, config, states, waits).mapped();
+        return readPlaced(items, pastPage, config, states, waits, Map.of()).mapped();
     }
 
     /**
@@ -78,6 +78,8 @@ final class TrackerMapping {
      * @param config the project's repositories and workflow
      * @param states derives an open story's state from its issues'
      * @param waits the blockers that are no items of the project, by their node ids, as last read
+     * @param parents the parents that are no items of the project, by their node ids, each with
+     *     whether it is archived
      * @return the stories, the issues and the faults, with their places
      */
     static IssueMapping.Placed readPlaced(
@@ -85,8 +87,9 @@ final class TrackerMapping {
             final Set<String> pastPage,
             final ProjectConfig config,
             final StoryStates states,
-            final Map<String, Waited> waits) {
-        return IssueMapping.readPlaced(items, pastPage, mapping(config), states, waits);
+            final Map<String, Waited> waits,
+            final Map<String, Boolean> parents) {
+        return IssueMapping.readPlaced(items, pastPage, mapping(config), states, waits, parents);
     }
 
     /**

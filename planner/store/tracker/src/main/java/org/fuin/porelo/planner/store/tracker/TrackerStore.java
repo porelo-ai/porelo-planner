@@ -2534,13 +2534,15 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Reads again the state of the issues the board waits on outside the project when the probe
-     * says one of their repositories changed, so a blocker closed there offers its issue at this
-     * look; the board is the one given when nothing waits or nothing changed.
+     * Reads again the state of the issues the board waits on outside the project, and whether the
+     * parents outside it are archived, when the probe says one of their repositories changed, so a
+     * blocker closed there offers its issue at this look; the board is the one given when nothing
+     * lies outside or nothing changed.
      */
     private Snapshot waitsBesideSaves(final ProjectConfig now, final Snapshot board) {
         try {
-            if (board.waits().isEmpty() || !parts.probe().waitsChanged(board)) {
+            if (board.waits().isEmpty() && board.parents().isEmpty()
+                    || !parts.probe().waitsChanged(board)) {
                 return board;
             }
         } catch (final RuntimeException e) {
@@ -2663,10 +2665,14 @@ public final class TrackerStore implements PlanningStore {
             return result;
         }
         final Map<String, Waited> waits = new LinkedHashMap<>();
+        final Map<String, Boolean> parents = new LinkedHashMap<>();
         if (previous != null) {
             // An item laid over keeps the waits it was read with, which the whole read lacks.
             previous.waits().forEach(waits::put);
             waits.keySet().removeAll(result.waits().keySet());
+            // And what is known of its parent.
+            previous.parents().forEach(parents::put);
+            parents.keySet().removeAll(result.parents().keySet());
         }
         return parts.reader()
                 .apply(
@@ -2678,6 +2684,7 @@ public final class TrackerStore implements PlanningStore {
                                 over.issues(),
                                 over.archived(),
                                 waits,
+                                new Reread.Parents(over.parents().read(), parents),
                                 over.named()));
     }
 

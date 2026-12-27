@@ -557,6 +557,23 @@ public record Board(
     }
 
     /**
+     * Says why an issue may be neither put into a new story nor taken from the one it is in: what
+     * {@link #holdsWork(String)} says, but for an archived parent, its own or one above it, since
+     * no work starts by it.
+     *
+     * @param id an issue's id
+     * @return the words of a refusal; empty when a new story may take it
+     */
+    public Optional<String> holdsNewStory(final String id) {
+        return held(
+                id,
+                warning ->
+                        warning.holdsWork()
+                                && !warning.concerns()
+                                        .equals(Set.of(Warning.Concern.PARENT_ARCHIVED)));
+    }
+
+    /**
      * Says why no move may name an item: what {@link #holdsEdit(String)} says, but for a warning
      * about its state alone, its own or a parent's, since a move into a state of the workflow is
      * what sets that right.

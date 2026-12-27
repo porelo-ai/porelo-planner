@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 
@@ -43,8 +44,8 @@ public final class StoryRules {
         /** A closed issue has an open sub-issue, one level down. */
         ISSUE_CLOSED_OVER_OPEN_SUB_ISSUE("IssueClosedOverOpenSubIssue", false),
         /**
-         * A story is finished while one of its issues, its sub-issues included, is neither closed
-         * nor in review; a story whose issues are not all known is not judged.
+         * A story is finished while one of its issues, its sub-issues included, is not closed; a
+         * story whose issues are not all known is not judged.
          */
         STORY_FINISHED_OVER_OPEN_ISSUE("StoryFinishedOverOpenIssue", true);
 
@@ -109,14 +110,13 @@ public final class StoryRules {
                     storyBreaches(
                             story, index::highest, workflow, index.issues::get, index::childrenOf));
         }
-        // A story whose issues are not all known may name any issue, so none is in no story.
         final boolean allWhole = board.stories().stream().allMatch(Story::issuesWhole);
-        final Set<String> inStories = allWhole ? inStories(board) : Set.of();
+        final Set<String> inStories = inStories(board);
         for (final Issue issue : board.issues()) {
             breaches.addAll(
                     issueBreaches(
                             issue,
-                            allWhole && !inStories.contains(issue.id()),
+                            knownPlace(issue, allWhole) && !inStories.contains(issue.id()),
                             workflow,
                             index.issues::get,
                             index::childrenOf));
@@ -614,13 +614,13 @@ public final class StoryRules {
          *
          * @param issue the issue, of the board
          * @param allWhole whether every story of the board knows all its issues; while one does
-         *     not, none is in no story
+         *     not, only one whose parent is archived is in no story
          * @return its breaches, in the rules' order
          */
         public List<Breach> ofIssue(final Issue issue, final boolean allWhole) {
             return issueBreaches(
                     issue,
-                    allWhole && !inStories(issue.id()),
+                    knownPlace(issue, allWhole) && !inStories(issue.id()),
                     board.workflow(),
                     this::issue,
                     this::childrenOf);
@@ -720,9 +720,8 @@ public final class StoryRules {
         belowIssue(story, highest).ifPresent(breaches::add);
         if (story.issuesWhole() && Moves.completed(workflow, story.state())) {
             final List<String> open =
-                    open(workflow, issues, withSubIssues(story.issues(), children)).stream()
-                            .filter(issue -> !settled(workflow, issue.state()))
-                            .map(Issue::id)
+                    withSubIssues(story.issues(), children).stream()
+                            .filter(id -> notClosed(workflow, issues.apply(id)))
                             .toList();
             if (!open.isEmpty()) {
                 breaches.add(
@@ -781,6 +780,21 @@ public final class StoryRules {
             }
         }
         return breaches;
+    }
+
+    /**
+     * Whether an issue no story names is known to stand in none: a story whose issues are not all
+     * known may name any issue but one whose parent is archived, which stands under that parent.
+     */
+    private static boolean knownPlace(final Issue issue, final boolean allWhole) {
+        return allWhole
+                || issue.warnings().stream()
+                        .anyMatch(warning -> Warning.PARENT_ARCHIVED.equals(warning.kind()));
+    }
+
+    /** Whether the board holds an issue in any state but a closed one, the workflow's or not. */
+    private static boolean notClosed(final Workflow workflow, final @Nullable Issue issue) {
+        return issue != null && !workflow.closed().contains(issue.state());
     }
 
     /**

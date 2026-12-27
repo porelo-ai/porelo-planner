@@ -28,6 +28,8 @@ import org.jspecify.annotations.Nullable;
  *     takes to name the fields whose values it gives; empty when they were not read
  * @param waits the issues the items' issues are blocked by that are no items of the project, by
  *     their node ids, each with its state as last read
+ * @param parents the parents of the items' issues that are no items of the project, by their node
+ *     ids, each with whether it is archived as last read
  * @param unlisted the open issues of the project's repositories as their lists last gave them,
  *     before those that are items of the project are left out; empty when none were read
  * @param tokens the tracker's change tokens of the reads this board and these lists come from,
@@ -42,6 +44,7 @@ public record Snapshot(
         Map<String, String> fieldNames,
         Map<String, Long> restFieldIds,
         Map<String, Waited> waits,
+        Map<String, Boolean> parents,
         List<Unlisted> unlisted,
         Tokens tokens) {
 
@@ -95,6 +98,7 @@ public record Snapshot(
                 fieldNames,
                 restFieldIds,
                 waits,
+                Map.of(),
                 unlisted,
                 Tokens.NONE);
     }
@@ -115,6 +119,7 @@ public record Snapshot(
                 fieldNames,
                 restFieldIds,
                 waits,
+                parents,
                 unlisted,
                 given);
     }
@@ -207,6 +212,7 @@ public record Snapshot(
         fieldNames = Collections.unmodifiableMap(new LinkedHashMap<>(fieldNames));
         restFieldIds = Collections.unmodifiableMap(new LinkedHashMap<>(restFieldIds));
         waits = Collections.unmodifiableMap(new LinkedHashMap<>(waits));
+        parents = Map.copyOf(parents);
         unlisted = List.copyOf(unlisted);
         java.util.Objects.requireNonNull(tokens, "tokens");
     }

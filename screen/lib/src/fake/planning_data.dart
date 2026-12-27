@@ -3089,6 +3089,36 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "correction": null
             }
           ]
+        },
+        {
+          "id": "B893",
+          "repository": "porelo",
+          "state": "Backlog",
+          "blockedBy": [],
+          "waitsOn": [],
+          "link": "https://example.org/issues/B893",
+          "title": "An issue whose parent is archived",
+          "size": "S",
+          "priority": "Medium",
+          "rounds": 0,
+          "roundsMost": 2,
+          "atWork": false,
+          "needsYou": false,
+          "readingStopped": false,
+          "noRunHere": false,
+          "attention": "NONE",
+          "worker": "AGENT",
+          "findings": [],
+          "whatMustBeTrue": "The work meets the issue description.",
+          "subAgents": [],
+          "warnings": [
+            {
+              "kind": "ParentArchived",
+              "text": "Its parent ST99 is archived and is not shown.",
+              "holds": true,
+              "holdsChange": false
+            }
+          ]
         }
       ],
       "description": "",

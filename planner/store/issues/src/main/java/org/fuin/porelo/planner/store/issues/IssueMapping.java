@@ -191,6 +191,8 @@ public final class IssueMapping {
      * @param config what the items are mapped by
      * @param pastPage the item ids of items read past one page of the tracker's answer
      * @param waits the blockers that are no items of the project, by their node ids, as last read
+     * @param parents the parents that are no items of the project, by their node ids, each with
+     *     whether it is archived
      * @param around the rest of the board
      * @param before the issue as mapped before
      * @return the issue, with the correction of its state offered as a whole mapping offers it
@@ -200,11 +202,12 @@ public final class IssueMapping {
             final Mapping config,
             final Set<String> pastPage,
             final Map<String, Waited> waits,
+            final Map<String, Boolean> parents,
             final Around around,
             final Issue before) {
         final Workflow workflow = config.workflow();
         final String id = Objects.requireNonNull(idOf(item));
-        Issue issue = issue(id, item, around, config, pastPage, waits);
+        Issue issue = issue(id, item, around, config, pastPage, waits, parents);
         if (hasKind(before.warnings(), Warning.PARENT_CIRCLE)) {
             issue = relinked(issue, null, issue.blockedBy(), List.of(Warning.parentCircle()));
         }
@@ -394,7 +397,7 @@ public final class IssueMapping {
             final Mapping config,
             final StoryStates states,
             final Map<String, Waited> waits) {
-        return readPlaced(items, pastPage, config, states, waits).mapped();
+        return readPlaced(items, pastPage, config, states, waits, Map.of()).mapped();
     }
 
     /**
@@ -406,6 +409,8 @@ public final class IssueMapping {
      * @param config what the items are mapped by
      * @param states derives an open story's state from its issues'
      * @param waits the blockers that are no items of the project, by their node ids, as last read
+     * @param parents the parents that are no items of the project, by their node ids, each with
+     *     whether it is archived
      * @return the stories, the issues and the faults, with their places
      */
     public static Placed readPlaced(
@@ -413,7 +418,8 @@ public final class IssueMapping {
             final Set<String> pastPage,
             final Mapping config,
             final StoryStates states,
-            final Map<String, Waited> waits) {
+            final Map<String, Waited> waits,
+            final Map<String, Boolean> parents) {
         final Workflow workflow = config.workflow();
         final List<String> faults = new ArrayList<>();
         // A workflow the rule cannot read is the board's fault; its open stories get no state.
@@ -481,12 +487,19 @@ public final class IssueMapping {
         for (final Map.Entry<String, ItemView> entry : issueItems.entrySet()) {
             issues.put(
                     entry.getKey(),
-                    issue(entry.getKey(), entry.getValue(), context, config, pastPage, waits));
+                    issue(
+                            entry.getKey(),
+                            entry.getValue(),
+                            context,
+                            config,
+                            pastPage,
+                            waits,
+                            parents));
         }
         final List<Map.Entry<Issue, ItemView>> twiceIssues = new ArrayList<>();
         for (final ItemView item : twiceIssueItems) {
             final String id = Objects.requireNonNull(context.idOf.get(item.issueId()));
-            final Issue issue = issue(id, item, context, config, pastPage, waits);
+            final Issue issue = issue(id, item, context, config, pastPage, waits, parents);
             // Its id names another item too: no issue can stand under it, nor it under one.
             twiceIssues.add(
                     Map.entry(
@@ -794,7 +807,8 @@ public final class IssueMapping {
             final Around around,
             final Mapping config,
             final Set<String> pastPage,
-            final Map<String, Waited> waits) {
+            final Map<String, Waited> waits,
+            final Map<String, Boolean> parents) {
         final Workflow workflow = config.workflow();
         final String status = item.fields().getOrDefault(FieldNames.STATUS, "");
         // Status is the truth, never the tracker's open or closed nor its close reason: an issue
@@ -812,7 +826,12 @@ public final class IssueMapping {
         String parent = null;
         if (item.parentIssueId() != null) {
             final ItemView parentItem = around.item(item.parentIssueId());
-            if (parentItem == null) {
+            // A tracker's list may hold an archived item or leave it out, as one removed.
+            if (parentItem == null
+                    ? parents.getOrDefault(item.parentIssueId(), false)
+                    : parentItem.archived()) {
+                warnings = withAdded(warnings, Warning.parentArchived(item.parentIssueId()));
+            } else if (parentItem == null) {
                 warnings = withAdded(warnings, Warning.parentOutsideProject());
             } else if (!storyOf(config, parentItem)) {
                 // Under a story it is the story's issue; under an issue, a Porelo sub-issue.

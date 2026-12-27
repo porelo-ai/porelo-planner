@@ -1571,9 +1571,66 @@ class IssueMappingTest {
                 .as("the live items, the part without its archived parent and warned")
                 .extracting(Issue::id, Issue::parent, Issue::warnings)
                 .containsExactly(
-                        Tuple.tuple("example-lib#2", null, List.of(Warning.dependsOnUnplaced())),
+                        Tuple.tuple(
+                                "example-lib#2",
+                                null,
+                                List.of(Warning.parentArchived("example-lib#1"))),
                         Tuple.tuple("example-lib#3", null, List.of()));
         assertThat(mapped.faults()).as("nothing left out").isEmpty();
+    }
+
+    @Test
+    void anIssueUnderAnArchivedStoryIsWarnedOfItAndNotAsUnderNone() {
+        // Harm: an issue left open under a story its tracker archived is shown without a word, so
+        // nobody sees why it stands in no story.
+        final Item story = new Item("example-project", 1).story().closed().archived();
+        final Item left = new Item("example-lib", 2).field(FieldNames.STATUS, "Backlog");
+        story.sub(left);
+
+        final IssueMapping.Mapped mapped = read(story, left);
+
+        assertThat(mapped.stories()).as("the archived story is not shown").isEmpty();
+        assertThat(mapped.issues())
+                .as("the issue, no longer under it and warned")
+                .extracting(Issue::id, Issue::parent, Issue::warnings)
+                .containsExactly(
+                        Tuple.tuple(
+                                "example-lib#2",
+                                null,
+                                List.of(Warning.parentArchived("example-project#1"))));
+    }
+
+    @Test
+    void aParentTheItemsLackIsToldArchivedOnlyWhereAReadSaidSo() {
+        // Harm: a parent removed from the project, or one that could not be read, told as archived,
+        // so an issue is closed under a parent the planner cannot see.
+        final Item left = new Item("example-lib", 2).field(FieldNames.STATUS, "Backlog");
+        left.parent = "example-project#1";
+        for (final Map<String, Boolean> told :
+                List.of(
+                        Map.of("example-project#1", true),
+                        Map.of("example-project#1", false),
+                        Map.<String, Boolean>of())) {
+            final boolean archived = told.containsValue(true);
+            assertThat(
+                            TrackerMapping.readPlaced(
+                                            List.of(left.view()),
+                                            java.util.Set.of(),
+                                            CONFIG,
+                                            FIRST_OPEN,
+                                            Map.of(),
+                                            told)
+                                    .mapped()
+                                    .issues())
+                    .as("told " + told)
+                    .singleElement()
+                    .extracting(Issue::warnings)
+                    .isEqualTo(
+                            List.of(
+                                    archived
+                                            ? Warning.parentArchived("example-project#1")
+                                            : Warning.parentOutsideProject()));
+        }
     }
 
     @Test
