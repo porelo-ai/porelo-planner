@@ -11,6 +11,7 @@ import 'package:porelo_contracts_planner/planner.dart' show AttachmentRemoved, A
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/board/ui/planning_detail_view.dart';
+import 'package:porelo_planning/src/fake/whole_answers.dart' show boardRead;
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/attached.dart';
@@ -156,6 +157,16 @@ class _Page {
     }
   }
 
+  /// Waits until [met], however slow the machine decodes, and fails after half a minute.
+  Future<void> until(bool Function() met, String what) async {
+    final waited = Stopwatch()..start();
+    while (!met()) {
+      expect(waited.elapsed, lessThan(const Duration(seconds: 30)), reason: 'waited too long for $what');
+      await answered();
+    }
+    await answered();
+  }
+
   Future<void> press(String key) async {
     final button = find.byKey(Key(key));
     await tester.ensureVisible(button);
@@ -194,6 +205,68 @@ Future<Uint8List> _png(WidgetTester tester, {int width = 4, int height = 4}) asy
   final image = await recorder.endRecording().toImage(width, height);
   return (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
 }))!;
+
+/// A whole black picture of [width] and [height] in a few kilobytes, as the PNG format packs it.
+Uint8List _black(int width, int height) {
+  int check(List<int> bytes) {
+    var sum = 0xffffffff;
+    for (final byte in bytes) {
+      sum ^= byte;
+      for (var bit = 0; bit < 8; bit++) {
+        sum = sum.isOdd ? (sum >> 1) ^ 0xedb88320 : sum >> 1;
+      }
+    }
+    return sum ^ 0xffffffff;
+  }
+
+  List<int> four(int value) => [for (var at = 24; at >= 0; at -= 8) (value >> at) & 0xff];
+  List<int> part(String type, List<int> data) {
+    final named = [...type.codeUnits, ...data];
+    return [...four(data.length), ...named, ...four(check(named))];
+  }
+
+  // One bit for each pixel, each row behind the byte that names its filter.
+  final rows = zlib.encode(Uint8List(((width + 7) ~/ 8 + 1) * height));
+  return Uint8List.fromList([
+    ...[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    ...part('IHDR', [...four(width), ...four(height), 1, 0, 0, 0, 0]),
+    ...part('IDAT', rows),
+    ...part('IEND', const []),
+  ]);
+}
+
+/// Gives the file at [path] one byte more right after its length was asked, as another program that writes to it does.
+final class _Growing extends IOOverrides {
+  _Growing(this.path);
+
+  final String path;
+
+  @override
+  File createFile(String path) {
+    final file = super.createFile(path);
+    return path == this.path ? _GrowingFile(file) : file;
+  }
+}
+
+class _GrowingFile extends Fake implements File {
+  _GrowingFile(this._file);
+
+  final File _file;
+
+  @override
+  Future<int> length() async {
+    final length = await _file.length();
+    await _file.writeAsBytes([1], mode: FileMode.append);
+    return length;
+  }
+
+  // Reading a file opens it by its path, which comes here again.
+  @override
+  Future<RandomAccessFile> open({FileMode mode = FileMode.read}) => _file.open(mode: mode);
+
+  @override
+  Stream<List<int>> openRead([int? start, int? end]) => _file.openRead(start, end);
+}
 
 void main() {
   _Page page(WidgetTester tester) {
@@ -239,6 +312,24 @@ void main() {
 
     shown.board.snapshot = BoardSnapshot.saved(shown.board.snapshot!, 'r2', const {}, const {});
     expect(shown.board.snapshot!.attachmentsReported, isTrue, reason: 'a save says nothing new of them');
+  });
+
+  // Harm: a planner that said nothing of attachments is told as a tracker that takes none.
+  testWidgets('a board whose planner said nothing of attachments shows no area', (tester) async {
+    final shown = page(tester)..hold(both);
+    await shown.open();
+    // The workflow and the stories, read apart before a whole board came, name no attachments.
+    shown.board.snapshot = BoardSnapshot.fromParts(
+      await shown.source.planningWorkflow('demo'),
+      boardRead({'stories': shown.data['stories'], 'revision': shown.data['revision']}),
+    );
+    expect(shown.board.snapshot!.attachmentsReported, isFalse);
+    for (final story in [false, true]) {
+      await shown.show(story: story);
+      expect(find.text(story ? 'A story' : 'An issue'), findsWidgets, reason: 'the page is read');
+      expect(find.byType(PlanningAttachments), findsNothing);
+      expect(find.text(story ? 'Attachments' : 'ATTACHMENTS'), findsNothing);
+    }
   });
 
   // Harm: a press on a button that leads nowhere.
@@ -564,6 +655,24 @@ void main() {
       expect(shown.enabled('planning-attachments-add'), isFalse, reason: 'the item could not be read yet');
     });
 
+    // Harm: a file half written, or one that is another by now, is attached for everybody to read.
+    testWidgets('a file that changes while it is read is refused, and nothing is sent', (tester) async {
+      final shown = page(tester)..hold(both);
+      var calls = 0;
+      shown.source.attaching = (_, _, name, _, _) async {
+        calls++;
+        return _saved(name);
+      };
+      await shown.open();
+      final path = file('plan.png', 10).path;
+      shown.dialogs.file = () async => path;
+      IOOverrides.global = _Growing(path);
+      addTearDown(() => IOOverrides.global = null);
+      await shown.press('planning-attachments-add');
+      expect(calls, 0);
+      expect(shown.problem, 'plan.png was not attached: the file changed while it was read.');
+    });
+
     // Harm: words of the file system or a crash in place of an answer to the press.
     testWidgets('a file that is gone when it is read is said so', (tester) async {
       final shown = page(tester)..hold(both);
@@ -871,6 +980,60 @@ void main() {
       expect(picture(), findsOneWidget);
       expect(find.byIcon(Icons.insert_drive_file_outlined), findsNWidgets(2));
       expect(find.byKey(const Key('planning-attachments-changed')), findsNothing);
+    });
+
+    // As many files as are fetched at once, last in the list and never answered: both are asked for only once every
+    // file before them has its picture or is refused one.
+    const lasts = ['last-1.png', 'last-2.png'];
+
+    // Harm: one small file of very many pixels fills the window's memory.
+    testWidgets('a picture just over the most pixels, though within the longest side, leaves the file\'s sign', (
+      tester,
+    ) async {
+      const width = 8000, most = AttachmentPreviews.mostPixels ~/ width;
+      expect(width, lessThan(AttachmentPreviews.mostSide));
+      final answers = {'most.png': _black(width, most), 'over.png': _black(width, most + 1)};
+      final shown = page(tester)
+        ..hold([
+          for (final id in [...answers.keys, ...lasts]) attachedJson(id),
+        ]);
+      final asked = <String>{};
+      shown.source.fetchingAttachment = (_, id) {
+        asked.add(id);
+        if (lasts.contains(id)) return Completer<AttachmentFile>().future;
+        return Future.value((bytes: answers[id]!, location: 'https://example.org/files/$id'));
+      };
+      await shown.open();
+      await shown.until(() => asked.containsAll(lasts), 'both pictures');
+      Finder of(String id) => find.descendant(of: find.byKey(Key('planning-attachment $id')), matching: picture());
+      expect(of('most.png'), findsOneWidget);
+      expect(of('over.png'), findsNothing);
+    });
+
+    // Harm: many files, each small enough by itself, fill the window's memory together.
+    testWidgets('the pictures of a page together keep within the bytes a page may keep', (tester) async {
+      const files = 40, ratio = 3.0;
+      final shown = page(tester)
+        ..hold([for (var at = 0; at < files; at++) attachedJson('$at.png'), for (final id in lasts) attachedJson(id)]);
+      tester.view
+        ..devicePixelRatio = ratio
+        ..physicalSize = const Size(1400, 4000) * ratio;
+      final png = await _png(tester, width: 600, height: 450);
+      final asked = <String>{};
+      shown.source.fetchingAttachment = (_, id) {
+        asked.add(id);
+        if (lasts.contains(id)) return Completer<AttachmentFile>().future;
+        return Future.value((bytes: png, location: 'https://example.org/files/$id'));
+      };
+      await shown.open();
+      await shown.until(() => asked.containsAll(lasts), 'the pictures of all files');
+      expect(asked, hasLength(files + lasts.length), reason: 'each was fetched, so only the bound leaves one out');
+      final sizes = [
+        for (final each in tester.widgetList<RawImage>(picture())) each.image!.width * each.image!.height * 4,
+      ];
+      final kept = sizes.fold(0, (sum, size) => sum + size);
+      expect(kept, lessThanOrEqualTo(AttachmentPreviews.mostKept));
+      expect(kept + sizes.first, greaterThan(AttachmentPreviews.mostKept), reason: 'as many as fit are shown');
     });
   });
 }
