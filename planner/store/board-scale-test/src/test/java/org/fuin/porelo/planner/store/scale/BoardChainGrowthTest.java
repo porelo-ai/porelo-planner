@@ -8,10 +8,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
-import jdk.jfr.Recording;
-import jdk.jfr.consumer.RecordingFile;
 import org.fuin.porelo.acceptance.growth.Growth;
 import org.fuin.porelo.acceptance.growth.GrowthExtension;
 import org.fuin.porelo.acceptance.growth.Limits;
@@ -80,19 +76,17 @@ class BoardChainGrowthTest {
     static final long START_BYTES = 510L * 1024 * 1024;
 
     /** The items as each part of the chain holds them, whose methods are counted. */
-    private static final String ITEMS =
-            Stream.of(
-                            org.fuin.porelo.contracts.adapter.issues.Issue.class,
-                            org.fuin.porelo.issues.api.model.Issue.class,
-                            BoardModel.ProjectItem.class,
-                            BoardModel.BoardIssue.class,
-                            ItemView.class,
-                            Issue.class,
-                            Story.class,
-                            AgentReads.OutlineIssue.class,
-                            AgentReads.OutlineStory.class)
-                    .map(Class::getName)
-                    .collect(Collectors.joining(";"));
+    private static final List<Class<?>> ITEMS =
+            List.of(
+                    org.fuin.porelo.contracts.adapter.issues.Issue.class,
+                    org.fuin.porelo.issues.api.model.Issue.class,
+                    BoardModel.ProjectItem.class,
+                    BoardModel.BoardIssue.class,
+                    ItemView.class,
+                    Issue.class,
+                    Story.class,
+                    AgentReads.OutlineIssue.class,
+                    AgentReads.OutlineStory.class);
 
     @TempDir Path files;
 
@@ -132,12 +126,11 @@ class BoardChainGrowthTest {
         // with a large board wait ever longer, though it allocates nothing more.
         final List<String> broken = new ArrayList<>();
         for (final Step step : Step.values()) {
-            final long small = reads(step, 1000);
-            final long large = reads(step, 4000);
+            final long small = reads(step, ItemReads.SMALL);
+            final long large = reads(step, ItemReads.LARGE);
             System.out.printf(
                     "Reads of items by %s: %d at 1000 issues, %d at 4000%n", step, small, large);
-            // A linear step reads 4 times as often, a quadratic one 16 times.
-            if (small == 0 || large < small || large > 5 * small) {
+            if (!ItemReads.linear(small, large)) {
                 broken.add(step + " read " + small + " times, then " + large);
             }
         }
@@ -147,30 +140,12 @@ class BoardChainGrowthTest {
                 .isEmpty();
     }
 
-    /**
-     * How often one run of a step calls a method of an item, as JFR counts it: the same on every
-     * machine. A scan over what a step took out of the items, such as their ids, is not seen.
-     */
+    /** How often one run of a step calls a method of an item. */
     private long reads(final Step step, final int size) throws Exception {
         try (ChainWorkload workload =
                 new ChainWorkload(step, size, files.resolve(step + "-reads-" + size + ".sock"))) {
-            // What only a first run does is not counted.
-            workload.once();
-            final Path counted = files.resolve(step + "-reads-" + size + ".jfr");
-            try (Recording recording = new Recording()) {
-                recording
-                        .enable("jdk.MethodTiming")
-                        .with("filter", ITEMS)
-                        .with("period", "endChunk");
-                recording.start();
-                workload.once();
-                recording.stop();
-                recording.dump(counted);
-            }
-            return RecordingFile.readAllEvents(counted).stream()
-                    .filter(event -> event.getEventType().getName().equals("jdk.MethodTiming"))
-                    .mapToLong(event -> event.getLong("invocations"))
-                    .sum();
+            return ItemReads.of(
+                    ITEMS, files.resolve(step + "-reads-" + size + ".jfr"), workload::once);
         }
     }
 

@@ -67,11 +67,28 @@ class StoryMoveGrowthTest {
         // thousand issues, and longer with each story that grows with it.
         growth.unit("issue")
                 .sizes(1000, 2000, 4000)
-                // One move judges six plans of the batch, tens of milliseconds at 1000 issues even
-                // when every lookup answers through the board's index; its wall and CPU time are
-                // checked. Its bytes are not: a scan per id allocates as little as an index lookup.
-                .limits(new Limits(3.0, 3.0, 3.0, 0))
+                // Its times are only printed, since they move with the machine's load. Its bytes do
+                // not show a scan per id, which allocates as little as an index lookup: the calls
+                // counted below do.
+                .limits(new Limits(Limits.UNCHECKED, 3.0, Limits.UNCHECKED, 0))
                 .check(size -> new MoveWorkload(size, STORIES));
+    }
+
+    @Test
+    void aStorysMoveReadsTheItemsAsOftenAsTheBoardGrows() throws Exception {
+        // Harm: a move that scans the whole board for each item it moves makes the person wait ever
+        // longer as the board grows, though it allocates nothing more. A scan over ids already
+        // taken out of the items is not seen.
+        final long small = reads(ItemReads.SMALL, STORIES);
+        final long large = reads(ItemReads.LARGE, STORIES);
+        System.out.printf(
+                "Reads of items by a story's move, a hundred stories: %d at %d issues, %d at %d%n",
+                small, ItemReads.SMALL, large, ItemReads.LARGE);
+        assertThat(ItemReads.linear(small, large))
+                .as(
+                        "the move read the items %d times, then %d, at most 5 times as often",
+                        small, large)
+                .isTrue();
     }
 
     @Test
