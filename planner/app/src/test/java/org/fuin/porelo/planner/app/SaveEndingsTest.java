@@ -277,14 +277,16 @@ class SaveEndingsTest {
         // back by the wait is given up or written twice.
         refs.add(memory.seed("Issue 3", "Idea"));
         store.refresh();
+        final java.util.concurrent.CountDownLatch release =
+                new java.util.concurrent.CountDownLatch(1);
         next.set(
-                batches ->
-                        batches.stream()
-                                .<BatchResult>map(
-                                        batch ->
-                                                new BatchResult.NotWritten(
-                                                        batch.id(), null, LIMITED))
-                                .toList());
+                batches -> {
+                    held(release);
+                    return batches.stream()
+                            .<BatchResult>map(
+                                    batch -> new BatchResult.NotWritten(batch.id(), null, LIMITED))
+                            .toList();
+                });
         final List<CommandGroup> saves = new ArrayList<>();
         for (int i = 0; i < refs.size(); i++) {
             saves.add(moving(new Writes(Map.of(id(i), "Backlog"), Map.of())).from("window-1"));
@@ -292,6 +294,9 @@ class SaveEndingsTest {
         saves.forEach(runner::queue);
         final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
         try {
+            // One not under way yet would wait behind the first of its window, and be told no time.
+            atTheTurn(saves.size() - 1);
+            release.countDown();
             awaited(
                     () ->
                             saves.stream()
@@ -313,12 +318,22 @@ class SaveEndingsTest {
                         return outbox.pending().isEmpty();
                     });
         } finally {
+            release.countDown();
             assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
             worker.join(5_000);
         }
         assertThat(writes).as("each save written once after it").isEqualTo(1 + saves.size());
         for (int i = 0; i < refs.size(); i++) {
             assertThat(column(i)).isEqualTo("Backlog");
+        }
+    }
+
+    /** Holds a call of the tracker until the latch opens. */
+    private static void held(final java.util.concurrent.CountDownLatch release) {
+        try {
+            assertThat(release.await(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        } catch (final InterruptedException e) {
+            throw new AssertionError(e);
         }
     }
 
@@ -332,12 +347,7 @@ class SaveEndingsTest {
         next.set(
                 batches -> {
                     under.countDown();
-                    try {
-                        assertThat(release.await(20, java.util.concurrent.TimeUnit.SECONDS))
-                                .isTrue();
-                    } catch (final InterruptedException e) {
-                        throw new AssertionError(e);
-                    }
+                    held(release);
                     next.set(then);
                     return memory.execute(batches, WAIT);
                 });
@@ -370,6 +380,12 @@ class SaveEndingsTest {
             saves.add(noted(i));
             runner.queue(saves.getLast());
         }
+        atTheTurn(4);
+        return saves;
+    }
+
+    /** Waits until so many saves under way wait for the board's turn. */
+    private static void atTheTurn(final int count) throws InterruptedException {
         awaited(
                 () ->
                         Thread.getAllStackTraces().entrySet().stream()
@@ -392,8 +408,7 @@ class SaveEndingsTest {
                                                         each.getKey().getState()
                                                                 == Thread.State.WAITING)
                                         .count()
-                                >= 4);
-        return saves;
+                                >= count);
     }
 
     @Test
