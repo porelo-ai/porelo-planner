@@ -381,6 +381,41 @@ class StoryRulesTest {
     }
 
     @Test
+    void theIssuesAChangeOpenedAreThoseOfAnyStoryAtAnyDepthThatWereNotOpenBefore() {
+        // Harm: an issue given back to the work is missed, so its story stays below it, or one
+        // that was open all along raises a story nobody touched.
+        final Board before =
+                board(
+                        List.of(
+                                story("ST1", "Low", "Implementing", "PL1", "PL2", "PL3"),
+                                story("ST2", "Low", "Implementing", "PL4", "PL2"),
+                                story("ST3", "Low", "Implementing", "PL6")),
+                        issue("PL1", "High", "Backlog"),
+                        sub("PL1.1", "PL1", "Review", "High"),
+                        sub("PL1.1.1", "PL1.1", "Finished", "High"),
+                        issue("PL2", "High", "Review"),
+                        issue("PL3", "High", "Finished"),
+                        issue("PL4", "High", "Rejected"),
+                        issue("PL5", "High", "Review"),
+                        issue("PL6", "High", "Backlog"));
+        final Board after =
+                StoryRules.withStates(
+                        before,
+                        Map.of(
+                                "PL1", "Implementing",
+                                "PL1.1", "Implementing",
+                                "PL1.1.1", "Reworking",
+                                "PL2", "Implementing",
+                                "PL4", "Backlog",
+                                "PL5", "Implementing",
+                                "PL6", "Finished"));
+
+        assertThat(StoryRules.opened(before, after))
+                .as("not PL1, open before, nor PL5, which no story holds")
+                .containsExactly("PL2", "PL1.1", "PL1.1.1", "PL4");
+    }
+
+    @Test
     void theLeastPriorityTheFloorsTheHighestOpenIssueAndTheOpenIssuesAgreeOnOneBoard() {
         // Harm: four copies of "open before review" drift apart, so the window is offered a
         // priority

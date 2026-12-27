@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -18,8 +19,10 @@ import org.fuin.porelo.planner.store.ItemList;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.scale.ItemReads;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 
 /**
@@ -52,10 +55,9 @@ class StoryMoveGrowthTest {
      */
     private static final int STORIES = 100;
 
-    /** The story the person moves, one in the middle of the board. */
-    private static final String MOVED = REPOSITORY + "#" + STORIES / 2;
-
     private static final String TO = "Backlog";
+
+    @TempDir Path files;
 
     @Test
     void aStorysMoveFromPreviewToSaveGrowsWithTheBoardNotItsSquare(final Growth growth)
@@ -69,7 +71,30 @@ class StoryMoveGrowthTest {
                 // when every lookup answers through the board's index; its wall and CPU time are
                 // checked. Its bytes are not: a scan per id allocates as little as an index lookup.
                 .limits(new Limits(3.0, 3.0, 3.0, 0))
-                .check(MoveWorkload::new);
+                .check(size -> new MoveWorkload(size, STORIES));
+    }
+
+    @Test
+    void aStorysMoveReadsABoardOfMoreStoriesAsOftenAsItGrows() throws Exception {
+        // Harm: a move that reads the whole board anew for each of its stories makes the person
+        // wait with the square of the board, since a board gets more stories as it grows.
+        final long small = reads(ItemReads.SMALL, ItemReads.SMALL / 10);
+        final long large = reads(ItemReads.LARGE, ItemReads.LARGE / 10);
+        System.out.printf(
+                "Reads of items by a story's move, ten issues a story: %d at %d issues, %d at %d%n",
+                small, ItemReads.SMALL, large, ItemReads.LARGE);
+        assertThat(ItemReads.linear(small, large))
+                .as(
+                        "the move read the items %d times, then %d, at most 5 times as often",
+                        small, large)
+                .isTrue();
+    }
+
+    private long reads(final int size, final int stories) throws Exception {
+        return ItemReads.of(
+                List.of(Issue.class, Story.class),
+                files.resolve("move-reads-" + size + "-" + stories + ".jfr"),
+                new MoveWorkload(size, stories));
     }
 
     /** One issue of the board, standing in Idea under its parent. */
@@ -87,16 +112,16 @@ class StoryMoveGrowthTest {
     }
 
     /**
-     * A board of the size given in stories of a hundredth of it each, built as a board the store
-     * holds: its stories and issues as item lists, each with its half of the board's index.
+     * A board of the size given in stories of equal size, built as a board the store holds: its
+     * stories and issues as item lists, each with its half of the board's index.
      */
-    private static Board board(final int size) {
-        final int perStory = size / STORIES;
+    private static Board board(final int size, final int count) {
+        final int perStory = size / count;
         final int direct = perStory / 2;
         final List<Story> stories = new ArrayList<>();
         final List<Issue> issues = new ArrayList<>();
-        int number = STORIES;
-        for (int at = 1; at <= STORIES; at++) {
+        int number = count;
+        for (int at = 1; at <= count; at++) {
             final String story = REPOSITORY + "#" + at;
             final List<String> children = new ArrayList<>();
             for (int child = 0; child < direct; child++) {
@@ -129,12 +154,18 @@ class StoryMoveGrowthTest {
     private static final class MoveWorkload implements Workload {
 
         private final Board board;
-        private final List<Moves.Move> moves = List.of(new Moves.Move(true, MOVED, TO));
+
+        /** The story the person moves, one in the middle of the board. */
+        private final String moved;
+
+        private final List<Moves.Move> moves;
         private final int carried;
 
-        MoveWorkload(final int size) {
-            this.board = board(size);
-            this.carried = size / STORIES;
+        MoveWorkload(final int size, final int stories) {
+            this.board = board(size, stories);
+            this.moved = REPOSITORY + "#" + stories / 2;
+            this.moves = List.of(new Moves.Move(true, moved, TO));
+            this.carried = size / stories;
         }
 
         @Override
@@ -165,7 +196,7 @@ class StoryMoveGrowthTest {
             assertThat(planned.issues()).as("the issues the save writes").hasSize(carried);
             assertThat(planned.stories())
                     .as("the stories the save writes")
-                    .containsExactly(Map.entry(MOVED, TO));
+                    .containsExactly(Map.entry(moved, TO));
             assertThat(Moves.touched(board, moves))
                     .as("the issues the queued save rechecks")
                     .hasSize(carried);

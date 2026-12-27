@@ -356,7 +356,11 @@ public final class StoryRules {
      * @return the issues' ids, the story's own and their sub-issues, open and before review
      */
     public static Set<String> openIssues(final Board board, final String story) {
-        final Index index = Index.of(board);
+        return openIssues(board, Index.of(board), story);
+    }
+
+    private static Set<String> openIssues(
+            final Board board, final Index index, final String story) {
         final Set<String> open = new LinkedHashSet<>();
         board.story(story)
                 .ifPresent(
@@ -511,9 +515,11 @@ public final class StoryRules {
      */
     public static Set<String> opened(final Board before, final Board after) {
         final Set<String> was = new HashSet<>();
-        before.stories().forEach(story -> was.addAll(openIssues(before, story.id())));
+        final Index wasRead = Index.of(before);
+        before.stories().forEach(story -> was.addAll(openIssues(before, wasRead, story.id())));
         final Set<String> now = new LinkedHashSet<>();
-        after.stories().forEach(story -> now.addAll(openIssues(after, story.id())));
+        final Index nowRead = Index.of(after);
+        after.stories().forEach(story -> now.addAll(openIssues(after, nowRead, story.id())));
         now.removeAll(was);
         return now;
     }
