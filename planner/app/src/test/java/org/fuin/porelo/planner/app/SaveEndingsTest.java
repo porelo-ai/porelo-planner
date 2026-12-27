@@ -305,8 +305,13 @@ class SaveEndingsTest {
                                             .isAfterOrEqualTo(clock.instant().plus(WAIT)));
 
             clock.pass(WAIT.plusSeconds(1));
-            runner.resumeDue();
-            awaited(() -> outbox.pending().isEmpty());
+            // Again and again, as the planner's own runs: one passes over a save whose first try is
+            // told as waiting while the worker still holds it.
+            awaited(
+                    () -> {
+                        runner.resumeDue();
+                        return outbox.pending().isEmpty();
+                    });
         } finally {
             assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
             worker.join(5_000);
