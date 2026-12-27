@@ -278,6 +278,27 @@ class TrackerStoreCreatesTest {
     }
 
     @Test
+    void aLimitMetByTheReadOfAFilledInIssueHoldsItsSaveInsteadOfTellingItUnknown() {
+        // Harm: a save of which nothing was sent is told as one that may stand, and is looked up
+        // for minutes instead of sent once the wait passed.
+        madeFilledIn();
+        boards.memory.offProject(NEXT, false);
+        final Basis seen = Basis.of(store.board());
+        boards.memory.failNextRead(
+                new org.fuin.porelo.issues.api.Failure.RateLimited(
+                        java.time.Duration.ofSeconds(30), "Too many."));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> save(move(NEXT_ID, "Finished", seen)))
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.planner.store.StoreException.RateLimited.class,
+                        limited ->
+                                assertThat(limited.retryAfter())
+                                        .as("the time left")
+                                        .isEqualTo(java.time.Duration.ofSeconds(30)));
+    }
+
+    @Test
     void twoMadeIssuesOneFilledInAreMovedInOneSave() {
         // Harm: the read of one issue filled in drops or misjudges the other in the same save.
         madeFilledIn();

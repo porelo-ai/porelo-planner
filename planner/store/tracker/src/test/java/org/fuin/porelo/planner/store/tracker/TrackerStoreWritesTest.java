@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.issues.api.Failure;
 import org.fuin.porelo.issues.api.TrackerException;
 import org.fuin.porelo.issues.api.command.Batch;
@@ -586,6 +587,204 @@ class TrackerStoreWritesTest {
         assertThat(column(boards.issue)).as("the issue at the tracker").isEqualTo("Idea");
     }
 
+    /** The time of a store whose tracker's wait a test lets pass. */
+    private final java.util.concurrent.atomic.AtomicReference<java.time.Instant> now =
+            new java.util.concurrent.atomic.AtomicReference<>(
+                    java.time.Instant.parse("2026-01-01T00:00:00Z"));
+
+    private void pass(final Duration time) {
+        now.updateAndGet(at -> at.plus(time));
+    }
+
+    private void isRefusedFor(final Duration left, final Runnable call) {
+        boards.counting.reset();
+        assertThatThrownBy(call::run)
+                .as("the call inside the wait")
+                .isInstanceOfSatisfying(
+                        StoreException.RateLimited.class,
+                        refused -> {
+                            assertThat(refused.retryAfter()).as("the time left").isEqualTo(left);
+                            assertThat(StoreException.refusedBeforeWriting(refused))
+                                    .as("told as nothing written")
+                                    .isTrue();
+                        });
+        assertThat(boards.counting.executes()).as("writes inside the wait").isEmpty();
+        assertThat(boards.counting.reads()).as("reads inside the wait").isEmpty();
+    }
+
+    @Test
+    void aSaveInsideTheWaitAnotherSaveWasToldAsksNothingUntilItPassed() {
+        // Harm: each queued save meets the limit by itself and lengthens it.
+        boards.clock = now::get;
+        final IssueRef other = boards.memory.seed("The other issue", "Idea");
+        store.board();
+        boards.memory.failNextExecute(new Failure.RateLimited(Duration.ofSeconds(30), "Too many."));
+        assertThatThrownBy(() -> save(move(TrackerBoards.ISSUE_ID, "Backlog")))
+                .as("the save the tracker limited")
+                .isInstanceOf(StoreException.RateLimited.class);
+        pass(Duration.ofSeconds(10));
+
+        isRefusedFor(
+                Duration.ofSeconds(20), () -> save(moveReadingBlockers(idOf(other), "Backlog")));
+        isRefusedFor(
+                Duration.ofSeconds(20), () -> store.comment(TrackerBoards.ISSUE_ID, "A note."));
+
+        pass(Duration.ofSeconds(20));
+        assertThat(save(move(idOf(other), "Backlog")).commands())
+                .as("the save once the wait passed")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+    }
+
+    @Test
+    void aWaitToldBesideAWrittenPartHoldsTheNextSave() {
+        // Harm: only a save turned away whole holds the next one, so a save cut short by the limit
+        // is followed by one more into it.
+        boards.clock = now::get;
+        final IssueRef other = boards.memory.seed("The other issue", "Idea");
+        store.board();
+        secondBatchAnswers(
+                unsent ->
+                        new BatchResult.NotWritten(
+                                unsent.batch(),
+                                null,
+                                new Failure.RateLimited(Duration.ofSeconds(30), "Too many.")));
+        save(move(TrackerBoards.ISSUE_ID, "Backlog"), move(idOf(other), "Backlog"));
+
+        isRefusedFor(Duration.ofSeconds(30), () -> save(move(idOf(other), "Finished")));
+    }
+
+    @Test
+    void aWaitToldToASavesOwnReadHoldsTheNextSave() {
+        // Harm: a limit met by the rules' read is forgotten, and the next save meets it again.
+        boards.clock = now::get;
+        store.board();
+        boards.memory.asPerson(boards.issue, entry -> entry.blockedBy.add(boards.story));
+        boards.memory.failNextRead(new Failure.RateLimited(Duration.ofSeconds(30), "Too many."));
+        assertThatThrownBy(() -> save(moveReadingBlockers(TrackerBoards.ISSUE_ID, "Backlog")))
+                .as("the save whose rules could not be read")
+                .isInstanceOf(StoreException.RateLimited.class);
+
+        isRefusedFor(Duration.ofSeconds(30), () -> save(move(TrackerBoards.ISSUE_ID, "Backlog")));
+    }
+
+    @Test
+    void aSaveInsideTheWaitReadsNoBoardForFilesThatChanged() {
+        // Harm: a save meets the limit again with a read of the whole board it can never use.
+        boards.clock = now::get;
+        final AtomicReference<org.fuin.porelo.planner.store.TrackedProject> files =
+                new AtomicReference<>();
+        final PlanningStore opened = boards.store(files);
+        opened.board();
+        boards.memory.failNextRead(new Failure.RateLimited(Duration.ofSeconds(30), "Too many."));
+        assertThatThrownBy(opened::poll).isInstanceOf(StoreException.Unreachable.class);
+        final org.fuin.porelo.planner.store.TrackedProject held = files.get();
+        final List<String> states = new java.util.ArrayList<>(held.workflow().states());
+        states.add(1, "Ready");
+        files.set(
+                new org.fuin.porelo.planner.store.TrackedProject(
+                        held.forge(),
+                        held.owner(),
+                        held.kind(),
+                        held.repositories(),
+                        new org.fuin.porelo.planner.store.Workflow(
+                                states,
+                                List.of(
+                                        new org.fuin.porelo.planner.store.Workflow.Phase(
+                                                "All", states)),
+                                held.workflow().closed()),
+                        "d00d1e5",
+                        held.storyStates(),
+                        held.adapter(),
+                        held.board()));
+
+        // What is held of the project's files is too old, so the save asks for them and sees these.
+        boards.nanos = () -> System.nanoTime() + TrackerStore.HOLD_BOUND.toNanos();
+
+        isRefusedFor(
+                Duration.ofSeconds(30), () -> opened.comment(TrackerBoards.ISSUE_ID, "A note."));
+    }
+
+    @Test
+    void aWaitToldInsideACommentsAnswerHoldsTheNextSave() {
+        // Harm: a limit told beside a command, not for the whole batch, is forgotten.
+        boards.clock = now::get;
+        store.board();
+        boards.executeAnswered.set(
+                results ->
+                        List.of(
+                                new BatchResult.Written(
+                                        results.getFirst().batch(),
+                                        List.of(
+                                                new CommandResult.Failed(
+                                                        new org.fuin.porelo.issues.api.model
+                                                                .CommandId("comment"),
+                                                        new Failure.RateLimited(
+                                                                Duration.ofSeconds(30),
+                                                                "Too many."))),
+                                        java.util.Map.of(),
+                                        java.util.Map.of(),
+                                        List.of())));
+        assertThatThrownBy(() -> store.comment(TrackerBoards.ISSUE_ID, "A note."))
+                .as("the comment the limit kept back")
+                .isInstanceOf(StoreException.Unreadable.class);
+
+        isRefusedFor(Duration.ofSeconds(30), () -> save(move(TrackerBoards.ISSUE_ID, "Backlog")));
+    }
+
+    @Test
+    void aWaitToldToALookHoldsASaveAndOneToldToASaveHoldsTheLook() {
+        // Harm: a save is sent into the wait the tracker told a look, or a look into a save's.
+        boards.clock = now::get;
+        store.board();
+        boards.memory.failNextRead(new Failure.RateLimited(Duration.ofSeconds(90), "Too many."));
+        assertThatThrownBy(store::poll).isInstanceOf(StoreException.Unreachable.class);
+        isRefusedFor(Duration.ofSeconds(90), () -> save(move(TrackerBoards.ISSUE_ID, "Backlog")));
+        pass(Duration.ofSeconds(90));
+
+        boards.memory.failNextExecute(new Failure.RateLimited(Duration.ofSeconds(30), "Too many."));
+        assertThatThrownBy(() -> save(move(TrackerBoards.ISSUE_ID, "Backlog")))
+                .isInstanceOf(StoreException.RateLimited.class);
+        boards.counting.reset();
+        store.poll();
+        assertThat(boards.counting.reads()).as("looks inside the save's wait").isEmpty();
+    }
+
+    @Test
+    void theLongerOfTwoWaitsHoldsASave() {
+        // Harm: a shorter wait told later lets a save into the longer one that still stands.
+        boards.clock = now::get;
+        store.board();
+        boards.memory.failNextRead(new Failure.RateLimited(Duration.ofSeconds(90), "Too many."));
+        assertThatThrownBy(() -> store.refreshItem(TrackerBoards.ISSUE_ID))
+                .isInstanceOf(StoreException.Unreachable.class);
+        boards.memory.failNextRead(new Failure.RateLimited(Duration.ofSeconds(10), "Too many."));
+        assertThatThrownBy(() -> store.refreshItem(TrackerBoards.ISSUE_ID))
+                .isInstanceOf(StoreException.Unreachable.class);
+
+        isRefusedFor(Duration.ofSeconds(90), () -> save(move(TrackerBoards.ISSUE_ID, "Backlog")));
+    }
+
+    @Test
+    void aFileIsNotUploadedInsideTheWait() {
+        // Harm: a file goes up into the limit and lengthens it for every save that waits.
+        boards.clock = now::get;
+        store.board();
+        boards.memory.failNextExecute(new Failure.RateLimited(Duration.ofSeconds(30), "Too many."));
+        assertThatThrownBy(() -> save(move(TrackerBoards.ISSUE_ID, "Backlog")))
+                .isInstanceOf(StoreException.RateLimited.class);
+
+        isRefusedFor(
+                Duration.ofSeconds(30),
+                () ->
+                        store.upload(
+                                TrackerBoards.ISSUE_ID,
+                                java.nio.file.Path.of("no-such-file.png"),
+                                "plan.png",
+                                "image/png"));
+        assertThat(boards.memory.attached).as("files at the tracker").isEmpty();
+    }
+
     @Test
     void aMoveTheLimitLeftUnsentBesideAWrittenOneKeepsTheTrackersWait() {
         // Harm: the rest of a save partly written loses the wait, so nobody knows when it may be
@@ -903,6 +1102,7 @@ class TrackerStoreWritesTest {
         // Harm: a result of two issues of which one is written is told as wholly refused, which
         // refuses it for good, or as wholly unsent, so the written issue refuses the next try.
         final IssueRef other = boards.memory.seed("The other issue", "Idea");
+        boards.clock = now::get;
         store.board();
         final Command[] result = {ready(TrackerBoards.ISSUE_ID), ready(idOf(other))};
         secondBatchAnswers(
@@ -920,6 +1120,7 @@ class TrackerStoreWritesTest {
         assertThat(column(boards.issue)).as("the issue written").isEqualTo("Backlog");
         assertThat(column(other)).as("the issue not sent").isEqualTo("Idea");
 
+        now.set(now.get().plusSeconds(30));
         save(result);
 
         assertThat(column(other)).as("the rest, written later").isEqualTo("Backlog");

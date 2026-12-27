@@ -93,7 +93,7 @@ class SaveEndingsTest {
     private volatile boolean away;
 
     /** How many writes the tracker was sent. */
-    private int writes;
+    private volatile int writes;
 
     private final VirtualClock clock = new VirtualClock();
 
@@ -160,6 +160,7 @@ class SaveEndingsTest {
                                 (access, board) -> tracker,
                                 Duration.ofSeconds(2))
                         .labelling(Runnable::run)
+                        .clocked(clock::instant)
                         .open(project, () -> project);
         memory.dated(clock::instant);
         store.board();
@@ -267,6 +268,62 @@ class SaveEndingsTest {
                     }
                     return results;
                 });
+    }
+
+    @Test
+    void fourQueuedSavesMakeOneCallUntilTheToldWaitPassedAndAreThenEachWrittenOnce()
+            throws Exception {
+        // Harm: each queued save meets the tracker's limit by itself and lengthens it, or one held
+        // back by the wait is given up or written twice.
+        refs.add(memory.seed("Issue 3", "Idea"));
+        store.refresh();
+        next.set(
+                batches ->
+                        batches.stream()
+                                .<BatchResult>map(
+                                        batch ->
+                                                new BatchResult.NotWritten(
+                                                        batch.id(), null, LIMITED))
+                                .toList());
+        final List<CommandGroup> saves = new ArrayList<>();
+        for (int i = 0; i < refs.size(); i++) {
+            saves.add(moving(new Writes(Map.of(id(i), "Backlog"), Map.of())).from("window-1"));
+        }
+        saves.forEach(runner::queue);
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
+        try {
+            awaited(
+                    () ->
+                            saves.stream()
+                                    .allMatch(save -> outbox.waitsUntil(save.id()).isPresent()));
+            assertThat(writes).as("calls inside the wait").isEqualTo(1);
+            assertThat(saves)
+                    .as("the time each window is told")
+                    .allSatisfy(
+                            save ->
+                                    assertThat(outbox.waitsUntil(save.id()).orElseThrow())
+                                            .isAfterOrEqualTo(clock.instant().plus(WAIT)));
+
+            clock.pass(WAIT.plusSeconds(1));
+            runner.resumeDue();
+            awaited(() -> outbox.pending().isEmpty());
+        } finally {
+            assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+            worker.join(5_000);
+        }
+        assertThat(writes).as("each save written once after it").isEqualTo(1 + saves.size());
+        for (int i = 0; i < refs.size(); i++) {
+            assertThat(column(i)).isEqualTo("Backlog");
+        }
+    }
+
+    private static void awaited(final java.util.function.BooleanSupplier met)
+            throws InterruptedException {
+        final long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+        while (!met.getAsBoolean()) {
+            assertThat(System.nanoTime()).as("waited too long").isLessThan(end);
+            Thread.sleep(5);
+        }
     }
 
     @Test

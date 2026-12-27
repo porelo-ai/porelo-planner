@@ -59,6 +59,9 @@ public final class IssuesStoreOpener implements TrackedStores {
     /** Opens the board's tracker through the issues interface. */
     private final IssueTrackers trackers;
 
+    /** Tells the time a tracker's wait is counted from. */
+    private final java.time.InstantSource clock;
+
     /** The turns of each board, one for every store that opens it, kept as long as the opener. */
     private final Boards boards;
 
@@ -87,6 +90,7 @@ public final class IssuesStoreOpener implements TrackedStores {
                 TrackerStore.Holding.REFRESHES,
                 TrackerStore.LABEL_READS,
                 Objects.requireNonNull(trackers),
+                java.time.InstantSource.system(),
                 new Boards(new java.util.concurrent.ConcurrentHashMap<>()));
     }
 
@@ -98,7 +102,9 @@ public final class IssuesStoreOpener implements TrackedStores {
             final Executor refreshes,
             final Executor labelReads,
             final IssueTrackers trackers,
+            final java.time.InstantSource clock,
             final Boards boards) {
+        this.clock = clock;
         this.boards = boards;
         this.tokens = tokens;
         this.lockWait = lockWait;
@@ -124,6 +130,7 @@ public final class IssuesStoreOpener implements TrackedStores {
                 refreshes,
                 labelReads,
                 trackers,
+                clock,
                 boards);
     }
 
@@ -131,18 +138,19 @@ public final class IssuesStoreOpener implements TrackedStores {
      * The same opener whose stores hold and bound their saves on another monotonic clock, as a test
      * runs them on its own.
      *
-     * @param clock the clock, in nanoseconds
+     * @param monotonic the clock, in nanoseconds
      * @return the opener
      */
-    public IssuesStoreOpener timed(final LongSupplier clock) {
+    public IssuesStoreOpener timed(final LongSupplier monotonic) {
         return new IssuesStoreOpener(
                 tokens,
                 lockWait,
                 within,
-                Objects.requireNonNull(clock),
+                Objects.requireNonNull(monotonic),
                 refreshes,
                 labelReads,
                 trackers,
+                clock,
                 boards);
     }
 
@@ -162,6 +170,7 @@ public final class IssuesStoreOpener implements TrackedStores {
                 Objects.requireNonNull(threads),
                 labelReads,
                 trackers,
+                clock,
                 boards);
     }
 
@@ -182,6 +191,27 @@ public final class IssuesStoreOpener implements TrackedStores {
                 refreshes,
                 Objects.requireNonNull(threads),
                 trackers,
+                clock,
+                boards);
+    }
+
+    /**
+     * The same opener whose stores count a tracker's wait on another clock, as a test runs them on
+     * its own.
+     *
+     * @param time tells the time
+     * @return the opener
+     */
+    public IssuesStoreOpener clocked(final java.time.InstantSource time) {
+        return new IssuesStoreOpener(
+                tokens,
+                lockWait,
+                within,
+                nanos,
+                refreshes,
+                labelReads,
+                trackers,
+                Objects.requireNonNull(time),
                 boards);
     }
 
@@ -202,7 +232,7 @@ public final class IssuesStoreOpener implements TrackedStores {
                         lent,
                         project.board(),
                         states,
-                        java.time.InstantSource.system(),
+                        clock,
                         () -> Objects.requireNonNullElse(displayName(), project.adapter()));
         final RepositoryLabels labels =
                 new RepositoryLabels(

@@ -355,6 +355,7 @@ final class WritePathRig implements AutoCloseable {
                                 Duration.ofMinutes(2),
                                 opener ->
                                         opener.timed(clock::nanos)
+                                                .clocked(clock::instant)
                                                 // A held save's refresh asks the token and the
                                                 // files on a thread and a clock of its own, which
                                                 // would make the rows differ from run to run.

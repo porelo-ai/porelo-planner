@@ -104,13 +104,16 @@ final class PlanRun {
      * @param made each issue the batches made, by the reference the tracker named it with, with
      *     what the batch wrote of its place on the project
      * @param moved the issues whose move into a column the tracker told written, not unchanged
+     * @param limit the rate limit with the longest wait the tracker told, beside a written part
+     *     too, or null when it told none
      */
     record Ran(
             List<CommandWritten> commands,
             List<Issue> issues,
             Map<String, Failure> failures,
             Map<IssueRef, Made> made,
-            Set<IssueRef> moved) {
+            Set<IssueRef> moved,
+            Failure.@Nullable RateLimited limit) {
 
         /** Copies the collections. */
         Ran {
@@ -206,6 +209,7 @@ final class PlanRun {
         final Map<String, Failure> failures = new LinkedHashMap<>();
         final Map<IssueRef, Made> made = new LinkedHashMap<>();
         final Set<IssueRef> moved = new LinkedHashSet<>();
+        Failure.@Nullable RateLimited limit = null;
         final Map<LocalId, IssueRef> as = new LinkedHashMap<>();
         if (!plan.batches().isEmpty()) {
             final List<Batch> batches =
@@ -223,6 +227,12 @@ final class PlanRun {
                 caught =
                         new IllegalStateException(
                                 "The tracker answered other batches than were sent.");
+            }
+            if (caught instanceof TrackerException refused) {
+                limit = longer(limit, refused.failure());
+            }
+            if (limit(answered) instanceof Failure.RateLimited told) {
+                limit = longer(limit, told);
             }
             final List<BatchResult> results = answered;
             final RuntimeException thrown = caught;
@@ -283,7 +293,48 @@ final class PlanRun {
                 List.copyOf(issues.values()),
                 failures,
                 made,
-                moved);
+                moved,
+                limit);
+    }
+
+    /** The rate limit with the longest wait the answers name, or null when they name none. */
+    static Failure.@Nullable RateLimited limit(final List<BatchResult> answered) {
+        Failure.@Nullable RateLimited limit = null;
+        for (final BatchResult result : answered) {
+            for (final Failure told : failures(result)) {
+                limit = longer(limit, told);
+            }
+        }
+        return limit;
+    }
+
+    /** Every failure a batch's answer names. */
+    private static List<Failure> failures(final BatchResult result) {
+        return switch (result) {
+            case BatchResult.NotWritten not -> List.of(not.why());
+            case BatchResult.Conflict ignored -> List.of();
+            case BatchResult.Written written -> {
+                final List<Failure> told = new ArrayList<>();
+                for (final CommandResult each : written.commands()) {
+                    switch (each) {
+                        case CommandResult.Failed failed -> told.add(failed.why());
+                        case CommandResult.Partly partly -> told.add(partly.why());
+                        case CommandResult.Unknown unknown -> told.add(unknown.why());
+                        default -> {}
+                    }
+                }
+                yield told;
+            }
+        };
+    }
+
+    /** The rate limit with the longer wait, of the one held and a failure that may be one. */
+    private static Failure.@Nullable RateLimited longer(
+            final Failure.@Nullable RateLimited held, final Failure told) {
+        return told instanceof Failure.RateLimited limited
+                        && (held == null || limited.retryAfter().compareTo(held.retryAfter()) > 0)
+                ? limited
+                : held;
     }
 
     /** The issues a written batch moved into a column, by the tracker's own word. */

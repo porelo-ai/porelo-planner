@@ -50,6 +50,12 @@ final class TrackerBoards {
 
     final CountingTracker counting = new CountingTracker(memory);
 
+    /** Tells the time a tracker's wait is counted from; a test may set its own. */
+    java.time.InstantSource clock = java.time.InstantSource.system();
+
+    /** The monotonic clock what is held across calls ages by; a test may set its own. */
+    java.util.function.LongSupplier nanos = System::nanoTime;
+
     /** Runs once before the next read by name the store makes, when set. */
     final java.util.concurrent.atomic.AtomicReference<@Nullable Runnable> beforeIssuesRead =
             new java.util.concurrent.atomic.AtomicReference<>();
@@ -232,6 +238,8 @@ final class TrackerBoards {
         // The labels' first read on the answer's thread, so the reads a test counts never meet
         // one running beside them.
         return opener.labelling(Runnable::run)
+                .clocked(() -> clock.instant())
+                .timed(() -> nanos.getAsLong())
                 .open(project, () -> java.util.Objects.requireNonNull(files.get()));
     }
 }

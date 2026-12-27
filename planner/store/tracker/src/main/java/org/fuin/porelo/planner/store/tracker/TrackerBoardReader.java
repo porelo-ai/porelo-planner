@@ -104,6 +104,9 @@ public final class TrackerBoardReader implements BoardReader {
      */
     private record Wait(Instant until, String words) {}
 
+    /** The longest a told wait holds saves and looks back, as long as a save itself waits. */
+    private static final Duration MOST_WAIT = Duration.ofDays(1);
+
     private final AtomicReference<@Nullable Wait> notBefore = new AtomicReference<>();
 
     private final ChangeProbe probe = new Probe();
@@ -1189,13 +1192,59 @@ public final class TrackerBoardReader implements BoardReader {
         final Failure failure = scrubbed(told);
         final Instant at = clock.instant();
         failed.set(new Failed(failure, at));
+        waits(failure, at);
+    }
+
+    /**
+     * Keeps the wait of a rate limit a save was told, for the looks and the saves after it; any
+     * other failure is no wait. The board stays confirmed, since no read of it failed.
+     *
+     * @param told what the tracker answered the save
+     */
+    void saveToldToWait(final Failure told) {
+        waits(scrubbed(told), clock.instant());
+    }
+
+    /** Keeps a rate limit's wait counted from the time given unless one is later. */
+    private void waits(final Failure failure, final Instant at) {
         if (failure instanceof Failure.RateLimited limited) {
-            final Wait asked = new Wait(at.plus(limited.retryAfter()), limited.message());
+            final Duration told = limited.retryAfter();
+            final Wait asked =
+                    new Wait(
+                            at.plus(told.compareTo(MOST_WAIT) > 0 ? MOST_WAIT : told),
+                            limited.message());
             notBefore.accumulateAndGet(
                     asked,
                     (held, given) ->
                             held == null || given.until().isAfter(held.until()) ? given : held);
         }
+    }
+
+    /**
+     * Refuses a save while the wait the tracker told lasts, with the time left; nothing is asked.
+     *
+     * @param config the project's files
+     * @throws StoreException.RateLimited while the wait lasts
+     */
+    void refuseInsideWait(final ProjectConfig config) {
+        final Wait wait = notBefore.get();
+        final Instant now = clock.instant();
+        if (wait != null && now.isBefore(wait.until())) {
+            throw new StoreException.RateLimited(
+                    config.own(), wait.words(), Duration.between(now, wait.until()));
+        }
+    }
+
+    /**
+     * The refusal of a save whose own read met a rate limit, in the words of the wait kept for it.
+     *
+     * @param config the project's files
+     * @param left how long the tracker asked to wait
+     * @return the refusal
+     */
+    StoreException.RateLimited limited(final ProjectConfig config, final Duration left) {
+        final Wait wait = notBefore.get();
+        return new StoreException.RateLimited(config.own(), wait == null ? "" : wait.words(), left);
     }
 
     /** The worst of the failures of refused scopes: the longest rate limit first, else any. */

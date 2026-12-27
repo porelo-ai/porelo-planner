@@ -1369,7 +1369,7 @@ public final class TrackerStore implements PlanningStore {
     public org.fuin.porelo.planner.store.GroupWritten write(
             final org.fuin.porelo.planner.store.Judgment judged, final List<Command> commands) {
         final TrackerBoardReader reader = through();
-        return saving(() -> writtenThrough(reader, commands));
+        return saving(reader, () -> writtenThrough(reader, commands));
     }
 
     /** A save's batches as planned on the board held, with what the planning saw. */
@@ -1508,12 +1508,20 @@ public final class TrackerStore implements PlanningStore {
      * Runs what a save reads before it writes: a rate limit met there refuses the save with the
      * tracker's own wait, as one met by the write does, so it is sent again once the wait passed.
      */
-    private <T> T read(final Supplier<T> reading) {
+    private <T> T read(final TrackerBoardReader reader, final Supplier<T> reading) {
         try {
             return reading.get();
         } catch (final org.fuin.porelo.issues.api.TrackerException e) {
             if (e.failure() instanceof org.fuin.porelo.issues.api.Failure.RateLimited) {
+                reader.saveToldToWait(e.failure());
                 throw writeRefused(config, e.failure());
+            }
+            throw e;
+        } catch (final StoreException.Unreachable e) {
+            // The reader tells a limit met by a read by name as not reachable, its wait beside it.
+            if (e.retryAfter() instanceof java.time.Duration wait
+                    && !(e instanceof StoreException.RateLimited)) {
+                throw reader.limited(config, wait);
             }
             throw e;
         }
@@ -1524,11 +1532,12 @@ public final class TrackerStore implements PlanningStore {
             final TrackerBoardReader reader, final List<Command> commands) {
         Planned first;
         try {
-            first = read(() -> planned(reader, commands));
+            first = read(reader, () -> planned(reader, commands));
             if (!first.seen().toRead().isEmpty()) {
                 final Planned unconfirmed = first;
                 first =
                         read(
+                                reader,
                                 () -> {
                                     confirmFilled(reader, unconfirmed.held(), unconfirmed.seen());
                                     return planned(reader, commands);
@@ -1569,6 +1578,9 @@ public final class TrackerStore implements PlanningStore {
                             now,
                             new PlanRun(reader.tracker(), parts.within(), now.options().field())
                                     .run(plan));
+            if (ran.limit() != null) {
+                reader.saveToldToWait(ran.limit());
+            }
             limited = limited(now, ran);
             if (limited != null) {
                 throw limited;
@@ -2020,6 +2032,7 @@ public final class TrackerStore implements PlanningStore {
     public void comment(final String issue, final String text) {
         final TrackerBoardReader reader = through();
         saving(
+                reader,
                 () -> {
                     commented(reader, issue, text);
                     return null;
@@ -2048,18 +2061,26 @@ public final class TrackerStore implements PlanningStore {
         try {
             answered = reader.tracker().execute(List.of(batch), parts.within());
         } catch (final org.fuin.porelo.issues.api.TrackerException e) {
+            reader.saveToldToWait(e.failure());
             throw writeRefused(now, e.failure());
         }
         for (final org.fuin.porelo.issues.api.command.BatchResult result : answered) {
             switch (result) {
                 case org.fuin.porelo.issues.api.command.BatchResult.Written written -> {
                     if (!written.whole()) {
+                        final org.fuin.porelo.issues.api.Failure.@Nullable RateLimited limit =
+                                PlanRun.limit(answered);
+                        if (limit != null) {
+                            reader.saveToldToWait(limit);
+                        }
                         throw new StoreException.Unreadable(
                                 now.own(), "the comment on " + issue + " was not written");
                     }
                 }
-                case org.fuin.porelo.issues.api.command.BatchResult.NotWritten not ->
-                        throw writeRefused(now, not.why());
+                case org.fuin.porelo.issues.api.command.BatchResult.NotWritten not -> {
+                    reader.saveToldToWait(not.why());
+                    throw writeRefused(now, not.why());
+                }
                 case org.fuin.porelo.issues.api.command.BatchResult.Conflict conflict ->
                         throw new StoreException.Unreadable(
                                 now.own(), "the comment on " + issue + " met a conflict");
@@ -2079,8 +2100,18 @@ public final class TrackerStore implements PlanningStore {
             final java.nio.file.Path file,
             final String name,
             final String contentType) {
+        final TrackerBoardReader reader = through();
         return transferred(
-                item, (tracker, ref) -> tracker.attach(ref, file, name, contentType).toString());
+                item,
+                (tracker, ref) -> {
+                    reader.refuseInsideWait(current().config());
+                    try {
+                        return tracker.attach(ref, file, name, contentType).toString();
+                    } catch (final org.fuin.porelo.issues.api.TrackerException e) {
+                        reader.saveToldToWait(e.failure());
+                        throw e;
+                    }
+                });
     }
 
     @Override
@@ -3462,18 +3493,27 @@ public final class TrackerStore implements PlanningStore {
     /**
      * Runs a write through the issues interface, as a save: the token and the project's files are
      * taken from what is held across calls and asked once for what is not, a board held under files
-     * of another shape is read whole first, and the hold is renewed after.
+     * of another shape is read whole first, and the hold is renewed after. Inside a wait the
+     * tracker told it asks nothing in its turn and is refused with the time left.
      */
-    private <T extends @Nullable Object> T saving(final Supplier<T> work) {
+    private <T extends @Nullable Object> T saving(
+            final TrackerBoardReader reader, final Supplier<T> work) {
         final CallHold call = CallHold.open(parts.nanos());
         try {
             return beside(
                     () -> {
                         final ProjectConfig now = configNow();
                         if (!current().config().standsUnder(now)) {
+                            reader.refuseInsideWait(now);
                             wholeBesideSaves(now, true, WholeRead.CONFIG);
                         }
-                        return parts.turns().turn(BoardTurns.Rank.SAVE, work);
+                        return parts.turns()
+                                .turn(
+                                        BoardTurns.Rank.SAVE,
+                                        () -> {
+                                            reader.refuseInsideWait(now);
+                                            return work.get();
+                                        });
                     });
         } finally {
             refresh.used();
@@ -3529,7 +3569,8 @@ public final class TrackerStore implements PlanningStore {
                         default -> each;
                     });
         }
-        return new PlanRun.Ran(commands, ran.issues(), ran.failures(), ran.made(), ran.moved());
+        return new PlanRun.Ran(
+                commands, ran.issues(), ran.failures(), ran.made(), ran.moved(), ran.limit());
     }
 
     /**
