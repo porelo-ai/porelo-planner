@@ -113,6 +113,27 @@ final class WritePaths {
                         }));
         all.add(
                 path(
+                        "saveMoves, into a closed state the tracker answers as unchanged",
+                        "saveMoves",
+                        "",
+                        (rig, n) -> {
+                            final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                            frees(n).forEach(
+                                            id ->
+                                                    body.withArray("moves")
+                                                            .addObject()
+                                                            .put("issue", id)
+                                                            .put("to", "Finished"));
+                            final JsonNode preview =
+                                    rig.call("POST", "/moves/preview", List.of(), body.toString());
+                            final String save =
+                                    Previewed.moves(body.toString(), preview.toString());
+                            rig.tracker.tellUnchanged();
+                            // Its save is queued: the worker's write is counted with the call.
+                            return () -> rig.ended(rig.call("POST", "/moves", List.of(), save));
+                        }));
+        all.add(
+                path(
                         "saveMoves, queued behind another of the same window",
                         "saveMoves",
                         "",

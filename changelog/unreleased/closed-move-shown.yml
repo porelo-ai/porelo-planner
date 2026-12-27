@@ -1,0 +1,2 @@
+title: A move is told saved only when the tracker shows the issue in its new state, also when the tracker answers that nothing changed or leaves the issue out of its answer.
+type: fixed

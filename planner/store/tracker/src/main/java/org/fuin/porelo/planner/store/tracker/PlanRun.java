@@ -103,12 +103,14 @@ final class PlanRun {
      *     tracker named a failure
      * @param made each issue the batches made, by the reference the tracker named it with, with
      *     what the batch wrote of its place on the project
+     * @param moved the issues whose move into a column the tracker told written, not unchanged
      */
     record Ran(
             List<CommandWritten> commands,
             List<Issue> issues,
             Map<String, Failure> failures,
-            Map<IssueRef, Made> made) {
+            Map<IssueRef, Made> made,
+            Set<IssueRef> moved) {
 
         /** Copies the collections. */
         Ran {
@@ -116,6 +118,7 @@ final class PlanRun {
             issues = List.copyOf(issues);
             failures = Map.copyOf(failures);
             made = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(made));
+            moved = Set.copyOf(moved);
         }
 
         /**
@@ -202,6 +205,7 @@ final class PlanRun {
         final Map<IssueRef, Issue> issues = new LinkedHashMap<>();
         final Map<String, Failure> failures = new LinkedHashMap<>();
         final Map<IssueRef, Made> made = new LinkedHashMap<>();
+        final Set<IssueRef> moved = new LinkedHashSet<>();
         final Map<LocalId, IssueRef> as = new LinkedHashMap<>();
         if (!plan.batches().isEmpty()) {
             final List<Batch> batches =
@@ -233,6 +237,7 @@ final class PlanRun {
                     each = outcome(planned, results.get(i), issues, failures);
                     if (results.get(i) instanceof BatchResult.Written written) {
                         made.putAll(made(planned, written));
+                        moved.addAll(moved(planned, written));
                         as.putAll(written.created());
                     }
                 }
@@ -274,7 +279,31 @@ final class PlanRun {
                 .toList()
                 .forEach(failures::remove);
         return new Ran(
-                List.copyOf(outcomes.values()), List.copyOf(issues.values()), failures, made);
+                List.copyOf(outcomes.values()),
+                List.copyOf(issues.values()),
+                failures,
+                made,
+                moved);
+    }
+
+    /** The issues a written batch moved into a column, by the tracker's own word. */
+    private static Set<IssueRef> moved(
+            final Batches.Planned planned, final BatchResult.Written written) {
+        final Set<CommandId> done = new java.util.HashSet<>();
+        for (final CommandResult result : written.commands()) {
+            if (result instanceof CommandResult.Done) {
+                done.add(result.command());
+            }
+        }
+        final Set<IssueRef> moved = new LinkedHashSet<>();
+        for (final org.fuin.porelo.issues.api.command.Command each : planned.batch().commands()) {
+            if (each instanceof org.fuin.porelo.issues.api.command.Command.MoveTo move
+                    && done.contains(move.id())
+                    && move.issue() instanceof IssueRef ref) {
+                moved.add(ref);
+            }
+        }
+        return moved;
     }
 
     /**

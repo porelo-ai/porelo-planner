@@ -349,6 +349,7 @@ class WriteBlockingTest {
                     "saveCorrection, labels (four: 4 calls)",
                     "saveMoves",
                     "saveMoves, as many closed beside them",
+                    "saveMoves, into a closed state the tracker answers as unchanged",
                     "saveMoves, queued behind another of the same window",
                     "setBlockedBy",
                     "setFieldsOfMany",

@@ -129,6 +129,152 @@ class TrackerStoreWritesTest {
         assertThat(column(boards.issue)).as("the issue at the tracker").isEqualTo("Backlog");
     }
 
+    /** Closes the issue at the tracker as not planned, its column left as given. */
+    private void closedAsNotPlanned(final @org.jspecify.annotations.Nullable String column) {
+        boards.memory.asPerson(
+                boards.issue,
+                entry -> {
+                    entry.open = false;
+                    entry.closeReason = org.fuin.porelo.issues.api.model.CloseReason.NOT_PLANNED;
+                    entry.column = column;
+                });
+    }
+
+    /** Sets the issue's column back at the tracker, which no look tells. */
+    private void setBack() {
+        boards.memory.asPersonKeepingTime(boards.issue, entry -> entry.column = "Idea");
+    }
+
+    /** The next execute writes, answers as given, and leaves the issue's column set back. */
+    private void answersAndSetsBack(
+            final java.util.function.Function<BatchResult.Written, BatchResult.Written> answer) {
+        boards.executeAnswered.set(
+                results -> {
+                    setBack();
+                    return results.stream()
+                            .map(
+                                    result ->
+                                            result instanceof BatchResult.Written written
+                                                    ? (BatchResult) answer.apply(written)
+                                                    : result)
+                            .toList();
+                });
+    }
+
+    private static BatchResult.Written unchanged(final BatchResult.Written written) {
+        return new BatchResult.Written(
+                written.batch(),
+                written.commands().stream()
+                        .map(each -> (CommandResult) new CommandResult.Unchanged(each.command()))
+                        .toList(),
+                written.created(),
+                written.comments(),
+                written.issues());
+    }
+
+    private static void isUnknown(final GroupWritten written) {
+        assertThat(written.commands())
+                .as("what became of the move")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Unknown.class);
+    }
+
+    @Test
+    void aMoveSentAgainOverAnIssueClosedWithoutItsStateIsNotToldSaved() {
+        // Harm: a person believes an issue rejected that stays in its old state, closed.
+        closedAsNotPlanned("Rejected");
+        store.board();
+        setBack();
+
+        final GroupWritten written = save(move(TrackerBoards.ISSUE_ID, "Rejected"));
+
+        isUnknown(written);
+        final Board board = written.board();
+        assertThat(board).as("the board answered").isNotNull();
+        assertThat(board.issue(TrackerBoards.ISSUE_ID).map(Issue::state))
+                .as("the issue on the board answered, as the tracker shows it")
+                .contains("Idea");
+    }
+
+    @Test
+    void aMoveAnsweredUnchangedThatTheTrackerDoesNotShowIsNotToldSaved() {
+        // Harm: a tracker that answers from a copy of its own has a move told saved that stands
+        // nowhere.
+        store.board();
+        answersAndSetsBack(TrackerStoreWritesTest::unchanged);
+
+        isUnknown(save(move(TrackerBoards.ISSUE_ID, "Rejected")));
+    }
+
+    @Test
+    void aMoveWhoseIssueTheAnswerLeavesOutIsReadBeforeItIsToldSaved() {
+        // Harm: a move told saved on the tracker's word alone, though its issue stands elsewhere.
+        store.board();
+        answersAndSetsBack(
+                written ->
+                        new BatchResult.Written(
+                                written.batch(),
+                                written.commands(),
+                                written.created(),
+                                written.comments(),
+                                List.of()));
+
+        isUnknown(save(move(TrackerBoards.ISSUE_ID, "Rejected")));
+    }
+
+    @Test
+    void aMoveAnsweredUnchangedThatCannotBeReadIsNotToldSaved() {
+        // Harm: a move told saved because the read that would show it failed.
+        store.board();
+        answersAndSetsBack(TrackerStoreWritesTest::unchanged);
+        boards.memory.unreadable(boards.issue);
+
+        isUnknown(save(move(TrackerBoards.ISSUE_ID, "Rejected")));
+    }
+
+    @Test
+    void aMoveSentAgainThatStandsIsToldUnchangedAfterOneRead() {
+        // Harm: a move that stands is held as unknown for good, or each one is read by itself.
+        closedAsNotPlanned("Rejected");
+        store.board();
+        boards.counting.reset();
+
+        assertThat(save(move(TrackerBoards.ISSUE_ID, "Rejected")).commands())
+                .as("what became of the move")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Unchanged.class);
+        assertThat(boards.counting.reads())
+                .as("reads of the save")
+                .singleElement()
+                .isInstanceOf(View.Issues.class);
+    }
+
+    @Test
+    void aMoveIntoAClosedStateItsAnswerShowsIsNotReadAgain() {
+        // Harm: every move into a closed state pays a read.
+        store.board();
+        boards.counting.reset();
+
+        assertThat(save(move(TrackerBoards.ISSUE_ID, "Rejected")).commands())
+                .as("what became of the move")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+        assertThat(boards.counting.reads()).as("reads of the save").isEmpty();
+    }
+
+    @Test
+    void aSecondTryOfAHalfDoneMoveWritesTheStateThatIsMissing() {
+        // Harm: an issue closed by the first try can never be moved, since its own half refuses it.
+        closedAsNotPlanned("Idea");
+        store.board();
+
+        assertThat(save(move(TrackerBoards.ISSUE_ID, "Rejected")).commands())
+                .as("what became of the second try")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+        assertThat(column(boards.issue)).as("the issue at the tracker").isEqualTo("Rejected");
+    }
+
     @Test
     void aSaveWhoseRuleReadsBlockersReadsOnceBeforeItsOneExecute() {
         // Harm: the rules of a save read once for each item, or not at all, so a save is slow or

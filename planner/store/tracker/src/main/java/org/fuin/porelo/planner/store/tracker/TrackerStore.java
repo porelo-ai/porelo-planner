@@ -1579,7 +1579,8 @@ public final class TrackerStore implements PlanningStore {
             final MadeReads.Completed completed =
                     MadeReads.of(reader, now, held, ran, commands, this::madeUnread);
             reader.filledIn(completed.filled());
-            final Shown shown = shown(reader, now, window, moves(commands, completed), completed);
+            final Shown shown =
+                    shown(reader, now, window, moves(commands, completed), ran.moved(), completed);
             final Map<String, org.fuin.porelo.planner.store.CommandWritten> byId =
                     new LinkedHashMap<>();
             shown.commands().forEach(each -> byId.put(each.command(), told(each)));
@@ -1637,12 +1638,16 @@ public final class TrackerStore implements PlanningStore {
             List<org.fuin.porelo.planner.store.CommandWritten> commands,
             List<org.fuin.porelo.issues.api.model.Issue> issues) {}
 
-    /** The state each command told written set on an issue of its own; a story's is its issues'. */
+    /**
+     * The state each command told written or unchanged leaves an issue of its own in; a story's is
+     * its issues'.
+     */
     private static Map<String, String> moves(
             final List<Command> commands, final MadeReads.Completed completed) {
         final Set<String> done = new LinkedHashSet<>();
         for (final org.fuin.porelo.planner.store.CommandWritten each : completed.commands()) {
-            if (each instanceof org.fuin.porelo.planner.store.CommandWritten.Done) {
+            if (each instanceof org.fuin.porelo.planner.store.CommandWritten.Done
+                    || each instanceof org.fuin.porelo.planner.store.CommandWritten.Unchanged) {
                 done.add(each.command());
             }
         }
@@ -1658,52 +1663,61 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Compares each move told written with the state the tracker answers its issue in, and reads
-     * once by name those it answers otherwise: a move is written only once the tracker shows it.
-     * One the read does not show either is told unknown, so it is looked up and never taken for
-     * saved.
+     * Compares each move told written or unchanged with the state the tracker shows its issue in,
+     * and reads once by name those the answer does not show there: a move is saved only once the
+     * tracker shows it. A move into a closed state whose column the tracker did not tell written is
+     * read too, since only a copy held before the save says that its state stands. One the read
+     * does not show is told unknown, so it is looked up and never taken for saved.
      *
      * @param moves the state each move set, by the command's id and the issue's id
+     * @param moved the issues whose column the tracker told written
      */
     private Shown shown(
             final TrackerBoardReader reader,
             final ProjectConfig now,
             final Seen seen,
             final Map<String, String> moves,
+            final Set<org.fuin.porelo.issues.api.model.IssueRef> moved,
             final MadeReads.Completed completed) {
         final Map<String, org.fuin.porelo.issues.api.model.Issue> issues = new LinkedHashMap<>();
         completed.issues().forEach(issue -> issues.put(issue.ref().value(), issue));
-        final Map<String, org.fuin.porelo.issues.api.model.IssueRef> otherwise =
-                new LinkedHashMap<>();
+        final Map<String, org.fuin.porelo.issues.api.model.IssueRef> toRead = new LinkedHashMap<>();
         moves.forEach(
                 (move, state) -> {
                     final org.fuin.porelo.issues.api.model.IssueRef ref =
                             seen.ref(move.substring(move.indexOf('\u0000') + 1));
                     final org.fuin.porelo.issues.api.model.@Nullable Issue answered =
                             issues.get(ref.value());
-                    if (answered != null && !standsIn(now, answered, state)) {
-                        otherwise.put(move, ref);
+                    final boolean heldAlone =
+                            now.workflow().closed().contains(state) && !moved.contains(ref);
+                    if (answered == null || heldAlone || !standsIn(now, answered, state)) {
+                        toRead.put(move, ref);
                     }
                 });
-        if (otherwise.isEmpty()) {
+        if (toRead.isEmpty()) {
             return new Shown(completed.commands(), completed.issues());
         }
+        final Map<String, org.fuin.porelo.issues.api.model.Issue> read = new LinkedHashMap<>();
         try {
-            reader.named(now, List.copyOf(new LinkedHashSet<>(otherwise.values())))
+            reader.named(now, List.copyOf(new LinkedHashSet<>(toRead.values())))
                     .issues()
-                    .forEach((ref, issue) -> issues.put(ref.value(), issue));
+                    .forEach((ref, issue) -> read.put(ref.value(), issue));
         } catch (final RuntimeException unread) {
             LOG.info(
                     "The issues a save moved could not be read by name: {}",
                     unread.getClass().getSimpleName());
         }
+        issues.putAll(read);
         final Map<String, org.fuin.porelo.planner.store.CommandWritten> unshown =
                 new LinkedHashMap<>();
-        otherwise.forEach(
+        toRead.forEach(
                 (move, ref) -> {
-                    final org.fuin.porelo.issues.api.model.Issue last =
-                            Objects.requireNonNull(issues.get(ref.value()));
-                    if (!standsIn(now, last, Objects.requireNonNull(moves.get(move)))) {
+                    final org.fuin.porelo.issues.api.model.@Nullable Issue fresh =
+                            read.get(ref.value());
+                    if (fresh == null
+                            || !standsIn(now, fresh, Objects.requireNonNull(moves.get(move)))) {
+                        final org.fuin.porelo.issues.api.model.@Nullable Issue last =
+                                issues.get(ref.value());
                         final String command = move.substring(0, move.indexOf('\u0000'));
                         unshown.put(
                                 command,
@@ -1717,8 +1731,10 @@ public final class TrackerStore implements PlanningStore {
                                                         + " and does not show it"),
                                         false,
                                         List.of(),
-                                        new org.fuin.porelo.planner.store.Version(
-                                                TrackerBoardReader.shown(last.version()))));
+                                        last == null
+                                                ? null
+                                                : new org.fuin.porelo.planner.store.Version(
+                                                        TrackerBoardReader.shown(last.version()))));
                     }
                 });
         return new Shown(
@@ -3513,7 +3529,7 @@ public final class TrackerStore implements PlanningStore {
                         default -> each;
                     });
         }
-        return new PlanRun.Ran(commands, ran.issues(), ran.failures(), ran.made());
+        return new PlanRun.Ran(commands, ran.issues(), ran.failures(), ran.made(), ran.moved());
     }
 
     /**

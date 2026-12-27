@@ -360,6 +360,10 @@ final class StandInTracker implements IssueTracker {
 
     private volatile boolean oneAtATime;
     private volatile boolean comingTwice;
+
+    /** Whether each command written is told as unchanged. */
+    private volatile boolean toldUnchanged;
+
     private volatile boolean leavesMadeOut;
     private volatile boolean madeOffProject;
     private final Set<IssueRef> offOnce = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -783,6 +787,29 @@ final class StandInTracker implements IssueTracker {
         unknownCommand = unknown;
     }
 
+    /** Tells every command written as unchanged, as a tracker does that found it standing. */
+    void tellUnchanged() {
+        toldUnchanged = true;
+    }
+
+    private static BatchResult unchanged(final BatchResult result) {
+        return result instanceof BatchResult.Written written
+                ? new BatchResult.Written(
+                        written.batch(),
+                        written.commands().stream()
+                                .<CommandResult>map(
+                                        each ->
+                                                each instanceof CommandResult.Done
+                                                        ? new CommandResult.Unchanged(
+                                                                each.command())
+                                                        : each)
+                                .toList(),
+                        written.created(),
+                        written.comments(),
+                        written.issues())
+                : result;
+    }
+
     /**
      * Fails the next read with the failure given, as a tracker that refuses it.
      *
@@ -1188,7 +1215,10 @@ final class StandInTracker implements IssueTracker {
                 () -> {
                     synchronized (this) {
                         calls++;
-                        return batches.stream().map(this::run).toList();
+                        return batches.stream()
+                                .map(this::run)
+                                .map(result -> toldUnchanged ? unchanged(result) : result)
+                                .toList();
                     }
                 });
     }
