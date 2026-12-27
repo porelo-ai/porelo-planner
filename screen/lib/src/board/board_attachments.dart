@@ -58,6 +58,10 @@ class ItemAttachments {
   /// Whether a call runs, from the press on, so none is pressed twice.
   bool running = false;
 
+  /// What runs and on which file, in words, once the person chose or confirmed it; null again once its answer came or
+  /// is lost.
+  String? doing;
+
   /// What became of the last call where it did not do what was asked; null again once the next begins.
   AttachmentProblem? problem;
 
@@ -83,6 +87,7 @@ class ItemAttachments {
     final path = await files.chooseFile();
     if (path == null || now() == null) return;
     final name = path.split(Platform.pathSeparator).last;
+    _does('Adding', name);
     void refused(String words) => _refuse('${_shown(name)} was not attached: $words');
     final type = attachmentTypeOf(name);
     final takes = {
@@ -126,6 +131,7 @@ class ItemAttachments {
       _run((source) async {
         final path = await files.chooseSaveLocation(attachmentFileName(file.name));
         if (path == null || now() == null) return;
+        _does('Saving', file.name);
         void refused(String words, {String? address}) =>
             _refuse('${_shown(file.name)} was not saved: $words', address: address);
         final AttachmentFile answer;
@@ -144,6 +150,7 @@ class ItemAttachments {
 
   /// Takes [file] out of the item, as [read] gave both when Remove was pressed, whatever was read since.
   Future<void> remove(Attachment file, AttachedItem read) => _run((source) async {
+    _does('Removing', file.name);
     try {
       await source.tracker.removeAttachment(source.project, item, file.id, version: read.version);
       writes++;
@@ -169,11 +176,21 @@ class ItemAttachments {
       _refuse(planningFailureWords(error));
     } finally {
       running = false;
+      doing = null;
       _all._told(this);
     }
   }
 
-  void _refuse(String words, {String? address}) => problem = (words: words, address: address);
+  void _does(String what, String name) {
+    doing = '$what ${_shown(name)}…';
+    _all._told(this);
+  }
+
+  /// Ends what runs in words too, so that they never stand beside a refusal.
+  void _refuse(String words, {String? address}) {
+    doing = null;
+    problem = (words: words, address: address);
+  }
 
   /// Has the planner read the item from the tracker, since only that shows what became of a write whose answer was
   /// lost. A failure leaves the item unread until a page reads it.

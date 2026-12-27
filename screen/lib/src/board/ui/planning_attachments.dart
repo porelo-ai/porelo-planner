@@ -19,7 +19,8 @@ List<Attachment> planningListedAttachments(ItemDetail detail) =>
     detail.board.snapshot?.attachments == null ? const [] : detail.attached?.files ?? const [];
 
 /// The files attached to the page's issue or story: each with its picture, name and size, how one is added, saved and
-/// removed, and why the last such call did nothing. The person folds it to one row, which names the files.
+/// removed, which such call runs, and why the last one did nothing. The person folds it to one row, which names the
+/// files.
 class PlanningAttachments extends StatefulWidget {
   /// Shows what [detail] read; without [files], the window's file dialogs, nothing is added or saved.
   const PlanningAttachments({required this.detail, required this.openLink, this.files, super.key});
@@ -101,6 +102,13 @@ class _PlanningAttachmentsState extends State<PlanningAttachments> {
     final files = board.attachments.filesNotOffered ? null : widget.files;
     final folded = _foldedItems.contains(read.item);
     final below = [
+      // Still: an endless animation would keep the page from settling.
+      if (calls.doing case final doing?)
+        Text(
+          doing,
+          key: const Key('planning-attachments-running'),
+          style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+        ),
       if (calls.problem case final problem?) _problem(context, problem),
       if (_previews.changedAt == read.version)
         Text(

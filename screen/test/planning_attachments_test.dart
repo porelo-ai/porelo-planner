@@ -33,12 +33,23 @@ class _Dialogs implements PlanningFiles {
   Future<String?> chooseSaveLocation(String suggestedName) => place(suggestedName);
 }
 
+/// A planner whose reading an item anew ends when a test lets it.
+class _Source extends MockPlanningSource {
+  Completer<void>? refreshGate;
+
+  @override
+  Future<String> refreshItem(String project, String item) async {
+    await refreshGate?.future;
+    return super.refreshItem(project, item);
+  }
+}
+
 /// A page of the board's only story or its only issue, and what it stands on.
 class _Page {
   _Page(this.tester);
 
   final WidgetTester tester;
-  final source = MockPlanningSource();
+  final source = _Source();
   final dialogs = _Dialogs();
   final opened = <Uri>[];
   late ProjectBoard board;
@@ -160,6 +171,10 @@ class _Page {
   bool enabled(String key) => tester.widget<ButtonStyleButton>(find.byKey(Key(key))).enabled;
 
   String get problem => textOf('planning-attachments-problem');
+
+  /// What the area says runs; null where it says nothing.
+  String? get running =>
+      tester.widgetList<Text>(find.byKey(const Key('planning-attachments-running'))).singleOrNull?.data;
 
   String textOf(String key) => tester.widget<Text>(find.byKey(Key(key))).data!;
 }
@@ -401,6 +416,74 @@ void main() {
       expect(calls, 1);
     });
 
+    // Harm: the person takes a slow upload for a press that did nothing, and leaves or closes the window.
+    testWidgets('the area names the file being added, open, folded and on return, until the answer comes', (
+      tester,
+    ) async {
+      final shown = page(tester)..hold(both);
+      final answer = Completer<AttachmentSaved>();
+      shown.source.attaching = (_, _, _, _, _) => answer.future;
+      await shown.open();
+      final path = file('plan.png', 10).path;
+      shown.dialogs.file = () async => path;
+      await shown.press('planning-attachments-add');
+      expect(shown.running, 'Adding plan.png…');
+      await shown.press('planning-attachments-fold');
+      expect(shown.running, 'Adding plan.png…');
+      await shown.leave();
+      await shown.show(story: true);
+      expect(shown.running, isNull, reason: 'another item');
+      await shown.show();
+      expect(shown.running, 'Adding plan.png…');
+      answer.complete(_saved('plan.png'));
+      await shown.answered();
+      expect(shown.running, isNull);
+      expect(find.byKey(const Key('planning-attachments-problem')), findsNothing);
+    });
+
+    // Harm: the area says a file is being added while the person still looks for one, or chose none.
+    testWidgets('no line stands while the file dialog is open, nor after it was left', (tester) async {
+      final shown = page(tester)..hold(both);
+      shown.source.attaching = (_, _, _, _, _) => Completer<AttachmentSaved>().future;
+      await shown.open();
+      var chosen = Completer<String?>();
+      shown.dialogs.file = () => chosen.future;
+      await shown.press('planning-attachments-add');
+      expect(shown.enabled('planning-attachments-add'), isFalse);
+      expect(shown.running, isNull);
+      chosen.complete(null);
+      await shown.answered();
+      expect(shown.running, isNull);
+      chosen = Completer();
+      await shown.press('planning-attachments-add');
+      chosen.complete(file('plan.png', 10).path);
+      await shown.answered();
+      expect(shown.running, 'Adding plan.png…');
+    });
+
+    // Harm: the area says that a file is being added and that it may be attached already.
+    testWidgets('after a lost answer the refusal stands alone while the item is read anew', (tester) async {
+      final shown = page(tester)..hold(both);
+      final answer = Completer<AttachmentSaved>();
+      final gate = shown.source.refreshGate = Completer();
+      shown.source.attaching = (_, _, _, _, _) => answer.future;
+      await shown.open();
+      final path = file('plan.png', 10).path;
+      shown.dialogs.file = () async => path;
+      await shown.press('planning-attachments-add');
+      expect(shown.running, 'Adding plan.png…');
+      answer.completeError(const PlanningRefusal('TimedOut', {}, 'the planner did not answer within 120 s'));
+      await shown.answered();
+      expect(shown.source.itemRefreshes, isEmpty, reason: 'the item is still being read anew');
+      expect(shown.running, isNull);
+      expect(shown.problem, startsWith('plan.png may already be attached'));
+      expect(shown.enabled('planning-attachments-add'), isFalse);
+      gate.complete();
+      await shown.answered();
+      expect(shown.running, isNull);
+      expect(shown.enabled('planning-attachments-add'), isTrue);
+    });
+
     // Harm: the file of a dialog left open goes to an item the person no longer looks at.
     testWidgets('a file chosen after the page is gone is not sent', (tester) async {
       final shown = page(tester)..hold(both);
@@ -537,6 +620,27 @@ void main() {
       expect(find.text('Open in browser'), findsNothing);
     });
 
+    // Harm: the person takes a slow save for a press that did nothing, and leaves or closes the window.
+    testWidgets('the area names the file being saved once its place is chosen, until it is written', (tester) async {
+      final shown = page(tester);
+      final folder = _folder();
+      final answer = Completer<AttachmentFile>();
+      shown.source.fetchingAttachment = (_, id) =>
+          id == 'b.zip' ? answer.future : Future.value((bytes: Uint8List(0), location: null));
+      final chosen = Completer<String?>();
+      shown.dialogs.place = (_) => chosen.future;
+      await open(shown);
+      await shown.press('planning-attachment-save b.zip');
+      expect(shown.running, isNull, reason: 'the dialog is still open');
+      chosen.complete('${folder.path}/chosen.zip');
+      await shown.answered();
+      expect(shown.running, 'Saving b.zip…');
+      answer.complete((bytes: Uint8List(1), location: 'https://example.org/files/b.zip'));
+      await shown.answered();
+      expect(File('${folder.path}/chosen.zip').existsSync(), isTrue);
+      expect(shown.running, isNull);
+    });
+
     // Harm: a file nobody can save here can be got nowhere, or the window opens an address it never should.
     testWidgets('a file that cannot be saved here offers the browser, for an address the page may open alone', (
       tester,
@@ -637,6 +741,22 @@ void main() {
       await shown.answered();
       expect(sent, ['PL1', '1', 'v1']);
       expect(shown.problem, startsWith('a.png was not removed: '));
+    });
+
+    // Harm: the person takes a slow removal for a press that did nothing, and leaves or closes the window.
+    testWidgets('the area names the file being removed once that is confirmed, until the answer comes', (tester) async {
+      final shown = page(tester)..hold(both);
+      final answer = Completer<AttachmentRemoved>();
+      shown.source.removingAttachment = (_, _, _) => answer.future;
+      await shown.open();
+      await shown.press('planning-attachment-remove a.png');
+      expect(shown.running, isNull, reason: 'the question still stands');
+      await tester.tap(find.byKey(const Key('planning-attachment-remove-confirm')));
+      await shown.answered();
+      expect(shown.running, 'Removing a.png…');
+      answer.complete(const AttachmentRemoved(revision: 'r', versions: {}, fileStays: true));
+      await shown.answered();
+      expect(shown.running, isNull);
     });
 
     // Harm: a file taken out already is told as still there, and the person takes another one out in its place.
