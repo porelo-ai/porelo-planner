@@ -882,10 +882,56 @@ class AnalysisHttpTest {
                                 "{\"answers\":[{\"question\":\"" + key + "\",\"choice\":\"a\"}]}"),
                         200);
 
-        assertThat(answered.path("questions").get(0).path("standing").asString())
+        assertThat(answered.path("answeredAlready").isArray())
+                .as("always named, empty here")
+                .isTrue();
+        assertThat(answered.path("answeredAlready")).isEmpty();
+        assertThat(answered.path("analysis").path("questions").get(0).path("standing").asString())
                 .isEqualTo("ANSWERED");
-        assertThat(answered.path("questions").get(0).path("answer").path("choice").asString())
+        assertThat(
+                        answered.path("analysis")
+                                .path("questions")
+                                .get(0)
+                                .path("answer")
+                                .path("choice")
+                                .asString())
                 .isEqualTo("a");
+    }
+
+    @Test
+    void aBlockWithAQuestionAnsweredAlreadyTakesTheOthersAndNamesThatOne() throws Exception {
+        // Harm: one answer given on the console keeps the person from sending the whole block.
+        final String id = started();
+        giveAll(id, scopeQuestions());
+        final List<String> keys = new ArrayList<>();
+        json(get(ANALYSES + "/" + id), 200)
+                .path("questions")
+                .forEach(question -> keys.add(question.path("key").asString()));
+        final String questions = ANALYSES + "/" + id + "/questions";
+        final String second = "{\"question\":\"" + keys.get(1) + "\",\"choice\":\"a\"";
+        json(post(questions, "{\"answers\":[" + second + "}]}"), 200);
+
+        final JsonNode answered =
+                json(
+                        post(
+                                questions,
+                                "{\"answers\":["
+                                        + second
+                                        // A dated answer is refused, but this one is left out.
+                                        + ",\"words\":\"By 2026-12-24.\"},{\"question\":\""
+                                        + keys.get(0)
+                                        + "\",\"choice\":\"a\"}]}"),
+                        200);
+
+        assertThat(answered.path("answeredAlready").valueStream().map(JsonNode::asString))
+                .as("the one answered before")
+                .containsExactly(keys.get(1));
+        assertThat(answered.path("analysis").path("questions").findValuesAsString("standing"))
+                .as("the other is taken, the other agent's stay open")
+                .containsExactly("ANSWERED", "ANSWERED", "OPEN", "OPEN");
+        assertThat(answered.path("analysis").path("questions").get(1).path("answer").has("words"))
+                .as("the answer given before stands")
+                .isFalse();
     }
 
     @Test
@@ -931,7 +977,7 @@ class AnalysisHttpTest {
                                 ANALYSES + "/" + id + "/questions",
                                 "{\"answers\":[" + first + "," + second + "}]}"),
                         200);
-        assertThat(taken.path("questions").get(1).path("standing").asString())
+        assertThat(taken.path("analysis").path("questions").get(1).path("standing").asString())
                 .as("taken without the date")
                 .isEqualTo("ANSWERED");
     }

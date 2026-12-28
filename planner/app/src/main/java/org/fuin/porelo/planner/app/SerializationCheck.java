@@ -31,6 +31,7 @@ import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.contracts.base.Json;
 import org.fuin.porelo.contracts.base.Reading;
 import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.planner.AnalysisAnswered;
 import org.fuin.porelo.contracts.planner.Plan;
 import org.fuin.porelo.contracts.planner.PlansList;
 import org.fuin.porelo.contracts.planner.TrackerProblemParameters;
@@ -79,6 +80,17 @@ final class SerializationCheck {
     private static final List<String> TEXTS =
             List.of("sample", "porelo-ai/sample#1", "2026-01-02T03:04:05Z"); // not-a-citation
 
+    /** An answered block of an analysis's questions, one of them answered before. */
+    private static final String ANSWERED =
+            """
+            {"analysis":{"analysis":"sample","stories":["ST1"],"chat":"sample","revision":1,
+            "state":"RUNNING","bound":1,"usage":0,
+            "release":{"stock":"sample","tasksWanted":1,"releaseRepositories":[],
+            "wholeProject":true,"until":"2026-01-02T03:04:05Z"},
+            "agents":[],"points":[],"questions":[],"between":[],"changes":[],"waiting":[]},
+            "answeredAlready":["sample"]}
+            """;
+
     private static final Instant WHEN = Instant.parse("2026-01-02T03:04:05Z");
 
     private SerializationCheck() {}
@@ -108,6 +120,7 @@ final class SerializationCheck {
         answers.put(
                 "TrackerProblemParameters",
                 () -> answer("{\"item\":\"AB1\"}", TrackerProblemParameters::read));
+        answers.put("AnalysisAnswered", () -> answer(ANSWERED, AnalysisAnswered::read));
         for (final Map.Entry<String, Supplier<Integer>> each : answers.entrySet()) {
             try {
                 out.println(each.getKey() + " " + each.getValue().get() + " values");

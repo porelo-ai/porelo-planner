@@ -94,6 +94,7 @@ class SerializationCheckTest {
                                                 "Plan",
                                                 "PlansList",
                                                 "TrackerProblemParameters",
+                                                "AnalysisAnswered",
                                                 "InstalledIssueTrackers",
                                                 "CollectorRule"))
                                 .toList());

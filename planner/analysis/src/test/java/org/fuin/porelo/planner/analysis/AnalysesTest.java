@@ -709,6 +709,72 @@ class AnalysesTest {
         assertThat(fakes.agents.told).as("no agent is told").isEmpty();
     }
 
+    // Harm: one answer given on the console keeps the person's other answers of its block from
+    // their agents, or is overwritten or told a second time.
+    @Test
+    void aBlockLeavesOutAQuestionAnsweredAlreadyAndRecordsAndTellsTheOthersAlone() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
+        analyses.resultGiven(
+                id, "Frontend", Fakes.result(1, "ASKING", Fakes.scopeFinding("f1", "q1")));
+        final AnalysisView view = analyses.view(id);
+        analyses.answerQuestions(
+                id, List.of(new QuestionAnswer("Frontend/q1", "a", null)), Fakes.ANY_DECISION);
+        final List<String> judged = new java.util.ArrayList<>();
+        final List<QuestionAnswer> block =
+                List.of(
+                        new QuestionAnswer("Frontend/q1", "b", "Dropped."),
+                        new QuestionAnswer("porelo/q1", "b", null));
+
+        final List<String> already =
+                analyses.answerQuestions(id, block, (question, decision) -> judged.add(question));
+
+        assertThat(already).as("the one left out").containsExactly("Frontend/q1");
+        assertThat(judged).as("no answer that writes nothing is judged").isEmpty();
+        assertThat(fakes.analyses().view(id).questions())
+                .extracting(AnalysisView.QuestionView::key, AnalysisView.QuestionView::answer)
+                .as("what the journal holds")
+                .containsExactlyInAnyOrder(
+                        tuple("Frontend/q1", new QuestionAnswer("Frontend/q1", "a", null)),
+                        tuple("porelo/q1", new QuestionAnswer("porelo/q1", "b", null)));
+        assertThat(fakes.agents.toldTo(view.agents().get(0).task()))
+                .as("the console's answer once")
+                .hasSize(1);
+        assertThat(fakes.agents.toldTo(view.agents().get(1).task()))
+                .as("the answer taken")
+                .containsExactly("The person answered your questions:\n- q1: B");
+
+        assertThat(analyses.answerQuestions(id, block, Fakes.ANY_DECISION))
+                .as("a block answered already as a whole, in the order sent")
+                .containsExactly("Frontend/q1", "porelo/q1");
+        assertThat(fakes.agents.told).as("nobody is told again").hasSize(2);
+    }
+
+    // Harm: a block that names a question twice records one of two answers the person did not
+    // choose between, or a wrong block loses its other answers' refusal.
+    @Test
+    void aQuestionNamedTwiceStillRefusesTheWholeBlock() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
+
+        assertThatThrownBy(
+                        () ->
+                                analyses.answerQuestions(
+                                        id,
+                                        List.of(
+                                                new QuestionAnswer("porelo/q1", "a", null),
+                                                new QuestionAnswer("porelo/q1", "b", null)),
+                                        Fakes.ANY_DECISION))
+                .as("a question named twice")
+                .satisfies(
+                        thrown ->
+                                assertThat(code(thrown)).isEqualTo(AnalysisRefusal.Code.ANSWERED));
+        assertThat(analyses.view(id).questions())
+                .extracting(AnalysisView.QuestionView::standing)
+                .as("nothing is recorded")
+                .containsOnly(Standing.OPEN);
+    }
+
     // Harm: one agent's inbox that fails keeps the other agents from the person's answers.
     @Test
     void anAnswerThatCannotReachOneAgentStillReachesTheOthers() {
@@ -736,6 +802,46 @@ class AnalysesTest {
                 .extracting(AnalysisView.QuestionView::standing)
                 .as("both answers are journaled")
                 .containsOnly(Standing.ANSWERED);
+
+        fakes.agents.failing.clear();
+        final List<QuestionAnswer> again = List.of(new QuestionAnswer("Frontend/q1", "a", null));
+        assertThat(analyses.answerQuestions(id, again, Fakes.ANY_DECISION))
+                .as("answered already")
+                .containsExactly("Frontend/q1");
+        assertThat(fakes.agents.toldTo(view.agents().get(0).task()))
+                .as("sent again, the answer that never arrived reaches its agent")
+                .containsExactly("The person answered your questions:\n- q1: A");
+        analyses.answerQuestions(id, again, Fakes.ANY_DECISION);
+        assertThat(fakes.agents.told).as("each agent is told once").hasSize(2);
+    }
+
+    // Harm: a block the planner cannot read as a whole is taken in part.
+    @Test
+    void anUnknownChoiceOfAQuestionAnsweredAlreadyRefusesTheWholeBlock() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
+        analyses.resultGiven(id, "Frontend", Fakes.result(1, "ASKING", Fakes.question("q1")));
+        analyses.answerQuestions(
+                id, List.of(new QuestionAnswer("Frontend/q1", "a", null)), Fakes.ANY_DECISION);
+
+        assertThatThrownBy(
+                        () ->
+                                analyses.answerQuestions(
+                                        id,
+                                        List.of(
+                                                new QuestionAnswer("Frontend/q1", "z", null),
+                                                new QuestionAnswer("porelo/q1", "b", null)),
+                                        Fakes.ANY_DECISION))
+                .as("a choice the question does not offer")
+                .satisfies(
+                        thrown ->
+                                assertThat(code(thrown))
+                                        .isEqualTo(AnalysisRefusal.Code.UNKNOWN_CHOICE));
+        assertThat(analyses.view(id).questions())
+                .filteredOn(question -> question.key().equals("porelo/q1"))
+                .extracting(AnalysisView.QuestionView::standing)
+                .as("the other question stays open")
+                .containsExactly(Standing.OPEN);
     }
 
     // Harm: Analyze again throws the person's answers away.

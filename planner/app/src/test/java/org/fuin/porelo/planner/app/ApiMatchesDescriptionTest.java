@@ -49,6 +49,9 @@ class ApiMatchesDescriptionTest {
             Map.ofEntries(
                     Map.entry("Health", org.fuin.porelo.contracts.planner.Health.class),
                     Map.entry("Analysis", org.fuin.porelo.contracts.planner.Analysis.class),
+                    Map.entry(
+                            "AnalysisAnswered",
+                            org.fuin.porelo.contracts.planner.AnalysisAnswered.class),
                     Map.entry("AnalysisMade", org.fuin.porelo.contracts.planner.AnalysisMade.class),
                     Map.entry(
                             "AnalysisStarted",

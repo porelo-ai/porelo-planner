@@ -34,8 +34,9 @@ abstract interface class AnalysisSource {
   /// Answers one point with [answer], one of [AnalysisAnswerKind]; [reason] goes with a rejection.
   Future<Analysis> answerPoint(String project, String analysis, String point, String answer, {String? reason});
 
-  /// Sends the person's [answers] to one block of the agents' questions; a question left out stays open.
-  Future<Analysis> answerQuestions(String project, String analysis, List<AnalysisQuestionAnswer> answers);
+  /// Sends the person's [answers] to one block of the agents' questions; a question left out stays open, and
+  /// one answered already keeps its answer and is named in the planner's.
+  Future<AnalysisAnswered> answerQuestions(String project, String analysis, List<AnalysisQuestionAnswer> answers);
 
   /// Accepts every point not yet accepted or rejected.
   Future<Analysis> acceptAll(String project, String analysis);
@@ -148,13 +149,15 @@ class HttpAnalysisSource implements AnalysisSource {
   }
 
   @override
-  Future<Analysis> answerQuestions(String project, String analysis, List<AnalysisQuestionAnswer> answers) {
+  Future<AnalysisAnswered> answerQuestions(
+    String project,
+    String analysis,
+    List<AnalysisQuestionAnswer> answers,
+  ) async {
     final request = AnalysisQuestionsRequest(answers: answers);
-    return _read(
-      project,
-      analysis,
-      _wire.ofProject(project, (client) => client.answerAnalysisQuestions(project, analysis, request)),
-    );
+    final answer = _wire.ofProject(project, (client) => client.answerAnalysisQuestions(project, analysis, request));
+    final read = await _read(project, analysis, answer.then((answered) => answered.analysis));
+    return AnalysisAnswered(analysis: read, answeredAlready: (await answer).answeredAlready);
   }
 
   @override

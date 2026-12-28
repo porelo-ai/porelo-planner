@@ -399,20 +399,24 @@ public final class Analyses {
      * The person's answers to one block of questions: each goes to the journal and into the asking
      * agent's inbox; a question left out stays open. An answer to a question that carries a finding
      * is written into an issue at the acceptance and cannot be changed later, so what it would
-     * write is judged first.
+     * write is judged first. Answers that did not reach their agent go to it with the next block.
      *
      * @param id the analysis
      * @param answers the answers
      * @param judge refuses, by throwing, a question's key and the decision its answer would write;
      *     nothing of the block is recorded then
+     * @return the keys of the questions answered already, in the order given: what the block says
+     *     to them is dropped, and the answer given before stands
      */
-    public synchronized void answerQuestions(
+    public synchronized List<String> answerQuestions(
             final String id,
             final List<QuestionAnswer> answers,
             final BiConsumer<String, String> judge) {
         final State state = state(id);
         state.open();
         final Set<String> keys = new HashSet<>();
+        final List<String> already = new ArrayList<>();
+        final List<QuestionAnswer> taken = new ArrayList<>();
         final Map<String, List<String>> told = new TreeMap<>();
         for (final QuestionAnswer answer : answers) {
             final QuestionRef question = state.question(answer.question());
@@ -421,8 +425,7 @@ public final class Analyses {
                         Code.UNKNOWN_POINT,
                         "The analysis has no question " + answer.question() + ".");
             }
-            if (!keys.add(answer.question())
-                    || state.questionAnswers.containsKey(answer.question())) {
+            if (!keys.add(answer.question())) {
                 throw new AnalysisRefusal(
                         Code.ANSWERED,
                         "The question " + answer.question() + " is answered already.");
@@ -444,6 +447,10 @@ public final class Analyses {
                                     + ".");
                 }
             }
+            if (state.questionAnswers.containsKey(answer.question())) {
+                already.add(answer.question());
+                continue;
+            }
             if (question.question().finding() != null) {
                 final String said = decision(question.question(), answer);
                 judge.accept(answer.question(), said);
@@ -453,25 +460,38 @@ public final class Analyses {
                     judge.accept(answer.question(), written);
                 }
             }
+            taken.add(answer);
             told.computeIfAbsent(question.agent(), any -> new ArrayList<>())
                     .add(answered(question.question(), choice, answer.words()));
         }
-        if (answers.isEmpty()) {
-            return;
+        if (!taken.isEmpty()) {
+            record(state, new Event.QuestionsAnswered(now(), taken));
         }
-        record(state, new Event.QuestionsAnswered(now(), answers));
         if (state.running()) {
+            state.tasks.forEach(
+                    (agent, task) -> {
+                        final List<String> owed = state.untold.remove(task);
+                        if (owed != null) {
+                            told.computeIfAbsent(agent, any -> new ArrayList<>()).addAll(0, owed);
+                        }
+                    });
             final Failures failures = new Failures();
             told.forEach(
                     (agent, lines) ->
                             failures.run(
-                                    () ->
-                                            agents.tell(
-                                                    Objects.requireNonNull(state.tasks.get(agent)),
-                                                    "The person answered your questions:\n"
-                                                            + String.join("\n", lines))));
+                                    () -> {
+                                        final Task task =
+                                                Objects.requireNonNull(state.tasks.get(agent));
+                                        state.untold.put(task, lines);
+                                        agents.tell(
+                                                task,
+                                                "The person answered your questions:\n"
+                                                        + String.join("\n", lines));
+                                        state.untold.remove(task);
+                                    }));
             failures.throwFirst();
         }
+        return already;
     }
 
     /**
@@ -1383,6 +1403,10 @@ public final class Analyses {
         final Map<String, Integer> counts = new HashMap<>();
         final Map<String, String> lastContent = new HashMap<>();
         final Map<String, List<String>> refused = new HashMap<>();
+
+        /** The answers whose way into a task's inbox failed, kept for the next block. */
+        final Map<Task, List<String>> untold = new HashMap<>();
+
         final Map<String, String> found = new HashMap<>();
         final Map<String, Event.Answered> answers = new LinkedHashMap<>();
         final Map<String, QuestionAnswer> questionAnswers = new LinkedHashMap<>();

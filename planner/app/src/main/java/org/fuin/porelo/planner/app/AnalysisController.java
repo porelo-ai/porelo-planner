@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import org.fuin.porelo.contracts.planner.Analysis;
 import org.fuin.porelo.contracts.planner.AnalysisAnswerRequest;
+import org.fuin.porelo.contracts.planner.AnalysisAnswered;
 import org.fuin.porelo.contracts.planner.AnalysisExtendRequest;
 import org.fuin.porelo.contracts.planner.AnalysisMade;
 import org.fuin.porelo.contracts.planner.AnalysisQuestionAnswer;
@@ -172,10 +173,10 @@ public class AnalysisController {
      * @param project the project's name
      * @param analysis the analysis's id
      * @param request the request, whose body names the answers
-     * @return the analysis after the answers
+     * @return the analysis after the answers, and the questions answered already
      */
     @PostMapping("/projects/{project}/analyses/{analysis}/questions")
-    public Analysis answerAnalysisQuestions(
+    public AnalysisAnswered answerAnalysisQuestions(
             @PathVariable("project") final String project,
             @PathVariable("analysis") final String analysis,
             final HttpServletRequest request) {

@@ -17,6 +17,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.fuin.porelo.contracts.planner.Analysis;
+import org.fuin.porelo.contracts.planner.AnalysisAnswered;
 import org.fuin.porelo.contracts.planner.AnalysisMade;
 import org.fuin.porelo.contracts.planner.AnalysisRelease;
 import org.fuin.porelo.contracts.planner.AnalysisStarted;
@@ -239,26 +240,26 @@ public class AnalysisService {
      * @param project the project's checked name
      * @param id the analysis's id
      * @param answers the answers
-     * @return the analysis after them
+     * @return the analysis after them, and the questions answered already
      * @throws Refusal TextDated for an answer that would write a dated line into an issue
      */
-    public Analysis questions(
+    public AnalysisAnswered questions(
             final String project, final String id, final List<QuestionAnswer> answers) {
-        refused(
-                project,
-                id,
-                () -> {
-                    analyses(project)
-                            .answerQuestions(
-                                    id,
-                                    answers,
-                                    (question, decision) ->
-                                            BoardTextChecks.judge(
-                                                    BoardTextChecks.answer(question, decision),
-                                                    true));
-                    return null;
-                });
-        return answer(project, id);
+        final List<String> already =
+                refused(
+                        project,
+                        id,
+                        () ->
+                                analyses(project)
+                                        .answerQuestions(
+                                                id,
+                                                answers,
+                                                (question, decision) ->
+                                                        BoardTextChecks.judge(
+                                                                BoardTextChecks.answer(
+                                                                        question, decision),
+                                                                true)));
+        return new AnalysisAnswered(answer(project, id), already);
     }
 
     /**

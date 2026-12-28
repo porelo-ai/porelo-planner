@@ -157,6 +157,9 @@ class _AnalysisViewState extends State<AnalysisView> {
 
   /// What the refusal shown as [_problem] names, one line each; empty where it names nothing.
   List<String> _reasons = const [];
+
+  /// The questions of the block sent last that were answered already, in words; shown until the next step.
+  String? _notice;
   bool _busy = false;
   AnalysisTab _tab = AnalysisTab.issues;
   final _open = <String>{};
@@ -243,6 +246,7 @@ class _AnalysisViewState extends State<AnalysisView> {
       _busy = true;
       _problem = null;
       _reasons = const [];
+      _notice = null;
     });
     try {
       await step();
@@ -415,8 +419,18 @@ class _AnalysisViewState extends State<AnalysisView> {
       _reasons = const [];
     }),
     submit: (answers, sent) => _act(() async {
-      await widget.source.answerQuestions(widget.project, widget.analysis, answers);
-      if (mounted) sent();
+      final answered = await widget.source.answerQuestions(widget.project, widget.analysis, answers);
+      if (!mounted) return;
+      sent();
+      final already = answered.answeredAlready.toSet();
+      if (already.isEmpty) return;
+      setState(
+        () => _notice = [
+          for (final question in read.questions)
+            if (already.contains(question.key))
+              'The question "${question.text}" was answered already on the console; its answer stands.',
+        ].join('\n'),
+      );
     }),
     discuss: _discussQuestion,
   );
@@ -488,6 +502,14 @@ class _AnalysisViewState extends State<AnalysisView> {
                         ],
                       ),
                     ),
+                ],
+                if (_notice case final notice?) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    notice,
+                    key: const Key('analysis-notice'),
+                    style: const TextStyle(color: AnalysisColors.waits),
+                  ),
                 ],
                 const SizedBox(height: 14),
                 _tabs(read),

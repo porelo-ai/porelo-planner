@@ -33,6 +33,10 @@ class _Source implements AnalysisSource {
   /// Holds each call that writes until it completes, so a test can press twice while the first is under way.
   Completer<void>? gate;
 
+  /// The questions a block sent finds answered already, and what stands after it, where that differs from [live].
+  List<String> answeredAlready = const [];
+  Analysis? afterQuestions;
+
   /// What sending a block's answers fails with, or null to make it succeed.
   Object? questionsFail;
 
@@ -68,13 +72,18 @@ class _Source implements AnalysisSource {
   }
 
   @override
-  Future<Analysis> answerQuestions(String project, String analysis, List<AnalysisQuestionAnswer> answers) async {
+  Future<AnalysisAnswered> answerQuestions(
+    String project,
+    String analysis,
+    List<AnalysisQuestionAnswer> answers,
+  ) async {
     calls.add(
       'questions ${answers.map((answer) => '${answer.question}:${answer.choice ?? ''}:${answer.words ?? ''}').join(' ')}',
     );
     await _through();
     if (questionsFail case final failure?) throw failure;
-    return live.value!;
+    if (afterQuestions case final after?) live.value = after;
+    return AnalysisAnswered(analysis: live.value!, answeredAlready: answeredAlready);
   }
 
   @override
@@ -1278,6 +1287,53 @@ void main() {
     source.questionsFail = null;
     await _tap(tester, 'analysis-question-submit');
     expect(source.calls, ['questions q1:no:', 'questions q1:no:']);
+  });
+
+  testWidgets('a block with a question answered on the console meanwhile is sent, names that one and goes on', (
+    tester,
+  ) async {
+    // Harm: the person's answer to that question is dropped unsaid, or the block stands as if nothing was sent.
+    final next = _question('q5', issues: ['o/p#2']);
+    final source = _Source(
+      _analysis(
+        questions: [
+          for (final key in ['q1', 'q2', 'q3', 'q4']) _question(key),
+          next,
+        ],
+      ),
+    );
+    await _show(tester, source);
+    await _openQuestions(tester);
+    for (final key in ['q1', 'q2', 'q3', 'q4']) {
+      await _tap(tester, 'analysis-question-choice $key no');
+      await _tap(tester, 'analysis-question-next');
+    }
+    // The console's answer to q2 has not reached the screen yet.
+    AnalysisQuestion answered(String key, String choice) => _question(
+      key,
+      standing: AnalysisQuestionStanding.answered,
+      answer: AnalysisQuestionAnswer(question: key, choice: choice),
+    );
+    source
+      ..answeredAlready = const ['q2']
+      ..afterQuestions = _analysis(
+        questions: [answered('q1', 'no'), answered('q2', 'yes'), answered('q3', 'no'), answered('q4', 'no'), next],
+      );
+    await _tap(tester, 'analysis-question-submit');
+
+    expect(source.calls, ['questions q1:no: q2:no: q3:no: q4:no:']);
+    final notice = find.byKey(const Key('analysis-notice'));
+    expect(notice, findsOneWidget, reason: 'the person is told');
+    expect(tester.widget<Text>(notice).data, allOf(contains('Question q2?'), isNot(contains('Question q1?'))));
+    expect(find.byKey(const Key('analysis-problem')), findsNothing, reason: 'nothing failed');
+    expect(find.text('Question q5?'), findsOneWidget, reason: 'the walk goes on');
+
+    await _tap(tester, 'analysis-question-bullet 1');
+    source.answeredAlready = const [];
+    await _tap(tester, 'analysis-question-choice q5 no');
+    await _tap(tester, 'analysis-question-bullet submit');
+    await _tap(tester, 'analysis-question-submit');
+    expect(notice, findsNothing, reason: 'the notice is about the block sent before');
   });
 
   test("the window's host passes a console on to the block host", () {
