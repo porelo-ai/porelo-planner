@@ -158,7 +158,7 @@ class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
           decoration: InputDecoration(
             border: const OutlineInputBorder(),
             helperText: _proposal.words,
-            helperMaxLines: 3,
+            helperMaxLines: 6,
             errorText: _tasksProblem,
             errorMaxLines: 3,
           ),

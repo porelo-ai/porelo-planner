@@ -203,6 +203,45 @@ void _same(BlockRelease? actual, BlockRelease expected) {
   expect(actual?.repositories, expected.repositories);
 }
 
+/// Shows what a running plan until [_end] asks, whose stock holds [left] of the [wanted] keys and whose repositories
+/// want and hold the keys [repositories] names, wanted before left.
+Future<void> _waits(
+  WidgetTester tester,
+  FakeKeyCertifier certifier,
+  Map<String, (int, int)> repositories, {
+  required int wanted,
+  required int left,
+}) async {
+  final source = _Source();
+  addTearDown(() => tester.runAsync(source.end));
+  final keys = _keys(certifier);
+  addTearDown(keys.dispose);
+  final work = {
+    ..._work({'p1': (wanted, left)}),
+    'planStocks': [
+      {
+        'plan': 'p1',
+        'keysWanted': wanted,
+        'keysLeft': left,
+        'needsYou': true,
+        'releaseRepositories': [
+          for (final MapEntry(key: name, value: (wanted, left)) in repositories.entries)
+            {'repository': name, 'wanted': wanted, 'left': left},
+        ],
+        'wholeProject': false,
+      },
+    ],
+  };
+  keys.workRead(source, 'demo', ProjectWorkReply.fromJson(work), begun: nextWorkTurn());
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: PlanStockNotice(keys: keys, source: source, project: 'demo', plan: 'p1', name: 'Round 13', end: _end),
+      ),
+    ),
+  );
+}
+
 String _field(WidgetTester tester, String key) => tester.widget<TextField>(find.byKey(Key(key))).controller!.text;
 
 void main() {
@@ -296,6 +335,17 @@ void main() {
       );
     });
 
+    // Harm: the dialog opens with an end the planner refuses, and the person has to work out one it takes.
+    testWidgets('proposes no end past 168 hours from now', (tester) async {
+      final source = _Source()
+        ..machinePlans = [
+          _draft('p1')..['bounds'] = {'end': DateTime(2030, 1, 30).toUtc().toIso8601String(), 'tokens': 600000000},
+        ];
+      await _page(tester, source, _keys(FakeKeyCertifier()));
+      await _tap(tester, 'plans-release p1');
+      expect(_field(tester, 'plan-release-until'), '2030-01-22 09:06');
+    });
+
     // Harm: the person cannot tell which project's plan the dialog releases, nor that it starts running.
     testWidgets('names under its title the project and the step from draft to running', (tester) async {
       final source = _Source()..machinePlans = [_draft('p1')];
@@ -335,17 +385,6 @@ void main() {
         'p1',
         more: [
           {'issue': 'ZZ9'},
-    // Harm: the dialog opens with an end the planner refuses, and the person has to work out one it takes.
-    testWidgets('proposes no end past 168 hours from now', (tester) async {
-      final source = _Source()
-        ..machinePlans = [
-          _draft('p1')..['bounds'] = {'end': DateTime(2030, 1, 30).toUtc().toIso8601String(), 'tokens': 600000000},
-        ];
-      await _page(tester, source, _keys(FakeKeyCertifier()));
-      await _tap(tester, 'plans-release p1');
-      expect(_field(tester, 'plan-release-until'), '2030-01-22 09:06');
-    });
-
         ],
       );
       await _page(tester, source, _keys(FakeKeyCertifier()));
@@ -466,11 +505,11 @@ void main() {
       keys.workRead(source, 'demo', ProjectWorkReply.fromJson(source.projectWork['demo']!), begun: nextWorkTurn());
       await settle(tester);
       expect(find.byKey(const Key('plan-keys-waiting')), findsOneWidget, reason: 'the plan that waits, and it alone');
-      expect(find.text('this plan has started all the tasks you released'), findsOneWidget);
+      expect(find.text('porelo has started all its released tasks'), findsOneWidget);
       expect(
         tester.widget<Text>(find.byKey(const Key('plan-release-sentence'))).data,
-        'Work on plan “Plan p1” may start at most 8 more tasks until ${planEndWords(_end)} or until it has used '
-        '600 million tokens, in porelo.',
+        'Agents may start 3 more tasks, 8 in all, until ${planEndWords(_end)} or until the plan has used 600 million '
+        'tokens, in porelo.',
       );
       // The keys made stand in the stock from then on; nothing but the planner's next answer says so.
       source.projectWork['demo'] = _work({'p1': (8, 8), 'p2': (8, 8)});
@@ -523,6 +562,49 @@ void main() {
       expect(call.release.tasks, call.count, reason: 'the release names the count the window tops the stock up to');
       expect(call.release.repositories, ['porelo-frontend'], reason: 'for porelo-frontend alone');
       await tester.pumpWidget(const SizedBox());
+    });
+  });
+
+  group('the row of a running plan that waits', () {
+    // Harm: the person releases eight more tasks by the words and the press makes three.
+    testWidgets('says how many tasks the press adds and how many the plan then has', (tester) async {
+      await _waits(tester, FakeKeyCertifier(), {'porelo': (5, 5), 'porelo-planner': (3, 0)}, wanted: 8, left: 5);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('plan-release-sentence'))).data,
+        'Agents may start 3 more tasks, 8 in all, until ${planEndWords(_end)}, in porelo and porelo\u2011planner.',
+      );
+    });
+
+    // Harm: a press that adds a single task reads as if it added several.
+    testWidgets('says one more task where the press adds one', (tester) async {
+      await _waits(tester, FakeKeyCertifier(), {'porelo': (6, 5)}, wanted: 6, left: 5);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('plan-release-sentence'))).data,
+        'Agents may start 1 more task, 6 in all, until ${planEndWords(_end)}, in porelo.',
+      );
+    });
+
+    // Harm: the person cannot tell which of the plan's repositories stand still.
+    testWidgets('names each repository that is short, and no other', (tester) async {
+      await _waits(
+        tester,
+        FakeKeyCertifier(),
+        {'porelo': (2, 0), 'porelo-frontend': (3, 1), 'porelo-mcp': (1, 1), 'porelo-planner': (1, 0)},
+        wanted: 7,
+        left: 2,
+      );
+      expect(tester.widget<Text>(find.byKey(const Key('plan-keys-waiting'))).data?.split('\n'), [
+        for (final name in ['porelo', 'porelo\u2011frontend', 'porelo\u2011planner'])
+          '$name has started all its released tasks',
+      ]);
+    });
+
+    // Harm: the person presses a dead button and learns nowhere that the plan's end is what holds it.
+    testWidgets('says under the disabled button that its end is too late', (tester) async {
+      final certifier = FakeKeyCertifier()..latestEnd = DateTime(2030, 1, 16, 12);
+      await _waits(tester, certifier, {'porelo': (8, 5)}, wanted: 8, left: 5);
+      expect(tester.widget<TextButton>(find.byKey(const Key('plan-keys-more'))).onPressed, isNull);
+      expect(find.text('The latest end can be 2030-01-16 12:00 at most.'), findsOneWidget);
     });
   });
 

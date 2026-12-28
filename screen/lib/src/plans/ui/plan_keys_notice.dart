@@ -165,6 +165,7 @@ class PlanStockNotice extends StatelessWidget {
                 tokens: tokens,
               );
         final busy = kept?.certifying == true;
+        final endProblem = release == null ? null : keys.releaseEndProblem(release.until);
         return Padding(
           padding: padding,
           child: Column(
@@ -173,9 +174,14 @@ class PlanStockNotice extends StatelessWidget {
               ?(kept == null ? null : ReleaseProgress(kept)),
               if (asks) ...[
                 Text(
-                  missing == null
+                  missing != null
+                      ? '${releaseUnbroken(missing)} is not released for this plan'
+                      : read.short.isEmpty
                       ? 'this plan has started all the tasks you released'
-                      : '${releaseUnbroken(missing)} is not released for this plan',
+                      : [
+                          for (final each in read.short)
+                            '${releaseUnbroken(each.repository)} has started all its released tasks',
+                        ].join('\n'),
                   key: const Key('plan-keys-waiting'),
                 ),
                 if (release == null)
@@ -196,17 +202,25 @@ class PlanStockNotice extends StatelessWidget {
                 ],
               ],
               // A refused or unanswered release is tried again from here, as a plan that waits is.
-              if (release != null && (asks || kept?.refusal != null))
+              if (release != null && (asks || kept?.refusal != null)) ...[
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
                     key: const Key('plan-keys-more'),
-                    onPressed: busy || keys.releaseEndProblem(release.until) != null
+                    onPressed: busy || endProblem != null
                         ? null
                         : () => keys.certifyMore(source: source, project: project, run: plan, release: release),
                     child: Text(missing == null ? 'Release' : 'Release ${releaseUnbroken(missing)}'),
                   ),
                 ),
+                ?(endProblem == null
+                    ? null
+                    : Text(
+                        endProblem,
+                        key: const Key('plan-keys-end-problem'),
+                        style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      )),
+              ],
             ],
           ),
         );

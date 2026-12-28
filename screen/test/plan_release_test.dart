@@ -44,6 +44,18 @@ void main() {
     test('never names more than one release may hold', () {
       expect(ReleaseProposal.of(first: 400, held: 0, rounds: List.filled(400, 10)).tasks, releaseTasksMost);
     });
+
+    // Harm: the parts add up to more than the number in the field, and the person cannot tell which one holds.
+    test('says that it is cut where its parts add up to more', () {
+      final proposal = ReleaseProposal.of(first: 400, held: 0, rounds: List.filled(400, 2));
+      expect(proposal.tasks, 1000);
+      expect(proposal.words, 'Proposed: 400 first tasks + 2000 for readings and rework, cut to 1000');
+      expect(
+        ReleaseProposal.of(first: 995, held: 0, rounds: [2]).words,
+        isNot(contains('cut')),
+        reason: 'exactly 1000',
+      );
+    });
   });
 
   group('the number typed', () {

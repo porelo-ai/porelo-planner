@@ -1011,7 +1011,7 @@ void main() {
       );
       expect(find.text('this story has started all the tasks you released'), findsOneWidget);
       expect(
-        find.text('Work on story “A story” may start at most 3 more tasks until …, in repo.'),
+        find.text('Agents may start 3 more tasks, 3 in all, until …, in repo.'),
         findsOneWidget,
         reason: 'the sentence with more, beside the button',
       );

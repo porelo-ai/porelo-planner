@@ -972,7 +972,7 @@ class _TasksFieldState extends State<_TasksField> {
     decoration: InputDecoration(
       border: const OutlineInputBorder(),
       helperText: widget.work.tasksProposed?.words,
-      helperMaxLines: 3,
+      helperMaxLines: 6,
     ),
     onChanged: widget.work.setTasks,
   );

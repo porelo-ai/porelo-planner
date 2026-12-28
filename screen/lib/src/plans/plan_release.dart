@@ -83,6 +83,7 @@ class PlanRelease {
     required this.tasks,
     required this.until,
     this.tokens,
+    this.left,
   }) : repositories = List.unmodifiable(repositories.toSet().toList()..sort());
 
   /// The words after `Work on`, such as `story “CCNG 7”`; empty for a start pressed for one offer.
@@ -104,13 +105,24 @@ class PlanRelease {
   /// does not sign; null for the work of a story.
   final int? tokens;
 
+  /// The unused keys the stock holds before the press, of which [tasks] counts those left after it, for the sentence
+  /// alone; null where they are not known. The window is not told.
+  final int? left;
+
   /// Why the window would refuse the words, or null where it takes them.
   String? get workProblem => work.runes.length > releaseWorkMost
       ? 'The words for the work are longer than $releaseWorkMost characters, so nothing can be released.'
       : null;
 
-  /// The one sentence that says what is released; [more] says it of tasks beyond those started, [drawn] with its
-  /// names as the screen draws them.
+  /// How many tasks a further release adds, or null for a first one and where the keys left do not tell it.
+  int? _adds({required bool more}) => switch (left) {
+    final left? when more && left < tasks => tasks - left,
+    _ => null,
+  };
+
+  /// The one sentence that says what is released; [more] says how many tasks the press adds and how many there are
+  /// then, or speaks of tasks beyond those started where [left] does not tell that; [drawn] gives its names as the
+  /// screen draws them.
   String sentence({bool more = false, String? endShown, bool drawn = false}) =>
       [for (final (text, _) in parts(more: more, endShown: endShown, drawn: drawn)) text].join();
 
@@ -118,12 +130,20 @@ class PlanRelease {
   /// stand for the end and the number where they are still to be asked, and [drawn] gives the names as
   /// [releaseUnbroken] draws them.
   List<(String, bool)> parts({bool more = false, String? endShown, String? tasksShown, bool drawn = false}) => [
-    ('Work on ${drawn ? releaseUnbroken(work) : work} may start at most ', false),
-    (tasksShown ?? '$tasks ${more ? 'more ' : ''}task${tasks == 1 ? '' : 's'}', true),
-    (' until ', false),
+    if (_adds(more: more) case final adds?) ...[
+      ('Agents may start ', false),
+      ('$adds more task${adds == 1 ? '' : 's'}', true),
+      (', ', false),
+      ('$tasks in all', true),
+      (', until ', false),
+    ] else ...[
+      ('Work on ${drawn ? releaseUnbroken(work) : work} may start at most ', false),
+      (tasksShown ?? '$tasks ${more ? 'more ' : ''}task${tasks == 1 ? '' : 's'}', true),
+      (' until ', false),
+    ],
     (endShown ?? planEndWords(until), true),
     if (tokens case final tokens?) ...[
-      (' or until it has used ', false),
+      (' or until ${_adds(more: more) == null ? 'it' : 'the plan'} has used ', false),
       ('${releaseTokenWords(tokens)} tokens', true),
     ],
     ...releasePlaceParts(drawn ? repositories.map(releaseUnbroken).toList() : repositories, wholeProject),
@@ -163,10 +183,11 @@ class PlanRelease {
       other.wholeProject == wholeProject &&
       other.tasks == tasks &&
       other.until == until &&
-      other.tokens == tokens;
+      other.tokens == tokens &&
+      other.left == left;
 
   @override
-  int get hashCode => Object.hash(work, Object.hashAll(repositories), wholeProject, tasks, until, tokens);
+  int get hashCode => Object.hash(work, Object.hashAll(repositories), wholeProject, tasks, until, tokens, left);
 }
 
 /// The end of the sentence from the repositories on, in parts as [PlanRelease.parts] gives them: `, in porelo and
@@ -208,15 +229,20 @@ class ReleaseProposal {
   /// The readings and reworks.
   final int readings;
 
-  /// The number proposed, never more than one release may name.
-  int get tasks => min(first + held + readings, releaseTasksMost);
+  int get _sum => first + held + readings;
 
-  /// The line under the field.
-  String get words => [
-    'Proposed: $first first task${first == 1 ? '' : 's'}',
-    if (held > 0) '$held held back',
-    '$readings for readings and rework',
-  ].join(' + ');
+  /// The number proposed, never more than one release may name.
+  int get tasks => min(_sum, releaseTasksMost);
+
+  /// The line under the field, which says so where the number is cut.
+  String get words {
+    final parts = [
+      'Proposed: $first first task${first == 1 ? '' : 's'}',
+      if (held > 0) '$held held back',
+      '$readings for readings and rework',
+    ].join(' + ');
+    return _sum > releaseTasksMost ? '$parts, cut to $releaseTasksMost' : parts;
+  }
 }
 
 /// The number [text] writes, or null where it is not a whole number from 1 to [releaseTasksMost].

@@ -428,6 +428,7 @@ class PlanKeys extends ChangeNotifier {
       tasks: wanted.clamp(1, releaseTasksMost),
       until: until,
       tokens: tokens,
+      left: read.keysLeft,
     );
   }
 
