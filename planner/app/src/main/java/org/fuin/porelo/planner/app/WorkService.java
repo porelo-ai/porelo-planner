@@ -117,7 +117,15 @@ public class WorkService {
             final RunStops stops,
             final KeyStocks stocks) {
         this.stocks = stocks;
-        this.ends = new StockEnds(stocks);
+        this.ends =
+                new StockEnds(
+                        stocks,
+                        (project, purpose, reason) ->
+                                LOG.warn(
+                                        "The key stock {} of {} could not be ended and is tried again: {}",
+                                        LogText.of(purpose),
+                                        LogText.of(project),
+                                        LogText.of(reason)));
         this.projects = projects;
         this.changes = changes;
         this.reading = reading;

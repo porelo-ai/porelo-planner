@@ -9,8 +9,8 @@ import org.fuin.porelo.planner.analysis.Journal;
 import org.fuin.porelo.planner.app.porelo.AnalysisTasks;
 import org.fuin.porelo.planner.app.porelo.PoreloAgents;
 import org.fuin.porelo.planner.core.Role;
-import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
+import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.jspecify.annotations.Nullable;
 
@@ -46,18 +46,19 @@ public interface AnalysisPorts {
             Supplier<RepositoryKeys> repositories);
 
     /**
-     * Porelo's key stocks.
+     * The keys left in Porelo's key stocks and the stocks' ends, the planner's one, shared with the
+     * plans, so a stock Porelo did not answer for is ended by a later pass.
      *
      * @return the stocks
      */
-    KeyStocks stocks();
+    StockEnds stocks();
 
     /**
      * The ports over Porelo and each project's state directory.
      *
      * @param mock whether the planner runs in the mock mode
      * @param calls the calls to porelod
-     * @param stocks Porelo's key stocks
+     * @param stocks the planner's one end of key stocks
      * @param records Porelo's task records, which an analysis's usage is summed from
      * @param files the platform's private files
      * @param base a state directory given instead of the account's; empty for none
@@ -66,7 +67,7 @@ public interface AnalysisPorts {
     static AnalysisPorts of(
             final boolean mock,
             final PoreloCalls calls,
-            final KeyStocks stocks,
+            final StockEnds stocks,
             final PlanListService.Records records,
             final PrivateFiles files,
             final String base) {
@@ -107,7 +108,7 @@ public interface AnalysisPorts {
             }
 
             @Override
-            public KeyStocks stocks() {
+            public StockEnds stocks() {
                 return stocks;
             }
         };

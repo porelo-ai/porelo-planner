@@ -925,6 +925,9 @@ final class WritePathRig implements AutoCloseable {
         final java.util.function.Function<
                         String, org.fuin.porelo.planner.core.porelo.RepositoryKeys>
                 keys = name -> org.fuin.porelo.planner.core.porelo.RepositoryKeys.of(board());
+        final var stocks =
+                new org.fuin.porelo.planner.core.porelo.StockEnds(
+                        new org.fuin.porelo.planner.app.porelo.PoreloKeyStocks(porelo, keys));
         return new AnalysisPorts() {
             @Override
             public boolean mock() {
@@ -955,8 +958,8 @@ final class WritePathRig implements AutoCloseable {
             }
 
             @Override
-            public org.fuin.porelo.planner.core.porelo.KeyStocks stocks() {
-                return new org.fuin.porelo.planner.app.porelo.PoreloKeyStocks(porelo, keys);
+            public org.fuin.porelo.planner.core.porelo.StockEnds stocks() {
+                return stocks;
             }
         };
     }

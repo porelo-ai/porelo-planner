@@ -33,9 +33,9 @@ import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.porelo.Installation;
-import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PlanChat;
 import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
+import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
@@ -216,6 +216,10 @@ class DraftAnalysisHttpTest {
 
     /** A new analysis service over the same journal, plans and board, as after a stop. */
     private void restart() {
+        final StockEnds stocks =
+                new StockEnds(
+                        new PoreloKeyStocks(
+                                porelo, name -> RepositoryKeys.of(projects.store(name).board())));
         final AnalysisPorts ports =
                 new AnalysisPorts() {
                     @Override
@@ -244,9 +248,8 @@ class DraftAnalysisHttpTest {
                     }
 
                     @Override
-                    public KeyStocks stocks() {
-                        return new PoreloKeyStocks(
-                                porelo, name -> RepositoryKeys.of(projects.store(name).board()));
+                    public StockEnds stocks() {
+                        return stocks;
                     }
                 };
         service =

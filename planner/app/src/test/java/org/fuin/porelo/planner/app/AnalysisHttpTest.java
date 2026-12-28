@@ -30,8 +30,8 @@ import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.porelo.Installation;
-import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
+import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
@@ -107,6 +107,9 @@ class AnalysisHttpTest {
     /** The tasks whose Stop Porelo does not answer. */
     private final java.util.Set<String> failingStops = ConcurrentHashMap.newKeySet();
 
+    /** How many ends of a stock Porelo leaves without an answer from now on. */
+    private final AtomicInteger unansweredEnds = new AtomicInteger();
+
     private final AtomicInteger containers = new AtomicInteger();
 
     /** The result each task hands in, by its container. */
@@ -148,6 +151,9 @@ class AnalysisHttpTest {
                         Duration.ofHours(1),
                         java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
         final Journal journal = new MemoryJournal();
+        final StockEnds stocks =
+                new StockEnds(
+                        new PoreloKeyStocks(porelo, name -> RepositoryKeys.of(store.board())));
         final AnalysisPorts ports =
                 new AnalysisPorts() {
                     @Override
@@ -176,9 +182,8 @@ class AnalysisHttpTest {
                     }
 
                     @Override
-                    public KeyStocks stocks() {
-                        return new PoreloKeyStocks(
-                                porelo, name -> RepositoryKeys.of(store.board()));
+                    public StockEnds stocks() {
+                        return stocks;
                     }
                 };
         service =
@@ -1380,6 +1385,46 @@ class AnalysisHttpTest {
     }
 
     @Test
+    void theStockOfAnAcceptedAnalysisIsEndedAgainUntilPoreloAnswers() throws Exception {
+        // Harm: the keys of an accepted analysis stay usable for good since Porelo restarted just
+        // then.
+        final String id = started();
+        giveAll(id, finding("f1", false));
+        unansweredEnds.set(2);
+
+        json(post(ANALYSES + "/" + id + "/accept", ""), 200);
+
+        assertStockIsAskedUntilItsThirdEnd(id);
+    }
+
+    @Test
+    void theStockOfAnEndedAnalysisIsEndedAgainUntilPoreloAnswers() throws Exception {
+        // Harm: the keys of a deleted draft's analysis stay usable for good since Porelo restarted
+        // just then.
+        final String id = started();
+        unansweredEnds.set(2);
+
+        service.end("project", id);
+
+        assertStockIsAskedUntilItsThirdEnd(id);
+    }
+
+    /** Porelo answered neither the call nor the first poll, and answers the second. */
+    private void assertStockIsAskedUntilItsThirdEnd(final String id) {
+        assertThat(asked("EndStock")).as("asked within the call").hasSize(1);
+        service.tick(List.of("project"));
+        assertThat(asked("EndStock")).as("asked again by the next poll").hasSize(2);
+        service.tick(List.of("project"));
+        assertThat(asked("EndStock"))
+                .as("and by the one after, which Porelo answers")
+                .hasSize(3)
+                .allSatisfy(
+                        end -> assertThat(end.get("purpose")).isEqualTo("planner/analysis/" + id));
+        service.tick(List.of("project"));
+        assertThat(asked("EndStock")).as("not once it answered").hasSize(3);
+    }
+
+    @Test
     void anAcceptWhoseStopFailsEndsTheStockAndTheNextPollStopsTheTask() throws Exception {
         // Harm: an accepted analysis keeps its keys usable, or an agent runs on after it.
         final String id = started();
@@ -1422,6 +1467,12 @@ class AnalysisHttpTest {
                 yield content == null
                         ? Map.of("state", "none")
                         : Map.of("state", "handed", "content", content);
+            }
+            case "EndStock" -> {
+                if (unansweredEnds.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
+                    throw new org.fuin.porelo.planner.core.TaskRecords.Unanswered("echo marker");
+                }
+                yield Map.of();
             }
             case "Stop" -> {
                 if (failingStops.contains(String.valueOf(call.parameters().get("task")))) {

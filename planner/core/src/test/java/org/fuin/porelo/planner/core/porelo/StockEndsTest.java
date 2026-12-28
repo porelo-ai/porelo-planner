@@ -42,6 +42,29 @@ class StockEndsTest {
         assertThat(ends.pending()).as("done").isZero();
     }
 
+    // Harm: Porelo's reason is lost while keys stay released, or fills the log at every pass.
+    @Test
+    void whyAStocksEndFailedIsToldOnceForEachReason() {
+        final List<String> told = new java.util.ArrayList<>();
+        final StockEnds telling =
+                new StockEnds(
+                        stocks,
+                        (project, purpose, reason) ->
+                                told.add(project + " " + purpose + ": " + reason));
+        stocks.ends().then(new KeyStocks.EndStock.Failed("porelod is down"));
+        stocks.ends().then(new KeyStocks.EndStock.Failed("porelod is down"));
+        stocks.ends().then(new KeyStocks.EndStock.Failed("no such stock"));
+
+        telling.ended("example", StockPurposes.plan("r1"));
+        for (int pass = 0; pass < 5; pass++) {
+            telling.pass();
+        }
+
+        assertThat(told)
+                .containsExactly(
+                        "example planner/r1: porelod is down", "example planner/r1: no such stock");
+    }
+
     // Harm: one stock's failure holds back the end of another's.
     @Test
     void aStockWhoseEndFailedDoesNotHoldBackAnotherStocksEnd() {

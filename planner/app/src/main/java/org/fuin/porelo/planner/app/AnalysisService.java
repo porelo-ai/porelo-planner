@@ -296,14 +296,7 @@ public class AnalysisService {
                     return null;
                 });
         // The acceptance stands: its stock ends whatever the moves below do.
-        if (ports.stocks().end(project, StockPurposes.analysis(id))
-                instanceof KeyStocks.EndStock.Failed failed) {
-            LOG.warn(
-                    "The key stock of the accepted analysis {} of {} could not be ended: {}",
-                    LogText.of(id),
-                    LogText.of(project),
-                    LogText.of(failed.reason()));
-        }
+        endStock(project, id);
         // The runs whose working state asked for this analysis move their issues on; moves that
         // fail are tried again on the analyses' poll and at the project's opening.
         try {
@@ -382,7 +375,7 @@ public class AnalysisService {
     /**
      * Polls every analysis of the projects named, and moves on the issues of each run whose
      * accepted analysis's moves did not stand yet; a project whose poll fails keeps no other from
-     * its poll.
+     * its poll. Then ends each key stock Porelo did not answer for before.
      *
      * @param names the projects' names
      */
@@ -415,6 +408,13 @@ public class AnalysisService {
                         LogText.of(project),
                         LogText.of(String.valueOf(failed.getMessage())));
             }
+        }
+        try {
+            ports.stocks().pass();
+        } catch (final RuntimeException failed) {
+            LOG.warn(
+                    "Ending the key stocks that are over failed: {}",
+                    LogText.of(String.valueOf(failed.getMessage())));
         }
     }
 
@@ -722,15 +722,10 @@ public class AnalysisService {
         return new DraftOrder(draft, () -> projects.work(project));
     }
 
+    /** Ends an analysis's key stock now; where Porelo does not answer, the next polls do. */
     private void endStock(final String project, final String id) {
-        if (ports.stocks().end(project, StockPurposes.analysis(id))
-                instanceof KeyStocks.EndStock.Failed failed) {
-            LOG.warn(
-                    "The key stock of the ended analysis {} of {} could not be ended: {}",
-                    LogText.of(id),
-                    LogText.of(project),
-                    LogText.of(failed.reason()));
-        }
+        ports.stocks().ended(project, StockPurposes.analysis(id));
+        ports.stocks().pass();
     }
 
     private Analyses analyses(final String project) {

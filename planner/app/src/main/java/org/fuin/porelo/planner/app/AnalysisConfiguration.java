@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import java.time.Duration;
 import org.fuin.porelo.planner.app.mock.MockMode;
-import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
@@ -29,7 +28,7 @@ class AnalysisConfiguration {
      *
      * @param mode present only in the mock mode
      * @param calls the calls to porelod
-     * @param stocks Porelo's key stocks
+     * @param work the owner of the planner's one end of key stocks
      * @param records Porelo's task records, which an analysis's usage is summed from
      * @param files the platform's private files
      * @param base a state directory given instead of the account's
@@ -39,11 +38,12 @@ class AnalysisConfiguration {
     AnalysisPorts analysisPorts(
             final ObjectProvider<MockMode> mode,
             final PoreloCalls calls,
-            final KeyStocks stocks,
+            final WorkService work,
             final PlanListService.Records records,
             final PrivateFiles files,
             @Value("${planner.state.base:}") final String base) {
-        return AnalysisPorts.of(mode.getIfAvailable() != null, calls, stocks, records, files, base);
+        return AnalysisPorts.of(
+                mode.getIfAvailable() != null, calls, work.stockEnds(), records, files, base);
     }
 
     /**

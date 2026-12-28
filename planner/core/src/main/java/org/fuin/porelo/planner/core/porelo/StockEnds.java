@@ -1,9 +1,11 @@
 package org.fuin.porelo.planner.core.porelo;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -13,7 +15,23 @@ import java.util.Set;
  */
 public final class StockEnds {
 
+    /** Told why a stock's end did not go through. */
+    @FunctionalInterface
+    public interface Failures {
+        /**
+         * @param project the project's name
+         * @param purpose the stock's purpose
+         * @param reason why, in Porelo's words
+         */
+        void failed(String project, String purpose, String reason);
+    }
+
     private final KeyStocks stocks;
+    private final Failures failures;
+
+    /** The reason told last for each stock that waits, so each pass does not tell it again. */
+    private final Map<List<String>, String> told = new HashMap<>();
+
     private final Set<List<String>> done = new HashSet<>();
     private final Set<List<String>> waiting = new LinkedHashSet<>();
     private final Set<List<String>> inFlight = new HashSet<>();
@@ -22,7 +40,16 @@ public final class StockEnds {
      * @param stocks the key stocks
      */
     public StockEnds(final KeyStocks stocks) {
+        this(stocks, (project, purpose, reason) -> {});
+    }
+
+    /**
+     * @param stocks the key stocks
+     * @param failures told once of each reason for which a stock's end did not go through
+     */
+    public StockEnds(final KeyStocks stocks, final Failures failures) {
         this.stocks = stocks;
+        this.failures = failures;
     }
 
     /** Whether a key left in a stock fits a start. */
@@ -86,15 +113,21 @@ public final class StockEnds {
             inFlight.addAll(taken);
         }
         for (final List<String> stock : taken) {
-            final boolean ended =
-                    stocks.end(stock.get(0), stock.get(1)) instanceof KeyStocks.EndStock.Done;
+            final KeyStocks.EndStock answer = stocks.end(stock.get(0), stock.get(1));
+            final boolean anew;
             synchronized (this) {
                 inFlight.remove(stock);
-                if (ended) {
-                    done.add(stock);
-                } else {
+                if (answer instanceof KeyStocks.EndStock.Failed failed) {
                     waiting.add(stock);
+                    anew = !failed.reason().equals(told.put(stock, failed.reason()));
+                } else {
+                    done.add(stock);
+                    told.remove(stock);
+                    anew = false;
                 }
+            }
+            if (anew && answer instanceof KeyStocks.EndStock.Failed failed) {
+                failures.failed(stock.get(0), stock.get(1), failed.reason());
             }
         }
     }
