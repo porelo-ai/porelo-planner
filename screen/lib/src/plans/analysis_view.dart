@@ -7,6 +7,7 @@ import 'package:porelo_contracts_planner/planner.dart' hide Size, State;
 
 import '../shared/client.dart';
 import '../shared/hooks.dart';
+import '../shared/reading.dart';
 import 'analysis_models.dart';
 import 'analysis_release.dart';
 import 'analysis_source.dart';
@@ -153,6 +154,9 @@ class _AnalysisViewState extends State<AnalysisView> {
   Analysis? _shown;
   Object? _failed;
   String? _problem;
+
+  /// What the refusal shown as [_problem] names, one line each; empty where it names nothing.
+  List<String> _reasons = const [];
   bool _busy = false;
   AnalysisTab _tab = AnalysisTab.issues;
   final _open = <String>{};
@@ -238,14 +242,39 @@ class _AnalysisViewState extends State<AnalysisView> {
     setState(() {
       _busy = true;
       _problem = null;
+      _reasons = const [];
     });
     try {
       await step();
     } on Object catch (error) {
-      if (mounted) setState(() => _problem = '$error');
+      if (mounted) {
+        setState(() {
+          _problem = '$error';
+          _reasons = _reasonsOf(error);
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// What [error] names beside its description: the reasons of a refused analysis, or the question and the line of a
+  /// block of answers refused for a date.
+  List<String> _reasonsOf(Object error) {
+    if (error is! PlanningRefusal) return const [];
+    final named = error.parameters;
+    if (error.name == 'AnalysisRefused') {
+      return [for (final reason in readStrings(named['reasons'])) planningShown(reason, multiline: false)];
+    }
+    if (error.name != 'TextDated') return const [];
+    final question = _shown?.questions.where((each) => each.key == named['item']).firstOrNull;
+    if (question == null) return const [];
+    return [
+      planningShown(
+        'The question "${question.text}", line ${named['line']} of its answer: ${named['text']}',
+        multiline: false,
+      ),
+    ];
   }
 
   /// Releases the keys the analysis's release names until [wanted], kept within the window's latest end, and runs
@@ -381,7 +410,10 @@ class _AnalysisViewState extends State<AnalysisView> {
     // A stopped analysis's agents have no task to discuss in; the planner refuses it then.
     canDiscuss: _console != null && read.state != AnalysisState.stopped,
     ended: read.over,
-    refuse: (problem) => setState(() => _problem = problem),
+    refuse: (problem) => setState(() {
+      _problem = problem;
+      _reasons = const [];
+    }),
     submit: (answers, sent) => _act(() async {
       await widget.source.answerQuestions(widget.project, widget.analysis, answers);
       if (mounted) sent();
@@ -441,6 +473,21 @@ class _AnalysisViewState extends State<AnalysisView> {
                     key: const Key('analysis-problem'),
                     style: TextStyle(color: Colors.red.shade800),
                   ),
+                  if (_reasons.isNotEmpty)
+                    Padding(
+                      key: const Key('analysis-problem-reasons'),
+                      padding: const EdgeInsets.only(left: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final reason in _reasons)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(reason, style: TextStyle(color: Colors.red.shade800)),
+                            ),
+                        ],
+                      ),
+                    ),
                 ],
                 const SizedBox(height: 14),
                 _tabs(read),
@@ -1038,6 +1085,17 @@ class _AnalysisViewState extends State<AnalysisView> {
     );
     final rejecting = _rejecting == point.key && !(_shown?.over ?? false);
     final console = _console;
+    final reject = _action(
+      'Reject',
+      Icons.close,
+      key: Key('analysis-point-reject ${point.key}'),
+      onPressed: _busy
+          ? null
+          : () => setState(() {
+              _rejecting = point.key;
+              _reason.clear();
+            }),
+    );
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1055,17 +1113,7 @@ class _AnalysisViewState extends State<AnalysisView> {
                 key: Key('analysis-point-accept ${point.key}'),
                 onPressed: _busy ? null : () => _answer(point, AnalysisAnswerKind.accept),
               ),
-              _action(
-                'Reject',
-                Icons.close,
-                key: Key('analysis-point-reject ${point.key}'),
-                onPressed: _busy
-                    ? null
-                    : () => setState(() {
-                        _rejecting = point.key;
-                        _reason.clear();
-                      }),
-              ),
+              reject,
               if (console != null &&
                   point.task != null &&
                   _shown?.state != AnalysisState.stopped &&
@@ -1084,6 +1132,17 @@ class _AnalysisViewState extends State<AnalysisView> {
             'In discussion · decide when ready',
             style: TextStyle(color: AnalysisColors.violet, fontWeight: FontWeight.w500),
           ),
+        if (point.standing == AnalysisPointStanding.accepted)
+          Text(
+            _acceptedWords(point),
+            style: const TextStyle(color: AnalysisColors.green, fontWeight: FontWeight.w500),
+          ),
+        // The planner still takes the rejection of an issue's accepted analysis, so the rest can be accepted without it.
+        if (point.standing == AnalysisPointStanding.accepted &&
+            point.kind == AnalysisPointKind.issue &&
+            answering &&
+            !rejecting)
+          reject,
         if (rejecting) ...[
           const SizedBox(height: 6),
           const Text('Why do you reject it?', style: TextStyle(fontWeight: FontWeight.w500)),
@@ -1117,11 +1176,6 @@ class _AnalysisViewState extends State<AnalysisView> {
             ],
           ),
         ],
-        if (point.standing == AnalysisPointStanding.accepted)
-          Text(
-            _acceptedWords(point),
-            style: const TextStyle(color: AnalysisColors.green, fontWeight: FontWeight.w500),
-          ),
         if (point.standing == AnalysisPointStanding.rejected)
           Text(
             'Rejected: ${point.reason ?? ''}',

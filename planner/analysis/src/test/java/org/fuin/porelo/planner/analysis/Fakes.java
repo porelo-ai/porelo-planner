@@ -19,6 +19,10 @@ final class Fakes {
 
     static final Instant START = Instant.parse("2026-12-21T10:00:00Z");
 
+    /** A judge of the answers' decisions that takes every one. */
+    static final java.util.function.BiConsumer<String, String> ANY_DECISION =
+            (question, decision) -> {};
+
     final Board board = new Board();
     final Agents agents = new Agents();
     final Writes writes = new Writes();

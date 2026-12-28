@@ -1640,9 +1640,13 @@ final class WritePaths {
         all.add(
                 undriven(
                         "acceptAnalysis",
-                        "It writes each accepted issue analysis as two writes of that issue, its"
-                                + " sections as setIssueText writes them and its size and estimate"
-                                + " as setIssueFields writes them, whose rows count each; then the"
+                        "The board's own judgment of all it writes comes first, on the board"
+                                + " as last read and with no call of the tracker, so what the"
+                                + " board is known to refuse is refused before the first write."
+                                + " Then it writes each accepted issue analysis as two writes of"
+                                + " that issue, its sections as setIssueText writes them and its"
+                                + " size and estimate as setIssueFields writes them, at the"
+                                + " version the first answered, whose rows count each; then the"
                                 + " analysis's journal, and ends the analysis's key stock with one"
                                 + " call of Porelo. Where a story run's working state asked for the"
                                 + " analysis it then takes the work record's lock, through the"

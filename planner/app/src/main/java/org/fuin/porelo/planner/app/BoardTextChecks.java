@@ -95,6 +95,21 @@ final class BoardTextChecks {
         final @Nullable String title =
                 issue != null ? issue.title() : story != null ? story.title() : null;
         final String text = issue != null ? issue.text() : story != null ? story.description() : "";
+        return edit(id, title, text, edit);
+    }
+
+    /**
+     * The findings of a change of an item's text against the title and text given, such as those
+     * the writes before it leave.
+     *
+     * @param id the item's id
+     * @param title the title it holds, or null for none
+     * @param text the text it holds
+     * @param edit the change, its title without the spaces around it
+     * @return the findings, in the order the parts are named
+     */
+    static List<BoardTextCheck.Finding> edit(
+            final String id, final @Nullable String title, final String text, final TextEdit edit) {
         final List<BoardTextCheck.Finding> findings = new ArrayList<>();
         final String asked = edit.title();
         if (asked != null) {
@@ -190,6 +205,17 @@ final class BoardTextChecks {
      */
     static List<BoardTextCheck.Finding> discussion(final String idea) {
         return BoardTextCheck.check(NEW, "idea", null, idea);
+    }
+
+    /**
+     * The findings of the decision an answer to an analysis's question writes into an issue.
+     *
+     * @param question the question's key
+     * @param decision the decision
+     * @return the findings
+     */
+    static List<BoardTextCheck.Finding> answer(final String question, final String decision) {
+        return BoardTextCheck.check(question, "answer", null, decision);
     }
 
     private static List<BoardTextCheck.Finding> story(

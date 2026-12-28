@@ -34,9 +34,12 @@ import org.fuin.porelo.planner.analysis.Scope;
 import org.fuin.porelo.planner.analysis.Seen;
 import org.fuin.porelo.planner.analysis.Story;
 import org.fuin.porelo.planner.analysis.WorkRules;
+import org.fuin.porelo.planner.core.Edits;
+import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.ReleaseNeed;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
@@ -47,6 +50,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.LogText;
+import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.issues.BodySections;
 import org.jspecify.annotations.Nullable;
@@ -236,6 +240,7 @@ public class AnalysisService {
      * @param id the analysis's id
      * @param answers the answers
      * @return the analysis after them
+     * @throws Refusal TextDated for an answer that would write a dated line into an issue
      */
     public Analysis questions(
             final String project, final String id, final List<QuestionAnswer> answers) {
@@ -243,7 +248,14 @@ public class AnalysisService {
                 project,
                 id,
                 () -> {
-                    analyses(project).answerQuestions(id, answers);
+                    analyses(project)
+                            .answerQuestions(
+                                    id,
+                                    answers,
+                                    (question, decision) ->
+                                            BoardTextChecks.judge(
+                                                    BoardTextChecks.answer(question, decision),
+                                                    true));
                     return null;
                 });
         return answer(project, id);
@@ -903,74 +915,155 @@ public class AnalysisService {
                 final int estimate,
                 final List<String> toCheck,
                 final @Nullable String acceptance) {
-            board.setText(
-                    project, issue, basis(issue), analysisEdit(plan, toCheck, acceptance), true);
-            board.setFields(
-                    project,
+            final BoardService.Saved saved =
+                    written(
+                            issue,
+                            "",
+                            () ->
+                                    board.setText(
+                                            project,
+                                            issue,
+                                            basis(issue),
+                                            analysisEdit(plan, toCheck, acceptance),
+                                            true));
+            // Against the version the text's save left: a change since then is never written over.
+            final @Nullable String left = saved.versions().get(issue);
+            final Basis seen =
+                    left == null
+                            ? Basis.none()
+                            : new Basis(
+                                    Map.of(issue, new org.fuin.porelo.planner.store.Version(left)));
+            written(
                     issue,
-                    basis(issue),
-                    new Fields(
-                            java.util.Set.of(Fields.Field.SIZE, Fields.Field.ESTIMATE),
-                            size,
-                            estimate,
-                            null,
-                            null));
+                    "its text is written, its size and estimate are not: ",
+                    () -> board.setFields(project, issue, seen, analysisFields(size, estimate)));
+        }
+
+        /** The size and estimate an accepted analysis sets. */
+        private static Fields analysisFields(final String size, final int estimate) {
+            return new Fields(
+                    java.util.Set.of(Fields.Field.SIZE, Fields.Field.ESTIMATE),
+                    size,
+                    estimate,
+                    null,
+                    null);
+        }
+
+        /** Runs a write of the acceptance, its refusal naming the issue and what stands of it. */
+        private static <T> T written(
+                final String issue, final String standing, final Supplier<T> write) {
+            try {
+                return write.get();
+            } catch (final StoreException
+                    | Moves.Refused
+                    | Refusal
+                    | WorkRefusal
+                    | AnalysisRefusal refused) {
+                throw new AnalysisRefusal(
+                        AnalysisRefusal.Code.NOT_ACCEPTABLE,
+                        "The board refused a write of the acceptance.",
+                        List.of(issue + ": " + standing + words(refused)));
+            }
+        }
+
+        /** The code and words of the board's refusal, with the line or part it names. */
+        private static String words(final RuntimeException refused) {
+            if (refused instanceof AnalysisRefusal) {
+                return String.valueOf(refused.getMessage());
+            }
+            final org.fuin.porelo.contracts.planner.TrackerProblem problem =
+                    refused instanceof StoreException store
+                            ? Problems.answer(store, changed -> List.of())
+                            : Problems.answer(refused);
+            final String words = problem.title() + ": " + problem.detail();
+            if (refused instanceof Refusal dated && dated.name().equals(BoardTextChecks.DATED)) {
+                final Map<String, Object> named = dated.parameters();
+                return words
+                        + " "
+                        + named.get("part")
+                        + " line "
+                        + named.get("line")
+                        + ": "
+                        + named.get("text");
+            }
+            final @Nullable String part =
+                    refused instanceof Moves.Refused edit ? edit.parameters().get("part") : null;
+            return part == null || part.isEmpty() ? words : words + " (" + part + ")";
         }
 
         /**
-         * Applies, to each issue's text as the board holds it, every edit the acceptance writes
-         * into it, in order, writing nothing: an issue whose text cannot take one refuses the
-         * acceptance.
+         * Judges, as the board's own writes do, every edit the acceptance writes into each issue,
+         * in order and each on the text the one before leaves, writing nothing: what the board
+         * would refuse refuses the acceptance, one reason for each issue.
          */
         @Override
         public void check(final Map<String, IssueWrites.Accepted> issues) {
+            final Board now = projects.given(project).store().board();
             final List<String> refused = new ArrayList<>();
             issues.forEach(
                     (issue, accepted) -> {
                         try {
-                            String text = current(issue).text();
-                            final org.fuin.porelo.planner.analysis.Result.IssueAnalysis analysis =
-                                    accepted.analysis();
-                            if (analysis != null) {
-                                text =
-                                        BodySections.edited(
-                                                issue,
-                                                text,
-                                                analysisEdit(
-                                                        analysis.plan(),
-                                                        analysis.toCheck(),
-                                                        analysis.acceptance()));
-                            }
-                            for (final String decision : accepted.decisions()) {
-                                text =
-                                        BodySections.edited(
-                                                issue, text, decisionEdit(text, decision));
-                            }
-                        } catch (final TextEdit.Refused cannot) {
-                            refused.add(
-                                    "The text of "
-                                            + issue
-                                            + " cannot take the analysis: "
-                                            + cannot.getMessage());
+                            judge(now, issue, accepted);
+                        } catch (final Moves.Refused | Refusal cannot) {
+                            refused.add(issue + ": " + words(cannot));
                         }
                     });
             if (!refused.isEmpty()) {
                 throw new AnalysisRefusal(
                         AnalysisRefusal.Code.NOT_ACCEPTABLE,
-                        "The analysis cannot be accepted: an issue's text cannot take it.",
+                        "The analysis cannot be accepted: the board refuses what it would write."
+                                + " Nothing is written.",
                         refused);
+            }
+        }
+
+        private static void judge(
+                final Board now, final String issue, final IssueWrites.Accepted accepted) {
+            String text = now.issue(issue).map(Issue::text).orElse("");
+            final org.fuin.porelo.planner.analysis.Result.IssueAnalysis analysis =
+                    accepted.analysis();
+            if (analysis != null) {
+                text =
+                        after(
+                                now,
+                                issue,
+                                text,
+                                analysisEdit(
+                                        analysis.plan(),
+                                        analysis.toCheck(),
+                                        analysis.acceptance()));
+                Edits.fields(now, issue, analysisFields(analysis.size(), analysis.estimate()));
+            }
+            for (final String decision : accepted.decisions()) {
+                text = after(now, issue, text, decisionEdit(text, decision));
+            }
+        }
+
+        /** The text an edit leaves, refused for all the board's own write of it is refused for. */
+        private static String after(
+                final Board now, final String issue, final String text, final TextEdit edit) {
+            final TextEdit checked = Edits.text(now, issue, edit);
+            BoardTextChecks.judge(BoardTextChecks.edit(issue, null, text, checked), true);
+            try {
+                return BodySections.edited(issue, text, checked, now.takes().mostText());
+            } catch (final TextEdit.Refused cannot) {
+                throw Edits.refused(cannot, "");
             }
         }
 
         /** Adds the decision as one line under the decisions the issue holds already. */
         @Override
         public void decision(final String issue, final String decision) {
-            board.setText(
-                    project,
+            written(
                     issue,
-                    basis(issue),
-                    decisionEdit(current(issue).text(), decision),
-                    true);
+                    "a decision is not written: ",
+                    () ->
+                            board.setText(
+                                    project,
+                                    issue,
+                                    basis(issue),
+                                    decisionEdit(current(issue).text(), decision),
+                                    true));
         }
 
         @Override

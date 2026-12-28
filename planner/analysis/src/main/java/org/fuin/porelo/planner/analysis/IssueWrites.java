@@ -22,11 +22,11 @@ public interface IssueWrites {
     }
 
     /**
-     * Checks, before the acceptance writes anything, that each issue can take all it writes into
-     * it, so an issue whose text cannot take it refuses the acceptance with nothing written.
+     * Checks, before the acceptance writes anything, that the board takes all of it, so everything
+     * the board is known to refuse refuses the acceptance with nothing written.
      *
      * @param issues what the acceptance writes, by issue
-     * @throws AnalysisRefusal NOT_ACCEPTABLE, naming each issue that cannot take it
+     * @throws AnalysisRefusal NOT_ACCEPTABLE, with one reason for each issue the board refuses
      */
     void check(java.util.Map<String, Accepted> issues);
 
@@ -41,6 +41,7 @@ public interface IssueWrites {
      * @param toCheck what is still to be checked
      * @param acceptance the issue's Acceptance, written into its Acceptance section; null where the
      *     analysis gave none, which leaves the section as it is
+     * @throws AnalysisRefusal NOT_ACCEPTABLE, naming the issue and why the board refused it
      */
     void analysis(
             String issue,
@@ -55,6 +56,7 @@ public interface IssueWrites {
      *
      * @param issue the issue
      * @param decision the decision, one line
+     * @throws AnalysisRefusal NOT_ACCEPTABLE, naming the issue and why the board refused it
      */
     void decision(String issue, String decision);
 

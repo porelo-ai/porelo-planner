@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -333,7 +334,8 @@ public final class Analyses {
 
     /**
      * The person's answer to one point; Discuss also takes a question to the person. A blocking
-     * finding once accepted may still be rejected, which lifts it.
+     * finding once accepted may still be rejected, which lifts it, and so may an issue's analysis,
+     * also one its agent left out of a newer result, which the acceptance then leaves out.
      *
      * @param id the analysis
      * @param key the point's or question's key, as the view names it
@@ -342,7 +344,7 @@ public final class Analyses {
     public synchronized void answer(final String id, final String key, final Answer answer) {
         final State state = state(id);
         state.open();
-        final PointRef point = state.point(key);
+        final PointRef point = state.shown(key);
         if (point == null) {
             final QuestionRef question = state.question(key);
             if (question == null || !(answer instanceof Answer.Discuss)) {
@@ -360,8 +362,9 @@ public final class Analyses {
                 earlier != null
                         && earlier.kind() == Kind.ACCEPTED
                         && answer instanceof Answer.Reject
-                        && point.point() instanceof Result.Finding finding
-                        && finding.blocks();
+                        && (point.point() instanceof Result.IssueAnalysis
+                                || point.point() instanceof Result.Finding finding
+                                        && finding.blocks());
         if (earlier != null && earlier.kind() != Kind.DISCUSSED && !liftable) {
             throw new AnalysisRefusal(Code.ANSWERED, "The point was answered already.");
         }
@@ -394,12 +397,19 @@ public final class Analyses {
 
     /**
      * The person's answers to one block of questions: each goes to the journal and into the asking
-     * agent's inbox; a question left out stays open.
+     * agent's inbox; a question left out stays open. An answer to a question that carries a finding
+     * is written into an issue at the acceptance and cannot be changed later, so what it would
+     * write is judged first.
      *
      * @param id the analysis
      * @param answers the answers
+     * @param judge refuses, by throwing, a question's key and the decision its answer would write;
+     *     nothing of the block is recorded then
      */
-    public synchronized void answerQuestions(final String id, final List<QuestionAnswer> answers) {
+    public synchronized void answerQuestions(
+            final String id,
+            final List<QuestionAnswer> answers,
+            final BiConsumer<String, String> judge) {
         final State state = state(id);
         state.open();
         final Set<String> keys = new HashSet<>();
@@ -432,6 +442,15 @@ public final class Analyses {
                                     + " offers no choice "
                                     + answer.choice()
                                     + ".");
+                }
+            }
+            if (question.question().finding() != null) {
+                final String said = decision(question.question(), answer);
+                judge.accept(answer.question(), said);
+                // An open code fence hides what follows it only while the lines stand apart.
+                final String written = oneLine(said);
+                if (!written.equals(said)) {
+                    judge.accept(answer.question(), written);
                 }
             }
             told.computeIfAbsent(question.agent(), any -> new ArrayList<>())
@@ -503,12 +522,21 @@ public final class Analyses {
     }
 
     /**
+     * The decision as the issue holds it: its line breaks as blanks, so no heading or code fence in
+     * the person's words begins a line, which the board would refuse.
+     */
+    private static String oneLine(final String decision) {
+        return decision.replaceAll("\\s*\\R\\s*", " ");
+    }
+
+    /**
      * Accepts the analysis: refused while an agent has no result to the current revision, or a
      * blocking finding, a question between agents or a question to the person is open. Each issue's
      * analysis as the person accepted it is written into the issue, and the agents are stopped;
      * what it writes is checked first as a whole, so an issue that cannot take it refuses the
-     * acceptance with nothing written. A task whose Stop fails keeps nothing from the acceptance:
-     * each poll stops it again until it stops.
+     * acceptance with nothing written. A write the board refuses all the same ends the acceptance
+     * there, and the refusal names the issues written already. A task whose Stop fails keeps
+     * nothing from the acceptance: each poll stops it again until it stops.
      *
      * @param id the analysis
      */
@@ -522,22 +550,12 @@ public final class Analyses {
         }
         // Everything the acceptance writes, by issue, checked as a whole before the first write.
         final Map<String, Result.IssueAnalysis> analyses = new LinkedHashMap<>();
+        state.written().forEach((key, analysis) -> analyses.put(analysis.issue(), analysis));
         final Map<String, List<String>> decisions = new LinkedHashMap<>();
-        for (final Event.Answered answer : state.answers.values()) {
-            if (answer.kind() == Kind.ACCEPTED
-                    && answer.point() instanceof Result.IssueAnalysis analysis) {
-                // An agent's newer result may leave an accepted analysis out; one it changed is
-                // open again and written only once accepted anew.
-                final PointRef now = state.point(answer.key());
-                if (now == null || now.point().equals(analysis)) {
-                    analyses.put(analysis.issue(), analysis);
-                }
-            }
-        }
         for (final QuestionRef question : state.questions()) {
             final QuestionAnswer answer = state.questionAnswers.get(question.key());
             if (question.question().finding() != null && answer != null) {
-                final String decision = decision(question.question(), answer);
+                final String decision = oneLine(decision(question.question(), answer));
                 question.question()
                         .issues()
                         .forEach(
@@ -557,22 +575,43 @@ public final class Analyses {
                             analyses.get(issue), decisions.getOrDefault(issue, List.of())));
         }
         writes.check(written);
-        written.forEach(
-                (issue, accepted) -> {
-                    final Result.IssueAnalysis analysis = accepted.analysis();
-                    if (analysis != null) {
-                        writes.analysis(
-                                issue,
-                                analysis.plan(),
-                                analysis.size(),
-                                analysis.estimate(),
-                                analysis.toCheck(),
-                                analysis.acceptance());
-                    }
-                    accepted.decisions().forEach(decision -> writes.decision(issue, decision));
-                });
+        write(written);
         final List<Task> unstopped = state.running() ? stopEach(state.tasks.values()) : List.of();
         record(state, new Event.Accepted(now(), unstopped));
+    }
+
+    /** Writes what the acceptance writes; a refusal names what stands on the board already. */
+    private void write(final Map<String, IssueWrites.Accepted> issues) {
+        final Set<String> standing = new LinkedHashSet<>();
+        try {
+            issues.forEach(
+                    (issue, accepted) -> {
+                        final Result.IssueAnalysis analysis = accepted.analysis();
+                        if (analysis != null) {
+                            writes.analysis(
+                                    issue,
+                                    analysis.plan(),
+                                    analysis.size(),
+                                    analysis.estimate(),
+                                    analysis.toCheck(),
+                                    analysis.acceptance());
+                            standing.add(issue);
+                        }
+                        for (final String decision : accepted.decisions()) {
+                            writes.decision(issue, decision);
+                            standing.add(issue);
+                        }
+                    });
+        } catch (final AnalysisRefusal refused) {
+            if (standing.isEmpty()) {
+                throw refused;
+            }
+            final List<String> reasons = new ArrayList<>(refused.reasons());
+            reasons.add(
+                    "The acceptance is written already into " + String.join(", ", standing) + ".");
+            throw new AnalysisRefusal(
+                    refused.code(), String.valueOf(refused.getMessage()), reasons);
+        }
     }
 
     /**
@@ -745,7 +784,7 @@ public final class Analyses {
                             state.found.get(agent.name())));
         }
         final List<AnalysisView.PointView> points = new ArrayList<>();
-        for (final PointRef point : state.points()) {
+        for (final PointRef point : state.shown()) {
             final Event.Answered answer = state.answerOf(point);
             points.add(
                     new AnalysisView.PointView(
@@ -1566,6 +1605,56 @@ public final class Analyses {
 
         @Nullable PointRef point(final String key) {
             return points().stream()
+                    .filter(point -> point.key().equals(key))
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        /**
+         * The accepted analyses an acceptance writes, one for each issue, by their points' keys.
+         */
+        Map<String, Result.IssueAnalysis> written() {
+            final Map<String, String> keys = new LinkedHashMap<>();
+            final Map<String, Result.IssueAnalysis> written = new LinkedHashMap<>();
+            for (final Event.Answered answer : answers.values()) {
+                if (answer.kind() == Kind.ACCEPTED
+                        && answer.point() instanceof Result.IssueAnalysis analysis) {
+                    // An agent's newer result may leave an accepted analysis out; one it changed is
+                    // open again and written only once accepted anew.
+                    final PointRef now = point(answer.key());
+                    if (now == null || now.point().equals(analysis)) {
+                        final String before = keys.put(analysis.issue(), answer.key());
+                        if (before != null) {
+                            written.remove(before);
+                        }
+                        written.put(answer.key(), analysis);
+                    }
+                }
+            }
+            return written;
+        }
+
+        /**
+         * The points the person sees: those of the newest results, then each accepted analysis an
+         * acceptance would write although its agent left it out since.
+         */
+        List<PointRef> shown() {
+            final List<PointRef> shown = new ArrayList<>(points());
+            written()
+                    .forEach(
+                            (key, analysis) -> {
+                                if (point(key) == null) {
+                                    final String agent =
+                                            key.substring(
+                                                    0, key.length() - analysis.id().length() - 1);
+                                    shown.add(new PointRef(key, agent, analysis));
+                                }
+                            });
+            return shown;
+        }
+
+        @Nullable PointRef shown(final String key) {
+            return shown().stream()
                     .filter(point -> point.key().equals(key))
                     .findFirst()
                     .orElse(null);

@@ -217,7 +217,7 @@ with nothing written, and the analysis stays open.
 An analysis checks each line of every issue's proposed plan and Acceptance against the issue's What must be true, its
 story and the approved designs the story names; a part none of them names is a blocking SCOPE finding, carried by a
 question to the person, and the analysis is not accepted while that question is open. The answer settles the finding
-and is written under the issue's Operator decisions at the acceptance. A rule whose `result` is `READINESS` stays a
+and is written as one line under the issue's Operator decisions at the acceptance. A rule whose `result` is `READINESS` stays a
 stage task that hands back its result, since a readiness check has no agents' discussion.
 
 ## The work tools
@@ -1179,11 +1179,16 @@ the person answers each point before the analysis is accepted and written to the
   `unreadable`). A
   result's points are issue analyses, findings and proposals, beside questions to the person.
 - **Answers.** Each point is accepted, rejected with a reason, or discussed: a discussion tells the agent the point's
-  words; an accepted proposal makes a new revision, whose fixed line `Revision <n> of the analysis, from the
-  planner:` every running agent is told. `acceptAllAnalysisPoints` accepts every open point. `acceptAnalysis` is
-  refused while a finding that blocks stands open; it writes each accepted issue analysis to its issue, the sections
-  Plan and To be checked and then size and estimate, as the board's own writes do, stops the tasks and ends the key
-  stock. A task whose Stop fails keeps nothing from the acceptance: each poll stops it again until it stops.
+  words; an accepted proposal makes a new revision, whose fixed line `Revision <n> of the analysis, from the planner:`
+  every running agent is told. `acceptAllAnalysisPoints` accepts every open point. An accepted issue analysis may still
+  be rejected until the analysis is accepted, as a finding that blocks may; one its agent left out of a newer result is
+  still shown, since the acceptance writes it. `acceptAnalysis` is refused while a finding that blocks stands open, and
+  as `NOT_ACCEPTABLE` with one reason for each issue the board would refuse, such as for a dated line, before anything
+  is written; a refusal that comes only at a write names its issue, the board's code and the issues written already. An
+  answer whose decision would be written into an issue is refused as `TextDated`, naming the question and the line, when
+  it is given. The acceptance writes each accepted issue analysis to its issue, the sections Plan and To be checked and
+  then size and estimate, as the board's own writes do, stops the tasks and ends the key stock. A task whose Stop fails
+  keeps nothing from the acceptance: each poll stops it again until it stops.
 - **Only the person answers.** `getAnalysis` is offered to a task; every write answers a task `NotForAgents`.
 - **The stream.** Event `analysis` carries one analysis as `getAnalysis` answers it: once after the first board for
   each analysis not accepted, then whenever one changes.

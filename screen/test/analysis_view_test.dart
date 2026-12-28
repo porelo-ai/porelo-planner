@@ -36,6 +36,9 @@ class _Source implements AnalysisSource {
   /// What sending a block's answers fails with, or null to make it succeed.
   Object? questionsFail;
 
+  /// What accepting the analysis fails with, or null to make it succeed.
+  Object? acceptFail;
+
   Future<void> _through() async => gate?.future;
 
   @override
@@ -84,6 +87,7 @@ class _Source implements AnalysisSource {
   Future<Analysis> acceptAnalysis(String project, String analysis) async {
     calls.add('accept');
     await _through();
+    if (acceptFail case final failure?) throw failure;
     return live.value!;
   }
 
@@ -236,6 +240,19 @@ final _blocking = analysisPoint(
   findingKind: 'SCOPE',
   blocks: true,
   text: 'The plan reads no size limit.',
+);
+
+/// The accepted analysis of the first issue.
+AnalysisPoint _accepted(String key) => analysisPoint(
+  key: key,
+  agent: 'Agent Planner',
+  task: _taskA,
+  kind: AnalysisPointKind.issue,
+  standing: AnalysisPointStanding.accepted,
+  issue: 'o/p#1',
+  plan: 'the attach call goes through the adapter',
+  size: 'L',
+  estimate: 210,
 );
 
 Future<void> _show(
@@ -619,6 +636,84 @@ void main() {
     await tester.pump();
 
     expect(source.calls, ['answer p1 reject too large']);
+  });
+
+  testWidgets('a refused acceptance names each issue the board refused, until the next step', (tester) async {
+    // Harm: the person reads that the analysis cannot be accepted and nowhere which issue holds it, so every further
+    // Accept fails the same way.
+    const refused = 'The analysis cannot be accepted: the board refuses what it would write. Nothing is written.';
+    const reasons = [
+      'o/p#1: TextDated: A line the write adds or changes carries a date. Plan line 2: By 2026-12-24.',
+      'o/p#2: EditNotAllowed: The size is not one the board knows. (Size)',
+    ];
+    final source = _Source(_analysis(points: [_accepted('p1')]))
+      ..acceptFail = const PlanningRefusal('AnalysisRefused', {'code': 'NOT_ACCEPTABLE', 'reasons': reasons}, refused);
+    await _show(tester, source);
+    await _tap(tester, 'analysis-accept');
+    expect(find.text(refused), findsOneWidget);
+    for (final reason in reasons) {
+      expect(find.text(reason), findsOneWidget);
+    }
+
+    source.acceptFail = const PlanningRefusal('AnalysisRefused', {'code': 'ACCEPTED'}, 'The analysis was accepted.');
+    await _tap(tester, 'analysis-accept');
+    expect(find.text('The analysis was accepted.'), findsOneWidget);
+    expect(find.byKey(const Key('analysis-problem-reasons')), findsNothing, reason: 'this refusal names none');
+  });
+
+  testWidgets('an accepted issue analysis can still be rejected, and no other accepted point', (tester) async {
+    // Harm: the one issue the board refuses holds the whole analysis, or the person presses what the planner refuses.
+    final points = [
+      _accepted('p1'),
+      analysisPoint(
+        key: 'p2',
+        agent: 'Software architect',
+        kind: AnalysisPointKind.finding,
+        standing: AnalysisPointStanding.accepted,
+        issues: const ['o/p#1'],
+        text: 'The plan reads no size limit.',
+      ),
+      analysisPoint(
+        key: 'p3',
+        agent: 'Agent Planner',
+        kind: AnalysisPointKind.proposal,
+        standing: AnalysisPointStanding.accepted,
+        issue: 'o/p#1',
+      ),
+    ];
+    final source = _Source(_analysis(points: points));
+    await _show(tester, source);
+    await _tap(tester, 'analysis-group o/p#1');
+    expect(find.byKey(const Key('analysis-point-reject p2')), findsNothing);
+    expect(find.byKey(const Key('analysis-point-reject p3')), findsNothing);
+    expect(find.byKey(const Key('analysis-point-accept p1')), findsNothing, reason: 'it is accepted already');
+    await _tap(tester, 'analysis-point-reject p1');
+    await tester.enterText(find.byKey(const Key('analysis-reject-reason p1')), 'its plan carries a date');
+    await tester.pump();
+    await _tap(tester, 'analysis-reject-confirm p1');
+    expect(source.calls, ['answer p1 reject its plan carries a date']);
+
+    source.live.value = _analysis(points: points, state: AnalysisState.accepted);
+    await tester.pump();
+    expect(find.byKey(const Key('analysis-point-reject p1')), findsNothing, reason: 'the analysis takes no more');
+  });
+
+  testWidgets('a block refused for a date names the question and the line', (tester) async {
+    // Harm: the person reads that some line carries a date and looks for it through every answer of the block.
+    final source = _Source(_analysis(questions: [_question('q1'), _question('q2')]))
+      ..questionsFail = const PlanningRefusal('TextDated', {
+        'item': 'q2',
+        'part': 'answer',
+        'line': 2,
+        'text': 'By 2026-12-24.',
+      }, 'A line the write adds or changes carries a date.');
+    await _show(tester, source);
+    await _openQuestions(tester);
+    await _tap(tester, 'analysis-question-choice q1 no');
+    await _tap(tester, 'analysis-question-bullet submit');
+    await _tap(tester, 'analysis-question-submit');
+    expect(find.text('A line the write adds or changes carries a date.'), findsOneWidget);
+    expect(find.text('The question "Question q2?", line 2 of its answer: By 2026-12-24.'), findsOneWidget);
   });
 
   test('a question is read with its asking agent, example, choices, standing and answer', () {

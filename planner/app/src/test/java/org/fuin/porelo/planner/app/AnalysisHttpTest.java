@@ -38,6 +38,7 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
+import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -647,6 +648,128 @@ class AnalysisHttpTest {
     }
 
     @Test
+    void anAcceptWithDatedLinesInTwoIssuesNamesBothAndWritesNothing() throws Exception {
+        // Harm: the first issue is written and the second fails, so half of what the person
+        // accepted stands, and the window names neither the issue nor its line.
+        final String id = started();
+        giveAll(
+                id,
+                analysesOf("Do it.", "First.\nShip on 2026-12-24.", "Due December 24, at noon."));
+        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+
+        final JsonNode refused = json(post(ANALYSES + "/" + id + "/accept", ""), 409);
+
+        assertThat(refused.path("title").asString()).isEqualTo("AnalysisRefused");
+        assertThat(refused.path("parameters").path("code").asString()).isEqualTo("NOT_ACCEPTABLE");
+        assertThat(reasons(refused))
+                .as("one reason for each issue refused, with its line")
+                .satisfiesExactly(
+                        reason ->
+                                assertThat(reason)
+                                        .contains("AA2", "TextDated", "Plan line 2")
+                                        .contains("Ship on 2026-12-24."),
+                        reason ->
+                                assertThat(reason)
+                                        .contains("AA3", "TextDated", "Plan line 1")
+                                        .contains("Due December 24, at noon."));
+        assertThat(store.texts).as("no section written").isEmpty();
+        assertThat(store.fields).as("no field written").isEmpty();
+    }
+
+    @Test
+    void anAcceptWritesTheOtherIssuesOnceTheRefusedAnalysisIsRejected() throws Exception {
+        // Harm: one analysis the board refuses holds every other one back for good.
+        final String id = started();
+        giveAll(id, analysesOf("Do it.", "Ship on 2026-12-24.", "Do that."));
+        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+        json(post(ANALYSES + "/" + id + "/accept", ""), 409);
+
+        // Both agents gave the same points, so each one's analysis of the issue is rejected.
+        for (final JsonNode point : json(get(ANALYSES + "/" + id), 200).path("points")) {
+            if (point.path("id").asString().equals("i2")) {
+                json(
+                        post(
+                                ANALYSES + "/" + id + "/answer",
+                                "{\"point\":\""
+                                        + point.path("key").asString()
+                                        + "\",\"answer\":\"REJECT\",\"reason\":\"Dated.\"}"),
+                        200);
+            }
+        }
+        final JsonNode accepted = json(post(ANALYSES + "/" + id + "/accept", ""), 200);
+
+        assertThat(accepted.path("state").asString()).isEqualTo("ACCEPTED");
+        assertThat(store.texts.stream().map(edit -> edit.written().get(TextEdit.Part.PLAN)))
+                .as("the plans of the other two issues")
+                .containsExactly("Do it.", "Do that.");
+    }
+
+    @Test
+    void anIssueTheBoardHoldsBackRefusesTheAcceptWithNothingWritten() throws Exception {
+        // Harm: an issue a warning holds back is refused only after the first issue is written.
+        store.held = "AA2";
+        store.place(List.of("AA1", "AA2", "AA3"), Map.of());
+        final String id = started();
+        giveAll(id, analysesOf("Do it.", "Do this.", "Do that."));
+        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+
+        final JsonNode refused = json(post(ANALYSES + "/" + id + "/accept", ""), 409);
+
+        assertThat(refused.path("title").asString()).isEqualTo("AnalysisRefused");
+        assertThat(reasons(refused))
+                .as("the issue held back")
+                .singleElement()
+                .satisfies(reason -> assertThat(reason).contains("AA2", "EditNotAllowed"));
+        assertThat(store.texts).as("no section written").isEmpty();
+    }
+
+    @Test
+    void aRefusalAfterAWriteNamesTheIssueItsCodeAndTheIssuesWritten() throws Exception {
+        // Harm: the person is not told that part of the analysis stands on the board already.
+        final String id = started();
+        giveAll(id, analysesOf("Do it.", "Do this.", "Do that."));
+        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+        store.refusedText = "AA2";
+
+        final JsonNode refused = json(post(ANALYSES + "/" + id + "/accept", ""), 409);
+
+        assertThat(refused.path("title").asString()).isEqualTo("AnalysisRefused");
+        assertThat(refused.path("parameters").path("code").asString()).isEqualTo("NOT_ACCEPTABLE");
+        assertThat(reasons(refused))
+                .as("the issue refused with its code, then what stands")
+                .satisfiesExactly(
+                        reason -> assertThat(reason).contains("AA2", "ItemChanged"),
+                        reason ->
+                                assertThat(reason)
+                                        .contains("written already", "AA1")
+                                        .doesNotContain("AA2", "AA3"));
+        assertThat(json(get(ANALYSES + "/" + id), 200).path("state").asString())
+                .as("the analysis stays open")
+                .isNotEqualTo("ACCEPTED");
+    }
+
+    @Test
+    void aChangeBetweenTheTwoWritesOfAnIssueIsNotWrittenOver() throws Exception {
+        // Harm: a size or an estimate somebody set between the two writes is lost unseen.
+        final String id = started();
+        giveAll(id, analysisOf("i1", "AA1"));
+        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+        store.afterText = () -> store.text("AA1", "Changed meanwhile.");
+
+        final JsonNode refused = json(post(ANALYSES + "/" + id + "/accept", ""), 409);
+
+        assertThat(refused.path("title").asString()).isEqualTo("AnalysisRefused");
+        assertThat(reasons(refused))
+                .as("the issue, the code and that its text stands")
+                .singleElement()
+                .satisfies(
+                        reason ->
+                                assertThat(reason)
+                                        .contains("AA1", "ItemChanged", "its text is written"));
+        assertThat(store.fields).as("the change not written over").isEmpty();
+    }
+
+    @Test
     void aStartOfAnAnalysisRuleMakesTheStorysAnalysisAndItsAcceptanceMovesTheIssuesOn()
             throws Exception {
         // Harm: a story whose working state asks for its analysis starts no analysis, its issues
@@ -763,6 +886,117 @@ class AnalysisHttpTest {
                 .isEqualTo("ANSWERED");
         assertThat(answered.path("questions").get(0).path("answer").path("choice").asString())
                 .isEqualTo("a");
+    }
+
+    @Test
+    void anAnswerThatWouldWriteADatedLineIsRefusedWithTheLineAndItsBlockStaysOpen()
+            throws Exception {
+        // Harm: an answer that cannot be changed later refuses every acceptance.
+        final String id = started();
+        giveAll(id, scopeQuestions());
+        final List<String> keys = new ArrayList<>();
+        json(get(ANALYSES + "/" + id), 200)
+                .path("questions")
+                .forEach(question -> keys.add(question.path("key").asString()));
+        final String first = "{\"question\":\"" + keys.get(0) + "\",\"choice\":\"a\"}";
+        final String second = "{\"question\":\"" + keys.get(1) + "\",\"choice\":\"a\"";
+
+        final JsonNode refused =
+                json(
+                        post(
+                                ANALYSES + "/" + id + "/questions",
+                                "{\"answers\":["
+                                        + first
+                                        + ","
+                                        + second
+                                        + ",\"words\":\"Yes.\\nBy 2026-12-24.\"}]}"),
+                        422);
+
+        assertThat(refused.path("title").asString()).isEqualTo("TextDated");
+        final JsonNode named = refused.path("parameters");
+        assertThat(named.path("item").asString()).as("the question").isEqualTo(keys.get(1));
+        assertThat(named.path("part").asString()).isEqualTo("answer");
+        assertThat(named.path("line").asInt()).as("the line").isEqualTo(2);
+        assertThat(named.path("text").asString()).isEqualTo("By 2026-12-24.");
+        assertThat(
+                        json(get(ANALYSES + "/" + id), 200)
+                                .path("questions")
+                                .findValuesAsString("standing"))
+                .as("no answer of the block is recorded")
+                .containsOnly("OPEN");
+
+        final JsonNode taken =
+                json(
+                        post(
+                                ANALYSES + "/" + id + "/questions",
+                                "{\"answers\":[" + first + "," + second + "}]}"),
+                        200);
+        assertThat(taken.path("questions").get(1).path("standing").asString())
+                .as("taken without the date")
+                .isEqualTo("ANSWERED");
+    }
+
+    // Harm: a heading or an open code fence in an answer nobody can change refuses every
+    // acceptance.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(
+            delimiter = '|',
+            value = {
+                "Yes.\\n## Later\\nNot now. | Yes. ## Later Not now.",
+                "Yes.\\n```\\nmake all | Yes. ``` make all"
+            })
+    void anAnswerOfSeveralLinesIsWrittenAsOneLineSoTheAcceptTakesIt(
+            final String words, final String written) throws Exception {
+        store.text(
+                "AA1", "**What must be true.** It works.\n\n## Operator decisions\n\n- Earlier.\n");
+        final String id = started();
+        giveAll(id, scopeQuestions());
+        json(answered(id, words), 200);
+
+        json(post(ANALYSES + "/" + id + "/accept", ""), 200);
+
+        assertThat(store.texts.getLast().sections())
+                .as("the decisions, each one line")
+                .singleElement()
+                .satisfies(
+                        section ->
+                                assertThat(section.text().lines().toList())
+                                        .contains("- Which? A: First.; " + written));
+    }
+
+    @Test
+    void aDateBehindAnOpenCodeFenceIsRefusedWhenTheAnswerIsGiven() throws Exception {
+        // Harm: the fence hides the date from the check, and the one line written shows it again,
+        // so every acceptance is refused.
+        final String id = started();
+        giveAll(id, scopeQuestions());
+
+        final JsonNode refused = json(answered(id, "Yes.\\n```\\nBy 2026-12-24."), 422);
+
+        assertThat(refused.path("title").asString()).isEqualTo("TextDated");
+        assertThat(
+                        json(get(ANALYSES + "/" + id), 200)
+                                .path("questions")
+                                .findValuesAsString("standing"))
+                .as("no answer is recorded")
+                .containsOnly("OPEN");
+    }
+
+    /** Answers every question with its first choice, the last one with the words too. */
+    private org.springframework.test.web.servlet.RequestBuilder answered(
+            final String id, final String words) throws Exception {
+        final List<String> answers = new ArrayList<>();
+        json(get(ANALYSES + "/" + id), 200)
+                .path("questions")
+                .forEach(
+                        question ->
+                                answers.add(
+                                        "{\"question\":\""
+                                                + question.path("key").asString()
+                                                + "\",\"choice\":\"a\""));
+        return post(
+                ANALYSES + "/" + id + "/questions",
+                "{\"answers\":[" + String.join("},", answers) + ",\"words\":\"" + words + "\"}]}");
     }
 
     @Test
@@ -1128,6 +1362,52 @@ class AnalysisHttpTest {
                 + "\",\"plan\":\"Do it.\",\"size\":\"M\",\"estimate\":90,\"toCheck\":[\"x\"]}]";
     }
 
+    /** An analysis of each of the three issues, with the plans given. */
+    private static String analysesOf(final String... plans) {
+        final List<String> all = new ArrayList<>();
+        for (int at = 1; at <= plans.length; at++) {
+            all.add(
+                    "{\"id\":\"i"
+                            + at
+                            + "\",\"issue\":\"AA"
+                            + at
+                            + "\",\"plan\":\""
+                            + plans[at - 1].replace("\n", "\\n")
+                            + "\",\"size\":\"M\",\"estimate\":90,\"toCheck\":[]}");
+        }
+        return "\"issues\":[" + String.join(",", all) + "]";
+    }
+
+    /** Two SCOPE findings of AA1, each with the question to the person that carries it. */
+    private static String scopeQuestions() {
+        final List<String> findings = new ArrayList<>();
+        final List<String> questions = new ArrayList<>();
+        for (final String at : List.of("1", "2")) {
+            findings.add(
+                    "{\"id\":\"f"
+                            + at
+                            + "\",\"kind\":\"SCOPE\",\"issues\":[\"AA1\"],"
+                            + "\"text\":\"No order names it.\",\"blocks\":true}");
+            final String question = question("q" + at);
+            questions.add(
+                    question.substring("\"questions\":[".length(), question.length() - 1)
+                            .replace(
+                                    "\"text\":\"Which?\"",
+                                    "\"finding\":\"f" + at + "\",\"text\":\"Which?\""));
+        }
+        return "\"findings\":["
+                + String.join(",", findings)
+                + "],\"questions\":["
+                + String.join(",", questions)
+                + "]";
+    }
+
+    private static List<String> reasons(final JsonNode refused) {
+        final List<String> reasons = new ArrayList<>();
+        refused.path("parameters").path("reasons").forEach(each -> reasons.add(each.asString()));
+        return reasons;
+    }
+
     private static String finding(final String id, final boolean blocks) {
         return "\"findings\":[{\"id\":\""
                 + id
@@ -1245,6 +1525,15 @@ class AnalysisHttpTest {
         final List<TextEdit> texts = new CopyOnWriteArrayList<>();
         final List<Fields> fields = new CopyOnWriteArrayList<>();
 
+        /** The issue a warning holds back, shown from the next place on. */
+        volatile @Nullable String held;
+
+        /** The issue whose text is refused as changed since. */
+        volatile @Nullable String refusedText;
+
+        /** What happens right after a text is written. */
+        volatile Runnable afterText = () -> {};
+
         /** Whether the next save is refused as changed since, once. */
         volatile boolean refuseSave;
 
@@ -1287,7 +1576,7 @@ class AnalysisHttpTest {
         private Board built() {
             final List<Issue> issues = new ArrayList<>();
             for (final String id : ids) {
-                issues.add(
+                final Issue issue =
                         new Issue(
                                 id,
                                 repositories.getOrDefault(id, "alpha"),
@@ -1301,7 +1590,16 @@ class AnalysisHttpTest {
                                 Worker.AGENT,
                                 Risk.ORDINARY,
                                 null,
-                                null));
+                                null);
+                issues.add(
+                        id.equals(held)
+                                ? issue.withWarnings(
+                                        List.of(
+                                                new Warning(
+                                                        Warning.UNKNOWN_WORKER,
+                                                        "its worker is unknown",
+                                                        java.util.Set.of(Warning.Concern.WORKER))))
+                                : issue);
             }
             return new Board(
                     new Revision("r" + states.hashCode() + "-" + bodies.hashCode()),
@@ -1344,8 +1642,13 @@ class AnalysisHttpTest {
 
         @Override
         public Board setText(final Revision revision, final String id, final TextEdit edit) {
+            if (id.equals(refusedText)) {
+                throw new org.fuin.porelo.planner.store.StoreException.Changed(List.of(id));
+            }
             texts.add(edit);
-            return current;
+            final Board saved = current;
+            afterText.run();
+            return saved;
         }
     }
 }
