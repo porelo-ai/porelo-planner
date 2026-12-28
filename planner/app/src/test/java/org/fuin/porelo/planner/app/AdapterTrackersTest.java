@@ -3,6 +3,10 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.issues.api.Access;
@@ -12,6 +16,7 @@ import org.fuin.porelo.issues.api.TrackerException;
 import org.fuin.porelo.issues.api.model.BoardRef;
 import org.fuin.porelo.issues.api.view.View;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 /** An adapter's issue trackers, started at the first question and the API address they get. */
 class AdapterTrackersTest {
@@ -20,12 +25,14 @@ class AdapterTrackersTest {
 
     private final AtomicInteger starts = new AtomicInteger();
 
+    private String reason = "The adapter " + PATH + " did not answer";
+
     private final AdapterTrackers trackers =
             new AdapterTrackers(
                     "github",
                     () -> {
                         starts.incrementAndGet();
-                        throw new BuildReaderException("The adapter " + PATH + " did not answer");
+                        throw new BuildReaderException(reason);
                     });
 
     private IssueTracker opened() {
@@ -70,6 +77,36 @@ class AdapterTrackersTest {
                 .as("the second question")
                 .isInstanceOf(TrackerException.class);
         assertThat(starts).as("a start at each question").hasValue(2);
+    }
+
+    @Test
+    void whyAnAdapterDidNotStartIsLoggedOnceUntilTheReasonChanges() {
+        // Harm: the log fills with one line at every look at the board, or hides a new reason.
+        final Logger log = (Logger) LoggerFactory.getLogger(AdapterTrackers.class);
+        final ListAppender<ILoggingEvent> lines = new ListAppender<>();
+        lines.start();
+        log.addAppender(lines);
+        try {
+            final IssueTracker tracker = opened();
+            for (final String told : List.of("exit code 134", "exit code 134", "exit code 1")) {
+                reason = PATH + " ended with " + told;
+                assertThatThrownBy(() -> tracker.read(new View.WholeBoard()))
+                        .isInstanceOf(TrackerException.class);
+            }
+        } finally {
+            log.detachAppender(lines);
+        }
+
+        assertThat(lines.list)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .as("each reason once")
+                .containsExactly(
+                        "The issue tracker adapter github did not start: "
+                                + PATH
+                                + " ended with exit code 134",
+                        "The issue tracker adapter github did not start: "
+                                + PATH
+                                + " ended with exit code 1");
     }
 
     @Test

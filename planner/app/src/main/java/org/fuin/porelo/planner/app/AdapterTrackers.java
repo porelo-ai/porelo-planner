@@ -17,8 +17,11 @@ import org.fuin.porelo.issues.api.model.BoardRef;
 import org.fuin.porelo.issues.api.model.FetchedAttachment;
 import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.tracker.NamedTrackers;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The issue trackers of one installed adapter, started at the first read or write of any of its
@@ -26,6 +29,8 @@ import org.jspecify.annotations.Nullable;
  * adapter, or whose vault stays locked, starts none.
  */
 final class AdapterTrackers implements NamedTrackers, AutoCloseable {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AdapterTrackers.class);
 
     private final String name;
 
@@ -36,6 +41,9 @@ final class AdapterTrackers implements NamedTrackers, AutoCloseable {
 
     // Guarded by this; kept from the last start, since the name outlives a process.
     private @Nullable String displayName;
+
+    // Guarded by this; the reason last logged, so that one told at every question fills no log.
+    private @Nullable String reason;
 
     // Guarded by this.
     private boolean closed;
@@ -103,13 +111,22 @@ final class AdapterTrackers implements NamedTrackers, AutoCloseable {
                 running = start.get();
             } catch (final BuildReaderException e) {
                 // The failure's words may name the adapter's path below the person's account, and
-                // the message reaches the window; the cause keeps them for the log alone.
+                // the message reaches the window; the log alone tells them.
+                final String told = String.valueOf(e.getMessage());
+                if (!told.equals(reason)) {
+                    LOG.warn(
+                            "The issue tracker adapter {} did not start: {}",
+                            name,
+                            LogText.of(told));
+                    reason = told;
+                }
                 throw new TrackerException(
                         new Failure.Unreachable(
                                 "The issue tracker adapter " + name + " did not start"),
                         e);
             }
             started = running;
+            reason = null;
             displayName = running.displayName();
         }
         return running;

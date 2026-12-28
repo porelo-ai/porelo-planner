@@ -1,7 +1,11 @@
 package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -18,12 +22,15 @@ import org.fuin.porelo.build.api.BuildMain;
 import org.fuin.porelo.build.api.BuildReader;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.contracts.adapter.issues.IssuesContract;
+import org.fuin.porelo.issues.api.Access;
 import org.fuin.porelo.issues.api.InstalledIssueTrackers;
 import org.fuin.porelo.issues.api.IssueTracker;
 import org.fuin.porelo.issues.api.IssuesService;
 import org.fuin.porelo.issues.api.Progress;
+import org.fuin.porelo.issues.api.TrackerException;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
+import org.fuin.porelo.issues.api.model.BoardRef;
 import org.fuin.porelo.issues.api.model.ScopeRef;
 import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.Basis;
@@ -50,6 +57,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 
 /**
  * Saves over the connection the planner really uses: an adapter found in a catalog, started as its
@@ -192,16 +200,7 @@ class InstalledAdapterSavesTest {
                         + Served.class.getName()
                         + "' \"$@\"\n");
         Files.setPosixFilePermissions(executable, PosixFilePermissions.fromString("rwx------"));
-        trackers =
-                new AdapterTrackers(
-                        "tracker",
-                        () ->
-                                new InstalledIssueTrackers(
-                                        "tracker",
-                                        new AdapterDirectory(
-                                                List.of(directory.resolve("adapters"))),
-                                        directory.resolve("t.sock"),
-                                        LimitFactors.DEFAULT));
+        trackers = trackers();
         final TrackedProject project =
                 new TrackedProject(
                         URI.create(FORGE),
@@ -236,6 +235,17 @@ class InstalledAdapterSavesTest {
                         clock);
         outbox.open(ids -> store.board());
         runner = new CommandRunner(outbox, store);
+    }
+
+    private AdapterTrackers trackers() {
+        return new AdapterTrackers(
+                "tracker",
+                () ->
+                        new InstalledIssueTrackers(
+                                "tracker",
+                                new AdapterDirectory(List.of(directory.resolve("adapters"))),
+                                directory.resolve("t.sock"),
+                                LimitFactors.DEFAULT));
     }
 
     @AfterEach
@@ -274,6 +284,46 @@ class InstalledAdapterSavesTest {
         assertThat(writes()).isEqualTo(1);
         assertThat(shown()).isEqualTo("Backlog");
         assertThat(outbox.pending()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anAdapterThatEndsAtItsStartIsLoggedWithItsExitCodeAndNoToken(final boolean save)
+            throws IOException {
+        // Harm: the person has no board or no save, and nothing tells why.
+        final Path executable =
+                directory.resolve("adapters/tracker").resolve(AdapterDirectory.EXECUTABLE);
+        Files.writeString(executable, "#!/bin/sh\nexit 134\n");
+        final String token = "invented-token-0123456789";
+        final Logger log = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+        final ListAppender<ILoggingEvent> lines = new ListAppender<>();
+        lines.start();
+        log.addAppender(lines);
+        try (AdapterTrackers broken = trackers()) {
+            final IssueTracker tracker =
+                    broken.open(
+                            new Access(null, token),
+                            new BoardRef(FORGE + "/orgs/example-org/projects/7"));
+            assertThatThrownBy(
+                            () -> {
+                                if (save) {
+                                    tracker.execute(List.of(), Duration.ofSeconds(2));
+                                } else {
+                                    tracker.read(new View.WholeBoard());
+                                }
+                            })
+                    .isInstanceOf(TrackerException.class)
+                    .as("what the window is told")
+                    .hasMessageNotContaining(directory.toString());
+        } finally {
+            log.detachAppender(lines);
+        }
+
+        assertThat(lines.list)
+                .extracting(ILoggingEvent::getFormattedMessage)
+                .as("the reason Porelo gave")
+                .anyMatch(line -> line.contains("did not start") && line.contains("134"))
+                .noneMatch(line -> line.contains(token));
     }
 
     @ParameterizedTest
