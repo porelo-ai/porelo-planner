@@ -26,6 +26,7 @@ import org.fuin.porelo.planner.app.porelo.PoreloKeyStocks;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.plan.EventKind;
@@ -628,7 +629,7 @@ class DraftAnalysisHttpTest {
                         new TaskRecord(
                                         container, container, "project", null, List.of(), START,
                                         null, null, List.of(), null, null, null, null)
-                                .withTokens(1000L));
+                                .withTokens(new TaskTokens(1000L, 1, 0)));
                 yield Map.of("container", container);
             }
             case "Result" -> {

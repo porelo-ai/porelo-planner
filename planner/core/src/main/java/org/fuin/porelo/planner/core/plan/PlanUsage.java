@@ -30,7 +30,7 @@ public record PlanUsage(String plan, Used total, List<Used> models) {
      *
      * @param model the model the bound is for, or null for the plan's total
      * @param bound the bound
-     * @param tokens the tokens used, or null where Porelo's records do not give them whole
+     * @param tokens the tokens used, or null where they are not known
      */
     public record Used(@Nullable String model, long bound, @Nullable Long tokens) {
 

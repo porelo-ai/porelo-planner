@@ -845,11 +845,13 @@ baselines and forecasts are kept per story, and per issue of no story.
   reached, no task of that model and none whose model is its agent's own. An offer of the plan the person pressed for
   waits too, with the same reason, and one of no plan starts. A Start sent before and not answered is not sent again;
   its task is looked for by its key, and the person is asked where Porelo knows none after one polling period. Tasks at
-  work go on, and the project's other plans are untouched. A sum that is not known whole (Porelo does not answer, a
-  record without every token, a task without a record, a plan's log that dropped events since the plan's start before
-  this run of the planner read them; for a model's bound, also a task of no named model) counts as reached, and is asked
-  for again every few seconds until it is known, with no offer waiting too. A kind of token the agent's format does not
-  report is no missing one, and reasoning is counted within the output. A task of a run that a later order replaced
+  work go on, and the project's other plans are untouched. A request Porelo has no count of, as one that broke off, is
+  taken as the average counted request of the same tasks, rounded up. A sum that is not known (Porelo does not answer,
+  none of the requests made was counted, a task without a record, a plan's log that dropped events since the plan's
+  start before this run of the planner read them; for a model's bound, also a task of no named model) counts as
+  reached, and is asked for again every few seconds until it is known, with no offer waiting too. A kind of token the
+  agent's format does not report is no missing one, and reasoning is counted within the output. A task of a run that a
+  later order replaced
   still counts, as the plan's log, or the work record while it still carries the event, names its start; a rework that
   went on in a task of an earlier run or plan is named there by that task, whose one record holds the tokens of all its
   runs. A task that a run carries over from a run of another plan, or of none, counts neither as this plan's nor as one
@@ -1035,10 +1037,11 @@ baselines and forecasts are kept per story, and per issue of no story.
   whose issues wait for a key, once. The tokens a plan used,
   which `getPlan` answers too, are the sum of Porelo's task records of every offer of its runs, of those its log
   names as started, and of its deputies and assistants, matched by the plan
-  each run belongs to, cache reads included; the figure is absent, never 0, where a record holds no whole totals,
-  where a task of the plan ran and no record names it, where the plan's log no longer tells every task it started, where
-  Porelo does not answer, where a story of the plan was run again in another plan, or where the work record no longer
-  holds a run of the plan. Titles, the built count and checks come from the board the store holds, absent while it holds
+  each run belongs to, cache reads included; a request without a count is taken as an average one; the figure is
+  absent, never 0, where none of the requests made was counted, where a task of the plan ran and no record names it,
+  where the plan's log no longer tells every task it started, where Porelo does not answer, where a story of the plan
+  was run again in another plan, or where the work record no longer holds a run of the plan. Titles, the built count
+  and checks come from the board the store holds, absent while it holds
   none, so the list never waits for a board.
   Without the Matrix homeserver it answers `PlansNeedHomeserver` naming no project. It is offered to the
   person's MCP and never to a task: as its path names no project, a task's certificate could not be held to one, so

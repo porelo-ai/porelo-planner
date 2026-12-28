@@ -24,6 +24,7 @@ import org.fuin.porelo.planner.app.porelo.AnalysisTasks;
 import org.fuin.porelo.planner.app.porelo.PoreloKeyStocks;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
@@ -783,6 +784,26 @@ class AnalysisHttpTest {
     }
 
     @Test
+    void anAgentsRequestWithoutCountsStopsNoAnalysisAndCountsAsAnAverageOne() throws Exception {
+        // Harm: one request that broke off stops every agent of an analysis after three looks.
+        final String id = started();
+        records.clear();
+        records.add(record("task-1", new TaskTokens(9_000_000L, 9, 0)));
+        records.add(record("task-2", new TaskTokens(1_000_000L, 2, 1)));
+
+        for (int look = 0; look < 3; look++) {
+            service.tick(List.of("project"));
+        }
+
+        assertThat(asked("Stop")).as("no task stopped").isEmpty();
+        final JsonNode analysis = json(get(ANALYSES + "/" + id), 200);
+        assertThat(analysis.path("state").asString()).isEqualTo("RUNNING");
+        assertThat(analysis.path("usage").asLong())
+                .as("ten counted, one estimated")
+                .isEqualTo(11_000_000L);
+    }
+
+    @Test
     void aResultFileNotFoundIsAnsweredAsFound() throws Exception {
         // Harm: an agent whose result file is missing looks as if it still worked.
         final String id = started();
@@ -1131,6 +1152,10 @@ class AnalysisHttpTest {
     }
 
     private static TaskRecord record(final String task, final long tokens) {
+        return record(task, new TaskTokens(tokens, 1, 0));
+    }
+
+    private static TaskRecord record(final String task, final TaskTokens tokens) {
         return new TaskRecord(
                         task, task, "project", null, List.of(), START, null, null, List.of(), null,
                         null, null, null)

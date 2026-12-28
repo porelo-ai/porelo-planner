@@ -13,6 +13,7 @@ import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
@@ -726,7 +727,7 @@ class ProjectWorkHttpTest {
                         (project, since) -> answered(used.get()))) {
             release(starter, "ST1");
             final String first = offerOf("ST1");
-            used.set(List.of(record(first).withTokens(700_000_000L)));
+            used.set(List.of(record(first).withTokens(new TaskTokens(700_000_000L, 1, 0))));
             release(starter, "ST2");
             final String second = offerOf("ST2");
             eventually("the other plan's start", () -> asked.contains(second));
@@ -773,7 +774,7 @@ class ProjectWorkHttpTest {
                         (project, since) -> answered(used.get()))) {
             release(starter, "ST1");
             final String first = offerOf("ST1");
-            used.set(List.of(record(first).withTokens(700_000_000L)));
+            used.set(List.of(record(first).withTokens(new TaskTokens(700_000_000L, 1, 0))));
             starter.changed("project");
             eventually("the item", () -> overBound().size() == 1);
             final org.fuin.porelo.planner.core.WorkRun work = projects.work("project");

@@ -17,6 +17,7 @@ import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -1447,7 +1448,7 @@ class PlanStockTest {
                                     null,
                                     offer.offered().offer(),
                                     null)
-                            .withTokens(1L));
+                            .withTokens(new TaskTokens(1L, 1, 0)));
             return new Outcome.Started(task);
         }
 

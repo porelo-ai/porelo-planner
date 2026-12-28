@@ -20,6 +20,7 @@ import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords.Unanswered;
+import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -117,9 +118,10 @@ class PoreloTaskRecordsTest {
                 .hasSize(200);
     }
 
-    // Harm: a plan's usage is shown short, as the sum of the kinds Porelo counted in part.
+    // Harm: a plan's usage is shown short, as a request Porelo counted in part or not at all reads
+    // as one counted whole.
     @Test
-    void aRecordsTokensAreEveryKindSummedAndUnknownWhereAKindIsNotCountedWhole() throws Exception {
+    void aRecordsTokensAreEveryKindSummedWithTheRequestsThatLackACount() throws Exception {
         final ObjectNode whole = record();
         final ObjectNode totals = (ObjectNode) whole.get("totals");
         totals.putObject("cacheRead").put("tokens", 4000).put("missing", 0);
@@ -141,11 +143,12 @@ class PoreloTaskRecordsTest {
                 .isEqualTo("claude-opus");
         assertThat(records)
                 .extracting(TaskRecord::task, TaskRecord::tokens)
-                .as("every kind summed, the reasoning within the output; none where one is short")
+                .as(
+                        "every kind summed, the reasoning within the output; the requests short of a kind")
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("t-1", 5300L),
-                        org.assertj.core.groups.Tuple.tuple("t-2", null),
-                        org.assertj.core.groups.Tuple.tuple("t-3", null));
+                        org.assertj.core.groups.Tuple.tuple("t-1", new TaskTokens(5300, 12, 0)),
+                        org.assertj.core.groups.Tuple.tuple("t-2", new TaskTokens(1300, 12, 12)),
+                        org.assertj.core.groups.Tuple.tuple("t-3", new TaskTokens(5300, 12, 1)));
     }
 
     // Harm: a plan stops at its usage bound after its first task, as an agent whose format reports
@@ -171,7 +174,7 @@ class PoreloTaskRecordsTest {
         assertThat(records().since("porelo-planner", SINCE))
                 .extracting(TaskRecord::tokens)
                 .as("the task that answered, and the one that asked nothing yet")
-                .containsExactly(5300L, 0L);
+                .containsExactly(new TaskTokens(5300, 12, 0), new TaskTokens(0, 0, 0));
     }
 
     // Prevents the velocity from reading a task's times, end or issues other than Porelo recorded.
@@ -205,6 +208,7 @@ class PoreloTaskRecordsTest {
                                         Role.Workspace.OWN,
                                         null,
                                         null)
+                                .withTokens(new TaskTokens(1300, 12, 12))
                                 .withModel("claude-opus"));
     }
 

@@ -21,6 +21,7 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.porelo.Installation;
@@ -466,7 +467,7 @@ final class BodiesRig {
                                         null,
                                         null,
                                         null)
-                                .withTokens(100_000_000_000L));
+                                .withTokens(new TaskTokens(100_000_000_000L, 1, 0)));
             }
             tick();
         }

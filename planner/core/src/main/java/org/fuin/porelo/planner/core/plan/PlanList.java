@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PlanTaskKeys;
 import org.fuin.porelo.planner.core.work.Run;
@@ -37,8 +38,8 @@ public final class PlanList {
      * @return the sum; null where it would be short: while the work record holds no run of the plan
      *     and no record is its deputy's or its assistant's, while a run of the plan's scope is held
      *     by a run of another plan that replaced it, where the offers it started are not all known,
-     *     where an offer of the plan started a task no record names, or where a record of its tasks
-     *     holds no whole totals
+     *     where an offer of the plan started a task no record names, or where no request of its
+     *     tasks was counted
      */
     public static @Nullable Long tokensUsed(
             final Plan plan,
@@ -156,26 +157,13 @@ public final class PlanList {
     }
 
     /**
-     * The tokens some tasks used.
+     * The tokens some tasks used, a request without a count taken as an average one.
      *
      * @param records the tasks' records
-     * @return the sum, 0 for none; null where one of them holds no whole totals, or the sum passes
-     *     a whole number's bound
+     * @return the sum, 0 for none; null where {@link TaskTokens#sum} gives none
      */
     static @Nullable Long sum(final List<TaskRecord> records) {
-        long sum = 0;
-        for (final TaskRecord record : records) {
-            final @Nullable Long used = record.tokens();
-            if (used == null) {
-                return null;
-            }
-            try {
-                sum = Math.addExact(sum, used);
-            } catch (final ArithmeticException tooMany) {
-                return null;
-            }
-        }
-        return sum;
+        return TaskTokens.sum(records.stream().map(TaskRecord::tokens).toList());
     }
 
     /**

@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -719,7 +720,7 @@ class PlanListHttpTest {
                         null,
                         null,
                         offer)
-                .withTokens(tokens);
+                .withTokens(new TaskTokens(tokens, 1, 0));
     }
 
     private MockHttpServletResponse read() throws Exception {

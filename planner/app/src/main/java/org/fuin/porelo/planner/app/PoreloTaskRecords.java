@@ -31,6 +31,7 @@ import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.store.Ids;
@@ -284,7 +285,7 @@ public final class PoreloTaskRecords implements TaskRecords {
                 throw refused("endedAt", "is before " + since + ", the time asked");
             }
             final String end = record.end() == null ? null : oneOf(record.end(), "end", ENDS);
-            final @Nullable Long tokens = totals();
+            final TaskTokens tokens = totals();
             oneOf(record.toolCallsAsked(), "toolCallsAsked", ASKED);
             final List<TaskRecord.Call> calls = calls();
             final Role.Workspace workspace =
@@ -489,14 +490,14 @@ public final class PoreloTaskRecords implements TaskRecords {
         }
 
         /**
-         * Checks the totals and answers the tokens the task used: input, cache reads, cache writes
-         * and output, which holds the reasoning. A kind without a count and with none missing adds
-         * nothing, as no request was made yet or the agent's format reports no such kind; null
-         * where a request went without a count its format reports, as the sum would then be short.
+         * Checks the totals and answers the tokens Porelo counted: input, cache reads, cache writes
+         * and output, which holds the reasoning. A kind the agent's format does not report misses
+         * no count. A request that broke off misses every kind, so the kind that misses the most
+         * tells how many requests lack a count.
          */
-        private @Nullable Long totals() {
+        private TaskTokens totals() {
             final UsageTotals totals = record.totals();
-            count(totals.requests(), "totals.requests");
+            final long requests = count(totals.requests(), "totals.requests");
             counted(totals.reasoning(), "reasoning");
             final Map<String, UsageCount> summed = new LinkedHashMap<>();
             summed.put("input", totals.input());
@@ -504,7 +505,7 @@ public final class PoreloTaskRecords implements TaskRecords {
             summed.put("cacheWrite", totals.cacheWrite());
             summed.put("output", totals.output());
             long sum = 0;
-            boolean whole = true;
+            long uncounted = 0;
             for (final Map.Entry<String, UsageCount> kind : summed.entrySet()) {
                 try {
                     sum = Math.addExact(sum, counted(kind.getValue(), kind.getKey()));
@@ -513,9 +514,9 @@ public final class PoreloTaskRecords implements TaskRecords {
                             "totals." + kind.getKey() + ".tokens",
                             "sums past a whole number's bound");
                 }
-                whole &= kind.getValue().missing() == 0;
+                uncounted = Math.max(uncounted, kind.getValue().missing());
             }
-            return whole ? sum : null;
+            return new TaskTokens(sum, requests, uncounted);
         }
 
         /** A kind's tokens, 0 where it has no count. */

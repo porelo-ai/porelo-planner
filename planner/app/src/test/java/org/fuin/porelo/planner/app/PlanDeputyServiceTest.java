@@ -29,6 +29,7 @@ import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.planner.core.ToolCheck;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkOrder;
@@ -702,7 +703,7 @@ class PlanDeputyServiceTest {
                                         null,
                                         List.of(),
                                         gone.key())
-                                .withTokens(PlanRules.TOKENS));
+                                .withTokens(new TaskTokens(PlanRules.TOKENS, 1, 0)));
 
         wired(
                 porelo,

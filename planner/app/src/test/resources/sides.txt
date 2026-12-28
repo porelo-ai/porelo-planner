@@ -376,6 +376,7 @@ core.TaskReport planner
 core.TaskReports planner
 core.TaskRole planner
 core.TaskRuns planner
+core.TaskTokens planner
 core.ToolCheck planner
 core.Velocity planner
 core.VelocitySamples planner

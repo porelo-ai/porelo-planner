@@ -33,8 +33,8 @@ import org.jspecify.annotations.Nullable;
  * @param afterRestart what became of it after a restart of the host took it down, or null for a
  *     task no restart took
  * @param afterRestartWhy why it is waiting or cannot come back, in Porelo's words, or null
- * @param tokens the tokens it used: input, cache reads, cache writes and output, 0 before its first
- *     request; null where a request went without a count its agent's format reports
+ * @param tokens the tokens it used, with how many of its requests went without a count, or null
+ *     where they are not known
  * @param model the model it was started with, or null where its agent chose its own
  */
 public record TaskRecord(
@@ -54,7 +54,7 @@ public record TaskRecord(
         @Nullable Closing closing,
         @Nullable AfterRestart afterRestart,
         @Nullable String afterRestartWhy,
-        @Nullable Long tokens,
+        @Nullable TaskTokens tokens,
         @Nullable String model) {
 
     /** What became of a task after a restart of the host took it down, as Porelo names it. */
@@ -364,10 +364,10 @@ public record TaskRecord(
     /**
      * The same record with the tokens its task used.
      *
-     * @param used the tokens, or null where Porelo's totals do not give them whole
+     * @param used the tokens, or null where they are not known
      * @return the record carrying them
      */
-    public TaskRecord withTokens(final @Nullable Long used) {
+    public TaskRecord withTokens(final @Nullable TaskTokens used) {
         return new TaskRecord(
                 task,
                 name,
@@ -463,9 +463,6 @@ public record TaskRecord(
      */
     public TaskRecord {
         Objects.requireNonNull(startedAt, "startedAt");
-        if (tokens != null && tokens < 0) {
-            throw new IllegalArgumentException("Task " + task + " names tokens below 0");
-        }
         if (task.isBlank()) {
             throw new IllegalArgumentException("A task record names no task");
         }

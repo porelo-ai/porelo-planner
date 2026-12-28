@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.TaskTokens;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -32,8 +33,8 @@ class PlanListTest {
     }
 
     @Test
-    void aRecordWithoutTotalsMakesThePlansTokensUnknownNeverZero() {
-        // Harm: a plan whose task Porelo counted only in part is shown as having used less.
+    void aRecordWithoutTokensMakesThePlansTokensUnknownNeverZero() {
+        // Harm: a plan of a task whose tokens are not known is shown as having used less.
         final List<TaskRecord> records =
                 List.of(record("t-1", "offer-a", 1_000L), record("t-2", "offer-b", null));
 
@@ -139,6 +140,6 @@ class PlanListTest {
                         null,
                         null,
                         offer)
-                .withTokens(tokens);
+                .withTokens(tokens == null ? null : new TaskTokens(tokens, 1, 0));
     }
 }

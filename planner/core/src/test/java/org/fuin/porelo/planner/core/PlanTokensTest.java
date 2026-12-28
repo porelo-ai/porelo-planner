@@ -352,6 +352,11 @@ class PlanTokensTest {
     }
 
     private static TaskRecord record(final String task, final String offer, final long tokens) {
+        return record(task, offer, new TaskTokens(tokens, 1, 0));
+    }
+
+    private static TaskRecord record(
+            final String task, final String offer, final TaskTokens tokens) {
         return new TaskRecord(
                         task,
                         task,
@@ -429,5 +434,69 @@ class PlanTokensTest {
         assertThat(PlanList.tokensUsed(plan, Map.of(), Set.of(), records))
                 .as("the tokens shown for the plan")
                 .isEqualTo(600_000_000L);
+    }
+
+    @Test
+    void aPlanGoesOnAfterARequestWithoutCountsAndStopsAtItsBoundWithTheGapEstimated() {
+        // Harm: one request that broke off stops the plan for good, or a plan whose requests are
+        // no longer counted spends past its bound.
+        final Run run = started();
+        final String offer = run.offers().getFirst().id();
+        final Map<String, Run> runs = Map.of("ST1@plan-1", in(run, "plan-1"));
+        final Plan plan = plan(Map.of("opus", 600_000_000L), "ST1");
+
+        for (final long uncounted : List.of(1L, 199L)) {
+            final PlanUsage under = broken(plan, runs, offer, uncounted);
+            assertThat(under.total().tokens())
+                    .as("%s requests taken as an average one", uncounted)
+                    .isEqualTo((100 + uncounted) * 2_000_000L);
+            assertThat(under.held()).as("the plan starts its next task").isNull();
+            assertThat(under.known()).as("no sum left to ask for again").isTrue();
+        }
+        final PlanUsage reached = broken(plan, runs, offer, 200);
+        assertThat(reached.total().tokens()).as("at the bound").isEqualTo(600_000_000L);
+        assertThat(Objects.requireNonNull(reached.held()).code())
+                .as("why the plan starts nothing more")
+                .isEqualTo(PlanHeld.Code.PLAN_USAGE_REACHED);
+    }
+
+    /** A plan of 100 requests of 2,000,000 tokens each, and some without a count. */
+    private static PlanUsage broken(
+            final Plan plan,
+            final Map<String, Run> runs,
+            final String offer,
+            final long uncounted) {
+        return Objects.requireNonNull(
+                PlanUsage.of(
+                        plan,
+                        runs,
+                        Set.of(),
+                        List.of(
+                                record("build-1", offer, new TaskTokens(180_000_000L, 90, 0))
+                                        .withModel("opus"),
+                                record(
+                                                "deputy-1",
+                                                PlanTaskKeys.DEPUTY.next("plan-1"),
+                                                new TaskTokens(
+                                                        20_000_000L, 10 + uncounted, uncounted))
+                                        .withModel("opus"))));
+    }
+
+    @Test
+    void aPlanWithoutAnyCountedRequestCountsAsAtItsBound() {
+        // Harm: a plan none of whose requests Porelo counts goes on without end.
+        final Run run = started();
+        final String offer = run.offers().getFirst().id();
+
+        final PlanUsage usage =
+                Objects.requireNonNull(
+                        PlanUsage.of(
+                                plan("ST1"),
+                                Map.of("ST1@plan-1", in(run, "plan-1")),
+                                Set.of(),
+                                List.of(record("build-1", offer, new TaskTokens(0, 3, 3)))));
+
+        assertThat(usage.total().tokens()).as("nothing to estimate by").isNull();
+        assertThat(usage.held()).as("the plan is held").isNotNull();
     }
 }

@@ -747,12 +747,16 @@ task start, and an answer leaves out what the release has to name.
 
 A plan runs while nobody watches, so its usage bound holds without the person: the planner sums the tokens Porelo
 records for the plan's own tasks before each pass and starts nothing more of the plan once the bound is reached. A sum
-it cannot read whole counts as reached, since a plan that goes on over a gap spends without end, and stopping costs the
-person one look. The sum is each plan's own and never the project's, so a plan at its bound stops no other. Only the
-person raises a bound. A task at work is never stopped for it, since its work so far would be lost; the plan may
-therefore end above its bound by what its running tasks still use. An offer the person presses for inside the plan waits
-at the bound too, since otherwise the total the person set would not hold; the person raises the bound or ends the plan,
-and a press on an offer of no plan starts as before. A Start sent before the bound and not answered is looked for by its
+it cannot read counts as reached, since a plan that goes on unseen spends without end, and stopping costs the person
+one look. A request without a count, as one that broke off, is no such sum: Porelo never counts it later, so it would
+stop the plan for good and no higher bound would help. It is taken as the average counted request of the plan's tasks,
+rounded up, so each further one raises the sum and the bound still ends the plan; the sum shown holds that estimate.
+Where none of the requests made was counted, there is no average and the bound counts as reached. The sum is each
+plan's own and never the project's, so a plan at its bound stops no other. Only the person raises a bound. A task at
+work is never stopped for it, since its work so far would be lost; the plan may therefore end above its bound by what
+its running tasks still use. An offer the person presses for inside the plan waits at the bound too, since otherwise
+the total the person set would not hold; the person raises the bound or ends the plan, and a press on an offer of no
+plan starts as before. A Start sent before the bound and not answered is looked for by its
 key and never sent again while the bound is reached.
 
 ## A story's runs are kept by story and plan

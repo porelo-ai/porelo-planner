@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.app.porelo;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,6 +27,7 @@ import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
@@ -243,24 +243,12 @@ public final class AnalysisTasks implements AgentTasks {
         }
         final Set<String> wanted = new HashSet<>();
         tasks.forEach(task -> wanted.add(task.name()));
-        final Map<String, Long> found = new LinkedHashMap<>();
-        for (final TaskRecord record : read) {
-            if (wanted.contains(record.task())) {
-                final @Nullable Long tokens = record.tokens();
-                if (tokens == null) {
-                    return null;
-                }
-                found.merge(record.task(), tokens, Long::sum);
-            }
-        }
-        if (!found.keySet().containsAll(wanted)) {
-            return null;
-        }
-        long sum = 0;
-        for (final long tokens : found.values()) {
-            sum += tokens;
-        }
-        return sum;
+        final List<TaskRecord> found =
+                read.stream().filter(record -> wanted.contains(record.task())).toList();
+        found.forEach(record -> wanted.remove(record.task()));
+        return wanted.isEmpty()
+                ? TaskTokens.sum(found.stream().map(TaskRecord::tokens).toList())
+                : null;
     }
 
     @Override
