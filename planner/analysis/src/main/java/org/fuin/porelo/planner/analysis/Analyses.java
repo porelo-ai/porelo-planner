@@ -70,6 +70,9 @@ public final class Analyses {
     private final Consumer<String> changes;
     private final Map<String, State> analyses = new LinkedHashMap<>();
 
+    /** What an acceptance writes under, so no two write side by side; no other call takes it. */
+    private final Object writing = new Object();
+
     /** Why each analysis whose journal cannot be read was left out, by its id. */
     private final Map<String, String> unreadable = new LinkedHashMap<>();
 
@@ -200,7 +203,9 @@ public final class Analyses {
      * poll in a row stops them as at the usage bound. Porelo is read and the tasks are stopped
      * while the analysis is not held, so a slow answer keeps nobody from reading or answering it;
      * what was read is taken only where the analysis's agents were neither replaced nor accepted
-     * meanwhile. An accepted analysis's poll stops each task whose Stop failed before.
+     * meanwhile. While an acceptance writes, a poll records and stops nothing of the analysis, but
+     * a bound whose stops went out as the acceptance began is recorded. An accepted analysis's poll
+     * stops each task whose Stop failed before.
      *
      * @param id the analysis
      */
@@ -220,7 +225,7 @@ public final class Analyses {
         final boolean bounded;
         synchronized (this) {
             final State state = state(id);
-            if (!state.started || state.closed()) {
+            if (!state.started || state.closed() || state.accepting) {
                 return;
             }
             tasks = new LinkedHashMap<>(state.tasks);
@@ -241,7 +246,7 @@ public final class Analyses {
         long reachedAt = 0;
         synchronized (this) {
             final State state = state(id);
-            if (state.starts == starts && !state.closed()) {
+            if (state.starts == starts && !state.closed() && !state.accepting) {
                 boolean found = false;
                 for (final Map.Entry<String, AgentTasks.Newest> entry : read.entrySet()) {
                     final String agent = entry.getKey();
@@ -291,6 +296,8 @@ public final class Analyses {
                             if (state.starts == starts
                                     && !state.closed()
                                     && state.stoppedBy == null) {
+                                // Also while an acceptance writes: the agents are stopped, which
+                                // must show where that acceptance fails.
                                 record(state, new Event.BoundReached(now(), bound, at));
                             }
                         }
@@ -311,7 +318,8 @@ public final class Analyses {
 
     /**
      * Takes an agent's newest result: a newer one replaces its older one, and a refused one is kept
-     * as that agent's refused result with its faults, which the agent is told.
+     * as that agent's refused result with its faults, which the agent is told. One given while an
+     * acceptance writes is kept, the newest of each agent, and taken once the acceptance failed.
      *
      * @param id the analysis
      * @param agent the agent's name
@@ -323,6 +331,11 @@ public final class Analyses {
             throw new AnalysisRefusal(Code.NOT_STARTED, "The analysis's agents are not started.");
         }
         if (state.closed()) {
+            return;
+        }
+        if (state.accepting) {
+            known(state, agent);
+            state.meanwhile.put(agent, file);
             return;
         }
         final List<Runnable> tells = new ArrayList<>();
@@ -558,17 +571,77 @@ public final class Analyses {
      * there, and the refusal names the issues written already. A task whose Stop fails keeps
      * nothing from the acceptance: each poll stops it again until it stops.
      *
+     * <p>The writes and the stops are made while the analysis is not held, so it is read meanwhile
+     * as it stood before; the person's other calls are refused until they are done, and what an
+     * agent hands in and an end are kept until then. Two acceptances never write side by side.
+     *
      * @param id the analysis
      */
-    public synchronized void accept(final String id) {
-        final State state = state(id);
-        state.open();
-        final List<String> waiting = state.waiting();
-        if (!waiting.isEmpty()) {
-            throw new AnalysisRefusal(
-                    Code.NOT_ACCEPTABLE, "The analysis cannot be accepted yet.", waiting);
+    public void accept(final String id) {
+        final State state;
+        final Map<String, IssueWrites.Accepted> written;
+        final List<Task> running;
+        synchronized (this) {
+            state = state(id);
+            state.open();
+            final List<String> waiting = state.waiting();
+            if (!waiting.isEmpty()) {
+                throw new AnalysisRefusal(
+                        Code.NOT_ACCEPTABLE, "The analysis cannot be accepted yet.", waiting);
+            }
+            written = toWrite(state);
+            running = state.running() ? List.copyOf(state.tasks.values()) : List.of();
+            state.accepting = true;
         }
-        // Everything the acceptance writes, by issue, checked as a whole before the first write.
+        final Failures failures = new Failures();
+        final List<Runnable> tells = new ArrayList<>();
+        Event.@Nullable Accepted done = null;
+        try {
+            synchronized (writing) {
+                writes.check(written);
+                write(written);
+            }
+            done = new Event.Accepted(now(), stopEach(running));
+        } catch (final RuntimeException failed) {
+            failures.run(
+                    () -> {
+                        throw failed;
+                    });
+        } finally {
+            settle(state, done, failures, tells);
+        }
+        tells.forEach(failures::run);
+        failures.throwFirst();
+    }
+
+    /**
+     * Ends an acceptance's writing: records it once all is written, else takes what the agents
+     * handed in meanwhile, and ends the analysis where that was asked meanwhile.
+     */
+    private synchronized void settle(
+            final State state,
+            final Event.@Nullable Accepted done,
+            final Failures failures,
+            final List<Runnable> tells) {
+        state.accepting = false;
+        if (done != null) {
+            failures.run(() -> record(state, done));
+        }
+        final Map<String, String> meanwhile = new LinkedHashMap<>(state.meanwhile);
+        state.meanwhile.clear();
+        if (!state.accepted) {
+            failures.run(() -> formPending(state, tells));
+            meanwhile.forEach(
+                    (agent, file) -> failures.run(() -> taken(state, agent, file, tells)));
+        }
+        if (state.ending) {
+            state.ending = false;
+            failures.run(() -> end(state.id));
+        }
+    }
+
+    /** Everything the acceptance writes, by issue. */
+    private static Map<String, IssueWrites.Accepted> toWrite(final State state) {
         final Map<String, Result.IssueAnalysis> analyses = new LinkedHashMap<>();
         state.written().forEach((key, analysis) -> analyses.put(analysis.issue(), analysis));
         final Map<String, List<String>> decisions = new LinkedHashMap<>();
@@ -594,10 +667,7 @@ public final class Analyses {
                     new IssueWrites.Accepted(
                             analyses.get(issue), decisions.getOrDefault(issue, List.of())));
         }
-        writes.check(written);
-        write(written);
-        final List<Task> unstopped = state.running() ? stopEach(state.tasks.values()) : List.of();
-        record(state, new Event.Accepted(now(), unstopped));
+        return written;
     }
 
     /** Writes what the acceptance writes; a refusal names what stands on the board already. */
@@ -697,13 +767,17 @@ public final class Analyses {
     /**
      * Ends an analysis that is no longer wanted: each agent is stopped as an acceptance stops it,
      * the end is journaled, and the analysis takes no more answers. Ending an ended one changes
-     * nothing.
+     * nothing. One asked while an acceptance writes is kept, and ends the analysis after it.
      *
      * @param id the analysis
      */
     public synchronized void end(final String id) {
         final State state = state(id);
         if (state.ended) {
+            return;
+        }
+        if (state.accepting) {
+            state.ending = true;
             return;
         }
         final List<Task> unstopped = state.running() ? stopEach(state.tasks.values()) : List.of();
@@ -719,7 +793,7 @@ public final class Analyses {
      */
     public synchronized @Nullable String ofExtension(final String key) {
         for (final State state : analyses.values()) {
-            if (!state.ended && key.equals(state.extensionKey)) {
+            if (!state.ended && !state.ending && key.equals(state.extensionKey)) {
                 return state.id;
             }
         }
@@ -739,37 +813,41 @@ public final class Analyses {
                     () -> {
                         final List<Runnable> tells = new ArrayList<>();
                         synchronized (this) {
-                            final State state = state(id);
-                            final String agent = state.pendingAgent;
-                            final Extension extension = state.extension;
-                            final Result result = agent == null ? null : state.results.get(agent);
-                            if (agent == null
-                                    || extension == null
-                                    || result == null
-                                    || state.closed()) {
-                                return;
-                            }
-                            final List<String> lines = new ArrayList<>();
-                            result.extension()
-                                    .forEach(
-                                            (member, value) ->
-                                                    lines.addAll(
-                                                            extension.apply(
-                                                                    id,
-                                                                    state.revision,
-                                                                    agent,
-                                                                    member,
-                                                                    value)));
-                            // Cleared once applied, so an application that threw is tried again.
-                            state.pendingAgent = null;
-                            if (!lines.isEmpty()) {
-                                revise(state, lines, false, tells);
-                            }
+                            formPending(state(id), tells);
                         }
                         tells.forEach(Runnable::run);
                     });
         }
         failures.throwFirst();
+    }
+
+    /**
+     * Forms the revision of a result taken whose extension members were not yet formed into one.
+     */
+    private void formPending(final State state, final List<Runnable> tells) {
+        final String agent = state.pendingAgent;
+        final Extension extension = state.extension;
+        final Result result = agent == null ? null : state.results.get(agent);
+        // One left while an acceptance writes is formed after it, where it failed.
+        if (agent == null
+                || extension == null
+                || result == null
+                || state.closed()
+                || state.accepting) {
+            return;
+        }
+        final List<String> lines = new ArrayList<>();
+        result.extension()
+                .forEach(
+                        (member, value) ->
+                                lines.addAll(
+                                        extension.apply(
+                                                state.id, state.revision, agent, member, value)));
+        // Cleared once applied, so an application that threw is tried again.
+        state.pendingAgent = null;
+        if (!lines.isEmpty()) {
+            revise(state, lines, false, tells);
+        }
     }
 
     /**
@@ -983,15 +1061,19 @@ public final class Analyses {
         return failures;
     }
 
+    private static void known(final State state, final String agent) {
+        if (!state.tasks.containsKey(agent)) {
+            throw new IllegalArgumentException("The analysis has no agent " + agent + ".");
+        }
+    }
+
     /** Takes a result; what its agents are to be told goes into tells, for after the hold. */
     private void taken(
             final State state,
             final String agent,
             final String content,
             final List<Runnable> tells) {
-        if (!state.tasks.containsKey(agent)) {
-            throw new IllegalArgumentException("The analysis has no agent " + agent + ".");
-        }
+        known(state, agent);
         if (content.equals(state.lastContent.get(agent))) {
             return;
         }
@@ -1415,6 +1497,18 @@ public final class Analyses {
         final Map<String, @Nullable String> sizes = new HashMap<>();
         final Map<String, @Nullable Integer> estimates = new HashMap<>();
 
+        /**
+         * Whether an acceptance of it writes now. No event holds it, so it is false after a restart
+         * of the planner, as what was kept meanwhile is gone then.
+         */
+        boolean accepting;
+
+        /** Each agent's newest result given while an acceptance writes. */
+        final Map<String, String> meanwhile = new LinkedHashMap<>();
+
+        /** Whether its end was asked while an acceptance writes. */
+        boolean ending;
+
         /** The tasks an acceptance's Stop left running. */
         final Set<Task> unstopped = new LinkedHashSet<>();
 
@@ -1572,12 +1666,18 @@ public final class Analyses {
             return answer != null && point.point().equals(answer.point()) ? answer : null;
         }
 
+        /** Refuses a call of the person on an analysis that takes none, now or for good. */
         void open() {
             if (ended) {
                 throw new AnalysisRefusal(Code.ENDED, "The analysis was ended.");
             }
             if (accepted) {
                 throw new AnalysisRefusal(Code.ACCEPTED, "The analysis was accepted.");
+            }
+            if (accepting) {
+                throw new AnalysisRefusal(
+                        Code.NOT_ACCEPTABLE,
+                        "The analysis is being accepted; try again in a moment.");
             }
         }
 

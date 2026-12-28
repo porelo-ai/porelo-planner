@@ -183,6 +183,18 @@ final class Fakes {
         }
     }
 
+    /** Waits until a held call may go on. */
+    private static void waitFor(final CountDownLatch latch) {
+        try {
+            if (!latch.await(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("the held call was never let go on");
+            }
+        } catch (final InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(interrupted);
+        }
+    }
+
     static final class Board implements org.fuin.porelo.planner.analysis.Board {
         final Map<String, Story> stories = new LinkedHashMap<>();
 
@@ -227,6 +239,12 @@ final class Fakes {
         /** While set, every newest read waits until it is counted down. */
         volatile @Nullable CountDownLatch held;
 
+        /** Counted down by the first stop while stops are held. */
+        final CountDownLatch stopping = new CountDownLatch(1);
+
+        /** While set, every stop waits until it is counted down. */
+        volatile @Nullable CountDownLatch stopsHeld;
+
         private int next;
 
         /** Holds every newest read until {@link #free()}. */
@@ -257,14 +275,7 @@ final class Fakes {
             final CountDownLatch latch = held;
             if (latch != null) {
                 entered.countDown();
-                try {
-                    if (!latch.await(30, TimeUnit.SECONDS)) {
-                        throw new IllegalStateException("the held read was never let go on");
-                    }
-                } catch (final InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException(interrupted);
-                }
+                waitFor(latch);
             }
             fail(task);
             return newest.getOrDefault(task.name(), new Newest(null, null, null));
@@ -286,9 +297,16 @@ final class Fakes {
         }
 
         @Override
-        public synchronized void stop(final Task task) {
-            fail(task);
-            stopped.add(task);
+        public void stop(final Task task) {
+            final CountDownLatch latch = stopsHeld;
+            if (latch != null) {
+                stopping.countDown();
+                waitFor(latch);
+            }
+            synchronized (this) {
+                fail(task);
+                stopped.add(task);
+            }
         }
 
         private void fail(final Task task) {
@@ -320,7 +338,31 @@ final class Fakes {
         /** What each check was asked, by issue. */
         final List<java.util.Map<String, IssueWrites.Accepted>> checked = new ArrayList<>();
 
+        /** Counted down by the first write of an issue's analysis while held. */
+        final CountDownLatch entered = new CountDownLatch(1);
+
+        /** While set, every write of an issue's analysis waits until it is counted down. */
+        volatile @Nullable CountDownLatch held;
+
+        /** The most acceptances seen writing at the same time. */
+        final AtomicInteger mostAtOnce = new AtomicInteger();
+
+        private final AtomicInteger atOnce = new AtomicInteger();
+
         private int filed = 100;
+
+        /** Holds every write of an issue's analysis until {@link #free()}. */
+        void hold() {
+            held = new CountDownLatch(1);
+        }
+
+        /** Lets the held writes go on. */
+        void free() {
+            final CountDownLatch latch = held;
+            if (latch != null) {
+                latch.countDown();
+            }
+        }
 
         private void fail(final String kind) {
             if (kind.equals(failing)) {
@@ -336,6 +378,16 @@ final class Fakes {
                 final int estimate,
                 final List<String> toCheck,
                 final @Nullable String acceptance) {
+            mostAtOnce.accumulateAndGet(atOnce.incrementAndGet(), Math::max);
+            try {
+                final CountDownLatch latch = held;
+                if (latch != null) {
+                    entered.countDown();
+                    waitFor(latch);
+                }
+            } finally {
+                atOnce.decrementAndGet();
+            }
             fail("analysis");
             acceptances.put(issue, acceptance == null ? "missing" : acceptance);
             done.add("analysis " + issue + " " + size + " " + estimate);

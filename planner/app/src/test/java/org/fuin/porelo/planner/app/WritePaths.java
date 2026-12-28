@@ -1419,7 +1419,7 @@ final class WritePaths {
                         Set.of("StartOrders.movedOnAccepted", "StartOrders.recordedMovedOn"),
                         null,
                         "The person's acceptance of a story's analysis makes it, through"
-                                + " acceptAnalysis, which names why it is not driven; the analyses'"
+                                + " acceptAnalysis, whose rows count no moves; the analyses'"
                                 + " poll and a project's opening make it again for moves that"
                                 + " failed or a stop cut off. It reads the record under its lock"
                                 + " and asks the analysis module whether each waiting run's"
@@ -1643,32 +1643,27 @@ final class WritePaths {
                                 + " blocker is written as setIssueFields and setBlockedBy write,"
                                 + " one write of one issue, whose rows count it, and a new issue as"
                                 + " createIssue writes, whose rows count it."));
+        // Judged on the board as last read, then each accepted issue analysis is two writes of that
+        // issue, its sections and its size and estimate, with no analysis held. The moves of a
+        // story's or a draft's accepted analysis come after it, in entries of their own; this
+        // analysis was made for no run and no draft.
         all.add(
-                undriven(
+                path(
                         "acceptAnalysis",
-                        "The board's own judgment of all it writes comes first, on the board"
-                                + " as last read and with no call of the tracker, so what the"
-                                + " board is known to refuse is refused before the first write."
-                                + " Then it writes each accepted issue analysis as two writes of"
-                                + " that issue, its sections as setIssueText writes them and its"
-                                + " size and estimate as setIssueFields writes them, at the"
-                                + " version the first answered, whose rows count each; then the"
-                                + " analysis's journal, and ends the analysis's key stock with one"
-                                + " call of Porelo. Where a story run's working state asked for the"
-                                + " analysis it then takes the work record's lock, through the"
-                                + " moves of a story's accepted analysis, whose entry says what"
-                                + " that costs: one group of moves of the run's waiting issues,"
-                                + " written holding no lock. Where the analysis is a draft's, it"
-                                + " then writes the moves of a draft's accepted analysis, whose"
-                                + " rows count them."));
+                        "acceptAnalysis",
+                        "",
+                        (rig, n) -> {
+                            final String id = rig.answeredAnalysis(storyOf(n));
+                            return () -> rig.call("POST", "/analyses/{id}/accept", List.of(id), "");
+                        }));
         all.add(
                 new Entry(
                         "orderStoryWork, into a state whose rule asks for the story's analysis",
                         Set.of(),
                         Set.of(),
                         null,
-                        "The rig runs no analysis module, so a Start into such a state is refused"
-                                + " there as one with no analysis is. Under the work record's lock,"
+                        "The rig's runs ask no analysis module, so a Start into such a state is"
+                                + " refused there as one with no analysis is. Under the work record's lock,"
                                 + " in StartOrders.ordered, it reads the installation as the planner"
                                 + " keeps it, which asks Porelo once only where the kept answer"
                                 + " refused plans and is old; reads the story and its issues from"

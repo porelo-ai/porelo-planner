@@ -1,0 +1,2 @@
+title: Accepting an analysis no longer overwrites a decision or a blocker somebody else wrote into the issue at the same moment; that acceptance is refused as changed.
+type: fixed

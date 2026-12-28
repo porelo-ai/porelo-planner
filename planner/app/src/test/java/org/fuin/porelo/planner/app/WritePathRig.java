@@ -60,6 +60,9 @@ final class WritePathRig implements AutoCloseable {
                             new org.fuin.porelo.planner.core.porelo.TaskStops.Outcome.HoldsWork(
                                     "2 commits never reached the gate"));
 
+    /** How long the ids of the project's analyses may take before an analysis counts as held. */
+    private static final Duration ANALYSIS_LIMIT = Duration.ofSeconds(2);
+
     /** How long the token and the project's files are held. */
     static final Duration HOLD = Duration.ofSeconds(30);
 
@@ -93,6 +96,7 @@ final class WritePathRig implements AutoCloseable {
             Map<String, Integer> after,
             Map<String, Integer> helpers,
             int locked,
+            int analysis,
             long millis,
             Map<String, Integer> looks) {
 
@@ -110,6 +114,8 @@ final class WritePathRig implements AutoCloseable {
                     + words(helpers)
                     + " | in lock "
                     + locked
+                    + " | in analysis "
+                    + analysis
                     + " | "
                     + millis
                     + " ms | looks "
@@ -172,6 +178,9 @@ final class WritePathRig implements AutoCloseable {
     final List<StandInTracker.Request> started;
 
     private final ChangesRegistry changes;
+
+    /** The project's analyses, over a Porelo of the rig's own; no run or draft asks for one. */
+    private final AnalysisService analyses;
 
     /**
      * The labels' reads a first board's answer or a reload began, run by the rig at one point:
@@ -274,8 +283,11 @@ final class WritePathRig implements AutoCloseable {
         final CallBudget budget = new CallBudget(LimitFactors.DEFAULT, clock::nanos);
         final BoardService service =
                 BoardService.of(projects.tracker(), changes, queues, Problems.ITEMS, budget);
+        analyses = new AnalysisService(projects, changes, service, analysisPorts());
+        tracker.analysisHeld = () -> analysisHeld(analyses);
         mvc =
                 MockMvcBuilders.standaloneSetup(
+                                new AnalysisController(analyses),
                                 new BoardController(projects.tracker(), changes, queues),
                                 RunOperations.over(projects, changes, queues, HOLDING),
                                 new EditsController(service),
@@ -887,6 +899,138 @@ final class WritePathRig implements AutoCloseable {
         }
     }
 
+    // ---- the analyses ----
+
+    /** Porelo's part in the project's analyses, which every call answers at once. */
+    private AnalysisPorts analysisPorts() {
+        final FakePorelo porelo = new FakePorelo();
+        final java.util.concurrent.atomic.AtomicInteger containers =
+                new java.util.concurrent.atomic.AtomicInteger();
+        porelo.answers(
+                call ->
+                        switch (call.method()) {
+                            case "StockLeft" ->
+                                    Map.of("left", java.util.Collections.nCopies(9, Map.of()));
+                            case "Start" ->
+                                    Map.of("container", "task-" + containers.incrementAndGet());
+                            case "Stop" -> Map.of("outcome", "STOPPED");
+                            default -> Map.of();
+                        });
+        final org.fuin.porelo.planner.analysis.Journal journal = new EventsInMemory();
+        final java.util.function.Function<
+                        String, org.fuin.porelo.planner.core.porelo.RepositoryKeys>
+                keys = name -> org.fuin.porelo.planner.core.porelo.RepositoryKeys.of(board());
+        return new AnalysisPorts() {
+            @Override
+            public boolean mock() {
+                return false;
+            }
+
+            @Override
+            public org.fuin.porelo.planner.analysis.Journal journal(final String project) {
+                return journal;
+            }
+
+            @Override
+            public org.fuin.porelo.planner.analysis.AgentTasks tasks(
+                    final String project,
+                    final java.util.function.Function<
+                                    String, org.fuin.porelo.planner.core.@Nullable Role>
+                            roles,
+                    final Supplier<org.fuin.porelo.planner.core.porelo.RepositoryKeys>
+                            repositories) {
+                return new org.fuin.porelo.planner.app.porelo.AnalysisTasks(
+                        porelo,
+                        project,
+                        "machine-a",
+                        roles,
+                        java.util.Set::of,
+                        (name, since) -> List.of(),
+                        repositories);
+            }
+
+            @Override
+            public org.fuin.porelo.planner.core.porelo.KeyStocks stocks() {
+                return new org.fuin.porelo.planner.app.porelo.PoreloKeyStocks(porelo, keys);
+            }
+        };
+    }
+
+    /** Keeps the analyses' events in memory. */
+    private static final class EventsInMemory implements org.fuin.porelo.planner.analysis.Journal {
+        private final Map<String, List<org.fuin.porelo.planner.analysis.Event>> events =
+                new java.util.LinkedHashMap<>();
+
+        @Override
+        public synchronized void append(
+                final String analysis, final org.fuin.porelo.planner.analysis.Event event) {
+            events.computeIfAbsent(analysis, any -> new ArrayList<>()).add(event);
+        }
+
+        @Override
+        public synchronized List<String> analyses() {
+            return List.copyOf(events.keySet());
+        }
+
+        @Override
+        public synchronized List<org.fuin.porelo.planner.analysis.Event> events(
+                final String analysis) {
+            return List.copyOf(events.getOrDefault(analysis, List.of()));
+        }
+    }
+
+    /**
+     * Whether an analysis of the project is held now, as any other call would find it: the write
+     * asked about may run on another thread than the one that holds it, so a thread of its own asks
+     * for the analyses' ids, which are answered at once unless one is held.
+     */
+    private static boolean analysisHeld(final AnalysisService analyses) {
+        final org.fuin.porelo.planner.analysis.Analyses opened = analyses.opened(PROJECT);
+        if (opened == null) {
+            return false;
+        }
+        try {
+            return !Thread.ofPlatform().daemon().start(opened::ids).join(ANALYSIS_LIMIT);
+        } catch (final InterruptedException interrupted) {
+            throw new IllegalStateException(interrupted);
+        }
+    }
+
+    /**
+     * An analysis of one story that can be accepted: its agents run, each gave its result, and the
+     * person accepted the analysis of every issue of the story.
+     *
+     * @param story the story
+     * @return the analysis's id
+     */
+    String answeredAnalysis(final int story) throws Exception {
+        final ObjectNode asked = JSON.createObjectNode();
+        asked.putArray("stories").add(story(story));
+        asked.putObject("seen");
+        final String id =
+                call("POST", "/analyses", List.of(), asked.toString()).path("analysis").asString();
+        call("POST", "/analyses/{id}/start", List.of(id), "");
+        final ObjectNode result = JSON.createObjectNode();
+        result.put("format", "porelo-analysis-result-1").put("revision", 1).put("state", "RUNNING");
+        for (final String issue : issuesOf(story)) {
+            result.withArray("issues")
+                    .addObject()
+                    .put("id", "i" + result.withArray("issues").size())
+                    .put("issue", issue)
+                    .put("plan", "1. Build it.")
+                    .put("size", "M")
+                    .put("estimate", 90)
+                    .putArray("toCheck");
+        }
+        final org.fuin.porelo.planner.analysis.Analyses opened =
+                Objects.requireNonNull(analyses.opened(PROJECT));
+        for (final var agent : opened.view(id).agents()) {
+            opened.resultGiven(id, agent.agent().name(), result.toString());
+        }
+        call("POST", "/analyses/{id}/accept-all", List.of(id), "");
+        return id;
+    }
+
     // ---- what is measured ----
 
     /** Forgets what was counted so far, and lets the hold's time run out. */
@@ -926,6 +1070,7 @@ final class WritePathRig implements AutoCloseable {
         final Map<String, Integer> writes = new TreeMap<>();
         final Map<String, Integer> after = new TreeMap<>();
         int locked = 0;
+        int analysis = 0;
         boolean wrote = false;
         for (final StandInTracker.Request request : made) {
             if (request == StandInTracker.BEGIN) {
@@ -940,8 +1085,10 @@ final class WritePathRig implements AutoCloseable {
                 writes.merge("batches", request.batches().size(), Integer::sum);
             }
             locked += request.locked() ? 1 : 0;
+            analysis += request.analysis() ? 1 : 0;
         }
-        return new Counts(saves.get(), before, writes, after, asked, locked, millis, looked);
+        return new Counts(
+                saves.get(), before, writes, after, asked, locked, analysis, millis, looked);
     }
 
     /** Runs the labels' reads begun so far, in the order begun. */

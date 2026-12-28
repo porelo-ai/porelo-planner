@@ -12,8 +12,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -749,6 +752,118 @@ class AnalysisHttpTest {
     }
 
     @Test
+    void anAnalysisAndItsStreamAnswerWhileItsAcceptWaitsForTheBoard() throws Exception {
+        // Harm: a slow tracker keeps the window from showing any analysis of the project, and a
+        // second click on Accept waits as long.
+        final String id = started();
+        giveAll(id, analysisOf("i1", "AA1"));
+        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+        final CountDownLatch writing = new CountDownLatch(1);
+        final CountDownLatch free = new CountDownLatch(1);
+        store.afterText =
+                () -> {
+                    writing.countDown();
+                    try {
+                        assertThat(free.await(30, TimeUnit.SECONDS)).as("let go on").isTrue();
+                    } catch (final InterruptedException interrupted) {
+                        throw new IllegalStateException(interrupted);
+                    }
+                };
+        final CompletableFuture<Integer> accept =
+                aside(post(ANALYSES + "/" + id + "/accept", ""))
+                        .thenApply(MockHttpServletResponse::getStatus);
+        try {
+            assertThat(writing.await(10, TimeUnit.SECONDS)).as("the accept writes").isTrue();
+
+            assertThat(aside(get(ANALYSES + "/" + id)))
+                    .as("the analysis as it stood before")
+                    .succeedsWithin(Duration.ofSeconds(5))
+                    .satisfies(answer -> assertThat(answer.getStatus()).isEqualTo(200))
+                    .satisfies(
+                            answer ->
+                                    assertThat(answer.getContentAsString())
+                                            .contains("\"state\":\"RUNNING\""));
+            final MockHttpServletResponse stream =
+                    mvc.perform(get("/projects/project/events")).andReturn().getResponse();
+            final long until = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+            while (!stream.getContentAsString().contains("event:analysis")
+                    && System.nanoTime() < until) {
+                Thread.sleep(20);
+            }
+            assertThat(stream.getContentAsString())
+                    .as("the stream's frame of the analysis")
+                    .contains("event:analysis", "\"analysis\":\"" + id + "\"");
+            assertThat(aside(post(ANALYSES + "/" + id + "/accept", "")))
+                    .as("a second accept refused at once")
+                    .succeedsWithin(Duration.ofSeconds(5))
+                    .satisfies(answer -> assertThat(answer.getStatus()).isEqualTo(409))
+                    .satisfies(
+                            answer ->
+                                    assertThat(answer.getContentAsString())
+                                            .contains("AnalysisRefused", "NOT_ACCEPTABLE"));
+        } finally {
+            free.countDown();
+        }
+        assertThat(accept)
+                .as("the accept ends")
+                .succeedsWithin(Duration.ofSeconds(10))
+                .isEqualTo(200);
+        assertThat(store.texts).as("written once").hasSize(1);
+    }
+
+    @Test
+    void anAcceptAfterAFailedOneWritesNoDecisionTwice() throws Exception {
+        // Harm: each try of an accept that fails further on adds the person's decision to the
+        // issue once more.
+        final String id = started();
+        final String scope =
+                question("q1")
+                        .replace("\"text\":\"Which?\"", "\"finding\":\"f1\",\"text\":\"Which?\"");
+        results.put(
+                "task-1",
+                "{\"format\":\"porelo-analysis-result-1\",\"revision\":1,\"state\":\"RUNNING\","
+                        + analysesOf("Do it.", "Do this.")
+                        + ",\"findings\":[{\"id\":\"f1\",\"kind\":\"SCOPE\",\"issues\":[\"AA1\"],"
+                        + "\"text\":\"No order names it.\",\"blocks\":true}],"
+                        + scope
+                        + "}");
+        results.put(
+                "task-2",
+                "{\"format\":\"porelo-analysis-result-1\",\"revision\":1,\"state\":\"RUNNING\"}");
+        service.tick(List.of("project"));
+        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+        json(
+                post(
+                        ANALYSES + "/" + id + "/questions",
+                        "{\"answers\":[{\"question\":\""
+                                + json(get(ANALYSES + "/" + id), 200)
+                                        .path("questions")
+                                        .get(0)
+                                        .path("key")
+                                        .asString()
+                                + "\",\"choice\":\"a\"}]}"),
+                200);
+        store.afterText =
+                () -> {
+                    // The board holds the decision once it is written.
+                    if (!store.texts.getLast().sections().isEmpty()) {
+                        store.text("AA1", "## Operator decisions\n\n- Which? A: First.\n");
+                    }
+                };
+        store.refusedText = "AA2";
+        json(post(ANALYSES + "/" + id + "/accept", ""), 409);
+        assertThat(decisions()).as("written before the refusal").hasSize(1);
+        store.refusedText = null;
+
+        json(post(ANALYSES + "/" + id + "/accept", ""), 200);
+
+        assertThat(decisions()).as("not written again").hasSize(1);
+        assertThat(store.texts.getLast().written().get(TextEdit.Part.PLAN))
+                .as("the issue refused before is written now")
+                .isEqualTo("Do this.");
+    }
+
+    @Test
     void aChangeBetweenTheTwoWritesOfAnIssueIsNotWrittenOver() throws Exception {
         // Harm: a size or an estimate somebody set between the two writes is lost unseen.
         final String id = started();
@@ -767,6 +882,71 @@ class AnalysisHttpTest {
                                 assertThat(reason)
                                         .contains("AA1", "ItemChanged", "its text is written"));
         assertThat(store.fields).as("the change not written over").isEmpty();
+    }
+
+    @Test
+    void aDecisionWrittenByAnotherWhileOneIsAddedIsNotWrittenOver() throws Exception {
+        // Harm: a decision somebody writes between the acceptance's read of the issue and its write
+        // is lost unseen.
+        store.text("AA1", "## Operator decisions\n\n- Earlier.\n");
+        final String id = started();
+        results.put(
+                "task-1",
+                "{\"format\":\"porelo-analysis-result-1\",\"revision\":1,\"state\":\"RUNNING\","
+                        + "\"findings\":[{\"id\":\"f1\",\"kind\":\"SCOPE\",\"issues\":[\"AA1\"],"
+                        + "\"text\":\"No order names it.\",\"blocks\":true}],"
+                        + question("q1")
+                                .replace(
+                                        "\"text\":\"Which?\"",
+                                        "\"finding\":\"f1\",\"text\":\"Which?\"")
+                        + "}");
+        results.put(
+                "task-2",
+                "{\"format\":\"porelo-analysis-result-1\",\"revision\":1,\"state\":\"RUNNING\"}");
+        service.tick(List.of("project"));
+        json(
+                post(
+                        ANALYSES + "/" + id + "/questions",
+                        "{\"answers\":[{\"question\":\""
+                                + json(get(ANALYSES + "/" + id), 200)
+                                        .path("questions")
+                                        .get(0)
+                                        .path("key")
+                                        .asString()
+                                + "\",\"choice\":\"a\"}]}"),
+                200);
+        // The first read judges the acceptance, the second is the one the decision is built on.
+        store.afterRead(
+                2, () -> store.text("AA1", "## Operator decisions\n\n- Earlier.\n- Another's.\n"));
+
+        final JsonNode refused = json(post(ANALYSES + "/" + id + "/accept", ""), 409);
+
+        assertThat(reasons(refused))
+                .as("the issue and that it changed")
+                .singleElement()
+                .satisfies(reason -> assertThat(reason).contains("AA1", "ItemChanged"));
+        assertThat(store.texts).as("the other's decision not written over").isEmpty();
+    }
+
+    @Test
+    void aBlockerSetByAnotherWhileOneIsAcceptedIsNotWrittenOver() throws Exception {
+        // Harm: a blocker somebody sets between the answer's read of the issue and its write is
+        // lost unseen, so the plan starts the issue too early.
+        final String id = started();
+        giveAll(
+                id,
+                "\"proposals\":[{\"id\":\"b1\",\"kind\":\"BLOCKER_ADDED\",\"issue\":\"AA2\","
+                        + "\"blocker\":\"AA1\",\"text\":\"After.\"}]");
+        final String point = key(id, "b1");
+        store.afterRead(1, () -> store.blockedBy("AA2", List.of("AA3")));
+
+        json(
+                post(
+                        ANALYSES + "/" + id + "/answer",
+                        "{\"point\":\"" + point + "\",\"answer\":\"ACCEPT\"}"),
+                409);
+
+        assertThat(store.blockers).as("the other's blocker not written over").isEmpty();
     }
 
     @Test
@@ -1391,6 +1571,25 @@ class AnalysisHttpTest {
                 .isPositive();
     }
 
+    /** The answer to a request sent beside the test. */
+    private CompletableFuture<MockHttpServletResponse> aside(
+            final org.springframework.test.web.servlet.RequestBuilder request) {
+        return CompletableFuture.supplyAsync(
+                () -> {
+                    try {
+                        return mvc.perform(request).andReturn().getResponse();
+                    } catch (final Exception failed) {
+                        throw new IllegalStateException(failed);
+                    }
+                },
+                command -> Thread.ofVirtual().start(command));
+    }
+
+    /** The texts written that change an issue's Operator decisions. */
+    private List<TextEdit> decisions() {
+        return store.texts.stream().filter(edit -> !edit.sections().isEmpty()).toList();
+    }
+
     private String key(final String id, final String point) throws Exception {
         for (final JsonNode each : json(get(ANALYSES + "/" + id), 200).path("points")) {
             if (each.path("id").asString().equals(point)) {
@@ -1585,6 +1784,13 @@ class AnalysisHttpTest {
 
         private final Map<String, String> states = new ConcurrentHashMap<>();
         private final Map<String, String> bodies = new ConcurrentHashMap<>();
+        private final Map<String, List<String>> waits = new ConcurrentHashMap<>();
+
+        /** The blockers written. */
+        final List<List<String>> blockers = new CopyOnWriteArrayList<>();
+
+        private int readsLeft;
+        private Runnable afterRead = () -> {};
         private volatile List<String> ids;
         private volatile Map<String, String> repositories = Map.of();
         private volatile Board current;
@@ -1615,6 +1821,18 @@ class AnalysisHttpTest {
             current = built();
         }
 
+        /** Shows an issue as waiting on the others given. */
+        void blockedBy(final String id, final List<String> others) {
+            waits.put(id, others);
+            current = built();
+        }
+
+        /** Runs the step once, right after the board's read with the number given, from now on. */
+        synchronized void afterRead(final int number, final Runnable step) {
+            readsLeft = number;
+            afterRead = step;
+        }
+
         String state(final String id) {
             return states.getOrDefault(id, "Backlog");
         }
@@ -1629,7 +1847,7 @@ class AnalysisHttpTest {
                                 "Issue " + id,
                                 state(id),
                                 null,
-                                List.of(),
+                                waits.getOrDefault(id, List.of()),
                                 null,
                                 null,
                                 bodies.getOrDefault(id, ""),
@@ -1659,7 +1877,13 @@ class AnalysisHttpTest {
         @Override
         public Board board() {
             reads.incrementAndGet();
-            return current;
+            final Board read = current;
+            synchronized (this) {
+                if (readsLeft > 0 && --readsLeft == 0) {
+                    afterRead.run();
+                }
+            }
+            return read;
         }
 
         @Override
@@ -1683,6 +1907,13 @@ class AnalysisHttpTest {
         @Override
         public Board setFields(final Revision revision, final String id, final Fields edit) {
             fields.add(edit);
+            return current;
+        }
+
+        @Override
+        public Board setBlockedBy(
+                final Revision revision, final String issue, final List<String> blockedBy) {
+            blockers.add(blockedBy);
             return current;
         }
 

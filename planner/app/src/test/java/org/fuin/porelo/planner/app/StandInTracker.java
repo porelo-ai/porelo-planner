@@ -124,12 +124,18 @@ final class StandInTracker implements IssueTracker {
      * @param kind the view's name, or {@link #EXECUTE}
      * @param write whether it was a call of execute
      * @param locked whether the project's work record was locked while it was made
+     * @param analysis whether an analysis of the project was held while it was made
      * @param detail what was asked: the commands of each batch, or the view
      * @param batches each batch of a call of execute, its commands as {@link #described} tells
      *     them; none for a read
      */
     record Request(
-            String kind, boolean write, boolean locked, String detail, List<List<String>> batches) {
+            String kind,
+            boolean write,
+            boolean locked,
+            boolean analysis,
+            String detail,
+            List<List<String>> batches) {
 
         /**
          * Answers whether a call of execute sends a command that is told so.
@@ -216,7 +222,7 @@ final class StandInTracker implements IssueTracker {
     record Written(int call, Command command, String item, Set<String> changed) {}
 
     /** Where a call or a save begins among the requests. */
-    static final Request BEGIN = new Request("begin", false, false, "", List.of());
+    static final Request BEGIN = new Request("begin", false, false, false, "", List.of());
 
     /** An issue as the tracker holds it, by the planner's id. */
     final class Held {
@@ -328,6 +334,10 @@ final class StandInTracker implements IssueTracker {
 
     private final StandInClock clock;
     private final BooleanSupplier locked;
+
+    /** Whether an analysis of the project is held now; none is where no test says how to ask. */
+    volatile BooleanSupplier analysisHeld = () -> false;
+
     private final List<String> columns;
     private final List<Field> fields;
 
@@ -831,7 +841,14 @@ final class StandInTracker implements IssueTracker {
             final boolean write,
             final long millis,
             final Supplier<T> answer) {
-        final Request request = new Request(kind, write, locked.getAsBoolean(), detail, batches);
+        final Request request =
+                new Request(
+                        kind,
+                        write,
+                        locked.getAsBoolean(),
+                        analysisHeld.getAsBoolean(),
+                        detail,
+                        batches);
         requests.add(request);
         if (write && comingTwice) {
             requests.add(request);

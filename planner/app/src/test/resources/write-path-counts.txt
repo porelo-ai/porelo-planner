@@ -3,333 +3,338 @@
 # each save's writes: a read by its view (BoardSchema, WholeBoard, Reload, Unlisted, Issues, ChangedSince, Comments,
 # Labels), an upload as Attach, a write as execute with the batches it carried. helpers: the token and the project's
 # files asked for.
-# in lock: calls made while the work record was locked. ms: the call's time on the test's clock. looks: what the
+# in lock: calls made while the work record was locked. in analysis: calls made while an analysis of the project was
+# held, which keeps every other call of its analyses waiting. ms: the call's time on the test's clock. looks: what the
 # calls left running asked after they answered.
 
 saveMoves
-  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
 
 saveMoves, as many closed beside them
-  one:  saves 1 | before Issues 1 | writes batches 2, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before Issues 1 | writes batches 8, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 2, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 8, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
 
 saveMoves, into a closed state the tracker answers as unchanged
-  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1850 ms | looks -
-  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1850 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1850 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1850 ms | looks -
 
 saveMoves, queued behind another of the same window
-  one:  saves 2 | before Issues 2 | writes batches 2, execute 2 | after - | helpers files 1, token 1 | in lock 0 | 2350 ms | looks -
-  four: saves 2 | before Issues 2 | writes batches 8, execute 2 | after - | helpers files 1, token 1 | in lock 0 | 2350 ms | looks -
+  one:  saves 2 | before Issues 2 | writes batches 2, execute 2 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2350 ms | looks -
+  four: saves 2 | before Issues 2 | writes batches 8, execute 2 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2350 ms | looks -
 
 moveIssues
-  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
 
 moveIssues, one the store cannot hold
-  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
 
 applyBoardChange, creates
-  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after Issues 4 | helpers files 1, token 1 | in lock 0 | 3950 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after Issues 4 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3950 ms | looks -
 
 applyBoardChange, creates of every part in a story, each blocked by the first
-  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 5 | before Issues 1 | writes batches 7, execute 5 | after Issues 4 | helpers files 1, token 1 | in lock 0 | 4750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 5 | before Issues 1 | writes batches 7, execute 5 | after Issues 4 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 4750 ms | looks -
 
 applyBoardChange, sizes
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 2750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2750 ms | looks -
 
 applyBoardChange, sizes of issues that join a story
-  one:  saves 2 | before - | writes batches 2, execute 2 | after - | helpers files 1, token 1 | in lock 0 | 1750 ms | looks -
-  four: saves 5 | before - | writes batches 5, execute 5 | after - | helpers files 1, token 1 | in lock 0 | 3250 ms | looks -
+  one:  saves 2 | before - | writes batches 2, execute 2 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1750 ms | looks -
+  four: saves 5 | before - | writes batches 5, execute 5 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3250 ms | looks -
 
 applyBoardChange, size and state
-  one:  saves 2 | before Issues 1 | writes batches 2, execute 2 | after - | helpers files 1, token 1 | in lock 0 | 2050 ms | looks -
-  four: saves 8 | before Issues 4 | writes batches 8, execute 8 | after - | helpers files 1, token 1 | in lock 0 | 5950 ms | looks -
+  one:  saves 2 | before Issues 1 | writes batches 2, execute 2 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2050 ms | looks -
+  four: saves 8 | before Issues 4 | writes batches 8, execute 8 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 5950 ms | looks -
 
 applyBoardChange, at its target
-  one:  saves 1 | before - | writes - | after - | helpers files 1 | in lock 0 | 350 ms | looks -
-  four: saves 4 | before - | writes - | after - | helpers files 1 | in lock 0 | 350 ms | looks -
+  one:  saves 1 | before - | writes - | after - | helpers files 1 | in lock 0 | in analysis 0 | 350 ms | looks -
+  four: saves 4 | before - | writes - | after - | helpers files 1 | in lock 0 | in analysis 0 | 350 ms | looks -
 
 applyBoardChange, title, worker, blockers, story and state
-  one:  saves 4 | before Issues 3 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 3650 ms | looks -
-  four: saves 13 | before Issues 12 | writes batches 13, execute 13 | after - | helpers files 1, token 1 | in lock 0 | 10850 ms | looks -
+  one:  saves 4 | before Issues 3 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3650 ms | looks -
+  four: saves 13 | before Issues 12 | writes batches 13, execute 13 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 10850 ms | looks -
 
 setFieldsOfMany
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
 
 createIssue (four: 4 calls)
-  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after Issues 4 | helpers files 1, token 1 | in lock 0 | 3950 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after Issues 4 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3950 ms | looks -
 
 createStory, with new issues
-  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
 
 createStory, from issues
-  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
 
 createIssue, its issue left out of the answer (four: 4 calls)
-  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after Issues 4 | helpers files 1, token 1 | in lock 0 | 3950 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after Issues 4 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3950 ms | looks -
 
 createStory, with new issues left out of the answer
-  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
 
 setStoryIssues
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
 
 setStoryText (four: 4 calls)
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 2750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2750 ms | looks -
 
 setIssueText (four: 4 calls)
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 2750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2750 ms | looks -
 
 setIssueFields (four: 4 calls)
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 2750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2750 ms | looks -
 
 setPriority (four: 4 calls)
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 2750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2750 ms | looks -
 
 setWorker (four: 4 calls)
-  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 4 | before Issues 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 3950 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 4 | before Issues 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3950 ms | looks -
 
 setBlockedBy
-  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
 
 attachFile (four: 4 calls)
-  one:  saves 1 | before Attach 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 4 | before Attach 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 3950 ms | looks -
+  one:  saves 1 | before Attach 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 4 | before Attach 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3950 ms | looks -
 
 removeAttachment (four: 4 calls)
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 2750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2750 ms | looks -
 
 comment (four: 4 calls)
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 2750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2750 ms | looks -
 
 addUnlistedIssue (four: 4 calls)
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 2750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2750 ms | looks -
 
 saveCorrection, a priority (four: 4 calls)
-  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 4 | before Issues 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 3950 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 4 | before Issues 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3950 ms | looks -
 
 saveCorrection, labels (four: 4 calls)
-  one:  saves 1 | before Labels 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 4 | before Labels 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 3950 ms | looks -
+  one:  saves 1 | before Labels 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 4 | before Labels 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3950 ms | looks -
 
 resendSave
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
 
 resaveWork
-  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
 
 taskEvent STARTED
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 taskEvent STARTED, of a task started by hand
-  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
 
 taskEvent ENDED
-  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
 
 taskEvent STOPPED
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 taskEvent REFUSED
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 taskEvent LANDED
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 chooseReading (four: 4 calls)
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 2750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2750 ms | looks -
 
 takeStageResult
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
 
 orderStoryWork
-  one:  saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | 1050 ms | looks -
-  four: saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | 1050 ms | looks -
+  one:  saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1050 ms | looks -
+  four: saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1050 ms | looks -
 
 orderStoryWork, a rework from Review with findings
-  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1850 ms | looks -
-  four: saves 4 | before Issues 1 | writes batches 4, execute 4 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 3350 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1850 ms | looks -
+  four: saves 4 | before Issues 1 | writes batches 4, execute 4 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3350 ms | looks -
 
 releasePlan, of one story
-  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 1 | before - | writes batches 4, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
 
 answerNeedsYou
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 reportTask
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 changePlanInputs (four: 4 calls)
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 splitStory (four: 4 calls)
-  one:  saves 4 | before - | writes batches 4, execute 4 | after Issues 2 | helpers files 1, token 1 | in lock 0 | 3350 ms | looks -
-  four: saves 16 | before - | writes batches 16, execute 16 | after Issues 8 | helpers files 1, token 1 | in lock 0 | 11150 ms | looks -
+  one:  saves 4 | before - | writes batches 4, execute 4 | after Issues 2 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3350 ms | looks -
+  four: saves 16 | before - | writes batches 16, execute 16 | after Issues 8 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 11150 ms | looks -
 
 releasePlan, with the blockers its analysis set
-  one:  saves 2 | before - | writes batches 3, execute 2 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 2050 ms | looks -
-  four: saves 2 | before - | writes batches 9, execute 2 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 2050 ms | looks -
+  one:  saves 2 | before - | writes batches 3, execute 2 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2050 ms | looks -
+  four: saves 2 | before - | writes batches 9, execute 2 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2050 ms | looks -
 
 the moves of a draft's accepted analysis
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
 
 stopStoryWork
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 the ask for a missing key
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 the take of an offer's issues before its Start
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
 
 the Start of a taken offer kept as sent
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 the release end a pass read for a waiting offer
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 the Start of a taken offer kept as having made no task
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 the take of an offer owed back
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 the settling of an offer whose work never lands
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 proposeStoryWork
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 discussIdea (four: 4 calls)
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 previewCorrection, a priority (four: 4 calls)
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 previewCorrection, labels (four: 4 calls)
-  one:  saves 0 | before Labels 1 | writes - | after - | helpers token 1 | in lock 0 | 700 ms | looks -
-  four: saves 0 | before Labels 4 | writes - | after - | helpers token 4 | in lock 0 | 2800 ms | looks -
+  one:  saves 0 | before Labels 1 | writes - | after - | helpers token 1 | in lock 0 | in analysis 0 | 700 ms | looks -
+  four: saves 0 | before Labels 4 | writes - | after - | helpers token 4 | in lock 0 | in analysis 0 | 2800 ms | looks -
 
 previewMoves
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 movesOverWork
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 queryTracker (four: 4 calls)
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 queryPlans (four: 4 calls)
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 dropSave
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 refreshProject, the read it starts (four: 4 calls)
-  one:  saves 0 | before Reload 1 | writes - | after - | helpers files 1, token 2 | in lock 0 | 1450 ms | looks Labels 4, token 4
-  four: saves 0 | before Reload 4 | writes - | after - | helpers files 4, token 5 | in lock 0 | 4600 ms | looks Labels 8, token 9
+  one:  saves 0 | before Reload 1 | writes - | after - | helpers files 1, token 2 | in lock 0 | in analysis 0 | 1450 ms | looks Labels 4, token 4
+  four: saves 0 | before Reload 4 | writes - | after - | helpers files 4, token 5 | in lock 0 | in analysis 0 | 4600 ms | looks Labels 8, token 9
 
 refreshItem (four: 4 calls)
-  one:  saves 0 | before Issues 1 | writes - | after - | helpers files 2, token 1 | in lock 0 | 1400 ms | looks -
-  four: saves 0 | before Issues 4 | writes - | after - | helpers files 8, token 4 | in lock 0 | 5600 ms | looks -
+  one:  saves 0 | before Issues 1 | writes - | after - | helpers files 2, token 1 | in lock 0 | in analysis 0 | 1400 ms | looks -
+  four: saves 0 | before Issues 4 | writes - | after - | helpers files 8, token 4 | in lock 0 | in analysis 0 | 5600 ms | looks -
 
 opening, nothing waits, and the first read
-  one:  saves 0 | before BoardSchema 1, WholeBoard 1 | writes - | after - | helpers files 1, token 3 | in lock 0 | 2150 ms | looks Labels 4, token 4
-  four: saves 0 | before BoardSchema 1, WholeBoard 1 | writes - | after - | helpers files 1, token 3 | in lock 0 | 2150 ms | looks Labels 4, token 4
+  one:  saves 0 | before BoardSchema 1, WholeBoard 1 | writes - | after - | helpers files 1, token 3 | in lock 0 | in analysis 0 | 2150 ms | looks Labels 4, token 4
+  four: saves 0 | before BoardSchema 1, WholeBoard 1 | writes - | after - | helpers files 1, token 3 | in lock 0 | in analysis 0 | 2150 ms | looks Labels 4, token 4
 
 opening, a group waits
-  one:  saves 1 | before BoardSchema 1, Issues 2, WholeBoard 1 | writes batches 1, execute 1 | after - | helpers files 3, token 4 | in lock 0 | 4350 ms | looks Labels 4, token 4
-  four: saves 1 | before BoardSchema 1, Issues 2, WholeBoard 1 | writes batches 4, execute 1 | after - | helpers files 3, token 4 | in lock 0 | 4350 ms | looks Labels 4, token 4
+  one:  saves 1 | before BoardSchema 1, Issues 2, WholeBoard 1 | writes batches 1, execute 1 | after - | helpers files 3, token 4 | in lock 0 | in analysis 0 | 4350 ms | looks Labels 4, token 4
+  four: saves 1 | before BoardSchema 1, Issues 2, WholeBoard 1 | writes batches 4, execute 1 | after - | helpers files 3, token 4 | in lock 0 | in analysis 0 | 4350 ms | looks Labels 4, token 4
 
 opening, a task's group stopped at the record of its caller
-  one:  saves 0 | before BoardSchema 1, Issues 1, WholeBoard 1 | writes - | after - | helpers files 3, token 4 | in lock 0 | 3550 ms | looks Labels 4, token 4
-  four: saves 0 | before BoardSchema 1, Issues 1, WholeBoard 1 | writes - | after - | helpers files 3, token 4 | in lock 0 | 3550 ms | looks Labels 4, token 4
+  one:  saves 0 | before BoardSchema 1, Issues 1, WholeBoard 1 | writes - | after - | helpers files 3, token 4 | in lock 0 | in analysis 0 | 3550 ms | looks Labels 4, token 4
+  four: saves 0 | before BoardSchema 1, Issues 1, WholeBoard 1 | writes - | after - | helpers files 3, token 4 | in lock 0 | in analysis 0 | 3550 ms | looks Labels 4, token 4
 
 the place watch, a place read
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 the place watch, a place left
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 the place watch, the address of a build's pull request
-  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
-  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
 the place watch, an issue freed
-  one:  saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | 1050 ms | looks -
-  four: saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | 1050 ms | looks -
+  one:  saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1050 ms | looks -
+  four: saves 0 | before Issues 1 | writes - | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1050 ms | looks -
 
 issues a split made join a running plan
-  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 2, token 2 | in lock 0 | 2300 ms | looks -
-  four: saves 1 | before - | writes batches 4, execute 1 | after Issues 1 | helpers files 2, token 2 | in lock 0 | 2300 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 2, token 2 | in lock 0 | in analysis 0 | 2300 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after Issues 1 | helpers files 2, token 2 | in lock 0 | in analysis 0 | 2300 ms | looks -
 
 the place watch, a take given back
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
 
 the report reader, an idea
-  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after Issues 4 | helpers files 1, token 1 | in lock 0 | 3950 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after Issues 4 | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3950 ms | looks -
 
 setIssueFields, of an issue read off the project right after it was made (four: 4 calls)
-  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
-  four: saves 4 | before Issues 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 3950 ms | looks -
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 4 | before Issues 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3950 ms | looks -
 
 setIssueFields, its look runs inside the save
-  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
-  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 2750 ms | looks -
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2750 ms | looks -
+
+acceptAnalysis
+  one:  saves 2 | before - | writes batches 2, execute 2 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1750 ms | looks -
+  four: saves 8 | before - | writes batches 8, execute 8 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 4750 ms | looks -

@@ -127,6 +127,9 @@ class DraftAnalysisHttpTest {
     /** Refuses the next blocker write while set, as a tracker that is down. */
     private volatile boolean refuseBlockers;
 
+    /** What happens while Porelo stops a task. */
+    private volatile Runnable atStop = () -> {};
+
     private Projects projects;
 
     private ChangesRegistry changes;
@@ -516,6 +519,63 @@ class DraftAnalysisHttpTest {
     }
 
     @Test
+    void aDraftDeletedWhileItsAnalysisIsAcceptedKeepsItsIssuesWhereTheyStand() throws Exception {
+        // Harm: the issues of a plan the person deleted move on all the same, at once or at a
+        // later poll, or its analysis stands on with no draft.
+        final JsonNode draft =
+                json(
+                        send(post(PLANS), "{\"issues\":[{\"issue\":\"AA3\",\"story\":\"ST2\"}]}"),
+                        200);
+        final String plan = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        final AtomicInteger deleted = new AtomicInteger();
+        atStop =
+                () -> {
+                    atStop = () -> {};
+                    final Thread person =
+                            Thread.ofVirtual()
+                                    .start(
+                                            () -> {
+                                                try {
+                                                    deleted.set(
+                                                            mvc.perform(
+                                                                            delete(
+                                                                                            PLANS
+                                                                                                    + "/"
+                                                                                                    + plan
+                                                                                                    + "/draft?seen="
+                                                                                                    + draft.path(
+                                                                                                                    "revision")
+                                                                                                            .asLong())
+                                                                                    .with(
+                                                                                            PersonCalls
+                                                                                                    .mvc()))
+                                                                    .andReturn()
+                                                                    .getResponse()
+                                                                    .getStatus());
+                                                } catch (final Exception failed) {
+                                                    throw new IllegalStateException(failed);
+                                                }
+                                            });
+                    try {
+                        person.join(java.time.Duration.ofSeconds(5));
+                    } catch (final InterruptedException interrupted) {
+                        throw new IllegalStateException(interrupted);
+                    }
+                    assertThat(deleted).as("the draft deleted meanwhile").hasValue(204);
+                };
+
+        accepted(analysis);
+        service.tick(List.of("project"));
+
+        assertThat(deleted).as("the draft was deleted during the acceptance").hasValue(204);
+        assertThat(board.issue("AA3").orElseThrow().state()).as("not moved").isEqualTo("Idea");
+        assertThat(json(read(ANALYSES + "/" + analysis), 200).path("state").asString())
+                .as("the analysis ended with its draft")
+                .isEqualTo("ENDED");
+    }
+
+    @Test
     void aStopAfterATakenOrderBeforeTheDraftChangedAppliesItOnceAtTheRestart() throws Exception {
         // Harm: an order the agent gave is lost at a stop, or applied twice.
         final JsonNode draft = json(send(post(PLANS), BOTH), 200);
@@ -684,7 +744,10 @@ class DraftAnalysisHttpTest {
                         ? Map.of("state", "none")
                         : Map.of("state", "handed", "content", content);
             }
-            case "Stop" -> Map.of("outcome", "STOPPED");
+            case "Stop" -> {
+                atStop.run();
+                yield Map.of("outcome", "STOPPED");
+            }
             default -> Map.of();
         };
     }

@@ -318,10 +318,11 @@ public class AnalysisService {
                     LogText.of(String.valueOf(unmoved.getMessage())));
         }
         // A draft's analysis moves on its issues that wait where an analysis takes from; a failure
-        // is told and leaves the acceptance standing.
+        // is told and leaves the acceptance standing. One ended meanwhile has no draft any more, so
+        // its issues stay, and no later poll moves them.
         try {
             final AnalysisView accepted = view(project, id);
-            if (accepted.extension() != null) {
+            if (accepted.extension() != null && accepted.state() == AnalysisView.State.ACCEPTED) {
                 final List<String> issues = new ArrayList<>();
                 accepted.stories()
                         .forEach(story -> story.issues().forEach(i -> issues.add(i.id())));
@@ -569,6 +570,11 @@ public class AnalysisService {
                         view.tasksStarted(),
                         fromNow(project, null),
                         () -> keys(project)));
+    }
+
+    /** The project's analyses where they were opened already, for the test that asks their lock. */
+    @Nullable Analyses opened(final String project) {
+        return held.get(project);
     }
 
     /** What Porelo calls the project's repositories. */
@@ -892,6 +898,12 @@ public class AnalysisService {
             return new TextEdit(TextEdit.Kind.ISSUE, null, parts, java.util.Set.of());
         }
 
+        /** Whether the text's Operator decisions hold this decision word for word already. */
+        private static boolean stands(final String text, final String decision) {
+            final String held = BodySections.read(text).section(OPERATOR_DECISIONS).orElse("");
+            return ("\n" + held + "\n").contains("\n- " + decision + "\n");
+        }
+
         /** The edit that adds a decision under the Operator decisions the text holds. */
         private static TextEdit decisionEdit(final String text, final String decision) {
             final String held = BodySections.read(text).section(OPERATOR_DECISIONS).orElse("");
@@ -1036,7 +1048,9 @@ public class AnalysisService {
                 Edits.fields(now, issue, analysisFields(analysis.size(), analysis.estimate()));
             }
             for (final String decision : accepted.decisions()) {
-                text = after(now, issue, text, decisionEdit(text, decision));
+                if (!stands(text, decision)) {
+                    text = after(now, issue, text, decisionEdit(text, decision));
+                }
             }
         }
 
@@ -1052,19 +1066,24 @@ public class AnalysisService {
             }
         }
 
-        /** Adds the decision as one line under the decisions the issue holds already. */
+        /**
+         * Adds the decision as one line under the decisions the issue holds already; one that
+         * stands there, as after an acceptance that failed further on, is not written again.
+         */
         @Override
         public void decision(final String issue, final String decision) {
             written(
                     issue,
                     "a decision is not written: ",
-                    () ->
+                    () -> {
+                        final Issue now = current(issue);
+                        final String text = now.text();
+                        if (!stands(text, decision)) {
                             board.setText(
-                                    project,
-                                    issue,
-                                    basis(issue),
-                                    decisionEdit(current(issue).text(), decision),
-                                    true));
+                                    project, issue, basis(now), decisionEdit(text, decision), true);
+                        }
+                        return issue;
+                    });
         }
 
         @Override
@@ -1124,7 +1143,7 @@ public class AnalysisService {
             if (!added) {
                 blockedBy.remove(blocker);
             }
-            board.setBlockedBy(project, issue, basis(issue), blockedBy);
+            board.setBlockedBy(project, issue, basis(now), blockedBy);
         }
 
         private Issue current(final String issue) {
@@ -1138,6 +1157,11 @@ public class AnalysisService {
                                             AnalysisRefusal.Code.UNKNOWN_POINT,
                                             "The issue " + issue + " is not on the board.",
                                             List.of(issue)));
+        }
+
+        /** The version of an issue as read, for a write whose content is built on that read. */
+        private static Basis basis(final Issue read) {
+            return new Basis(Map.of(read.id(), read.version()));
         }
 
         /** The item's version the board holds now, which the write is made against. */

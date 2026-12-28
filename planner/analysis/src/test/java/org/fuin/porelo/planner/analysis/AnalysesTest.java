@@ -8,8 +8,10 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.analysis.AnalysisView.Standing;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /** The analysis's rules, proven over fakes of its ports. */
@@ -2015,5 +2017,409 @@ class AnalysesTest {
                 .hasMessageContaining(broken);
         assertThat(restarted.ids()).as("only the one read is listed").containsExactly(whole);
         restarted.pollAll();
+    }
+
+    // -- What goes on while an acceptance writes --
+
+    /** An analysis of story one whose one issue analysis is accepted, so it can be accepted. */
+    private String acceptable() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id, "porelo", Fakes.result(1, "RUNNING", Fakes.analysisOf("p1", "o/porelo#11")));
+        analyses.answer(id, "porelo/p1", new Answer.Accept());
+        return id;
+    }
+
+    /** Accepts an analysis beside the test, held at its first write into an issue. */
+    private CompletableFuture<Void> acceptHeldAtItsWrite(final String id) throws Exception {
+        fakes.writes.hold();
+        final CompletableFuture<Void> accept =
+                CompletableFuture.runAsync(() -> analyses.accept(id));
+        assertThat(fakes.writes.entered.await(10, TimeUnit.SECONDS))
+                .as("the acceptance writes")
+                .isTrue();
+        return accept;
+    }
+
+    /** What a call beside the acceptance ends with, null where it was taken. */
+    private static @Nullable Throwable beside(final Runnable call) throws Exception {
+        final CompletableFuture<Throwable> ended = new CompletableFuture<>();
+        Thread.ofVirtual()
+                .start(
+                        () -> {
+                            try {
+                                call.run();
+                                ended.complete(null);
+                            } catch (final Throwable thrown) {
+                                ended.complete(thrown);
+                            }
+                        });
+        return ended.get(5, TimeUnit.SECONDS);
+    }
+
+    // Harm: a slow tracker keeps every person from reading any analysis of the project, and its
+    // stream from every frame, until the last issue is written and the last agent stopped.
+    @Test
+    void anAnalysisIsReadWhileItsAcceptanceWritesAndWhileItStopsTheAgents() throws Exception {
+        final String id = acceptable();
+        final CountDownLatch stops = new CountDownLatch(1);
+        fakes.agents.stopsHeld = stops;
+        final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
+        try {
+            assertThat(CompletableFuture.supplyAsync(() -> analyses.view(id).state()))
+                    .as("the analysis as it stood before, while the write waits")
+                    .succeedsWithin(Duration.ofSeconds(5))
+                    .isEqualTo(AnalysisView.State.RUNNING);
+            assertThat(CompletableFuture.supplyAsync(analyses::ids))
+                    .as("the project's analyses")
+                    .succeedsWithin(Duration.ofSeconds(5))
+                    .isEqualTo(List.of(id));
+
+            fakes.writes.free();
+            assertThat(fakes.agents.stopping.await(10, TimeUnit.SECONDS))
+                    .as("the agents are being stopped")
+                    .isTrue();
+            assertThat(CompletableFuture.supplyAsync(() -> analyses.view(id).state()))
+                    .as("the analysis while a Stop waits")
+                    .succeedsWithin(Duration.ofSeconds(5))
+                    .isEqualTo(AnalysisView.State.RUNNING);
+        } finally {
+            fakes.writes.free();
+            stops.countDown();
+        }
+        assertThat(accept).as("the acceptance ends").succeedsWithin(Duration.ofSeconds(10));
+        assertThat(analyses.accepted(id)).as("accepted").isTrue();
+        assertThat(fakes.agents.stopped).as("each agent stopped once").hasSize(3);
+    }
+
+    // Harm: an answer given while the acceptance writes changes what the person accepts after it
+    // was read, or a second acceptance writes everything twice.
+    @Test
+    void everyCallOfThePersonIsRefusedWhileAnAcceptanceWritesAndChangesNothing() throws Exception {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        Fakes.analysisOf("p1", "o/porelo#11"),
+                        Fakes.finding("f1", false),
+                        Fakes.question("q1")));
+        analyses.answer(id, "porelo/p1", new Answer.Accept());
+        final List<QuestionAnswer> block = List.of(new QuestionAnswer("porelo/q1", "a", null));
+        analyses.answerQuestions(id, block, Fakes.ANY_DECISION);
+        final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
+        try {
+            final List<Event> events = fakes.journal.events(id);
+            final List<String> judged = new java.util.ArrayList<>();
+            final Map<String, Runnable> calls = new java.util.LinkedHashMap<>();
+            calls.put("a second acceptance", () -> analyses.accept(id));
+            calls.put(
+                    "an answer", () -> analyses.answer(id, "porelo/f1", new Answer.Reject("No.")));
+            calls.put(
+                    "a block of answers",
+                    () -> analyses.answerQuestions(id, block, (key, line) -> judged.add(key)));
+            calls.put("Accept all", () -> analyses.acceptAll(id));
+            calls.put("Analyze again", () -> analyses.again(id));
+            calls.put("Extend", () -> analyses.extend(id, 1, 1));
+            for (final Map.Entry<String, Runnable> call : calls.entrySet()) {
+                assertThat(beside(call.getValue()))
+                        .as("%s is refused at once", call.getKey())
+                        .isInstanceOfSatisfying(
+                                AnalysisRefusal.class,
+                                refused ->
+                                        assertThat(refused.code())
+                                                .isEqualTo(AnalysisRefusal.Code.NOT_ACCEPTABLE))
+                        .hasMessage("The analysis is being accepted; try again in a moment.");
+            }
+            assertThat(fakes.journal.events(id)).as("nothing recorded").isEqualTo(events);
+            assertThat(judged).as("no answer judged").isEmpty();
+            assertThat(fakes.agents.starts).as("no agent started").hasSize(3);
+        } finally {
+            fakes.writes.free();
+        }
+        assertThat(accept).as("the acceptance ends").succeedsWithin(Duration.ofSeconds(10));
+        assertThat(fakes.writes.done)
+                .as("written once")
+                .containsExactly("analysis o/porelo#11 M 90");
+    }
+
+    // Harm: a result handed in while the acceptance wrote is lost when the write fails, or the
+    // analysis stays closed to the person for good.
+    @Test
+    void aResultGivenWhileAnAcceptanceWritesIsTakenOnceItFailedAndTheAnalysisIsOpenAgain()
+            throws Exception {
+        final String id = acceptable();
+        fakes.writes.failing = "analysis";
+        final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
+        final int events = fakes.journal.events(id).size();
+        try {
+            for (final String finding : List.of("f1", "f2")) {
+                assertThat(
+                                beside(
+                                        () ->
+                                                analyses.resultGiven(
+                                                        id,
+                                                        "Architect",
+                                                        Fakes.result(
+                                                                1,
+                                                                "RUNNING",
+                                                                Fakes.finding(finding, false)))))
+                        .as("the result is not refused")
+                        .isNull();
+            }
+            assertThat(fakes.journal.events(id)).as("nor taken yet").hasSize(events);
+        } finally {
+            fakes.writes.free();
+        }
+        assertThat(accept)
+                .as("the failed write is thrown on")
+                .failsWithin(Duration.ofSeconds(10))
+                .withThrowableOfType(java.util.concurrent.ExecutionException.class)
+                .withMessageContaining("analysis failed");
+
+        assertThat(analyses.view(id).points())
+                .extracting(AnalysisView.PointView::key)
+                .as("the newest result given meanwhile stands")
+                .containsExactlyInAnyOrder("porelo/p1", "Architect/f2");
+        assertThat(fakes.agents.stopped).as("no agent stopped").isEmpty();
+        fakes.writes.failing = null;
+        analyses.accept(id);
+        assertThat(analyses.accepted(id)).as("accepted at the next try").isTrue();
+        assertThat(fakes.writes.done)
+                .as("written then")
+                .containsExactly("analysis o/porelo#11 M 90");
+    }
+
+    // Harm: a result handed in while the acceptance wrote changes an analysis that is accepted.
+    @Test
+    void aResultGivenWhileAnAcceptanceWritesChangesNothingOnceAccepted() throws Exception {
+        final String id = acceptable();
+        final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
+        final int events = fakes.journal.events(id).size();
+        try {
+            assertThat(
+                            beside(
+                                    () ->
+                                            analyses.resultGiven(
+                                                    id,
+                                                    "Architect",
+                                                    Fakes.result(
+                                                            1,
+                                                            "RUNNING",
+                                                            Fakes.finding("f1", true)))))
+                    .as("the result is not refused")
+                    .isNull();
+        } finally {
+            fakes.writes.free();
+        }
+        assertThat(accept).as("the acceptance ends").succeedsWithin(Duration.ofSeconds(10));
+
+        assertThat(fakes.journal.events(id))
+                .as("the acceptance alone recorded")
+                .hasSize(events + 1)
+                .last()
+                .isInstanceOf(Event.Accepted.class);
+    }
+
+    // Harm: a draft deleted while its analysis is being accepted leaves that analysis standing for
+    // good, or a restart reads it back as standing.
+    @Test
+    void anEndWhileAnAcceptanceWritesEndsTheAnalysisAfterIt() throws Exception {
+        final Fakes.Order order = new Fakes.Order();
+        fakes.extensions.put(order.key(), order);
+        final String id =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of())).id();
+        analyses.start(id);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id, "porelo", Fakes.result(1, "RUNNING", Fakes.analysisOf("p1", "o/porelo#11")));
+        analyses.answer(id, "porelo/p1", new Answer.Accept());
+        final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
+        try {
+            assertThat(beside(() -> analyses.end(id))).as("the end is taken").isNull();
+            assertThat(CompletableFuture.supplyAsync(() -> analyses.ofExtension(order.key())))
+                    .as("and the draft has no analysis at once")
+                    .succeedsWithin(Duration.ofSeconds(5))
+                    .isNull();
+        } finally {
+            fakes.writes.free();
+        }
+        assertThat(accept).as("the acceptance ends").succeedsWithin(Duration.ofSeconds(10));
+
+        assertThat(fakes.journal.events(id).reversed().subList(0, 2))
+                .extracting(Object::getClass)
+                .as("the end after the acceptance")
+                .isEqualTo(List.of(Event.Ended.class, Event.Accepted.class));
+        assertThat(analyses.view(id).state()).as("ended").isEqualTo(AnalysisView.State.ENDED);
+        assertThat(fakes.agents.stopped).as("each agent stopped once").hasSize(3);
+        assertThat(fakes.analyses().view(id))
+                .as("a restart reads the same analysis back")
+                .isEqualTo(analyses.view(id));
+    }
+
+    // Harm: a draft deleted while its analysis's acceptance fails leaves its agents running with
+    // nobody to stop them.
+    @Test
+    void anEndWhileAnAcceptanceWritesStopsTheAgentsThoughTheAcceptanceFails() throws Exception {
+        final String id = acceptable();
+        fakes.writes.failing = "analysis";
+        final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
+        try {
+            assertThat(beside(() -> analyses.end(id))).as("the end is taken").isNull();
+        } finally {
+            fakes.writes.free();
+        }
+        assertThat(accept).as("the failed write is thrown on").failsWithin(Duration.ofSeconds(10));
+
+        assertThat(analyses.view(id).state()).as("ended").isEqualTo(AnalysisView.State.ENDED);
+        assertThat(fakes.agents.stopped).as("each agent stopped").hasSize(3);
+    }
+
+    // Harm: a bound reached while the acceptance writes stops the agents as by a bound, and a
+    // failed acceptance leaves an analysis that says so though the person only accepted it.
+    @Test
+    void aPollWhileAnAcceptanceWritesRecordsAndStopsNothing() throws Exception {
+        final String id = acceptable();
+        fakes.agents.hold();
+        final CompletableFuture<Void> earlier = CompletableFuture.runAsync(() -> analyses.poll(id));
+        assertThat(fakes.agents.entered.await(10, TimeUnit.SECONDS))
+                .as("a poll begun before waits on Porelo")
+                .isTrue();
+        final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
+        try {
+            fakes.clock.now = Fakes.START.plus(Duration.ofDays(8));
+            final List<Event> events = fakes.journal.events(id);
+            fakes.agents.newest.put(
+                    analyses.view(id).agents().get(2).task().name(),
+                    new AgentTasks.Newest(
+                            Fakes.result(1, "RUNNING", Fakes.finding("f1", true)),
+                            Fakes.START.toString(),
+                            null));
+            fakes.agents.free();
+
+            assertThat(earlier)
+                    .as("the poll begun before ends")
+                    .succeedsWithin(Duration.ofSeconds(5));
+            assertThat(beside(() -> analyses.poll(id))).as("a poll begun meanwhile").isNull();
+
+            assertThat(fakes.journal.events(id)).as("nothing recorded").isEqualTo(events);
+            assertThat(fakes.agents.stopped).as("nothing stopped").isEmpty();
+        } finally {
+            fakes.agents.free();
+            fakes.writes.free();
+        }
+        assertThat(accept).as("the acceptance ends").succeedsWithin(Duration.ofSeconds(10));
+        assertThat(analyses.view(id).stoppedBy()).as("stopped by no bound").isNull();
+    }
+
+    /** A poll that found the end time passed and is held at its first Stop. */
+    private CompletableFuture<Void> pollHeldAtItsStop(final String id, final CountDownLatch stops)
+            throws Exception {
+        fakes.agents.stopsHeld = stops;
+        fakes.clock.now = Fakes.START.plus(Duration.ofDays(8));
+        final CompletableFuture<Void> poll = CompletableFuture.runAsync(() -> analyses.poll(id));
+        assertThat(fakes.agents.stopping.await(10, TimeUnit.SECONDS))
+                .as("the poll stops the agents at the bound")
+                .isTrue();
+        return poll;
+    }
+
+    // Harm: an analysis whose agents a bound stopped reads as running for good after an acceptance
+    // that failed, so nobody extends it.
+    @Test
+    void aBoundWhoseStopsWentOutIsRecordedThoughAnAcceptanceWritesAndFails() throws Exception {
+        final String id = acceptable();
+        final CountDownLatch stops = new CountDownLatch(1);
+        final CompletableFuture<Void> poll = pollHeldAtItsStop(id, stops);
+        fakes.writes.failing = "analysis";
+        final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
+        try {
+            stops.countDown();
+            assertThat(poll).as("the poll ends").succeedsWithin(Duration.ofSeconds(10));
+        } finally {
+            stops.countDown();
+            fakes.writes.free();
+        }
+        assertThat(accept).as("the acceptance fails").failsWithin(Duration.ofSeconds(10));
+
+        assertThat(analyses.view(id).state())
+                .as("stopped, as its agents are")
+                .isEqualTo(AnalysisView.State.STOPPED);
+        assertThat(analyses.view(id).stoppedBy())
+                .as("by its end time")
+                .isEqualTo(Event.Bound.END_TIME);
+        assertThat(fakes.analyses().view(id))
+                .as("a restart reads the same analysis back")
+                .isEqualTo(analyses.view(id));
+    }
+
+    // Harm: an analysis accepted while a bound stopped its agents reads as stopped after a restart,
+    // or its tasks are stopped at every poll from then on.
+    @Test
+    void anAcceptanceAfterABoundRecordedMeanwhileStandsAlsoAfterARestart() throws Exception {
+        final String id = acceptable();
+        final CountDownLatch stops = new CountDownLatch(1);
+        final CompletableFuture<Void> poll = pollHeldAtItsStop(id, stops);
+        final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
+        try {
+            stops.countDown();
+            assertThat(poll).as("the poll ends").succeedsWithin(Duration.ofSeconds(10));
+        } finally {
+            stops.countDown();
+            fakes.writes.free();
+        }
+        assertThat(accept).as("the acceptance ends").succeedsWithin(Duration.ofSeconds(10));
+
+        assertThat(fakes.journal.events(id).reversed().subList(0, 2))
+                .extracting(Object::getClass)
+                .as("the acceptance after the bound")
+                .isEqualTo(List.of(Event.Accepted.class, Event.BoundReached.class));
+        final Analyses after = fakes.analyses();
+        assertThat(after.view(id).state())
+                .as("accepted after a restart")
+                .isEqualTo(AnalysisView.State.ACCEPTED);
+        assertThat(after.view(id)).as("the same analysis").isEqualTo(analyses.view(id));
+        final int stopped = fakes.agents.stopped.size();
+        after.poll(id);
+        assertThat(fakes.agents.stopped).as("no task stopped again").hasSize(stopped);
+    }
+
+    // Harm: two acceptances of a project change the same issue side by side, and one writes over
+    // the other.
+    @Test
+    void twoAcceptancesOfAProjectNeverWriteSideBySide() throws Exception {
+        final String first = acceptable();
+        final String second = acceptable();
+        final CompletableFuture<Void> accept = acceptHeldAtItsWrite(first);
+        final CompletableFuture<Void> other =
+                CompletableFuture.runAsync(() -> analyses.accept(second));
+        try {
+            final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            Throwable refused = null;
+            while (!(refused instanceof AnalysisRefusal) && System.nanoTime() < until) {
+                // Refused only once the second acceptance is under way, else as answered already.
+                refused = beside(() -> analyses.answer(second, "porelo/p1", new Answer.Accept()));
+                if (refused instanceof AnalysisRefusal answered
+                        && answered.code() == AnalysisRefusal.Code.ANSWERED) {
+                    refused = null;
+                    Thread.sleep(5);
+                }
+            }
+            assertThat(refused)
+                    .as("the second acceptance is under way")
+                    .hasMessage("The analysis is being accepted; try again in a moment.");
+            assertThat(other).as("and waits for the first one's writes").isNotDone();
+            assertThat(fakes.writes.checked).as("nor judged yet").hasSize(1);
+        } finally {
+            fakes.writes.free();
+        }
+        assertThat(accept).as("the first ends").succeedsWithin(Duration.ofSeconds(10));
+        assertThat(other).as("the second ends").succeedsWithin(Duration.ofSeconds(10));
+        assertThat(fakes.writes.mostAtOnce).as("never two at once").hasValue(1);
+        assertThat(fakes.writes.done).as("both written").hasSize(2);
     }
 }

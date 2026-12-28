@@ -167,6 +167,36 @@ class WriteBlockingTest {
     }
 
     @Test
+    void whileTheWriteOfAnAcceptStandsItsAnalysisIsRead() throws Exception {
+        // Harm: the window shows no analysis of the project for as long as the tracker takes to
+        // answer each write of an acceptance.
+        try (WritePathRig rig = rig("accept")) {
+            final String id = rig.answeredAnalysis(1);
+            try (StandingSave standing =
+                    standing(
+                            rig,
+                            () -> rig.call("POST", "/analyses/{id}/accept", List.of(id), ""))) {
+                assertThat(
+                                standing.beside(
+                                        () ->
+                                                assertThat(
+                                                                rig.call(
+                                                                                "GET",
+                                                                                "/analyses/{id}",
+                                                                                List.of(id),
+                                                                                "")
+                                                                        .path("state")
+                                                                        .asString())
+                                                        .as("as it stood before")
+                                                        .isEqualTo("RUNNING"),
+                                        false))
+                        .as("what a read of the analysis does")
+                        .isEqualTo(GOES_ON);
+            }
+        }
+    }
+
+    @Test
     void everyReadOfAProjectIsAmongThem() throws Exception {
         // Harm: a new read that waits for a write, which nothing here sends beside one.
         final List<String> described = new ArrayList<>();
@@ -317,6 +347,7 @@ class WriteBlockingTest {
             all(
                     PATHS,
                     CALL,
+                    "acceptAnalysis",
                     "addUnlistedIssue (four: 4 calls)",
                     "applyBoardChange, at its target",
                     "applyBoardChange, creates",

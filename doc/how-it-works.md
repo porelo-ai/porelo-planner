@@ -1192,8 +1192,14 @@ the person answers each point before the analysis is accepted and written to the
   is written; a refusal that comes only at a write names its issue, the board's code and the issues written already. An
   answer whose decision would be written into an issue is refused as `TextDated`, naming the question and the line, when
   it is given. The acceptance writes each accepted issue analysis to its issue, the sections Plan and To be checked and
-  then size and estimate, as the board's own writes do, stops the tasks and ends the key stock. A task whose Stop fails
-  keeps nothing from the acceptance: each poll stops it again until it stops.
+  then size and estimate, as the board's own writes do, stops the tasks and ends the key stock. A task whose Stop
+  fails keeps nothing from the acceptance: each poll stops it again until it stops. While the acceptance writes and
+  stops the tasks, `getAnalysis` and the stream answer the analysis as it stood before, and every other call of the
+  person on it, a second acceptance too, is refused as `NOT_ACCEPTABLE`. A result handed in meanwhile is taken only if
+  the acceptance fails; a bound that stopped the agents just before is recorded all the same; an end asked meanwhile,
+  as when the draft is deleted, ends the analysis right after it, and that draft's issues are not moved. A failed
+  acceptance leaves the analysis open; the next one writes again, but no decision twice. Two acceptances of a project
+  never write side by side.
 - **Only the person answers.** `getAnalysis` is offered to a task; every write answers a task `NotForAgents`.
 - **The stream.** Event `analysis` carries one analysis as `getAnalysis` answers it: once after the first board for
   each analysis not accepted, then whenever one changes.
