@@ -856,6 +856,28 @@ class CommandOutboxTest {
     }
 
     @Test
+    void aStopHoldsEveryCommandOfAChainThatNamesOnlyTheOneBeforeIt() {
+        // Harm: the rest of a plan's marks or blockers is written after one of them was refused.
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(
+                new CommandGroup(
+                                "g1",
+                                List.of(
+                                        move("c1", "AA1", "Building"),
+                                        move("c2", "AB2", "Building"),
+                                        move("c3", "AC3", "Building")))
+                        .needing(Map.of("c2", List.of("c1"), "c3", List.of("c2"))));
+
+        outbox.begin("c1");
+        assertThat(outbox.refused("c1", new StoreException.Changed(List.of("AA1")), false, BEFORE))
+                .isEqualTo(State.REFUSED);
+
+        assertThat(state(outbox, "c2")).as("held behind the first").isEqualTo(State.HELD);
+        assertThat(state(outbox, "c3")).as("held behind the second").isEqualTo(State.HELD);
+    }
+
+    @Test
     void aTextEditOfTheTitleOrTheLabelsAloneIsQueuedAndReadBack() {
         // Harm: a GitHub project's rename, or a change of its topic labels alone, is refused at the
         // outbox, so the person's edit is never saved.

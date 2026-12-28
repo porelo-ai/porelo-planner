@@ -39,6 +39,7 @@ import org.fuin.porelo.planner.core.work.StorySplit;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.EndedSave;
 import org.fuin.porelo.planner.store.EndedSaves;
+import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 
@@ -466,7 +467,8 @@ public final class Plans {
      * @param project the project's name, for a refusal
      * @return the draft as it then stands
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft, or a new draft's id names a
-     *     plan already, {@code PlanChanged} when its revision is not the one seen
+     *     plan already, {@code PlanChanged} when its revision is not the one seen, {@code
+     *     InvalidSettings} when the draft takes more than one event may
      */
     public Plan setDraft(
             final @Nullable Long seen,
@@ -509,7 +511,7 @@ public final class Plans {
                                             clock.instant())
                                     .withRevision(revision);
                     drafted[0] = PlanFold.apply(plan, event);
-                    return setup.codec().line(event);
+                    return draftLine(event);
                 });
         return java.util.Objects.requireNonNull(drafted[0], "drafted");
     }
@@ -528,6 +530,7 @@ public final class Plans {
      * @param scope the draft's issues in the agent's order, the same issues the draft holds
      * @param blockers the draft's blockers as the agent leaves them, by the issue's id
      * @return whether the change stands now: written, or written before
+     * @throws WorkRefusal {@code InvalidSettings} when the draft takes more than one event may
      * @throws PlanStore.Unavailable when the plan's log cannot be read or written
      */
     public boolean orderDraft(
@@ -564,7 +567,7 @@ public final class Plans {
                                                 revision,
                                                 clock.instant())
                                         .withRevision(number);
-                        return setup.codec().line(event);
+                        return draftLine(event);
                     });
         } catch (final NotOrdered taken) {
             return false;
@@ -663,7 +666,8 @@ public final class Plans {
      * @return the plan as it started
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
      *     revision is not the one seen, {@code DraftNotReady} with the open checks, {@code
-     *     InvalidSettings} when the end or the tokens cannot be taken
+     *     InvalidSettings} when the end or the tokens cannot be taken, or the start takes more than
+     *     one event may
      */
     public Plan release(
             final long seen,
@@ -712,10 +716,75 @@ public final class Plans {
                                         throw WorkRefusal.draftEmpty(project);
                             };
                     released[0] = PlanFold.apply(plan, event);
-                    return setup.codec().line(event);
+                    return draftLine(event);
                 });
         started();
         return java.util.Objects.requireNonNull(released[0], "released");
+    }
+
+    /**
+     * Refuses a release whose start would take more than one event may, before anything of it is
+     * written.
+     *
+     * @param draft the draft as judged
+     * @param given the end and tokens the person releases it with
+     * @throws WorkRefusal {@code InvalidSettings} when it does
+     */
+    void requireStartFits(final Plan draft, final PlanDrafts.Given given) {
+        final PlanEvent start =
+                PlanDrafts.start(
+                        draft.measured(setup.placements().calibration(), draft.analysisOf(), null),
+                        setup.rules().get(),
+                        given,
+                        Maker.PERSON,
+                        null,
+                        clock.instant());
+        // The longest revision, so whichever the start is given fits too.
+        draftLine(readingFrom(start, ended.get()).withRevision(Long.MAX_VALUE));
+    }
+
+    /** The line of a draft's change or its release, refused in words where it is over its size. */
+    private String draftLine(final PlanEvent event) {
+        try {
+            return setup.codec().line(event);
+        } catch (final IllegalArgumentException tooLong) {
+            throw WorkRefusal.invalidSettings(DRAFT_TOO_LARGE);
+        }
+    }
+
+    /**
+     * Whether an order an agent gives a draft fits into the one event {@link #orderDraft} writes.
+     *
+     * @param plan the draft
+     * @param agent the agent's name
+     * @param scope the draft's issues in the agent's order
+     * @param blockers the draft's blockers as the agent leaves them, by the issue's id
+     * @return whether it fits
+     */
+    public boolean orderFits(
+            final Plan plan,
+            final String agent,
+            final Scope scope,
+            final Map<String, List<String>> blockers) {
+        // The analysis's id and every number at their longest, so the event written later fits too.
+        final PlanEvent event =
+                PlanDrafts.ordered(
+                                id,
+                                scope,
+                                plan.modes(),
+                                blockers,
+                                setup.rules().get(),
+                                agent,
+                                "a".repeat(Ids.MOST),
+                                Integer.MAX_VALUE,
+                                clock.instant())
+                        .withRevision(Long.MAX_VALUE);
+        try {
+            setup.codec().line(event);
+            return true;
+        } catch (final IllegalArgumentException tooLong) {
+            return false;
+        }
     }
 
     /**
@@ -951,6 +1020,10 @@ public final class Plans {
      * @param plan the plan as it stands
      */
     public record InputChanged(long revision, Plan plan) {}
+
+    /** Says that a draft's change or release takes more than one event may. */
+    public static final String DRAFT_TOO_LARGE =
+            "The draft's issues, order and blockers take more than one change of a plan may take.";
 
     /** The member of an assistant's change that names the plan's revision it saw. */
     private static final String SEEN = "seen";

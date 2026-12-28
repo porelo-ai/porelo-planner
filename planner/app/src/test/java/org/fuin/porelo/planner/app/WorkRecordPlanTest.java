@@ -295,6 +295,60 @@ class WorkRecordPlanTest {
         }
     }
 
+    // Prevents an event as large as one may be from filling the record that carries it, or from
+    // being lost while the log cannot take it.
+    @Test
+    void keepsTheLargestEventPendingUnderTheRecordsOwnBoundAndAppendsItLater() throws Exception {
+        final PlanStore.Line large = largest();
+        try (WorkRecord records = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = records.open("project", SOURCE, null);
+            write(record, event("one"));
+            Files.setPosixFilePermissions(
+                    onlySegment(), PosixFilePermissions.fromString("r--------"));
+            write(record, large);
+            assertThat(record.latest().planEvents().get("plan-1"))
+                    .as("the record carries it")
+                    .hasSize(1);
+            assertThat(Files.size(projectDirectory().resolve("work.json")))
+                    .as("the record's size with it")
+                    .isBetween((long) PlanStore.MOST_EVENT, 2L * PlanStore.MOST_EVENT);
+        } finally {
+            Files.setPosixFilePermissions(
+                    onlySegment(), PosixFilePermissions.fromString("rw-------"));
+        }
+        try (WorkRecord again = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = again.open("project", SOURCE, null);
+            write(record, event("three"));
+            assertThat(texts(record.plan("plan-1").read(1, 1 << 20)))
+                    .as("each event once, in order")
+                    .containsExactly("one", "large", "three");
+        }
+    }
+
+    /** An event as large as one may be before it is numbered. */
+    private static PlanStore.Line largest() {
+        final int most = PlanStore.MOST_EVENT - PlanStore.Line.NUMBER_ROOM;
+        final int rest = most - large("").getBytes(StandardCharsets.UTF_8).length;
+        return new PlanStore.Line(0, large("x".repeat(rest)));
+    }
+
+    private static String large(final String issue) {
+        return CODEC.line(
+                new PlanEvent(
+                        0,
+                        Instant.parse("2026-12-10T08:00:00Z"),
+                        EventKind.PLAN_STARTED,
+                        Maker.PERSON,
+                        new Reason("STARTED", "Started."),
+                        null,
+                        "large",
+                        Map.of(
+                                "end", "2026-12-10T20:00:00Z",
+                                "tokens", "1000",
+                                "story", "ST1",
+                                "issues", issue)));
+    }
+
     // Prevents a change of the plan alone from taking the revision of an event that a record write
     // whose outcome is unknown may have left on the disk.
     @Test

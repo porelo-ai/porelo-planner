@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
+import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -160,10 +161,33 @@ class PlanDraftHttpTest {
                         }
                         return board;
                     }
+
+                    /** Writes the blockers of a release, as the tracker does. */
+                    @Override
+                    public Board setBlockedBy(
+                            final Revision revision, final String issue, final List<String> by) {
+                        board =
+                                on(
+                                        board,
+                                        board.stories(),
+                                        board.issues().stream()
+                                                .map(
+                                                        i ->
+                                                                i.id().equals(issue)
+                                                                        ? i.withBlockedBy(by)
+                                                                        : i)
+                                                .toList());
+                        return board;
+                    }
                 };
-        projects = opened();
+        serve(records);
+    }
+
+    /** Serves the projects over a work record, as a start of the planner does. */
+    private void serve(final WorkRecord record) {
+        projects = opened(record);
         projects.put("project", "https://example.org/p/project.git", null);
-        records.onPlanWritten(project -> planChanges.told());
+        record.onPlanWritten(project -> planChanges.told());
         final ChangesRegistry changes =
                 new ChangesRegistry(
                         projects.tracker(),
@@ -184,11 +208,6 @@ class PlanDraftHttpTest {
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
-    }
-
-    /** The planner's projects over the fake board and the work record, as a start opens them. */
-    private Projects opened() {
-        return opened(records);
     }
 
     /** The planner's projects over the fake board and the work record given. */
@@ -1196,6 +1215,200 @@ class PlanDraftHttpTest {
         assertThat(listed.started()).as("a draft has not started").isNull();
     }
 
+    // The ids are as long as those of the longest repository names of a real board.
+
+    private static String longIssue(final int at) {
+        return "porelo-message-matrix#" + (1000 + at);
+    }
+
+    private static String longStory(final int at) {
+        return "porelo-project#" + (1000 + at);
+    }
+
+    /** A board of the issues given in number, each in the backlog, so many of them in a story. */
+    private static Board largeBoard(final int issues, final int each) {
+        return on(
+                startBoard(),
+                java.util.stream.IntStream.range(0, issues / each)
+                        .mapToObj(
+                                at ->
+                                        story(
+                                                longStory(at),
+                                                java.util.stream.IntStream.range(
+                                                                at * each, (at + 1) * each)
+                                                        .mapToObj(PlanDraftHttpTest::longIssue)
+                                                        .toArray(String[]::new)))
+                        .toList(),
+                java.util.stream.IntStream.range(0, issues)
+                        .mapToObj(at -> issue(longIssue(at), 30.0))
+                        .toList());
+    }
+
+    /** The revision after a board's, counted up: a revision is a short text however many writes. */
+    private static Revision next(final Board board) {
+        final String[] parts = board.revision().value().split("\\+");
+        final int writes = parts.length == 1 ? 0 : Integer.parseInt(parts[1]);
+        return new Revision(parts[0] + "+" + (writes + 1));
+    }
+
+    /** A board with other stories and issues, at a revision of its own. */
+    private static Board on(
+            final Board board, final List<Story> stories, final List<Issue> issues) {
+        return new Board(next(board), board.workflow(), stories, issues, board.repositories());
+    }
+
+    @Test
+    void aDraftOfTheMostIssuesIsMadeChangedOrderedReleasedAndReadBackAfterARestart(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path state) throws Exception {
+        // Harm: a person's large draft fails with an unexpected error, is lost with the next
+        // restart, or can be made but never released.
+        final int most = PlanController.MOST_DRAFT;
+        rules = twoModes();
+        // Each order places every issue anew, so the stories are few and the issues are many.
+        final int each = 50;
+        final int stories = most / each;
+        board = largeBoard(most, each);
+        final Map<String, String> environment = Map.of("XDG_STATE_HOME", state.toString());
+        final List<Scope.Entry> entries = new ArrayList<>();
+        final List<Map<String, String>> issues = new ArrayList<>();
+        final List<Map<String, String>> modes = new ArrayList<>();
+        final Map<String, List<String>> blockers = new java.util.LinkedHashMap<>();
+        for (int at = 0; at < most; at++) {
+            entries.add(new Scope.Entry(longIssue(at), longStory(at / each)));
+            issues.add(Map.of("issue", longIssue(at), "story", longStory(at / each)));
+            // Each waits for the two before it in the analysis's order, the reverse.
+            if (at < most - 1) {
+                blockers.put(
+                        longIssue(at),
+                        java.util.stream.IntStream.rangeClosed(at + 1, Math.min(at + 2, most - 1))
+                                .mapToObj(PlanDraftHttpTest::longIssue)
+                                .toList());
+            }
+        }
+        for (int at = 0; at < stories; at++) {
+            modes.add(Map.of("run", longStory(at), "mode", "AGENT"));
+        }
+        final List<String> ordered = entries.reversed().stream().map(Scope.Entry::issue).toList();
+        final String id;
+        final long revision;
+        try (WorkRecord record = new WorkRecord(environment, false)) {
+            serve(record);
+            final JsonNode made =
+                    json(create(JSON.writeValueAsString(Map.of("issues", issues))), 200);
+            id = made.path("id").asString();
+            final JsonNode changed =
+                    json(
+                            putDraft(
+                                    id,
+                                    JSON.writeValueAsString(
+                                            Map.of(
+                                                    "issues",
+                                                    issues,
+                                                    "modes",
+                                                    modes,
+                                                    "seen",
+                                                    Map.of(
+                                                            "revision",
+                                                            made.path("revision").asLong())))),
+                            200);
+            assertThat(
+                            java.util.Objects.requireNonNull(projects.work("project").plans(id))
+                                    .orderDraft(
+                                            "analysis-1",
+                                            1,
+                                            changed.path("revision").asLong(),
+                                            "analyst",
+                                            new Scope(entries.reversed()),
+                                            blockers))
+                    .as("ordered by its analysis")
+                    .isTrue();
+            projects.forgetAll();
+        }
+        try (WorkRecord record = new WorkRecord(environment, false)) {
+            serve(record);
+            final JsonNode draft = json(read(PLANS + "/" + id + "/draft"), 200);
+            assertThat(draft.path("issues").findValuesAsString("issue"))
+                    .as("the draft after a restart, in its analysis's order")
+                    .isEqualTo(ordered);
+            assertThat(draft.path("checks")).as("nothing stands against it").isEmpty();
+            final JsonNode released = json(release(id, draft.path("revision").asLong()), 200);
+            assertThat(released.path("orders")).as("each story's order").hasSize(stories);
+            assertThat(released.path("orders").findValues("refused")).as("none refused").isEmpty();
+            revision = json(read(PLANS + "/" + id), 200).path("revision").asLong();
+            projects.forgetAll();
+        }
+        try (WorkRecord record = new WorkRecord(environment, false)) {
+            serve(record);
+            final org.fuin.porelo.planner.core.plan.Plan plan =
+                    java.util.Objects.requireNonNull(
+                            java.util.Objects.requireNonNull(projects.work("project").plans(id))
+                                    .plan());
+            assertThat(plan.running()).as("it runs after a restart").isTrue();
+            assertThat(plan.scope().ids()).as("with every issue").isEqualTo(ordered);
+            assertThat(plan.modes()).as("with every mode").hasSize(stories);
+            assertThat(plan.inputs().blockers()).as("with every blocker").isEqualTo(blockers);
+
+            // An event larger than a page is a page of its own, and the next goes on after it.
+            final List<Long> read = new ArrayList<>();
+            int larger = 0;
+            long since = 1;
+            while (since > 0) {
+                final MockHttpServletResponse answer =
+                        read(PLANS + "/" + id + "/events?since=" + since);
+                final JsonNode page = json(answer, 200);
+                page.path("events").forEach(event -> read.add(event.path("revision").asLong()));
+                if (answer.getContentAsString().length() >= PlanService.MOST_PAGE) {
+                    larger++;
+                    assertThat(page.path("events")).as("a page over its size").hasSize(1);
+                }
+                since = page.path("next").asLong(0);
+            }
+            assertThat(larger).as("events larger than a page").isPositive();
+            assertThat(read)
+                    .as("every event once, in order")
+                    .startsWith(1L, 2L, 3L, 4L)
+                    .contains(revision)
+                    .isSorted()
+                    .doesNotHaveDuplicates()
+                    .hasSize(read.getLast().intValue());
+            projects.forgetAll();
+        }
+    }
+
+    @Test
+    void anOrderOfADraftOverTheSizeOfOneChangeIsRefusedInWordsAndWritesNothing() throws Exception {
+        // Harm: a draft's change fails with an unexpected error nobody can act on.
+        final int issues = 200;
+        board = largeBoard(issues, 1);
+        final List<Scope.Entry> entries = new ArrayList<>();
+        final Map<String, List<String>> blockers = new java.util.LinkedHashMap<>();
+        for (int at = 0; at < issues; at++) {
+            blockers.put(longIssue(at), entries.stream().map(Scope.Entry::issue).toList());
+            entries.add(new Scope.Entry(longIssue(at), longStory(at)));
+        }
+        final Scope scope = new Scope(entries);
+        final var made = projects.work("project").releases().create(scope, "project").plan();
+        final Plans plans =
+                java.util.Objects.requireNonNull(projects.work("project").plans(made.id()));
+
+        assertThatThrownBy(
+                        () ->
+                                plans.orderDraft(
+                                        "analysis-1",
+                                        1,
+                                        made.revision(),
+                                        "analyst",
+                                        scope,
+                                        blockers))
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.planner.core.WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("InvalidSettings"));
+        assertThat(plans.kept()).as("the draft's one event").hasSize(1);
+        assertThat(java.util.Objects.requireNonNull(plans.plan()).inputs().blockers())
+                .as("the draft as it was")
+                .isEmpty();
+    }
+
     @Test
     void theCandidatesNameWhatStandsAgainstEachIssueAndTheRunningPlanThatHoldsIt()
             throws Exception {
@@ -1318,7 +1531,7 @@ class PlanDraftHttpTest {
     /** The board after the writes: their states, and their field Plan, an empty one cleared. */
     static Board written(final Board board, final Writes writes) {
         return new Board(
-                new Revision(board.revision().value() + "+"),
+                next(board),
                 board.workflow(),
                 board.stories(),
                 board.issues().stream()

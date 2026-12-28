@@ -57,8 +57,20 @@ public final class WorkRecord implements AutoCloseable {
     /** A wait for the writer lock longer than this is logged, so a slow read can be explained. */
     private static final long TOLD_WAIT = TimeUnit.SECONDS.toNanos(2);
 
-    static final int MOST_RECORD = 16 * 1024 * 1024;
+    /** The most bytes an answer holds, which its readers take at most. */
+    static final int MOST_ANSWER = 16 * 1024 * 1024;
+
+    /** The most bytes the record's file holds. */
+    static final int MOST_RECORD = 256 * 1024 * 1024;
+
+    /** The room kept free for the end of one open task, at its largest. */
     private static final int END_RESERVE = 2 * 1024 * 1024;
+
+    /**
+     * The most open tasks room is kept free for: a plan may have hundreds, whose ends are never all
+     * of the largest size, and none of them is refused its order for that.
+     */
+    private static final long MOST_RESERVED = 100;
 
     /** The work record's JSON, held strict, which the executable's own check also writes. */
     static final JsonMapper JSON = StateJson.MAPPER;
@@ -1194,7 +1206,8 @@ public final class WorkRecord implements AutoCloseable {
                                             .mapToLong(run -> run.issues().size())
                                             .sum()
                                     * 64;
-            if (bytes.length + attentionReserve + outstanding * END_RESERVE > MOST_RECORD) {
+            final long endReserve = Math.min(outstanding, MOST_RESERVED) * END_RESERVE;
+            if (bytes.length + attentionReserve + endReserve > MOST_RECORD) {
                 throw WorkRefusal.recordUnavailable(project, "The work record is full.");
             }
             try {
@@ -1221,7 +1234,7 @@ public final class WorkRecord implements AutoCloseable {
                                             .getBytes(java.nio.charset.StandardCharsets.UTF_8)
                                             .length
                                     + END_RESERVE
-                            > MOST_RECORD) {
+                            > MOST_ANSWER) {
                         throw WorkRefusal.recordUnavailable(project, "The work record is full.");
                     }
                 }
@@ -1270,7 +1283,7 @@ public final class WorkRecord implements AutoCloseable {
                                             .getBytes(java.nio.charset.StandardCharsets.UTF_8)
                                             .length
                                     + 65536
-                            > MOST_RECORD) {
+                            > MOST_ANSWER) {
                         throw WorkRefusal.recordUnavailable(project, "The work record is full.");
                     }
                 }

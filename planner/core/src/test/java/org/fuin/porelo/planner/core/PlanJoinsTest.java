@@ -411,11 +411,12 @@ class PlanJoinsTest {
         // Harm: a join that can never be written is tried for ever, its issues held by the plan.
         final List<Issue> issues = new ArrayList<>(f.store.current.issues());
         final String[] made =
-                IntStream.range(0, 300)
+                IntStream.range(0, 3)
                         .mapToObj(at -> "alpha#" + (100_000_000 + at))
                         .toArray(String[]::new);
         Stream.of(made).map(id -> issue(id, "alpha")).forEach(issues::add);
         board(issues.toArray(Issue[]::new));
+        codec.tooLong = event -> event.kind() == EventKind.SCOPE_CHANGED;
 
         assertThat(join(made).outside()).as("outside").containsExactlyInAnyOrder(made);
 

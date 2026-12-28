@@ -648,6 +648,8 @@ public final class PlanReleases {
                                 + " draft.");
             }
         }
+        // Before any mark too, so a draft too large for one event leaves nothing on the board.
+        draft.requireStartFits(judged, given);
         // Judged again where the start is recorded, as a plan that started meanwhile holds its
         // stories before its runs are ordered.
         final Plan plan;

@@ -557,6 +557,73 @@ class DraftAnalysisReleaseTest {
     }
 
     @Test
+    void aChangeOrReleaseOverTheSizeOfOneEventIsRefusedInWordsAndWritesNothing() {
+        // Harm: the person's change or release fails with an unexpected error, or a release that
+        // can never stand marks the issues on the board first.
+        final PlanReleases.Draft draft = drafted("AA1", "AA2");
+        final Plans plans = plans(draft);
+        final Plan seen = draft.plan();
+        drafts.accepted.add("analysis-1");
+        final var board = f.store.board();
+        codec.tooLong = event -> true;
+
+        for (final org.assertj.core.api.ThrowableAssert.ThrowingCallable call :
+                List.<org.assertj.core.api.ThrowableAssert.ThrowingCallable>of(
+                        () -> drafted("AA1"),
+                        () -> run.releases().set(plans, seen.revision(), seen.scope(), "project"),
+                        () ->
+                                plans.orderDraft(
+                                        "analysis-1",
+                                        1,
+                                        seen.revision(),
+                                        "porelo",
+                                        seen.scope(),
+                                        Map.of()),
+                        () -> release(seen.id()))) {
+            assertThatThrownBy(call)
+                    .isInstanceOfSatisfying(
+                            WorkRefusal.class,
+                            refused -> assertThat(refused.name()).isEqualTo("InvalidSettings"));
+        }
+
+        assertThat(plans.kept()).as("the draft's one event").hasSize(1);
+        assertThat(f.store.board()).as("the board never written").isSameAs(board);
+        assertThat(run.snapshot().markings()).as("no mark noted").isEmpty();
+        assertThat(run.snapshot().runs()).as("nothing ordered").isEmpty();
+    }
+
+    @Test
+    void aReleaseLargerThanItsDraftIsRefusedBeforeAnyMarkOrBlockerIsWritten() {
+        // Harm: a release that can never stand writes its marks and blockers on the board first,
+        // where a stop or a refused clean-up leaves them for a plan that never ran.
+        final PlanReleases.Draft draft = drafted("AA1", "AA2");
+        final Plans plans = plans(draft);
+        plans.orderDraft(
+                "analysis-1",
+                1,
+                draft.plan().revision(),
+                "porelo",
+                draft.plan().scope(),
+                Map.of("AA2", List.of("AA1")));
+        drafts.accepted.add("analysis-1");
+        final List<String> written = new ArrayList<>();
+        f.store.onSave = () -> written.add("a save");
+        codec.tooLong = event -> event.kind() == EventKind.PLAN_STARTED;
+
+        assertThatThrownBy(() -> release(draft.plan().id()))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("InvalidSettings"));
+
+        assertThat(written).as("no mark written").isEmpty();
+        assertThat(f.store.blockers).as("no blocker written").isEmpty();
+        assertThat(run.snapshot().markings()).as("no mark noted").isEmpty();
+        assertThat(Objects.requireNonNull(plans.plan(), "the draft").state().name())
+                .as("still a draft")
+                .isEqualTo("DRAFT");
+    }
+
+    @Test
     void anAcceptedDraftAnalysisMovesItsStoriesIssuesToAnalyzed() {
         // Harm: an issue the draft's analysis covered still waits for an analysis of its own, or
         // one in the backlog is moved back out of it, so no draft can release it.

@@ -24,8 +24,8 @@ public final class FilePlanStore implements PlanStore {
 
     private static final byte NEWLINE = '\n';
 
-    /** The most one append may hold: what a work record of 16 MiB can carry pending. */
-    private static final int MOST_APPEND = 16 * 1024 * 1024;
+    /** The most one append may hold: what a work record of 256 MiB can carry pending. */
+    private static final int MOST_APPEND = 256 * 1024 * 1024;
 
     /** A segment may run past its size by one append. */
     private static final int MOST_SEGMENT = SEGMENT + MOST_APPEND;
@@ -207,7 +207,11 @@ public final class FilePlanStore implements PlanStore {
             }
             if (line.line().getBytes(StandardCharsets.UTF_8).length > MOST_EVENT) {
                 throw new IllegalArgumentException(
-                        "The event of revision " + line.revision() + " is over 4 KiB");
+                        "The event of revision "
+                                + line.revision()
+                                + " is over "
+                                + MOST_EVENT
+                                + " bytes");
             }
             text.append(line.line()).append('\n');
             expected++;

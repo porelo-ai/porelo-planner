@@ -533,7 +533,8 @@ class PlanVariantsTest {
         // Harm: the person reads an internal error, or half of the inputs stand.
         final PlanTest.Planned p = planned();
         final Map<String, Long> perModel = new LinkedHashMap<>();
-        for (int at = 0; at < 100; at++) {
+        // Each name is longer than 40 characters, so all of them are over the bound.
+        for (int at = 0; at < PlanStore.MOST_EVENT / 40; at++) {
             perModel.put("a-model-of-a-rather-long-name-with-the-number-" + at, 1000L + at);
         }
         keep(p, "models", new InputsChange(null, null, null, null, null, perModel, null));

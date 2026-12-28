@@ -542,8 +542,9 @@ public final class PlanSchedule implements PlanPlacements {
     private static List<Group> groups(
             final Plan plan, final Facts facts, final Calibration calibration) {
         final Map<String, Item> all = new TreeMap<>();
+        final Set<String> runs = Set.copyOf(plan.scope().runs());
         for (final Item item : facts.items()) {
-            if (plan.scope().runs().contains(item.story())) {
+            if (runs.contains(item.story())) {
                 final double factor = item.remaining() ? 1 : calibration.factor();
                 all.put(
                         item.issue(),

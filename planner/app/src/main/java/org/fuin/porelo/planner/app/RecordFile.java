@@ -161,7 +161,7 @@ final class RecordFile {
     }
 
     private WorkRefusal tooLarge() {
-        return owner.unavailable(project, "The work record is larger than 16 MB.");
+        return owner.unavailable(project, "The work record is larger than 256 MB.");
     }
 
     /**

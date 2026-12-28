@@ -27,6 +27,7 @@ import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -540,10 +541,10 @@ final class PlanMarks {
      */
     private @Nullable Blocked blocked(
             final String plan, final Map<String, List<String>> blockers, final Board board) {
+        final Basis seen = Basis.of(board);
         final String id = "blockers-" + plan + "-" + UUID.randomUUID();
         final List<Command> commands = new ArrayList<>();
         final Map<String, List<String>> before = new java.util.LinkedHashMap<>();
-        final Basis basis = Basis.of(board);
         blockers.forEach(
                 (issue, by) -> {
                     final List<String> held =
@@ -557,14 +558,14 @@ final class PlanMarks {
                                         id + "/" + commands.size(),
                                         issue,
                                         List.copyOf(all),
-                                        basis,
+                                        basis(seen, issue),
                                         Recheck.none()));
                     }
                 });
         if (commands.isEmpty()) {
             return null;
         }
-        return switch (queue.submit(new CommandGroup(id, commands, false))) {
+        return switch (queue.submit(chained(id, commands))) {
             case CommandOutcome.Done done ->
                     new Blocked(before, java.util.Objects.requireNonNullElse(done.board(), board));
             case CommandOutcome.Refused refused -> throw SaveOutcomes.passedOn(refused.cause());
@@ -576,14 +577,35 @@ final class PlanMarks {
     }
 
     /**
+     * The version of the one issue a command writes: the outbox keeps each command with its basis,
+     * so the whole board's in each would leave a large draft no room.
+     */
+    private static Basis basis(final Basis all, final String issue) {
+        final @Nullable Version version = all.of(issue);
+        return version == null ? Basis.none() : new Basis(Map.of(issue, version));
+    }
+
+    /**
+     * A group each command of which names only the one before it as needed: that one names its own,
+     * so a refusal still stops every later one, and a large draft's group has room in the outbox.
+     */
+    private static CommandGroup chained(final String id, final List<Command> commands) {
+        final Map<String, List<String>> needs = new java.util.HashMap<>();
+        for (int at = 1; at < commands.size(); at++) {
+            needs.put(commands.get(at).id(), List.of(commands.get(at - 1).id()));
+        }
+        return new CommandGroup(id, commands, false).needing(needs);
+    }
+
+    /**
      * Writes back the blockers a refused release wrote, as each issue held them before, as one
      * group; what fails is added to the refusal and told.
      */
     private void unblocked(
             final String plan, final Blocked written, final RuntimeException refused) {
+        final Basis seen = Basis.of(written.after());
         final String id = "unblockers-" + plan + "-" + UUID.randomUUID();
         final List<Command> commands = new ArrayList<>();
-        final Basis basis = Basis.of(written.after());
         written.before()
                 .forEach(
                         (issue, by) ->
@@ -592,11 +614,10 @@ final class PlanMarks {
                                                 id + "/" + commands.size(),
                                                 issue,
                                                 by,
-                                                basis,
+                                                basis(seen, issue),
                                                 Recheck.none())));
         try {
-            if (!(queue.submit(new CommandGroup(id, commands, false))
-                    instanceof CommandOutcome.Done)) {
+            if (!(queue.submit(chained(id, commands)) instanceof CommandOutcome.Done)) {
                 throw new StoreException.Busy("");
             }
         } catch (final RuntimeException left) {
@@ -612,9 +633,20 @@ final class PlanMarks {
     }
 
     @Nullable Board written(final String id, final Writes writes, final Board board) {
-        final CommandGroup group =
-                RunCommands.group(id, false, writes, Basis.of(board), Recheck.none(), board);
-        return switch (queue.submit(group)) {
+        final Basis seen = Basis.of(board);
+        final List<Command> commands = new ArrayList<>();
+        writes.plans()
+                .keySet()
+                .forEach(
+                        issue ->
+                                commands.add(
+                                        new Command.Write(
+                                                id + "/" + commands.size(),
+                                                issue,
+                                                writes.only(issue),
+                                                basis(seen, issue),
+                                                Recheck.none())));
+        return switch (queue.submit(chained(id, commands))) {
             case CommandOutcome.Done done -> done.board();
             case CommandOutcome.Refused refused -> throw SaveOutcomes.passedOn(refused.cause());
             case CommandOutcome.Held held ->

@@ -17,8 +17,11 @@ import org.jspecify.annotations.Nullable;
  */
 public interface PlanStore {
 
-    /** The most bytes one event's line may hold, its newline not counted. */
-    int MOST_EVENT = 4096;
+    /**
+     * The most bytes one event's line may hold, its newline not counted: a draft's change names all
+     * its issues, stories, modes and blockers in one.
+     */
+    int MOST_EVENT = 256 * 1024;
 
     /** The most bytes the plan's file may hold. */
     int MOST_PLAN = 16 * 1024 * 1024;

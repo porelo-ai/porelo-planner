@@ -51,6 +51,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The one stock of certified keys of a released plan: the tasks of all its stories and issues of no
@@ -1241,6 +1243,28 @@ class PlanStockTest {
                 .containsOnlyOnce("chat plan-" + next);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {8, 140})
+    void everyStoryOfAReleaseIsOrderedHoweverManyWaitForAKey(final int count) {
+        // Harm: the room kept free for each open task fills the record, so the eighth story of a
+        // released plan, or one past the hundredth, is refused and never ordered again.
+        final String[] issues = new String[count];
+        for (int at = 0; at < count; at++) {
+            issues[at] = "XX" + at;
+            store.addStory("SX" + at, issues[at], "more-" + at);
+        }
+
+        released(issues);
+
+        assertThat(
+                        projects.work(PROJECT).snapshot().runs().values().stream()
+                                .flatMap(run -> run.offers().stream())
+                                .map(Offer::status))
+                .as("each story's task waits for its key")
+                .hasSize(count)
+                .containsOnly("OFFERED");
+    }
+
     /** How many items the list of every plan counts for the plan. */
     private long planListed(final String plan) {
         return new PlanListService(projects, (project, since) -> tasks.since(project, since))
@@ -1573,6 +1597,25 @@ class PlanStockTest {
                     .withNames(
                             new org.fuin.porelo.planner.store.ItemNames(
                                     id, id, "example-org/" + id));
+        }
+
+        /** Adds a story of one issue, in a repository the project gains with it. */
+        synchronized void addStory(final String story, final String id, final String repository) {
+            final List<Story> stories = new ArrayList<>(board.stories());
+            stories.add(story(story, id));
+            final List<Issue> issues = new ArrayList<>(board.issues());
+            issues.add(issue(id, repository));
+            final List<ProjectRepository> repositories = new ArrayList<>(board.repositories());
+            repositories.add(ProjectRepository.named(repository));
+            board =
+                    new Board(
+                            new Revision("board@" + id),
+                            board.workflow(),
+                            stories,
+                            issues,
+                            repositories,
+                            List.of(),
+                            true);
         }
 
         /** Adds an issue of an agent to a story, in a repository the project gains with it. */

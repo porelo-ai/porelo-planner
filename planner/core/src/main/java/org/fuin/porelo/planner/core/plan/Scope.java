@@ -92,6 +92,12 @@ public record Scope(List<Entry> issues) {
         return story == null ? issue : story;
     }
 
+    /** The key of the run that works an entry's issue, read off the entry with no search. */
+    private static String run(final Entry entry) {
+        final @Nullable String story = entry.story();
+        return story == null ? entry.issue() : story;
+    }
+
     /**
      * The issues of the plan in a story, in the plan's order.
      *
@@ -139,7 +145,7 @@ public record Scope(List<Entry> issues) {
      */
     public List<String> runs() {
         final Set<String> runs = new LinkedHashSet<>();
-        issues.forEach(entry -> runs.add(runOf(entry.issue())));
+        issues.forEach(entry -> runs.add(run(entry)));
         return List.copyOf(runs);
     }
 
@@ -153,7 +159,7 @@ public record Scope(List<Entry> issues) {
         final Map<String, List<String>> runs = new java.util.LinkedHashMap<>();
         issues.forEach(
                 entry ->
-                        runs.computeIfAbsent(runOf(entry.issue()), key -> new ArrayList<>())
+                        runs.computeIfAbsent(run(entry), key -> new ArrayList<>())
                                 .add(entry.issue()));
         final Map<String, List<String>> kept = new java.util.LinkedHashMap<>();
         runs.forEach((run, its) -> kept.put(run, List.copyOf(its)));

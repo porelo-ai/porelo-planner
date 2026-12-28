@@ -165,14 +165,19 @@ final class DraftOrder implements Extension {
         if (faults.isEmpty()) {
             final @Nullable Plans found = plans.apply(draft);
             final @Nullable Plan plan = found == null ? null : found.plan();
-            if (plan != null && plan.state() == PlanState.DRAFT) {
-                final @Nullable String circle =
-                        PlanBlockers.circle(ordered(plan, order).blockers());
+            if (found != null && plan != null && plan.state() == PlanState.DRAFT) {
+                final Ordered ordered = ordered(plan, order);
+                final @Nullable String circle = PlanBlockers.circle(ordered.blockers());
                 if (circle != null) {
                     faults.add(
                             "order.blockers: Issue "
                                     + circle
                                     + " would wait on itself through the plan's blockers.");
+                }
+                // Before the result is kept, which would else be applied again at each start.
+                if (!found.orderFits(
+                        plan, agent, new Scope(ordered.entries()), ordered.blockers())) {
+                    faults.add("order: " + Plans.DRAFT_TOO_LARGE);
                 }
             }
         }

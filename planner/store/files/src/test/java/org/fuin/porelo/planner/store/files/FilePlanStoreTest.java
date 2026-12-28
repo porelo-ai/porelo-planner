@@ -87,13 +87,35 @@ class FilePlanStoreTest {
 
     // Prevents an event larger than the store bounds from being written at all.
     @Test
-    void refusesAnEventOverFourKibibytes() {
+    void refusesAnEventOverItsMostBytes() {
         final FilePlanStore store = new FilePlanStore(new CrashDisk(), SEGMENT);
         store.open();
-        final String large = "{\"revision\":1,\"pad\":\"" + "x".repeat(4100) + "\"}";
+        final String large =
+                "{\"revision\":1,\"pad\":\"" + "x".repeat(PlanStore.MOST_EVENT) + "\"}";
         assertThatThrownBy(() -> store.append(List.of(new PlanStore.Line(1, large))))
-                .as("an event over 4 KiB")
+                .as("an event over its bound")
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // Prevents events that waited in a large work record from never reaching the plan's log.
+    @Test
+    void takesInOneAppendEveryEventALargeRecordHeld() {
+        final CrashDisk disk = new CrashDisk();
+        final FilePlanStore store = new FilePlanStore(disk, SEGMENT);
+        store.open();
+        final String pad = "x".repeat(PlanStore.MOST_EVENT - 100);
+        final List<PlanStore.Line> held = new ArrayList<>();
+        for (long revision = 1; revision <= 70; revision++) {
+            held.add(
+                    new PlanStore.Line(
+                            revision, "{\"revision\":" + revision + ",\"pad\":\"" + pad + "\"}"));
+        }
+
+        store.append(held);
+
+        assertThat(new FilePlanStore(disk, SEGMENT).open().last())
+                .as("the last event the log holds after a start")
+                .isEqualTo(70);
     }
 
     // Prevents a reader from skipping an event between two pages.

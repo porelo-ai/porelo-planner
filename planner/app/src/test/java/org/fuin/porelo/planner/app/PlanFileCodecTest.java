@@ -76,7 +76,7 @@ class PlanFileCodecTest {
     }
 
     @Test
-    void anEventOverFourKibibytesIsRefused() {
+    void anEventOverItsMostBytesIsRefused() {
         // Harm: a line the store cannot append stops every later write of the record.
         final PlanEvent large =
                 new PlanEvent(

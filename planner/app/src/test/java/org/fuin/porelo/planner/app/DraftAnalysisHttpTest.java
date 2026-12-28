@@ -402,6 +402,52 @@ class DraftAnalysisHttpTest {
     }
 
     @Test
+    void anOrderLargerThanOneChangeOfTheDraftIsRefusedToItsAgentAndNotTriedAgain()
+            throws Exception {
+        // Harm: a result the draft can never take is kept as sound and applied again at every
+        // start, failing each time, while its agent is told nothing.
+        final List<String> ids = new ArrayList<>();
+        final List<Map<String, String>> issues = new ArrayList<>();
+        final List<Map<String, Object>> blockers = new ArrayList<>();
+        for (int at = 0; at < 145; at++) {
+            final String issue = "porelo-message-matrix#" + (1000 + at);
+            ids.forEach(by -> blockers.add(Map.of("issue", issue, "blocker", by, "added", true)));
+            ids.add(issue);
+            issues.add(Map.of("issue", issue, "story", "ST1"));
+        }
+        board =
+                new Board(
+                        new Revision("board@2"),
+                        board.workflow(),
+                        List.of(PlanDraftHttpTest.story("ST1", ids.toArray(String[]::new))),
+                        ids.stream().map(id -> PlanDraftHttpTest.issue(id, 30.0)).toList(),
+                        board.repositories());
+        final JsonNode draft =
+                json(send(post(PLANS), JSON.writeValueAsString(Map.of("issues", issues))), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+
+        giveAllStopped("\"order\":{\"blockers\":" + JSON.writeValueAsString(blockers) + "}");
+        restart();
+
+        assertThat(json(read(ANALYSES + "/" + analysis), 200).path("revision").asInt())
+                .as("no revision formed")
+                .isEqualTo(1);
+        assertThat(ordersOf(id)).as("nothing applied").isZero();
+        assertThat(journal.events(analysis))
+                .filteredOn(Event.ResultTaken.class::isInstance)
+                .as("each result kept as refused, with its reason")
+                .isNotEmpty()
+                .allSatisfy(
+                        event ->
+                                assertThat(((Event.ResultTaken) event).faults())
+                                        .singleElement()
+                                        .asString()
+                                        .startsWith("order: "));
+    }
+
+    @Test
     void aRefusedBlockerWriteReleasesNothing() throws Exception {
         // Harm: the plan runs without the blocker its analysis set.
         final JsonNode draft = json(send(post(PLANS), BOTH), 200);

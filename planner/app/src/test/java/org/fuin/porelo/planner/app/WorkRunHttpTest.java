@@ -1409,7 +1409,7 @@ class WorkRunHttpTest {
                                 new Issue(
                                         old.id(),
                                         old.repository(),
-                                        "x".repeat(WorkRecord.MOST_RECORD),
+                                        "x".repeat(WorkRecord.MOST_ANSWER),
                                         old.state(),
                                         old.size(),
                                         old.blockedBy(),

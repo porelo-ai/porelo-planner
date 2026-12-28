@@ -384,7 +384,7 @@ baselines and forecasts are kept per story, and per issue of no story.
   an issue is made where the plan does not run (PlanNotRunning), where the story's run in it is missing, stopped, halted
   or over or builds nothing (NotInPlan), and while a save of that run is in flight (Busy). A run that is over without
   having been stopped takes issues made meanwhile. Where the plan ended or the run was stopped after the issues were
-  made, where another plan holds an issue, or where the issues are too many for one event of 4096 bytes, they stay in the
+  made, where another plan holds an issue, or where the issues are too many for one event of 256 KiB, they stay in the
   backlog state outside the plan, without its mark. A join a stop cut off is finished at the planner's start and at each
   pass over the offers, before any noted mark is cleared.
 - **A plan is drafted from chosen issues and released as a plan of its own.** A draft is a plan in state DRAFT under an
@@ -989,9 +989,10 @@ baselines and forecasts are kept per story, and per issue of no story.
   `placements=true` it names the placements too. The board names the newest running plan's id in `plan`; a person who
   never looks at the plan sees the board as before.
 - **`GET /projects/{project}/plans/{plan}/events?since=<revision>`** answers the events from a revision on in pages
-  under 60,000 JSON characters, each at least one whole event, `next` naming where the following page starts. A revision
-  below the oldest the log keeps answers RevisionGone with that oldest, also for a later page whose start was dropped
-  after the page before; never an empty page. A task's signed call is answered too.
+  under 60,000 JSON characters, `next` naming where the following page starts; an event larger than that, such as the
+  change of a large draft, is a page of its own, whole. A revision below the oldest the log keeps answers RevisionGone
+  with that oldest, also for a later page whose start was dropped after the page before; never an empty page. A task's
+  signed call is answered too.
 - **`GET /projects/{project}/plans/{plan}/report`** answers what happened under one plan, running or ended, for a person
   who was away: its events in groups - left for the person, a task stopped, a decision, work at the gate, work landed,
   an issue created, a forecast moved, usage, the planner away - and leaves out the rest, such as each new placement. An
@@ -1268,7 +1269,7 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 - **What the person keeps beside a plan is in `plan.json` alone**, its variants among it: no event tells it. It is
   replaced under the record's lock with every event of the log applied, carried through each later event, and refused
   with the file as it was while the record or the plan cannot be written.
-- **`events-<first revision>.jsonl` hold the events**, one JSON line each, starting with its revision, at most 4 KiB;
+- **`events-<first revision>.jsonl` hold the events**, one JSON line each, starting with its revision, at most 256 KiB;
   only appended, each append forced before anything answers, a new segment begun at 1 MiB with its name forced.
 - **A change of a run is committed by the work record** that carries its events as pending: the record's write is
   the commit, then the events are appended and forced, `plan.json` follows, and the next write of the record drops

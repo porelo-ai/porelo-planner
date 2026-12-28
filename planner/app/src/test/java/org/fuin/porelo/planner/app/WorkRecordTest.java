@@ -4684,9 +4684,64 @@ class WorkRecordTest {
     }
 
     @Test
+    void aRecordLargerThanAnAnswerMayBeIsReadWholeAfterARestart() throws Exception {
+        // Harm: a record that grew past an answer's bound is refused or cut off at the next start,
+        // and the project's work is lost to the person.
+        final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
+        final Map<String, Run> runs = new java.util.HashMap<>();
+        for (int at = 0; at < 18; at++) {
+            runs.put("ST" + at, commented("ST" + at, "x".repeat(1024 * 1024)));
+        }
+        try (WorkRecord records = new WorkRecord(environment, false)) {
+            records.open("project", "https://example.org/store.git", null)
+                    .locked(
+                            session -> {
+                                final Snapshot next = new Snapshot(1, runs);
+                                session.preflight(next);
+                                session.write(next);
+                                return null;
+                            });
+        }
+        assertThat(Files.size(directory.resolve("porelo-planner/project/work.json")))
+                .as("the record is larger than an answer may be")
+                .isGreaterThan(16L * 1024 * 1024);
+
+        try (WorkRecord records = new WorkRecord(environment, false)) {
+            assertThat(
+                            records.open("project", "https://example.org/store.git", null)
+                                    .latest()
+                                    .runs())
+                    .isEqualTo(runs);
+        }
+    }
+
+    /** A run of the story with the person's comment. */
+    private static Run commented(final String story, final String comment) {
+        return new Run(
+                java.util
+                        .UUID
+                        .nameUUIDFromBytes(story.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                        .toString(),
+                story,
+                "Building",
+                "AGENT",
+                comment,
+                "START",
+                2,
+                List.of(),
+                List.of(),
+                "2026-01-01T00:00:00Z",
+                List.of(),
+                Map.of(),
+                false,
+                false,
+                null);
+    }
+
+    @Test
     void readersAndWritersAnswerFromMemoryAndReadNoFileAfterOpen() {
         // Prevents every board answer, preview and change event paying a disk read and a strict
-        // parse of a record of up to 16 MiB.
+        // parse of the whole record.
         final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
         try (WorkRecord earlier = new WorkRecord(environment, false)) {
             earlier.open("project", "https://example.org/store.git", null)

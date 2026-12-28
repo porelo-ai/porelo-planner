@@ -79,7 +79,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
     static final String RESULT_KIND = "result";
 
     /** The most bytes the file holds. */
-    static final int MOST = WorkRecord.MOST_RECORD;
+    static final int MOST = 16 * 1024 * 1024;
 
     /** The room a queued group leaves free, so starting, ending and holding a command fit. */
     static final int RESERVE = 1024 * 1024;
