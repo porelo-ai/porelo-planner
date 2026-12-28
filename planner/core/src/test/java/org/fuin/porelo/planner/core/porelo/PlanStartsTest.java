@@ -191,6 +191,15 @@ class PlanStartsTest {
     /** The offers whose Start went out before the planner restarted, set by the test. */
     private final Set<String> sentBefore = new LinkedHashSet<>();
 
+    /** Each release end handed to the record, with the offer whose run keeps it. */
+    private final List<Tuple> endsSeen = new ArrayList<>();
+
+    /** The release end the record kept before this starter was made, set by the test. */
+    private @Nullable Instant endKept;
+
+    /** Whether a save of the run is on its way, so the record takes no end, set by the test. */
+    private boolean saving;
+
     /** Takes that keep the Start of each offer sent before the restart, and no other. */
     private final class SentBefore implements OfferTakes {
         @Override
@@ -214,6 +223,20 @@ class PlanStartsTest {
         @Override
         public boolean unsent(final String project, final String offer) {
             return OfferTakes.NONE.unsent(project, offer);
+        }
+
+        @Override
+        public boolean releaseSeen(final String project, final String offer, final Instant end) {
+            if (saving) {
+                return false;
+            }
+            endsSeen.add(Tuple.tuple(offer, end));
+            return true;
+        }
+
+        @Override
+        public @Nullable Instant releaseEnd(final String project, final String offer) {
+            return endKept;
         }
 
         @Override
@@ -1001,6 +1024,101 @@ class PlanStartsTest {
                 .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.STARTS_HELD));
         assertThat(refused).as("nobody is asked").isEmpty();
         assertThat(started()).as("and no Start is sent").isEmpty();
+    }
+
+    /** A stock with one released key that ends at the time. */
+    private static KeyStocks.StockLeft releasedUntil(final Instant end) {
+        return new KeyStocks.StockLeft.Count(
+                1, List.of(new KeyStocks.Release(Set.of("alpha"), true)), end);
+    }
+
+    @Test
+    void a_held_plan_s_run_keeps_the_end_of_its_keys_though_they_expire_unused() {
+        // Harm: a story whose release ran out while its plan was held reads as never released, so
+        // the person is asked for a first release.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        final Instant end = T0.plus(Duration.ofHours(1));
+        holds.script().then(standing(emergency()), standing(emergency()), standing(emergency()));
+        stocks.lefts().then(new KeyStocks.StockLeft.Count(0), releasedUntil(end));
+
+        pass(in("plan-1", offer("o1", "S1")));
+        assertThat(endsSeen).as("no key was released yet").isEmpty();
+
+        now = now.plus(Duration.ofSeconds(59));
+        pass(in("plan-1", offer("o1", "S1")));
+        assertThat(stocks.lefts().calls()).as("the stock is read once a minute").hasSize(1);
+
+        now = now.plus(Duration.ofSeconds(1));
+        pass(in("plan-1", offer("o1", "S1")));
+        assertThat(endsSeen)
+                .as("the run keeps the end of the key read")
+                .containsExactly(Tuple.tuple("o1", end));
+
+        holds.script().then(standing(emergency()));
+        now = now.plus(Duration.ofMinutes(5));
+        pass(in("plan-1", offer("o1", "S1")));
+        assertThat(stocks.lefts().calls()).as("with an end kept it is read no more").hasSize(2);
+        assertThat(started()).as("nothing started").isEmpty();
+    }
+
+    @Test
+    void an_offer_whose_group_waits_for_its_lane_keeps_the_end_of_its_keys() {
+        // Harm: a story behind a long task reads as never released once its keys ran out.
+        issue("O1", "S1", PlanSchedule.State.RUNNING);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+        final Instant end = T0.plus(Duration.ofHours(1));
+        stocks.lefts().then(releasedUntil(end));
+
+        pass(in("plan-1", offer("o2", "S2")));
+
+        assertThat(placed().held())
+                .extracting(PlacedOffers.HeldGroup::reasonCode)
+                .as("the group waits for its lane")
+                .containsExactly("LANE_BUSY");
+        assertThat(endsSeen)
+                .as("and its run keeps the end")
+                .containsExactly(Tuple.tuple("o2", end));
+    }
+
+    @Test
+    void an_end_the_record_cannot_take_yet_is_handed_on_again() {
+        // Harm: the end read beside a save of the run is lost, and the keys expire before the next.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        final Instant end = T0.plus(Duration.ofHours(1));
+        holds.script().then(standing(emergency()), standing(emergency()));
+        stocks.lefts().then(releasedUntil(end));
+        saving = true;
+        pass(in("plan-1", offer("o1", "S1")));
+
+        saving = false;
+        now = now.plus(Duration.ofSeconds(1));
+        pass(in("plan-1", offer("o1", "S1")));
+
+        assertThat(endsSeen).as("kept at the next pass").containsExactly(Tuple.tuple("o1", end));
+        assertThat(stocks.lefts().calls()).as("without another look").hasSize(1);
+    }
+
+    @Test
+    void a_held_plan_whose_run_kept_an_end_before_a_restart_is_not_asked_for_its_stock() {
+        // Harm: Porelo is asked every minute for the stock of each plan held for days.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        endKept = T0.minus(Duration.ofHours(1));
+        holds.script().then(standing(emergency()));
+
+        pass(in("plan-1", offer("o1", "S1")));
+
+        assertThat(stocks.lefts().calls()).as("no stock is asked for").isEmpty();
+    }
+
+    @Test
+    void the_stock_of_a_held_plan_is_not_read_while_porelo_does_not_answer() {
+        // Harm: each pass waits for one more answer of a Porelo that just gave none.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        holds.script().then(new StartsHolds.Held.NotReadable());
+
+        pass(in("plan-1", offer("o1", "S1")));
+
+        assertThat(stocks.lefts().calls()).as("no stock is asked for").isEmpty();
     }
 
     @Test

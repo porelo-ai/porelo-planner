@@ -82,6 +82,30 @@ public interface OfferTakes {
     boolean unsent(String project, String offer);
 
     /**
+     * Keeps on the offer's run the latest end of a key a pass read in its stock, where it is later
+     * than the one kept.
+     *
+     * @param project the project's name
+     * @param offer the offer's id
+     * @param end the end read
+     * @return whether the run keeps it or a later one; false while a save of its run is on its way
+     */
+    default boolean releaseSeen(final String project, final String offer, final Instant end) {
+        return true;
+    }
+
+    /**
+     * The release end the offer's run keeps, as from before a restart of the planner.
+     *
+     * @param project the project's name
+     * @param offer the offer's id
+     * @return the end, or null where the run keeps none
+     */
+    default @Nullable Instant releaseEnd(final String project, final String offer) {
+        return null;
+    }
+
+    /**
      * Keeps in the work record that the offer's take is owed back to where its issues came from.
      *
      * @param project the project's name

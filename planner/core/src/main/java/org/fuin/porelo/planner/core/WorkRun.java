@@ -1579,6 +1579,28 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * Keeps on the offer's run the latest end of a key a pass read in its stock, so a release that
+     * runs out unused still reads as one.
+     *
+     * @param offer the offer's id
+     * @param end the end read, kept where it is later than the one kept
+     * @return whether the run keeps it or a later one; false while its save is in flight
+     */
+    public boolean releaseSeen(final String offer, final Instant end) {
+        return takes.releaseSeen(offer, end);
+    }
+
+    /**
+     * The release end the offer's run keeps.
+     *
+     * @param offer the offer's id
+     * @return the end, or null where the run keeps none
+     */
+    public java.time.@Nullable Instant releaseEnd(final String offer) {
+        return takes.releaseEnd(offer);
+    }
+
+    /**
      * Keeps on the offer's take that its Start made no task, as when Porelo answered that it waits,
      * so a restart starts it again instead of asking the person.
      *

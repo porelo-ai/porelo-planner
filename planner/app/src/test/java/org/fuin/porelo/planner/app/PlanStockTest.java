@@ -290,6 +290,28 @@ class PlanStockTest {
                 .isEqualTo("2026-12-21T18:00:00Z");
     }
 
+    // Harm: keys released for another repository run out unused, and the story reads as never
+    // released.
+    @Test
+    void theEndOfAReleaseNoStartDrewFromStandsInTheRunsAnswerToo() {
+        final String plan = released("AA1");
+        porelo.keys.put("planner/" + plan, 1);
+        porelo.releases.put(
+                "planner/" + plan,
+                new ArrayList<>(List.of(new KeyStocks.Release(java.util.Set.of("beta"), false))));
+        porelo.ends.put("planner/" + plan, java.time.Instant.parse("2026-12-21T18:00:00Z"));
+        starter.pass(PROJECT);
+        porelo.keys.put("planner/" + plan, 0);
+        porelo.releases.remove("planner/" + plan);
+        porelo.ends.remove("planner/" + plan);
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).as("no key fitted the story's task").isEmpty();
+        assertThat(runOf("ST1").lastReleaseEnd())
+                .as("the end of the key read while it waited")
+                .isEqualTo("2026-12-21T18:00:00Z");
+    }
+
     private org.fuin.porelo.contracts.planner.ProjectWorkRun runOf(final String story) {
         return service.getProjectWork(PROJECT).runs().stream()
                 .filter(run -> run.story().equals(story))

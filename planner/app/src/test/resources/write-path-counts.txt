@@ -226,6 +226,10 @@ the Start of a taken offer kept as sent
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
 
+the release end a pass read for a waiting offer
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+
 the Start of a taken offer kept as having made no task
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -

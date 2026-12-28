@@ -777,7 +777,10 @@ baselines and forecasts are kept per story, and per issue of no story.
   ELSEWHERE; a take refused because an issue changed reads it anew and judges once more. A store that is busy or
   rate-limited keeps the offer waiting for a later pass; a take that may have written in part halts the run, as any save
   does. The write that keeps a Start as sent also keeps on its run the latest end of a key its stock held as read in
-  that pass, where it is later than the one kept, and `getProjectWork` answers it as the run's `lastReleaseEnd`. A Start
+  that pass, where it is later than the one kept, and `getProjectWork` answers it as the run's `lastReleaseEnd`. While a plan is
+  held or its offer waits for its lane, the pass reads the plan's stock too, at most once a minute and only until each
+  of its runs keeps an end, so a release that ran out unused still reads as one; one that ran out before any pass read
+  it does not. A Start
   Porelo refuses owes the take back; one it keeps waiting longer than one polling period owes it back, and an offer that
   found no certified key takes nothing again until its stock holds one. An offer for which Porelo counts keys left, but
   none whose release names its repository, or the whole project for a task that reads every repository, takes nothing at

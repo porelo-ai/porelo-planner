@@ -735,6 +735,37 @@ final class StartTakes {
                         }));
     }
 
+    /**
+     * Keeps on the offer's run the end of a release a pass read; false while its save is in flight.
+     */
+    boolean releaseSeen(final String offer, final Instant end) {
+        return Boolean.TRUE.equals(
+                record.locked(
+                        session -> {
+                            final Snapshot snapshot = session.read();
+                            final Found found = find(snapshot, offer);
+                            if (found == null) {
+                                return true;
+                            }
+                            final Run kept = released(found.run(), end);
+                            if (kept.equals(found.run())) {
+                                return true;
+                            }
+                            if (found.run().pending() != null) {
+                                return false;
+                            }
+                            session.write(RunSaves.replace(snapshot, kept));
+                            return true;
+                        }));
+    }
+
+    /** The release end the offer's run keeps, or null for none. */
+    @Nullable Instant releaseEnd(final String offer) {
+        final Found found = find(record.latest(), offer);
+        final @Nullable String kept = found == null ? null : found.run().lastReleaseEnd();
+        return kept == null ? null : Instant.parse(kept);
+    }
+
     /** The run with the later of the release end it keeps and [seen]. */
     private static Run released(final Run run, final @Nullable Instant seen) {
         final @Nullable String kept = run.lastReleaseEnd();

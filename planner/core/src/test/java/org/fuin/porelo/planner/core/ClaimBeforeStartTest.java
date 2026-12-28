@@ -929,6 +929,33 @@ class ClaimBeforeStartTest extends WorkRunSupport {
     }
 
     @Test
+    void ofTwoReleaseEndsTheRunKeepsTheLaterWhicheverCameFirst() {
+        // Harm: a run released anew is told by the end of its earlier release, long past.
+        final java.time.Instant early = java.time.Instant.parse("2026-12-21T18:00:00Z");
+        final java.time.Instant late = java.time.Instant.parse("2026-12-22T18:00:00Z");
+        for (final List<java.time.Instant> order :
+                List.of(List.of(early, late), List.of(late, early))) {
+            final Fixture f = new Fixture();
+            final Offered offered = new Planner(f, f.record, f.run).order(f);
+
+            order.forEach(
+                    end ->
+                            assertThat(f.run.releaseSeen(offered.offer(), end))
+                                    .as("the record takes it")
+                                    .isTrue());
+            f.run.take(offered.offer());
+            f.run.startSent(offered.offer(), early);
+
+            assertThat(f.run.work("ST1").lastReleaseEnd())
+                    .as("the later end, seen in the order %s", order)
+                    .isEqualTo("2026-12-22T18:00:00Z");
+            assertThat(f.run.releaseEnd(offered.offer()))
+                    .as("what a starter made anew reads of it")
+                    .isEqualTo(late);
+        }
+    }
+
+    @Test
     void aRunWhoseStockShowedNoKeyEndKeepsNoReleaseEnd() {
         // Harm: a story never released is told as one whose release is used up.
         final Fixture f = new Fixture();

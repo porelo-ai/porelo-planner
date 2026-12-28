@@ -355,6 +355,9 @@ public final class OfferStarts {
         return pass(project, candidates, each -> true);
     }
 
+    /** How often the stock of a plan whose offers wait is read. */
+    private static final Duration STOCK_LOOK = Duration.ofMinutes(1);
+
     private final PoreloStarts starts;
     private final TaskLookup lookup;
     private final Consumer<Report> refusals;
@@ -407,6 +410,12 @@ public final class OfferStarts {
     // What this pass read of each stock, by project and purpose; a start that drew from it counts
     // one key less there.
     private final Map<List<String>, KeyStocks.StockLeft> reads = new HashMap<>();
+    // When the stock of a plan that is held or waits was last read, by project and purpose.
+    private final Map<List<String>, Instant> looked = new HashMap<>();
+    // The latest release end handed to the record, by project and run.
+    private final Map<List<String>, Instant> endsKept = new HashMap<>();
+    // The latest release end the record could not take yet, by project and run.
+    private final Map<List<String>, Instant> endsOwed = new HashMap<>();
     // Each project's own repository, as its last pass was told it.
     private final Map<String, String> owns = new HashMap<>();
     // Not a monitor: a pass lets it go while its take writes to the store.
@@ -649,6 +658,8 @@ public final class OfferStarts {
         try {
             for (final String run : runs) {
                 stockEnds.ended(project, StockPurposes.plan(run));
+                endsKept.remove(List.of(project, run));
+                endsOwed.remove(List.of(project, run));
             }
             final Set<List<String>> gone = new HashSet<>();
             runOf.forEach(
@@ -1018,6 +1029,9 @@ public final class OfferStarts {
                     problems.add("offer " + key(candidate) + ": " + failed);
                     next = Next.AGAIN;
                 }
+            }
+            if (!(read instanceof StartsHolds.Held.NotReadable)) {
+                lookAtWaiting(project, candidates, wanted);
             }
             if (decision != null) {
                 placed.put(project, withWaits(project, candidates, decision));
@@ -1547,6 +1561,7 @@ public final class OfferStarts {
             final List<String> key,
             final boolean found) {
         final KeyStocks.StockLeft left = left(project, candidate);
+        keepReleaseEnd(project, candidate);
         final StockEnds.Fit fit =
                 StockEnds.fit(left, ReleaseNeed.of(candidate.offered().task(), owns.get(project)));
         if (fit == StockEnds.Fit.NOT_RELEASED) {
@@ -1601,6 +1616,68 @@ public final class OfferStarts {
                 && (count.keys() > count.released().size()
                         || count.released().stream()
                                 .anyMatch(each -> each.covers(deputy) && each.covers(start)));
+    }
+
+    /**
+     * Reads the stock of each plan whose offers wait, held or behind another group, at most once a
+     * minute and only while a run of it keeps no release end: keys that run out before any start
+     * drew one were released all the same.
+     */
+    private void lookAtWaiting(
+            final String project,
+            final List<Candidate> candidates,
+            final Predicate<Candidate> wanted) {
+        final Instant now = keyAsk.clock().instant();
+        for (final Candidate candidate : candidates) {
+            if (candidate.pressed()
+                    || candidate.plan() == null
+                    || notOurs(candidate) != null
+                    || settled.contains(List.of(project, key(candidate)))
+                    || endsKept.containsKey(List.of(project, candidate.run()))) {
+                continue;
+            }
+            final List<String> stock = List.of(project, purpose(candidate));
+            try {
+                if (!wanted.test(candidate)) {
+                    continue;
+                }
+                final @Nullable Instant last = looked.get(stock);
+                if (!reads.containsKey(stock)
+                        && (last == null || !now.isBefore(last.plus(STOCK_LOOK)))) {
+                    final @Nullable Instant before = takes.releaseEnd(project, key(candidate));
+                    if (before != null) {
+                        endsKept.put(List.of(project, candidate.run()), before);
+                        continue;
+                    }
+                    looked.put(stock, now);
+                    left(project, candidate);
+                }
+                keepReleaseEnd(project, candidate);
+            } catch (final RuntimeException failed) {
+                problems.add("stock of offer " + key(candidate) + ": " + failed);
+            }
+        }
+    }
+
+    /**
+     * Hands the release end this pass read on to the candidate's run, where it is a later one, or
+     * the one the record could not take before: the keys may be gone at the next look.
+     */
+    private void keepReleaseEnd(final String project, final Candidate candidate) {
+        final List<String> run = List.of(project, candidate.run());
+        final @Nullable Instant read = releaseEnd(project, candidate);
+        final @Nullable Instant owed = endsOwed.get(run);
+        final @Nullable Instant end =
+                read == null || owed != null && owed.isAfter(read) ? owed : read;
+        final @Nullable Instant kept = endsKept.get(run);
+        if (end == null || kept != null && !end.isAfter(kept)) {
+            return;
+        }
+        endsOwed.put(run, end);
+        if (outside(() -> takes.releaseSeen(project, key(candidate), end))) {
+            endsKept.put(run, end);
+            endsOwed.remove(run, end);
+        }
     }
 
     /** The latest end of a key this pass read in the candidate's stock, or null for none read. */

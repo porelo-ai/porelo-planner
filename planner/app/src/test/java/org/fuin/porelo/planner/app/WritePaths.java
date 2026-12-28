@@ -976,6 +976,20 @@ final class WritePaths {
                         }));
         all.add(
                 path(
+                        "the release end a pass read for a waiting offer",
+                        "",
+                        "StartTakes.releaseSeen",
+                        (rig, n) -> {
+                            final String offer = ordered(rig, "Building", n);
+                            return () ->
+                                    rig.work()
+                                            .releaseSeen(
+                                                    offer,
+                                                    java.time.Instant.parse(
+                                                            "2026-12-21T18:00:00Z"));
+                        }));
+        all.add(
+                path(
                         "the Start of a taken offer kept as having made no task",
                         "",
                         "StartTakes.unsent",
