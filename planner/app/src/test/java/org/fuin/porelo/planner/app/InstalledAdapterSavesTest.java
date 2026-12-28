@@ -184,7 +184,9 @@ class InstalledAdapterSavesTest {
                         + directory
                         + "' exec '"
                         + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
+                        // Porelo gives an adapter 1 GiB, less than a JVM's start heap on a large
+                        // computer.
+                        + "' -Xmx256m -cp '"
                         + System.getProperty("java.class.path")
                         + "' '"
                         + Served.class.getName()
