@@ -653,6 +653,51 @@ class WorkRecordPlanTest {
         }
     }
 
+    // Harm: after an update some of a project's plans are gone, or each start brings them over
+    // anew.
+    @Test
+    void tenFilesOfAnOlderPlannerAreAllReadAndStandInTheNewForm() throws Exception {
+        try (WorkRecord records = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = records.open("project", SOURCE, null);
+            for (int at = 0; at < 10; at++) {
+                final String id = "older-" + at;
+                record.commitPlan(
+                        id,
+                        revision ->
+                                CODEC.line(
+                                        CODEC.event(started(id, "ST1").line())
+                                                .withRevision(revision)));
+            }
+        }
+        for (int at = 0; at < 10; at++) {
+            // Of the two forms version 1 had, in turn.
+            Files.writeString(
+                    planFile("older-" + at),
+                    PlanFileCodecTest.stored(
+                                    at % 2 == 0
+                                            ? "version-1-before-the-persons-limits.json"
+                                            : "version-1.json")
+                            .replace("\"plan-1\"", "\"older-" + at + "\""));
+        }
+
+        try (WorkRecord again = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = again.open("project", SOURCE, null);
+
+            for (int at = 0; at < 10; at++) {
+                assertThat(state(record, "older-" + at))
+                        .as("the plan older-" + at)
+                        .isEqualTo(PlanState.RUNNING);
+                assertThat(Files.readString(planFile("older-" + at)))
+                        .as("its file on the disk")
+                        .startsWith("{\"version\":2,");
+            }
+        }
+    }
+
+    private Path planFile(final String id) {
+        return projectDirectory().resolve("plans").resolve(id).resolve("plan.json");
+    }
+
     // Harm: a plan the project kept before each plan had a folder of its own is read as one of
     // the new plans, or stays on the disk unsaid.
     @Test

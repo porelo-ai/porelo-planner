@@ -53,6 +53,7 @@ import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.LogText;
+import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Story;
 import org.jspecify.annotations.Nullable;
@@ -641,7 +642,7 @@ public class WorkService {
     /**
      * The placements of the running plan each run names, which name the groups of each story's
      * work; none of a run whose plan does not run or that belongs to no plan. A plan that cannot be
-     * read names no groups, and says so in the log.
+     * read names no groups, and says so in the log unless its opening told it.
      */
     private List<org.fuin.porelo.planner.core.plan.Placement> placements(
             final String project, final Snapshot snapshot) {
@@ -675,6 +676,9 @@ public class WorkService {
                 return List.of();
             } catch (final RuntimeException unreadable) {
                 // The story's work never fails on its plan; only its groups are missing.
+                if (PlanStore.Unavailable.toldAtOpening(unreadable)) {
+                    continue;
+                }
                 LOG.warn(
                         "The plan {} of project {} was not read for its groups: {}",
                         LogText.of(id),

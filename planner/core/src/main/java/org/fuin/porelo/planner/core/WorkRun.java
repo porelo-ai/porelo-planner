@@ -25,6 +25,7 @@ import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.DirectQueue;
+import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.jspecify.annotations.Nullable;
 
@@ -1371,7 +1372,13 @@ public final class WorkRun implements RefusedEventResave {
         if (!draftsSeeded) {
             draftsSeeded = true;
             for (final Plans plans : allPlans()) {
-                final org.fuin.porelo.planner.core.plan.@Nullable Plan plan = plans.plan();
+                final org.fuin.porelo.planner.core.plan.@Nullable Plan plan;
+                try {
+                    plan = plans.plan();
+                } catch (final PlanStore.Unavailable unread) {
+                    // A plan refused holds up no other draft; it is looked at at the next start.
+                    continue;
+                }
                 final @Nullable String analysis =
                         plan == null
                                         || plan.state()

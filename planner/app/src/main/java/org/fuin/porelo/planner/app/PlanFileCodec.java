@@ -37,7 +37,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The plan's events and its file as JSON: an event is one line that starts with its revision and
- * writes no member as null; the file is {@code {"version":1,"taken":N,"oldest":M,"plan":{...}}},
+ * writes no member as null; the file is {@code {"version":2,"taken":N,"oldest":M,"plan":{...}}},
  * with the plan's {@code variants} and the person's {@code readTo} where there are any. It applies
  * a log to the file with the core's one fold, so the file and every read agree.
  */
@@ -143,12 +143,68 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
     }
 
     @Override
-    public PlanFile file(final byte[] bytes) {
+    public byte[] current(final byte[] plan) {
+        return version(tree(plan)) == PlanFile.VERSION ? plan : file(file(plan));
+    }
+
+    private static JsonNode tree(final byte[] bytes) {
         try {
-            final JsonNode node = JSON.readTree(bytes);
-            if (node.required("version").intValue() != PlanFile.VERSION) {
-                throw new IllegalArgumentException("The plan's file is of another version");
+            return JSON.readTree(bytes);
+        } catch (final JacksonException e) {
+            throw new IllegalArgumentException(
+                    "The plan's file cannot be read: " + e.getMessage(), e);
+        }
+    }
+
+    /** The version a file names, refused where this planner knows no way from it. */
+    private static int version(final JsonNode node) {
+        final JsonNode version = node.path("version");
+        if (!version.isInt() || version.intValue() < 1) {
+            throw new IllegalArgumentException("The plan's file names no version");
+        }
+        if (version.intValue() > PlanFile.VERSION) {
+            throw new IllegalArgumentException(
+                    "The plan's file of version "
+                            + version.intValue()
+                            + " was written by a newer planner; this one reads up to version "
+                            + PlanFile.VERSION);
+        }
+        return version.intValue();
+    }
+
+    /**
+     * Fills in what a file of version 1 may lack: some were written before the person's own limits,
+     * what is left of an issue and the assistant's blockers were kept. No assistant had changed an
+     * input then, so the limits in force are the person's.
+     */
+    private static void fromVersion1(final JsonNode node) {
+        if (!(node.path("plan").path("inputs") instanceof final ObjectNode inputs)) {
+            return;
+        }
+        if (!inputs.has("person")) {
+            final ObjectNode person = inputs.putObject("person");
+            for (final String limit : List.of("subAgents", "wip")) {
+                final JsonNode inForce = inputs.get(limit);
+                if (inForce != null) {
+                    person.set(limit, inForce.deepCopy());
+                }
             }
+        }
+        for (final String later : List.of("remaining", "planBlockers")) {
+            if (!inputs.has(later)) {
+                inputs.putObject(later);
+            }
+        }
+    }
+
+    @Override
+    public PlanFile file(final byte[] bytes) {
+        final JsonNode node = tree(bytes);
+        final int version = version(node);
+        if (version == 1) {
+            fromVersion1(node);
+        }
+        try {
             final List<PlanVariant> variants = new ArrayList<>();
             node.path("variants").forEach(variant -> variants.add(variant(variant)));
             final JsonNode readTo = node.get("readTo");
@@ -158,9 +214,12 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                     plan(node.required("plan")),
                     variants,
                     readTo == null ? null : readTo.longValue());
-        } catch (final JacksonException | java.time.DateTimeException e) {
+        } catch (final JacksonException
+                | java.time.DateTimeException
+                | IllegalArgumentException e) {
             throw new IllegalArgumentException(
-                    "The plan's file cannot be read: " + e.getMessage(), e);
+                    "The plan's file of version " + version + " cannot be read: " + e.getMessage(),
+                    e);
         }
     }
 
@@ -463,7 +522,7 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         final JsonNode scopeNode = node.required("scope");
         if (!scopeNode.isArray()) {
             // A scope of stories by their ids is an older form, refused as another version is.
-            throw new IllegalArgumentException("The plan's file holds its scope in an older form");
+            throw new IllegalArgumentException("its scope is in an older form");
         }
         final List<Scope.Entry> scope = new ArrayList<>();
         for (final JsonNode entry : scopeNode) {

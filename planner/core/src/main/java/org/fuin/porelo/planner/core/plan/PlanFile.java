@@ -16,8 +16,11 @@ import org.jspecify.annotations.Nullable;
 public record PlanFile(
         long taken, long oldest, Plan plan, List<PlanVariant> variants, @Nullable Long readTo) {
 
-    /** The file's version. */
-    public static final int VERSION = 1;
+    /**
+     * The file's version. It rises with every change of the members the file holds, and the codec
+     * then takes a step from the version before.
+     */
+    public static final int VERSION = 2;
 
     /** Keeps the variants, and drops them with their plan's end. */
     public PlanFile {

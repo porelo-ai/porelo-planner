@@ -42,6 +42,7 @@ import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.LogText;
+import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Traces;
 import org.jspecify.annotations.Nullable;
@@ -898,6 +899,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             final Plans plans,
             final String what,
             final RuntimeException failed) {
+        if (PlanStore.Unavailable.toldAtOpening(failed)) {
+            return;
+        }
         LOG.warn(
                 "The plan {} of project {} was not {}: {}",
                 LogText.of(plans.id()),

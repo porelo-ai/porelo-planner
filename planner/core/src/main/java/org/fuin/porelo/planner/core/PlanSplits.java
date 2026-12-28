@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.StorySplit;
 import org.fuin.porelo.planner.store.CommandQueue;
+import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.jspecify.annotations.Nullable;
 
@@ -237,6 +238,9 @@ public final class PlanSplits {
     }
 
     private void tell(final StorySplit split, final RuntimeException failed) {
+        if (PlanStore.Unavailable.toldAtOpening(failed)) {
+            return;
+        }
         told.accept(
                 "The split of story "
                         + split.story()

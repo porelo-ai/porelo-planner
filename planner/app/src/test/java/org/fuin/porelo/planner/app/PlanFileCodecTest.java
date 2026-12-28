@@ -110,7 +110,7 @@ class PlanFileCodecTest {
         assertThat(codec.file(codec.file(file))).as("written again").isEqualTo(file);
         assertThat(new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
                 .as("the file's head")
-                .startsWith("{\"version\":1,\"taken\":1,\"oldest\":1,\"plan\":{");
+                .startsWith("{\"version\":2,\"taken\":1,\"oldest\":1,\"plan\":{");
     }
 
     @Test
@@ -746,6 +746,175 @@ class PlanFileCodecTest {
         assertThat(after.readTo()).as("the mark after a later event").isEqualTo(1);
         assertThat(ended.variants()).as("the variants of an ended plan").isEmpty();
         assertThat(ended.readTo()).as("the mark of an ended plan").isEqualTo(1);
+    }
+
+    /** A plan's file as a planner of its version wrote it, made up by hand. */
+    static String stored(final String name) throws java.io.IOException {
+        try (java.io.InputStream in =
+                java.util.Objects.requireNonNull(
+                        PlanFileCodecTest.class.getResourceAsStream("/plans/" + name), name)) {
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
+    private static byte[] bytes(final String text) {
+        return text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void aStoredFileOfEachVersionIsRead() throws Exception {
+        // Harm: an update of the planner loses every plan an earlier one stored.
+        for (int version = 1; version <= PlanFile.VERSION; version++) {
+            final PlanFile file = codec.file(bytes(stored("version-" + version + ".json")));
+
+            assertThat(file.plan().state())
+                    .as("the plan of version " + version)
+                    .isEqualTo(PlanState.RUNNING);
+            assertThat(file.taken()).as("taken, version " + version).isEqualTo(1);
+            assertThat(file.plan().inputs().person())
+                    .as("the person's own limits stay beside those in force, version " + version)
+                    .isEqualTo(new Inputs.Person(Map.of("alpha", 3), 4));
+            assertThat(file.plan().inputs().wip()).as("in force").isEqualTo(2);
+            assertThat(file.plan().inputs().planBlockers()).as("the assistant's").hasSize(1);
+        }
+    }
+
+    @Test
+    void aFileFromBeforeThePersonsOwnLimitsWereKeptTakesThoseInForceAsThePersons()
+            throws Exception {
+        // Harm: the plan cannot be read, or its assistant goes past the limits the person set.
+        final PlanFile file = codec.file(bytes(stored("version-1-before-the-persons-limits.json")));
+
+        assertThat(file.plan().inputs().person())
+                .as("the person's limits are those in force")
+                .isEqualTo(new Inputs.Person(Map.of("alpha", 1), 2));
+        assertThat(file.plan().inputs().remaining()).as("nothing the assistant set").isEmpty();
+        assertThat(file.plan().inputs().planBlockers()).as("nor added").isEmpty();
+        assertThat(file.plan().scope().ids()).as("the scope").containsExactly("AA1", "BB2");
+        assertThat(file.readTo()).as("the person's mark").isEqualTo(1);
+    }
+
+    @Test
+    void aFileThatCannotBeBroughtToTheNewFormIsRefusedWithItsVersionAndWhy() throws Exception {
+        // Harm: nobody can tell from the log why a plan is gone, or it is read as another plan.
+        final String newer = stored("version-2.json").replace("\"version\": 2", "\"version\": 99");
+
+        assertThatThrownBy(() -> codec.file(bytes(newer)))
+                .as("a newer planner's")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("version 99")
+                .hasMessageContaining("newer planner");
+        assertThatThrownBy(
+                        () ->
+                                codec.file(
+                                        bytes(
+                                                stored(
+                                                        "version-1-with-its-scope-by-story"
+                                                                + ".json"))))
+                .as("the scope of stories by their ids")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("version 1")
+                .hasMessageContaining("older form");
+    }
+
+    /** A file with every member the codec writes. */
+    private static PlanFile complete() {
+        final Instant at = Instant.parse("2026-12-20T08:00:00Z");
+        final Calibration measured = new Calibration(1.25, 4, 2, Calibration.Source.MEASURED);
+        final Map<String, Inputs.Estimate> estimates =
+                Map.of("AA1", new Inputs.Estimate(30, 20, "BOARD"));
+        final Plan plan =
+                new Plan(
+                        "plan-1",
+                        PlanState.RUNNING,
+                        1,
+                        at,
+                        new Scope(
+                                List.of(
+                                        new Scope.Entry("AA1", "ST1"),
+                                        new Scope.Entry("NS1", null))),
+                        new Bounds(
+                                Instant.parse("2026-12-22T08:00:00Z"),
+                                600_000_000,
+                                Map.of("model-a", 500L),
+                                Map.of("ST1", new Bounds.StoryBound(2, 90)),
+                                Map.of("alpha", "alpha"),
+                                Map.of("ST1", new Bounds.StoryUsed(1, 30))),
+                        new Inputs(
+                                List.of("ST1", "NS1"),
+                                estimates,
+                                Map.of("NS1", List.of("AA1")),
+                                Map.of("alpha", 1),
+                                2,
+                                Map.of("AA1", "a wait"),
+                                new Inputs.Person(Map.of("alpha", 3), 4),
+                                Map.of("AA1", new Inputs.Remaining(10, at.plusSeconds(3600))),
+                                Map.of("AA1", List.of("NS1"))),
+                        List.of(
+                                new org.fuin.porelo.planner.core.plan.Placement(
+                                        "ST1:AA1:AA2",
+                                        "alpha",
+                                        "SUB_AGENT_1",
+                                        "alpha",
+                                        "GROUP",
+                                        1,
+                                        new org.fuin.porelo.planner.core.plan.Reason(
+                                                "LANE_FREE", "The lane is free"),
+                                        true,
+                                        at,
+                                        at.plusSeconds(1800),
+                                        "ST1:AA1",
+                                        "AA2",
+                                        List.of("NS1"),
+                                        true,
+                                        true)),
+                        Map.of(
+                                "ST1",
+                                new org.fuin.porelo.planner.core.plan.Baseline(
+                                        at, at.plusSeconds(1800), at.plusSeconds(2400), 30.0)),
+                        Map.of(
+                                "ST1",
+                                new org.fuin.porelo.planner.core.plan.Forecast(
+                                        at.plusSeconds(1800),
+                                        at.plusSeconds(3600),
+                                        List.of("AA1"),
+                                        at.plusSeconds(2100))),
+                        List.of(
+                                new org.fuin.porelo.planner.core.plan.Reason(
+                                        "USAGE_REACHED", "The usage bound is reached")),
+                        new org.fuin.porelo.planner.core.plan.Reason(
+                                "ENDED_DONE", "Everything is built"),
+                        "The host round",
+                        new Plan.SavesRead(7, List.of("AA1")),
+                        measured,
+                        "plan-0",
+                        Instant.parse("2026-12-21T08:00:00Z"),
+                        Map.of("ST1", "AGENT"));
+        final PlanVariant variant =
+                new PlanVariant(
+                        "fast",
+                        at,
+                        1,
+                        new InputsChange(null, null, 3, null, null, null, null),
+                        estimates,
+                        Map.of(
+                                "ST1",
+                                new PlanVariant.Ends(
+                                        at.plusSeconds(1800), at.plusSeconds(3600), true)),
+                        measured);
+        return new PlanFile(1, 1, plan, List.of(variant), 1L);
+    }
+
+    @Test
+    void theMembersWrittenAreThoseOfTheStoredFileOfTheVersion() throws Exception {
+        // Harm: the form changes under the same version, so the next update cannot read it.
+        final JsonMapper json = JsonMapper.builder().build();
+
+        assertThat(json.readTree(codec.file(complete())))
+                .as(
+                        "a changed member needs a new PlanFile.VERSION, a step from the one before"
+                                + " and a stored file of the new one; the older files stay")
+                .isEqualTo(json.readTree(stored("version-" + PlanFile.VERSION + ".json")));
     }
 
     private PlanStore.Line line(final long revision, final PlanEvent event) {

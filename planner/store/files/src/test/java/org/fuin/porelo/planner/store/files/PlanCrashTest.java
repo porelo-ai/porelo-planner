@@ -374,6 +374,137 @@ class PlanCrashTest {
         }
     }
 
+    /** The applier of a planner that writes the plan's file in a new form, marked by its start. */
+    private static final class NewFormApplier implements PlanJournal.Applier {
+
+        private static final String NEW = "new:";
+        private final ListApplier list = new ListApplier();
+
+        private static byte[] old(final byte[] plan) {
+            final String text = new String(plan, StandardCharsets.UTF_8);
+            return (text.startsWith(NEW) ? text.substring(NEW.length()) : text)
+                    .getBytes(StandardCharsets.UTF_8);
+        }
+
+        @Override
+        public long taken(final byte @Nullable [] plan) {
+            return list.taken(plan == null ? null : old(plan));
+        }
+
+        @Override
+        public byte[] apply(
+                final byte @Nullable [] plan,
+                final List<PlanStore.Line> events,
+                final long oldest) {
+            final byte[] applied = list.apply(plan == null ? null : old(plan), events, oldest);
+            return (NEW + new String(applied, StandardCharsets.UTF_8))
+                    .getBytes(StandardCharsets.UTF_8);
+        }
+
+        @Override
+        public byte[] current(final byte[] plan) {
+            return new String(plan, StandardCharsets.UTF_8).startsWith(NEW)
+                    ? plan
+                    : apply(plan, List.of(), 1);
+        }
+    }
+
+    private static CrashDisk ofOldForm() {
+        final CrashDisk disk = new CrashDisk();
+        final PlanJournal before =
+                new PlanJournal(
+                        new FilePlanStore(disk, SEGMENT),
+                        new ListApplier(),
+                        PlanStore.Retention.DEFAULT,
+                        Clock.systemUTC());
+        before.open(List.of());
+        before.commit(revision -> List.of("{\"revision\":" + revision + ",\"a\":1}"), List.of());
+        // It has stood on the disk since long before the update.
+        disk.plant("plan.json", java.util.Objects.requireNonNull(disk.contents("plan.json")));
+        disk.crashAt(Integer.MAX_VALUE);
+        return disk;
+    }
+
+    private static PlanJournal ofNewForm(final CrashDisk disk) {
+        return new PlanJournal(
+                new FilePlanStore(disk, SEGMENT),
+                new NewFormApplier(),
+                PlanStore.Retention.DEFAULT,
+                Clock.systemUTC());
+    }
+
+    private static @Nullable String planFile(final CrashDisk disk) {
+        final byte[] bytes = disk.contents("plan.json");
+        return bytes == null ? null : new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    // Harm: a stop while a plan is brought to a new form leaves no file the next start can read.
+    @Test
+    void aPlanOfAnOlderFormStandsInTheNewOneAtOnceWhateverStepACrashStops() {
+        final CrashDisk whole = ofOldForm();
+        ofNewForm(whole).open(List.of());
+        assertThat(planFile(whole)).as("the file once it is opened").isEqualTo("new:1,");
+        final int steps = whole.steps();
+        assertThat(steps).as("the steps of an open that writes").isPositive();
+
+        for (int at = 1; at <= steps; at++) {
+            final CrashDisk disk = ofOldForm();
+            disk.crashAt(at);
+            final PlanJournal stopped = ofNewForm(disk);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> stopped.open(List.of()))
+                    .as("stopped before step " + at)
+                    .isInstanceOf(CrashDisk.Crash.class);
+            disk.crash(true);
+            assertThat(planFile(disk)).as("whole after step " + at).isIn("1,", "new:1,");
+
+            final PlanJournal next = ofNewForm(disk);
+            next.open(List.of());
+
+            assertThat(revisions(NewFormApplier.old(next.plan())))
+                    .as("the plan at the next start, stopped before step " + at)
+                    .containsExactly(1L);
+            assertThat(planFile(disk)).as("its file then").isEqualTo("new:1,");
+        }
+    }
+
+    // Harm: a full disk at the update takes a plan away that can be read.
+    @Test
+    void aPlanWhoseNewFormCannotBeWrittenIsReadFromMemoryAndWrittenWithItsNextChange() {
+        final CrashDisk disk = ofOldForm();
+        final PlanStore files = new FilePlanStore(disk, SEGMENT);
+        final java.util.concurrent.atomic.AtomicBoolean full =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
+        final PlanStore store =
+                (PlanStore)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                PlanStore.class.getClassLoader(),
+                                new Class<?>[] {PlanStore.class},
+                                (self, method, arguments) -> {
+                                    if (full.get() && method.getName().equals("replacePlan")) {
+                                        throw new PlanStore.Unavailable("No space left on device");
+                                    }
+                                    return method.invoke(files, arguments);
+                                });
+        final PlanJournal journal =
+                new PlanJournal(
+                        store,
+                        new NewFormApplier(),
+                        PlanStore.Retention.DEFAULT,
+                        Clock.systemUTC());
+
+        journal.open(List.of());
+
+        assertThat(new String(journal.plan(), StandardCharsets.UTF_8))
+                .as("read from memory")
+                .isEqualTo("new:1,");
+        assertThat(planFile(disk)).as("the older file stays").isEqualTo("1,");
+
+        full.set(false);
+        journal.commit(revision -> List.of("{\"revision\":" + revision + ",\"a\":1}"), List.of());
+
+        assertThat(planFile(disk)).as("written with the next change").isEqualTo("new:1,2,");
+    }
+
     private static List<Long> revisions(final byte @Nullable [] plan) {
         final List<Long> held = new ArrayList<>();
         if (plan != null) {

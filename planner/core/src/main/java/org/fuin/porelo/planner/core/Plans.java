@@ -2452,8 +2452,9 @@ public final class Plans {
     }
 
     private void told(final String what, final RuntimeException failed) {
-        if (failed instanceof UnsupportedOperationException) {
-            // A record that keeps no plan has no moves to tell.
+        if (failed instanceof UnsupportedOperationException
+                || PlanStore.Unavailable.toldAtOpening(failed)) {
+            // A record that keeps no plan has no moves to tell; a plan refused is told already.
             return;
         }
         setup.told()

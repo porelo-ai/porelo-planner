@@ -1279,6 +1279,12 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 - **`plan.json` holds the plan as its events built it**, with `taken`, the last revision it took, and
   `oldest`, the oldest revision the log keeps, and `readTo`, the revision the person marked as read, once they did; it
   is replaced whole and forced, at most 16 MiB.
+- **`plan.json` names the version of its form**, which rises with every change of its members. A file of an older
+  version is brought to the current form when the plan is opened, one step per version, and written at once, whole
+  beside the old one before it takes its place; where that write fails, the plan is read from memory and its next change
+  writes it. A file from before the person's own limits were kept takes the limits in force as the person's. A file of a
+  newer version, or one no step brings over, makes its plan unavailable, told once a start with its id, version and
+  reason.
 - **What the person keeps beside a plan is in `plan.json` alone**, its variants among it: no event tells it. It is
   replaced under the record's lock with every event of the log applied, carried through each later event, and refused
   with the file as it was while the record or the plan cannot be written.

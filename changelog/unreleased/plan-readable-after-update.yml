@@ -1,0 +1,2 @@
+title: A plan stored by an earlier planner is read after an update and goes on where it stood, and one that cannot be read is named once in the log with its version and the reason.
+type: fixed

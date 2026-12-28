@@ -604,6 +604,234 @@ class BlockedPlanTest {
                 .allSatisfy(offer -> assertThat(offer.arguments().issues()).doesNotContain("AA2"));
     }
 
+    /** Puts a plan's stored file, made up by hand, in place of the one the planner wrote. */
+    private void older(final String plan, final String stored) throws Exception {
+        final Path file =
+                state.resolve("porelo-planner")
+                        .resolve(PROJECT)
+                        .resolve("plans")
+                        .resolve(plan)
+                        .resolve("plan.json");
+        final tools.jackson.databind.json.JsonMapper json =
+                tools.jackson.databind.json.JsonMapper.builder().build();
+        final var written =
+                (tools.jackson.databind.node.ObjectNode)
+                        json.readTree(java.nio.file.Files.readAllBytes(file));
+        final var old =
+                (tools.jackson.databind.node.ObjectNode)
+                        json.readTree(PlanFileCodecTest.stored(stored));
+        // Only which plan it is, how far it went and when: its form is the stored file's.
+        old.set("taken", written.get("taken"));
+        old.set("oldest", written.get("oldest"));
+        final var from = (tools.jackson.databind.node.ObjectNode) written.get("plan");
+        final var to = (tools.jackson.databind.node.ObjectNode) old.get("plan");
+        for (final String name : List.of("id", "revision", "started", "saves")) {
+            to.set(name, from.get(name));
+        }
+        ((tools.jackson.databind.node.ObjectNode) to.get("bounds"))
+                .set("end", from.get("bounds").get("end"));
+        java.nio.file.Files.write(file, json.writeValueAsBytes(old));
+    }
+
+    // Harm: after an update the running plan is gone and its issues never start, or its assistant
+    // goes past the limits the person set.
+    @Test
+    void aRunningPlanAnOlderPlannerStoredGoesOnWithinThePersonsLimits() throws Exception {
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 9);
+        close();
+        older(plan, "version-1-before-the-persons-limits.json");
+
+        serve();
+        look();
+
+        assertThat(state(plan)).as("it goes on").isEqualTo(PlanState.RUNNING);
+        assertThat(porelo.started).as("its issues").containsExactlyInAnyOrder("AA1", "BB2");
+        for (final org.fuin.porelo.planner.core.plan.AssistantChange more :
+                List.of(
+                        new org.fuin.porelo.planner.core.plan.AssistantChange.WipLimit(3L),
+                        new org.fuin.porelo.planner.core.plan.AssistantChange.SubAgents(
+                                "alpha", 2))) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () ->
+                                    plans(plan)
+                                            .changeInputs(
+                                                    new Plans.InputCall(
+                                                            more,
+                                                            "It took longer.",
+                                                            plans(plan).plan().revision()),
+                                                    work ->
+                                                            new org.fuin.porelo.planner.core
+                                                                    .TaskRole(
+                                                                    "assistant-1",
+                                                                    new org.fuin.porelo.planner.core
+                                                                            .Role(
+                                                                            "assistant",
+                                                                            org.fuin.porelo.planner
+                                                                                    .core.Role.End
+                                                                                    .HANDS_BACK_RESULT,
+                                                                            org.fuin.porelo.planner
+                                                                                    .core.Role
+                                                                                    .Workspace.NONE,
+                                                                            false,
+                                                                            true,
+                                                                            List.of(
+                                                                                    org.fuin.porelo
+                                                                                            .planner
+                                                                                            .core
+                                                                                            .Role
+                                                                                            .Right
+                                                                                            .REPORT,
+                                                                                    org.fuin.porelo
+                                                                                            .planner
+                                                                                            .core
+                                                                                            .Role
+                                                                                            .Right
+                                                                                            .PLAN)),
+                                                                    null,
+                                                                    plan),
+                                                    org.fuin.porelo.planner.core.DeputyAnswers.Hold
+                                                            .GOES_ON,
+                                                    store.board(),
+                                                    PROJECT))
+                    .as("the assistant asks for more: " + more)
+                    .isInstanceOfSatisfying(
+                            org.fuin.porelo.planner.core.WorkRefusal.class,
+                            refused -> assertThat(refused.name()).isEqualTo("BoundReached"));
+        }
+    }
+
+    // Harm: a plan that cannot be read fills the log every few seconds, or holds up every other.
+    @Test
+    void aPlanThatCannotBeReadIsToldOnceAStartAndTheOtherPlanGoesOn() throws Exception {
+        final String unread = released("AA1");
+        final String other = released("BB2");
+        final String joined = released(ALONE);
+        porelo.keys.put("planner/" + other, 9);
+        close();
+        older(unread, "version-1-with-its-scope-by-story.json");
+        older(joined, "version-1-with-its-scope-by-story.json");
+        final ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>
+                lines = new ch.qos.logback.core.read.ListAppender<>();
+        lines.start();
+        final ch.qos.logback.classic.Logger log =
+                (ch.qos.logback.classic.Logger)
+                        org.slf4j.LoggerFactory.getLogger("org.fuin.porelo.planner");
+        log.addAppender(lines);
+        try {
+            serve();
+            leftOver(unread, joined);
+            Objects.requireNonNull(projects.work(PROJECT).splits()).saves(new NothingToMake());
+            for (int pass = 0; pass < 3; pass++) {
+                look();
+                // The run of ST1 names the plan not read.
+                service.getStoryWork(PROJECT, "ST1");
+                service.getProjectWork(PROJECT);
+                projects.work(PROJECT).clearEndedMarks();
+                projects.work(PROJECT).looked(null);
+                projects.work(PROJECT).allPlans().forEach(Plans::saved);
+                projects.work(PROJECT).draftAnalysesAccepted();
+            }
+            // A change of a run of the plan not read, whose events wait in the work record.
+            begins("ST1", "AA1");
+            begins("ST2", "BB2");
+        } finally {
+            log.detachAppender(lines);
+        }
+
+        assertThat(porelo.started).as("the other plan's task").contains("BB2");
+        assertThat(lines.list)
+                .extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                .filteredOn(
+                        line ->
+                                line.contains(unread)
+                                        || line.contains(joined)
+                                        || line.contains("older form"))
+                .as("one line for each plan not read")
+                .hasSize(2)
+                .allSatisfy(line -> assertThat(line).contains("version 1").contains("older form"))
+                .anySatisfy(line -> assertThat(line).contains(unread))
+                .anySatisfy(line -> assertThat(line).contains(joined));
+    }
+
+    /** The saves of a split whose issues all stand already. */
+    private static final class NothingToMake implements org.fuin.porelo.planner.core.SplitSaves {
+        @Override
+        public Fate make(final String group, final NewIssue issue) {
+            throw new AssertionError("the split's issue stands");
+        }
+
+        @Override
+        public Fate found(
+                final String group, final NewIssue issue, final java.util.Set<String> others) {
+            throw new AssertionError("the split's issue stands");
+        }
+
+        @Override
+        public Fate placed(final String group, final String issue, final boolean first) {
+            throw new AssertionError("the split's issue is placed");
+        }
+    }
+
+    /**
+     * What a stop left of plans now unread: the note of a release of one, a join of a new issue and
+     * a split of a story of another.
+     */
+    private void leftOver(final String released, final String joined) {
+        final java.util.function.Supplier<String> drawn =
+                () -> java.util.UUID.randomUUID().toString();
+        records.open(PROJECT, "https://example.org/store.git", null)
+                .locked(
+                        session -> {
+                            final org.fuin.porelo.planner.core.work.Snapshot now = session.read();
+                            session.write(
+                                    now.withMarkings(
+                                            now.generation() + 1,
+                                            Map.of(
+                                                    released,
+                                                    new org.fuin.porelo.planner.core.work.Marking(
+                                                            List.of(drawn.get()), List.of("AA1")),
+                                                    joined,
+                                                    new org.fuin.porelo.planner.core.work.Marking(
+                                                            List.of(drawn.get()),
+                                                            List.of("BB2"),
+                                                            new org.fuin.porelo.planner.core.work
+                                                                    .Marking.Joining(
+                                                                    "ST2", List.of("BB2"))))));
+                            final org.fuin.porelo.planner.core.work.Snapshot noted = session.read();
+                            final String split = drawn.get();
+                            session.write(
+                                    noted.withSplits(
+                                            noted.generation() + 1,
+                                            Map.of(
+                                                    split,
+                                                    new org.fuin.porelo.planner.core.work
+                                                            .StorySplit(
+                                                            split,
+                                                            joined,
+                                                            "ST2",
+                                                            "assistant",
+                                                            "key-1",
+                                                            "Too large.",
+                                                            1,
+                                                            "digest",
+                                                            List.of(
+                                                                    new org.fuin.porelo.planner.core
+                                                                            .work.StorySplit.Part(
+                                                                            drawn.get(),
+                                                                            "",
+                                                                            "",
+                                                                            "alpha",
+                                                                            30,
+                                                                            "BB2",
+                                                                            null,
+                                                                            true)),
+                                                            null,
+                                                            false))));
+                            return true;
+                        });
+    }
+
     /**
      * One round of the place watch, what unstarted offers took given back and what is free offered,
      * then one pass of the starter.

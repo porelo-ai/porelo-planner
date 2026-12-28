@@ -137,11 +137,13 @@ public final class PlanJoins implements SplitJoins {
                             } catch (final StoreException.Busy _) {
                                 // The next pass finds the save ended.
                             } catch (final RuntimeException left) {
-                                told.accept(
-                                        "New issues do not stand in plan "
-                                                + plan
-                                                + " yet: "
-                                                + left.getMessage());
+                                if (!PlanStore.Unavailable.toldAtOpening(left)) {
+                                    told.accept(
+                                            "New issues do not stand in plan "
+                                                    + plan
+                                                    + " yet: "
+                                                    + left.getMessage());
+                                }
                             }
                         });
     }

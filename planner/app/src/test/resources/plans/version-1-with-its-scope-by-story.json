@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "taken": 1,
+  "oldest": 1,
+  "plan": {
+    "id": "plan-1",
+    "state": "RUNNING",
+    "revision": 1,
+    "started": "2026-12-20T08:00:00Z",
+    "calibration": {
+      "factor": 1.0,
+      "source": "NONE",
+      "stories": 0,
+      "plans": 0
+    },
+    "scope": {
+      "ST1": [
+        "AA1"
+      ],
+      "ST2": [
+        "BB2"
+      ]
+    },
+    "bounds": {
+      "end": "2026-12-22T08:00:00Z",
+      "tokens": 600000000,
+      "perModel": {},
+      "storyBounds": {
+        "ST1": {
+          "issues": 2,
+          "minutes": 90
+        }
+      },
+      "owners": {
+        "alpha": "alpha",
+        "beta": "beta"
+      }
+    },
+    "inputs": {
+      "order": [
+        "ST1",
+        "ST2"
+      ],
+      "estimates": {
+        "AA1": {
+          "estimate": 30,
+          "source": "BOARD"
+        },
+        "BB2": {
+          "estimate": 30,
+          "remaining": 20,
+          "source": "BOARD"
+        }
+      },
+      "blockers": {},
+      "subAgents": {
+        "alpha": 1
+      },
+      "wip": 2,
+      "waits": {}
+    },
+    "placements": [
+      {
+        "group": "ST1:AA1",
+        "lane": "alpha",
+        "repository": "alpha",
+        "kind": "GROUP",
+        "order": 1,
+        "reason": {
+          "code": "LANE_FREE",
+          "text": "The lane is free"
+        },
+        "startsNow": true,
+        "start": "2026-12-20T08:00:00Z",
+        "end": "2026-12-20T08:30:00Z"
+      },
+      {
+        "group": "ST2:BB2",
+        "lane": "beta",
+        "repository": "beta",
+        "kind": "GROUP",
+        "order": 2,
+        "reason": {
+          "code": "LANE_FREE",
+          "text": "The lane is free"
+        },
+        "startsNow": true,
+        "start": "2026-12-20T08:00:00Z",
+        "end": "2026-12-20T08:30:00Z"
+      }
+    ],
+    "baselines": {
+      "ST1": {
+        "at": "2026-12-20T08:00:00Z",
+        "end": "2026-12-20T08:30:00Z",
+        "planned": "2026-12-20T08:30:00Z",
+        "estimatedMinutes": 30.0
+      },
+      "ST2": {
+        "at": "2026-12-20T08:00:00Z",
+        "end": "2026-12-20T08:30:00Z"
+      }
+    },
+    "forecasts": {
+      "ST1": {
+        "endByEstimates": "2026-12-20T08:30:00Z",
+        "endWithEveryIssueAtP80": "2026-12-20T09:00:00Z",
+        "milestones": [
+          "AA1"
+        ]
+      },
+      "ST2": {
+        "endByEstimates": "2026-12-20T08:30:00Z",
+        "milestones": [
+          "BB2"
+        ]
+      }
+    },
+    "held": []
+  }
+}

@@ -1,0 +1,185 @@
+{
+  "version": 2,
+  "taken": 1,
+  "oldest": 1,
+  "plan": {
+    "id": "plan-1",
+    "state": "RUNNING",
+    "revision": 1,
+    "started": "2026-12-20T08:00:00Z",
+    "calibration": {
+      "factor": 1.25,
+      "source": "MEASURED",
+      "stories": 4,
+      "plans": 2
+    },
+    "analysisOf": "plan-0",
+    "modes": {
+      "ST1": "AGENT"
+    },
+    "endedAt": "2026-12-21T08:00:00Z",
+    "name": "The host round",
+    "saves": {
+      "number": 7,
+      "items": [
+        "AA1"
+      ]
+    },
+    "scope": [
+      {
+        "issue": "AA1",
+        "story": "ST1"
+      },
+      {
+        "issue": "NS1"
+      }
+    ],
+    "bounds": {
+      "end": "2026-12-22T08:00:00Z",
+      "tokens": 600000000,
+      "perModel": {
+        "model-a": 500
+      },
+      "storyBounds": {
+        "ST1": {
+          "issues": 2,
+          "minutes": 90
+        }
+      },
+      "owners": {
+        "alpha": "alpha"
+      },
+      "used": {
+        "ST1": {
+          "issues": 1,
+          "minutes": 30
+        }
+      }
+    },
+    "inputs": {
+      "order": [
+        "ST1",
+        "NS1"
+      ],
+      "estimates": {
+        "AA1": {
+          "estimate": 30,
+          "remaining": 20,
+          "source": "BOARD"
+        }
+      },
+      "blockers": {
+        "NS1": [
+          "AA1"
+        ]
+      },
+      "subAgents": {
+        "alpha": 1
+      },
+      "wip": 2,
+      "waits": {
+        "AA1": "a wait"
+      },
+      "person": {
+        "subAgents": {
+          "alpha": 3
+        },
+        "wip": 4
+      },
+      "remaining": {
+        "AA1": {
+          "minutes": 10,
+          "at": "2026-12-20T09:00:00Z"
+        }
+      },
+      "planBlockers": {
+        "AA1": [
+          "NS1"
+        ]
+      }
+    },
+    "placements": [
+      {
+        "group": "ST1:AA1:AA2",
+        "lane": "alpha",
+        "subLane": "SUB_AGENT_1",
+        "repository": "alpha",
+        "kind": "GROUP",
+        "order": 1,
+        "reason": {
+          "code": "LANE_FREE",
+          "text": "The lane is free"
+        },
+        "startsNow": true,
+        "start": "2026-12-20T08:00:00Z",
+        "end": "2026-12-20T08:30:00Z",
+        "parent": "ST1:AA1",
+        "step": "AA2",
+        "needs": [
+          "NS1"
+        ],
+        "critical": true,
+        "unestimated": true
+      }
+    ],
+    "baselines": {
+      "ST1": {
+        "at": "2026-12-20T08:00:00Z",
+        "end": "2026-12-20T08:30:00Z",
+        "planned": "2026-12-20T08:40:00Z",
+        "estimatedMinutes": 30.0
+      }
+    },
+    "forecasts": {
+      "ST1": {
+        "endByEstimates": "2026-12-20T08:30:00Z",
+        "endWithEveryIssueAtP80": "2026-12-20T09:00:00Z",
+        "milestones": [
+          "AA1"
+        ],
+        "reached": "2026-12-20T08:35:00Z"
+      }
+    },
+    "held": [
+      {
+        "code": "USAGE_REACHED",
+        "text": "The usage bound is reached"
+      }
+    ],
+    "ended": {
+      "code": "ENDED_DONE",
+      "text": "Everything is built"
+    }
+  },
+  "variants": [
+    {
+      "name": "fast",
+      "at": "2026-12-20T08:00:00Z",
+      "revision": 1,
+      "inputs": {
+        "wip": "3"
+      },
+      "estimates": {
+        "AA1": {
+          "estimate": 30,
+          "remaining": 20,
+          "source": "BOARD"
+        }
+      },
+      "ends": {
+        "ST1": {
+          "byEstimates": "2026-12-20T08:30:00Z",
+          "withEveryIssueAtP80": "2026-12-20T09:00:00Z",
+          "alone": true
+        }
+      },
+      "calibration": {
+        "factor": 1.25,
+        "source": "MEASURED",
+        "stories": 4,
+        "plans": 2
+      }
+    }
+  ],
+  "readTo": 1
+}

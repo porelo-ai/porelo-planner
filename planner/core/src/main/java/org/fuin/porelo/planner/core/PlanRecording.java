@@ -114,8 +114,11 @@ final class PlanRecording implements WorkRun.Record {
         return selected;
     }
 
-    /** Tells that one plan could not be read, the others going on. */
+    /** Tells that one plan could not be read, the others going on; one refused at its open once. */
     private void told(final String id, final String what, final RuntimeException failed) {
+        if (PlanStore.Unavailable.toldAtOpening(failed)) {
+            return;
+        }
         setup.told()
                 .accept(
                         "The plan "

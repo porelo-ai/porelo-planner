@@ -1501,11 +1501,13 @@ public final class WorkRecord implements AutoCloseable {
                                 try {
                                     plan.committed(lines);
                                 } catch (final PlanStore.Unavailable held) {
-                                    LOG.warn(
-                                            "The events of plan {} of project {} wait in the work record: {}",
-                                            LogText.of(id),
-                                            LogText.of(project),
-                                            LogText.of(String.valueOf(held.getMessage())));
+                                    if (!PlanStore.Unavailable.toldAtOpening(held)) {
+                                        LOG.warn(
+                                                "The events of plan {} of project {} wait in the work record: {}",
+                                                LogText.of(id),
+                                                LogText.of(project),
+                                                LogText.of(String.valueOf(held.getMessage())));
+                                    }
                                 }
                                 final List<PlanStore.Line> left = plan.stillPending(lines);
                                 if (!left.isEmpty()) {

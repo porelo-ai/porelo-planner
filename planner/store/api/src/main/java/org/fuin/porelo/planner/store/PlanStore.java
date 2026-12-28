@@ -170,13 +170,27 @@ public interface PlanStore {
     final class Unavailable extends RuntimeException {
         private static final long serialVersionUID = 1L;
 
+        /** Whether the plan was refused, and that told, when it was opened. */
+        private final boolean sinceOpening;
+
         /**
          * A refusal in words.
          *
          * @param reason why, never a full local path
          */
         public Unavailable(final String reason) {
+            this(reason, false);
+        }
+
+        /**
+         * A refusal in words, which may repeat the one the plan's opening ended with.
+         *
+         * @param reason why, never a full local path
+         * @param sinceOpening whether the plan was refused when it was opened, which was told then
+         */
+        public Unavailable(final String reason, final boolean sinceOpening) {
             super(reason);
+            this.sinceOpening = sinceOpening;
         }
 
         /**
@@ -187,6 +201,18 @@ public interface PlanStore {
          */
         public Unavailable(final String reason, final Throwable cause) {
             super(reason, cause);
+            this.sinceOpening = false;
+        }
+
+        /**
+         * Whether a failure repeats what the plan's opening told, so that it is not told again by
+         * each pass that meets the plan.
+         *
+         * @param failed the failure
+         * @return true for a plan refused since it was opened
+         */
+        public static boolean toldAtOpening(final Throwable failed) {
+            return failed instanceof Unavailable refused && refused.sinceOpening;
         }
     }
 

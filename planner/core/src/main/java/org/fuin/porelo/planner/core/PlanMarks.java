@@ -352,11 +352,13 @@ final class PlanMarks {
                     settled(plan, note);
                 }
             } catch (final RuntimeException left) {
-                told.accept(
-                        "The Plan field of the draft "
-                                + plan
-                                + ", whose release did not end, stays on its issues: "
-                                + left.getMessage());
+                if (!PlanStore.Unavailable.toldAtOpening(left)) {
+                    told.accept(
+                            "The Plan field of the draft "
+                                    + plan
+                                    + ", whose release did not end, stays on its issues: "
+                                    + left.getMessage());
+                }
             } finally {
                 busy.remove(plan);
             }
@@ -562,11 +564,13 @@ final class PlanMarks {
                     try {
                         plan = read.get();
                     } catch (final PlanStore.Unavailable unread) {
-                        told.accept(
-                                "The Plan field of plan "
-                                        + id
-                                        + " was not cleared: "
-                                        + unread.getMessage());
+                        if (!PlanStore.Unavailable.toldAtOpening(unread)) {
+                            told.accept(
+                                    "The Plan field of plan "
+                                            + id
+                                            + " was not cleared: "
+                                            + unread.getMessage());
+                        }
                         return;
                     }
                     if (plan != null && plan.state() == PlanState.ENDED) {

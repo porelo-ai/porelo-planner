@@ -45,6 +45,18 @@ public final class PlanJournal {
          * @return the new plan's bytes
          */
         byte[] apply(byte @Nullable [] plan, List<PlanStore.Line> events, long oldest);
+
+        /**
+         * The plan in the form its file has now, where an earlier planner wrote it in an older one;
+         * an applier that knows one form alone answers it as it is.
+         *
+         * @param plan the plan's bytes
+         * @return the very bytes given where they have that form, else the plan's new bytes
+         * @throws IllegalArgumentException when they cannot be brought to it
+         */
+        default byte[] current(final byte[] plan) {
+            return plan;
+        }
     }
 
     /** Keeps the result of a plan that ended, beside the plan's own files. */
@@ -84,6 +96,9 @@ public final class PlanJournal {
     private long last;
     private @Nullable String damaged = "The plan has not been opened.";
     private @Nullable String stale;
+
+    /** Whether the last open refused the plan, which its caller tells. */
+    private boolean refusedAtOpen;
 
     /**
      * A journal over a store.
@@ -135,6 +150,7 @@ public final class PlanJournal {
     public synchronized List<PlanStore.Line> open(final List<PlanStore.Line> pending) {
         damaged = null;
         stale = null;
+        refusedAtOpen = true;
         try {
             final PlanStore.Opened opened = store.open();
             plan = opened.plan();
@@ -153,14 +169,16 @@ public final class PlanJournal {
                                 + taken);
             }
             append(pending.stream().filter(line -> !line.unnumbered()).toList());
-        } catch (final PlanStore.Unavailable refused) {
-            damaged = refused.getMessage();
-            throw refused;
-        } catch (final IllegalArgumentException refused) {
-            damaged = refused.getMessage();
+            broughtOver();
+        } catch (final PlanStore.Unavailable unread) {
+            damaged = unread.getMessage();
+            throw unread;
+        } catch (final IllegalArgumentException unread) {
+            damaged = unread.getMessage();
             throw new PlanStore.Unavailable(
-                    "The plan's files cannot be read: " + refused.getMessage(), refused);
+                    "The plan's files cannot be read: " + unread.getMessage(), unread);
         }
+        refusedAtOpen = false;
         follow();
         // A crash between an end's commit and its result left the result missing: the open keeps
         // it, also when the plan's file had already taken the end.
@@ -388,7 +406,32 @@ public final class PlanJournal {
     private void usable() {
         final String reason = damaged;
         if (reason != null) {
-            throw new PlanStore.Unavailable(reason);
+            throw new PlanStore.Unavailable(reason, refusedAtOpen);
+        }
+    }
+
+    /**
+     * Writes a plan's file of an older form in the form it has now, whole beside the old one before
+     * it takes its place. A write that fails leaves the old file: the plan is read from memory, and
+     * its next change writes it.
+     */
+    private void broughtOver() {
+        final byte @Nullable [] stored = plan;
+        if (stored == null) {
+            return;
+        }
+        final byte[] current = applier.current(stored);
+        if (current == stored) {
+            return;
+        }
+        plan = current;
+        try {
+            store.replacePlan(current);
+        } catch (final PlanStore.Unavailable unwritten) {
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    "A plan''s file stays in its older form until the plan''s next change: {0}",
+                    unwritten.getMessage());
         }
     }
 

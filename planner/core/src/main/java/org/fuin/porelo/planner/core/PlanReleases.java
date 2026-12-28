@@ -22,6 +22,7 @@ import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Worker;
@@ -900,6 +901,9 @@ public final class PlanReleases {
     }
 
     private void unread(final Plans plans, final RuntimeException unread) {
+        if (PlanStore.Unavailable.toldAtOpening(unread)) {
+            return;
+        }
         tell(
                 "The orders of the released plan "
                         + plans.id()

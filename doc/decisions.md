@@ -546,7 +546,7 @@ baselines and forecasts stay per story: a story's issue is placed as `<story>:<i
 its group `<issue>` with its own baseline and planned end, as a story does; the plan's answer names the story's ends
 by `story` and an issue of no story's by `issue`. Keying them per issue would change every reader of the groups and
 the window's picture at once, for no change in what is placed. A plan file whose scope still names stories by their
-ids is refused as a file of another version is, and the plan is unavailable with the reason in the log.
+ids is brought to no newer form: it is refused, and the plan is unavailable with the reason in the log.
 
 
 ## A Start on a story enters no plan; plans start from their drafts, several per project, one folder each
