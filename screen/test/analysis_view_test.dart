@@ -802,6 +802,102 @@ void main() {
     expect(find.text('Block 2 of 4'), findsOneWidget);
   });
 
+  testWidgets('a question added before the one the person is on keeps it shown, under the block that now holds it', (
+    tester,
+  ) async {
+    final questions = [
+      for (final key in ['q1', 'q2', 'q3', 'q4']) _question(key),
+    ];
+    final source = _Source(_analysis(questions: questions));
+    await _show(tester, source);
+    await _openQuestions(tester);
+    await _tap(tester, 'analysis-question-bullet 4');
+    await tester.enterText(find.byKey(const Key('analysis-question-words q4')), 'Half an ans');
+
+    source.live.value = _analysis(questions: [_question('q0'), ...questions]);
+    await tester.pump();
+
+    expect(find.text('Question q4?'), findsOneWidget, reason: 'the person was on q4');
+    expect(find.text('Half an ans'), findsOneWidget, reason: 'the words were written to q4');
+    expect(find.text('Block 2 of 2'), findsOneWidget, reason: 'four questions stand before q4 now');
+  });
+
+  testWidgets('a question added after the one the person is on changes nothing', (tester) async {
+    final questions = [
+      for (final key in ['q1', 'q2', 'q3']) _question(key),
+    ];
+    final source = _Source(_analysis(questions: questions));
+    await _show(tester, source);
+    await _openQuestions(tester);
+    await _tap(tester, 'analysis-question-bullet 2');
+
+    source.live.value = _analysis(questions: [...questions, _question('q4')]);
+    await tester.pump();
+
+    expect(find.text('Question q2?'), findsOneWidget, reason: 'the person was on q2');
+    expect(find.text('Block 1 of 1'), findsOneWidget, reason: 'the block had room for q4');
+  });
+
+  testWidgets('a passed block stays passed when a question is added, and only the block that gains it opens again', (
+    tester,
+  ) async {
+    final questions = [
+      for (final key in ['q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7', 'q8']) _question(key),
+      _question('q9', issues: ['o/p#2']),
+    ];
+    final source = _Source(_analysis(questions: questions));
+    await _show(tester, source);
+    await _openQuestions(tester);
+    Future<void> pass() async {
+      await _tap(tester, 'analysis-question-bullet submit');
+      await _tap(tester, 'analysis-question-submit');
+    }
+
+    await pass();
+    await pass();
+    expect(find.text('Question q9?'), findsOneWidget, reason: 'the first two blocks are passed');
+
+    source.live.value = _analysis(questions: [_question('q0'), ...questions]);
+    await tester.pump();
+    await pass();
+    expect(find.text('Question q0?'), findsOneWidget, reason: 'the first block gained q0');
+
+    await pass();
+    expect(
+      find.text('The blocks are through; 10 questions are still open.'),
+      findsOneWidget,
+      reason: 'every question of the other blocks was passed before',
+    );
+
+    source.live.value = _analysis(
+      questions: [
+        _question('q0'),
+        ...questions,
+        _question('q10', issues: ['o/p#2']),
+      ],
+    );
+    await tester.pump();
+    expect(find.text('Question q10?'), findsOneWidget, reason: 'the last block gained q10');
+  });
+
+  testWidgets('the review stays the review when a question is added', (tester) async {
+    final questions = [
+      for (final key in ['q1', 'q2', 'q3']) _question(key),
+    ];
+    final source = _Source(_analysis(questions: questions));
+    await _show(tester, source);
+    await _openQuestions(tester);
+    await _tap(tester, 'analysis-question-choice q1 no');
+    await _tap(tester, 'analysis-question-bullet submit');
+
+    source.live.value = _analysis(questions: [_question('q0'), ...questions]);
+    await tester.pump();
+
+    expect(find.text('Your answers in this block'), findsOneWidget, reason: 'the person was at the review');
+    await _tap(tester, 'analysis-question-submit');
+    expect(source.calls, ['questions q1:no:'], reason: 'the answer given is sent as reviewed');
+  });
+
   testWidgets("Discuss in console answers DISCUSS and shows the asking agent's console", (tester) async {
     final source = _Source(_analysis(questions: [_question('q1')]));
     final window = _Window();

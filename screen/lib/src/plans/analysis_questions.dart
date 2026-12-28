@@ -17,9 +17,6 @@ class AnalysisQuestionBlock {
 
   /// How many of its questions are open.
   int get open => questions.where((question) => question.open).length;
-
-  /// What names it while its questions change: its first question's key.
-  String get id => questions.first.key;
 }
 
 /// The blocks of [questions]: those about one issue, each issue in [order], then those about several issues or none,
@@ -56,17 +53,14 @@ class _QuestionWalk {
   /// The words written for each question, kept while the page is open.
   final words = <String, TextEditingController>{};
 
-  /// The blocks sent, or passed with nothing answered.
+  /// The questions of the blocks sent, or passed with nothing answered.
   final through = <String>{};
 
-  /// The block shown, or null for the first open one not through.
-  String? block;
+  /// The question shown, or null for the review of the block [last] names.
+  String? question;
 
-  /// The question shown in it; its length for the review.
-  int at = 0;
-
-  /// Whether the list of blocks is shown.
-  bool list = false;
+  /// The questions of the block last shown, in its order; empty where none was chosen.
+  List<String> last = const [];
 
   TextEditingController wordsOf(AnalysisQuestion question) =>
       words.putIfAbsent(question.key, () => TextEditingController(text: question.answer?.words ?? ''));
@@ -99,41 +93,65 @@ class _QuestionWalk {
     }
   }
 
-  /// Shows [block] at its first open question.
-  void open(AnalysisQuestionBlock block) {
-    this.block = block.id;
-    list = false;
-    final first = block.questions.indexWhere((question) => question.open);
-    at = first < 0 ? 0 : first;
+  /// Whether [question] is open and in no block the person is through with.
+  bool _waits(AnalysisQuestion question) => question.open && !through.contains(question.key);
+
+  /// Shows [block] at the question at [index], or its review past the last one.
+  void go(AnalysisQuestionBlock block, int index) {
+    question = index < block.questions.length ? block.questions[index].key : null;
+    last = [for (final each in block.questions) each.key];
   }
 
-  /// The block to show among [blocks]: the one chosen, else the first open one not through; null for the list.
+  /// Where the person is in [block], the one [shown] gave: the question's index, or its length for the review.
+  int at(AnalysisQuestionBlock block) =>
+      question == null ? block.questions.length : block.questions.indexWhere((each) => each.key == question);
+
+  /// Shows [block] at its first question that waits, else its first open one.
+  void open(AnalysisQuestionBlock block) {
+    final waits = block.questions.indexWhere(_waits);
+    final first = waits < 0 ? block.questions.indexWhere((question) => question.open) : waits;
+    go(block, first < 0 ? 0 : first);
+  }
+
+  /// The block to show among [blocks]: the one that holds the question shown, else the one that kept the most
+  /// questions of the block last shown, else the first with a question that waits; null for the list.
   AnalysisQuestionBlock? shown(List<AnalysisQuestionBlock> blocks) {
-    if (list) return null;
     for (final each in blocks) {
-      if (each.id == block) return each;
+      final index = each.questions.indexWhere((question) => question.key == this.question);
+      if (index >= 0) {
+        go(each, index);
+        return each;
+      }
+    }
+    AnalysisQuestionBlock? nearest;
+    var most = 0;
+    for (final each in blocks) {
+      final kept = each.questions.where((question) => last.contains(question.key)).length;
+      if (kept > most) (nearest, most) = (each, kept);
+    }
+    if (nearest != null) {
+      // A question no longer asked leaves its place to the one after it.
+      final end = nearest.questions.length;
+      go(nearest, question == null ? end : last.indexOf(question!).clamp(0, end - 1));
+      return nearest;
     }
     for (final each in blocks) {
-      if (each.open > 0 && !through.contains(each.id)) {
+      if (each.questions.any(_waits)) {
         open(each);
         return each;
       }
     }
-    list = true;
     return null;
   }
 
-  /// Marks [block] through and shows the next open block after it not through, else the list.
+  /// Marks [block] through and shows the next block after it with a question that waits, else the list.
   void passed(AnalysisQuestionBlock block, List<AnalysisQuestionBlock> blocks) {
-    through.add(block.id);
-    final from = blocks.indexWhere((each) => each.id == block.id);
-    final next = [
-      ...blocks.skip(from + 1),
-      ...blocks.take(from < 0 ? 0 : from),
-    ].where((each) => each.open > 0 && !through.contains(each.id));
+    through.addAll(block.questions.map((question) => question.key));
+    final from = blocks.indexOf(block);
+    final next = [...blocks.skip(from + 1), ...blocks.take(from)].where((each) => each.questions.any(_waits));
     if (next.isEmpty) {
-      this.block = null;
-      list = true;
+      question = null;
+      last = const [];
     } else {
       open(next.first);
     }
@@ -322,8 +340,9 @@ class _QuestionsTabState extends State<_QuestionsTab> {
   Widget _block(AnalysisQuestionBlock block, List<AnalysisQuestionBlock> blocks) {
     final questions = block.questions;
     // An ended analysis has no answers to review and send, so its last question ends the block.
-    if (widget.ended && _walk.at >= questions.length) _walk.at = questions.length - 1;
-    final review = _walk.at >= questions.length;
+    if (widget.ended && _walk.at(block) >= questions.length) _walk.go(block, questions.length - 1);
+    final at = _walk.at(block);
+    final review = at >= questions.length;
     final total = widget.read.questions.length;
     final answered = total - widget.read.questionsOpen;
     final progress = Row(
@@ -386,9 +405,9 @@ class _QuestionsTabState extends State<_QuestionsTab> {
                 _bullet(
                   '${index + 1}',
                   key: Key('analysis-question-bullet ${index + 1}'),
-                  current: !review && _walk.at == index,
+                  current: at == index,
                   done: !question.open || _walk.answerOf(question) != null,
-                  onTap: () => setState(() => _walk.at = index),
+                  onTap: () => setState(() => _walk.go(block, index)),
                 ),
               if (!widget.ended)
                 _bullet(
@@ -396,12 +415,12 @@ class _QuestionsTabState extends State<_QuestionsTab> {
                   key: const Key('analysis-question-bullet submit'),
                   current: review,
                   done: false,
-                  onTap: () => setState(() => _walk.at = questions.length),
+                  onTap: () => setState(() => _walk.go(block, questions.length)),
                 ),
             ],
           ),
           const SizedBox(height: 16),
-          if (review) _review(block, blocks) else _question(questions[_walk.at], questions.length),
+          if (review) _review(block, blocks) else _question(block, at),
         ],
       ),
     );
@@ -445,7 +464,8 @@ class _QuestionsTabState extends State<_QuestionsTab> {
     );
   }
 
-  Widget _question(AnalysisQuestion question, int count) {
+  Widget _question(AnalysisQuestionBlock block, int at) {
+    final question = block.questions[at];
     final open = question.answerable && !widget.ended;
     final chosen = open ? _walk.choices[question.key] : question.answer?.choice;
     return Column(
@@ -499,7 +519,7 @@ class _QuestionsTabState extends State<_QuestionsTab> {
             _outlined(
               'Back',
               key: const Key('analysis-question-back'),
-              onPressed: _walk.at == 0 ? null : () => setState(() => _walk.at--),
+              onPressed: at == 0 ? null : () => setState(() => _walk.go(block, at - 1)),
             ),
             if (widget.canDiscuss && open && question.task != null)
               _action(
@@ -508,8 +528,12 @@ class _QuestionsTabState extends State<_QuestionsTab> {
                 key: Key('analysis-question-discuss ${question.key}'),
                 onPressed: widget.busy ? null : () => widget.discuss(question),
               ),
-            if (!widget.ended || _walk.at < count - 1)
-              _filled('Next', key: const Key('analysis-question-next'), onPressed: () => setState(() => _walk.at++)),
+            if (!widget.ended || at < block.questions.length - 1)
+              _filled(
+                'Next',
+                key: const Key('analysis-question-next'),
+                onPressed: () => setState(() => _walk.go(block, at + 1)),
+              ),
           ],
         ),
       ],
@@ -610,7 +634,7 @@ class _QuestionsTabState extends State<_QuestionsTab> {
                   _textButton(
                     'Change',
                     key: Key('analysis-question-change ${question.key}'),
-                    onPressed: () => setState(() => _walk.at = index),
+                    onPressed: () => setState(() => _walk.go(block, index)),
                   ),
               ],
             ),
