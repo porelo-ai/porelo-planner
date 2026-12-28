@@ -253,11 +253,13 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
 
   /// Takes [inputs] as the planner does: a stale revision seen is refused as `PlanChanged`, a lane the plan does not know or
   /// sub-agents above [planMostSubAgents] as `InvalidInput`, a WIP limit below 1 or a usage below 1 token as
-  /// `InvalidInput`. The end, the usage and the stories' bounds stand in the plan's bounds; the plan is placed anew, one revision on.
+  /// `InvalidInput`, another end more than 168 hours after now as `InvalidSettings`. The end, the usage and the
+  /// stories' bounds stand in the plan's bounds; the plan is placed anew, one revision on.
   @override
   Future<void> setPlanInputs(String project, String plan, PlanInputsRequest inputs) async {
     final seen = inputs.seen.revision;
     final answer = _runningPlan(project, plan, seen);
+    if (inputs.end case final end? when end != (answer['bounds'] as Map?)?['end']) _endAllowed(DateTime.parse(end));
     _inputsAllowed(answer, subAgents: inputs.subAgents, wip: inputs.wip, tokens: inputs.usage?.tokens);
     planInputs.add(inputs);
     if (inputs.subAgents case final subAgents?) planSubAgents.putIfAbsent('$project/$plan', () => {}).addAll(subAgents);
@@ -272,6 +274,16 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       ..['bounds'] = bounds
       ..['revision'] = seen + 1;
     _placeAnew(answer, subAgents: planSubAgents['$project/$plan'] ?? const {});
+  }
+
+  /// The time a plan's end is judged by; a test whose page has a clock of its own sets that one.
+  DateTime Function() now = DateTime.now;
+
+  /// Refuses an end more than 168 hours after now as `InvalidSettings`, in the planner's words.
+  void _endAllowed(DateTime end) {
+    if (end.isAfter(now().add(const Duration(hours: 168)))) {
+      throw const PlanningRefusal('InvalidSettings', {}, "A plan's end must be at most 168 hours after now.");
+    }
   }
 
   /// Refuses inputs of the plan [answer] as `InvalidInput`, as [setPlanInputs] names them.
@@ -1275,10 +1287,16 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     final summary = listed.where((each) => each['project'] == project && each['id'] == plan).firstOrNull;
     final draft = drafts['$project/$plan'];
     // Judged first, as the planner judges them before it writes anything.
-    if (!end.isAfter(DateTime.now()) || tokens < 1000000 || tokens > 100000000000) {
-      throw PlanningRefusal('InvalidSettings', {
-        'project': project,
-      }, "A plan's end must be later than now and its tokens from 1,000,000 to 100,000,000,000.");
+    if (!end.isAfter(now())) {
+      throw const PlanningRefusal('InvalidSettings', {}, "A plan's end must be later than now.");
+    }
+    _endAllowed(end);
+    if (tokens < 1000000 || tokens > 100000000000) {
+      throw const PlanningRefusal(
+        'InvalidSettings',
+        {},
+        "A plan's tokens must be a whole number from 1,000,000 to 100,000,000,000.",
+      );
     }
     if (draft == null && summary?['state'] != 'DRAFT') {
       throw PlanningRefusal('NoPlan', {'project': project}, 'The mock keeps no draft $plan of $project.');

@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.core.plan;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,6 +25,20 @@ public final class PlanDrafts {
     public static final long TOKENS_MOST = 100_000_000_000L;
 
     /**
+     * Why no plan can be given this end, or null when one can: it is at most {@link
+     * PlanRules#MOST_HOURS} hours after now. An end that has passed is each caller's to judge.
+     *
+     * @param end the end to give
+     * @param now the time
+     * @return the reason in words, or null
+     */
+    public static @Nullable String tooLate(final Instant end, final Instant now) {
+        return end.isAfter(now.plus(Duration.ofHours(PlanRules.MOST_HOURS)))
+                ? "A plan's end must be at most " + PlanRules.MOST_HOURS + " hours after now."
+                : null;
+    }
+
+    /**
      * The end and the bound on tokens the person released a plan with, which its start writes in
      * place of the work rules' values.
      *
@@ -44,15 +59,27 @@ public final class PlanDrafts {
         }
 
         /**
-         * Why a release cannot take these values, or null when it can: the end must be later than
-         * now, and the tokens from {@link #TOKENS_LEAST} to {@link #TOKENS_MOST}.
+         * Why a release cannot take this end, or null when it can: it must be later than now and
+         * not {@link #tooLate}.
+         *
+         * @param now the time
+         * @return the reason in words, or null
+         */
+        public @Nullable String endProblem(final Instant now) {
+            return end.isAfter(now) ? tooLate(end, now) : "A plan's end must be later than now.";
+        }
+
+        /**
+         * Why a release cannot take these values, or null when it can: the end as {@link
+         * #endProblem}, and the tokens from {@link #TOKENS_LEAST} to {@link #TOKENS_MOST}.
          *
          * @param now the time
          * @return the reason in words, or null
          */
         public @Nullable String problem(final Instant now) {
-            if (!end.isAfter(now)) {
-                return "A plan's end must be later than now.";
+            final @Nullable String wrongEnd = endProblem(now);
+            if (wrongEnd != null) {
+                return wrongEnd;
             }
             if (tokens < TOKENS_LEAST || tokens > TOKENS_MOST) {
                 return "A plan's tokens must be a whole number from 1,000,000 to 100,000,000,000.";

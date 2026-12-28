@@ -43,6 +43,10 @@ Map<String, dynamic> _work(Map<String, (int, int)> stocks, {List<Map<String, dyn
 
 /// A source whose releases and reads of the work can be held until the test answers them.
 class _Source extends MockPlanningSource {
+  _Source() {
+    now = () => _now;
+  }
+
   Completer<void>? releaseHeld;
   Completer<void>? draftHeld;
   int draftsRead = 0;
@@ -331,6 +335,17 @@ void main() {
         'p1',
         more: [
           {'issue': 'ZZ9'},
+    // Harm: the dialog opens with an end the planner refuses, and the person has to work out one it takes.
+    testWidgets('proposes no end past 168 hours from now', (tester) async {
+      final source = _Source()
+        ..machinePlans = [
+          _draft('p1')..['bounds'] = {'end': DateTime(2030, 1, 30).toUtc().toIso8601String(), 'tokens': 600000000},
+        ];
+      await _page(tester, source, _keys(FakeKeyCertifier()));
+      await _tap(tester, 'plans-release p1');
+      expect(_field(tester, 'plan-release-until'), '2030-01-22 09:06');
+    });
+
         ],
       );
       await _page(tester, source, _keys(FakeKeyCertifier()));
@@ -401,7 +416,10 @@ void main() {
 
     // Harm: where the window signs nothing, a plan is released with no end and no bound on its tokens.
     testWidgets('asks the same where the window signs nothing', (tester) async {
-      final source = _Source()..machinePlans = [_draft('p1')];
+      final source = _Source()
+        ..machinePlans = [_draft('p1')]
+        // Without keys the dialog judges the end by the machine's clock.
+        ..now = DateTime.now;
       _kept(source, 'p1');
       await _page(tester, source, null);
       await _tap(tester, 'plans-release p1');

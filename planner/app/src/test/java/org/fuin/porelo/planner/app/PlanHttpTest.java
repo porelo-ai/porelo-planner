@@ -619,6 +619,46 @@ class PlanHttpTest {
     }
 
     @Test
+    void anEndLaterThanAPlanMayRunIsRefusedInEveryInputsAlsoOfNoPlan() throws Exception {
+        // Harm: a plan of 168 hours at most is made to run for weeks through its inputs, or the
+        // person is told of a missing plan where the end they sent was the fault.
+        json(start(), 200);
+        final long seen = json(read(plan()), 200).path("revision").asLong();
+        final String at = "\"seen\":{\"revision\":" + seen + "}}";
+        final String end =
+                "\"end\":\"" + java.time.Instant.now().plus(java.time.Duration.ofDays(8)) + "\"";
+
+        for (final String path : List.of(plan(), PLANS + "/no-such-plan")) {
+            assertThat(title(variant(patch(path + "/inputs"), "{" + end + "," + at), 400))
+                    .as("the inputs of %s", path)
+                    .isEqualTo("InvalidSettings");
+            assertThat(
+                            title(
+                                    variant(
+                                            post(path + "/preview"),
+                                            "{\"inputs\":{" + end + "}," + at),
+                                    400))
+                    .as("a preview of %s", path)
+                    .isEqualTo("InvalidSettings");
+            assertThat(
+                            title(
+                                    variant(
+                                            put(path + "/variants"),
+                                            "{\"name\":\"A\",\"inputs\":{" + end + "}," + at),
+                                    400))
+                    .as("a variant of %s", path)
+                    .isEqualTo("InvalidSettings");
+        }
+
+        assertThat(json(read(plan()), 200).path("revision").asLong())
+                .as("nothing set")
+                .isEqualTo(seen);
+        assertThat(json(read(plan() + "/variants"), 200).path("variants"))
+                .as("no variant kept")
+                .isEmpty();
+    }
+
+    @Test
     void aPreviewAnswersTheInputsAndAFurtherStoryAndChangesNoPlanEventOrBoard() throws Exception {
         // Harm: a caller weighing inputs or a story changes the plan, its events or the board, or
         // the windows are told of a change that never was.

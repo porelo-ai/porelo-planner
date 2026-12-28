@@ -250,8 +250,13 @@ public class PlanController {
         } catch (final java.time.format.DateTimeParseException notATime) {
             throw WorkRefusal.invalidSettings("A plan's end is a date and time.");
         }
-        return plans.release(
-                name, id, revision(body, body.read().seen()), new PlanDrafts.Given(end, tokens));
+        final PlanDrafts.Given given = new PlanDrafts.Given(end, tokens);
+        // Before the plan is looked up, so a wrong end is never told as a missing plan.
+        final @Nullable String problem = given.endProblem(java.time.Instant.now());
+        if (problem != null) {
+            throw WorkRefusal.invalidSettings(problem);
+        }
+        return plans.release(name, id, revision(body, body.read().seen()), given);
     }
 
     /** The most issues a draft holds. */

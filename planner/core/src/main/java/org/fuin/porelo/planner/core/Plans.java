@@ -798,13 +798,14 @@ public final class Plans {
      * @throws WorkRefusal {@code NoPlan} when the plan does not run, {@code PlanChanged} when its
      *     revision is not the one seen, {@code InvalidInput} for an issue of the order the plan
      *     does not hold or one named twice, or sub-agents above {@link
-     *     PlanSchedule#MOST_SUB_AGENTS}
+     *     PlanSchedule#MOST_SUB_AGENTS}, {@code InvalidSettings} for another end than the plan's
+     *     that is {@link PlanDrafts#tooLate}
      */
     public Plan setInputs(final long seen, final InputsChange change, final String project) {
         return changed(
                 seen,
                 plan -> {
-                    checked(plan, change, project);
+                    checked(plan, change, clock.instant(), project);
                     return change.change();
                 },
                 project);
@@ -822,7 +823,8 @@ public final class Plans {
      * @throws WorkRefusal {@code NoPlan} when the plan does not run, {@code PlanChanged} when its
      *     revision is not the one seen, {@code NoVariant} when it keeps no variant of the name,
      *     {@code InvalidInput} for a name outside the rules, a variant whose end has passed, or
-     *     inputs longer than one event may be
+     *     inputs longer than one event may be, {@code InvalidSettings} for a variant whose end is
+     *     not the plan's and is {@link PlanDrafts#tooLate}
      */
     public Plan takeVariant(final long seen, final String name, final String project) {
         final String kept = PlanVariants.name(name, project);
@@ -842,7 +844,7 @@ public final class Plans {
                                     variant,
                                     now(plan, record.latest()),
                                     project);
-                    checked(plan, change, project);
+                    checked(plan, change, clock.instant(), project);
                     return PlanVariants.taken(change, variant);
                 },
                 project);
@@ -1273,7 +1275,8 @@ public final class Plans {
      * @throws WorkRefusal {@code NoPlan} when the plan does not run, {@code PlanChanged} when its
      *     revision is not the one seen, {@code InvalidInput} for a story the board does not hold,
      *     an issue of the order the plan and the preview do not hold or one named twice, or
-     *     sub-agents above {@link PlanSchedule#MOST_SUB_AGENTS}
+     *     sub-agents above {@link PlanSchedule#MOST_SUB_AGENTS}, {@code InvalidSettings} for an end
+     *     as {@link #setInputs}
      */
     public org.fuin.porelo.planner.core.plan.PlanPreview preview(
             final long seen,
@@ -1344,7 +1347,7 @@ public final class Plans {
                                                     "issues", String.join(",", found.issues())))),
                             "given");
         }
-        checked(given, change, project);
+        checked(given, change, now, project);
         given =
                 java.util.Objects.requireNonNull(
                         PlanFold.apply(
@@ -1376,9 +1379,10 @@ public final class Plans {
      * @param project the project's name, for a refusal
      * @return the variant as kept
      * @throws WorkRefusal {@code NoPlan} when the plan does not run, {@code PlanChanged} when its
-     *     revision is not the one seen, {@code InvalidInput} as {@link #setInputs} and for a name
-     *     outside the rules, {@code VariantLimit} for a further name beside the most, {@code
-     *     VariantTooLarge} for one longer than a variant may be
+     *     revision is not the one seen, {@code InvalidInput} and {@code InvalidSettings} as {@link
+     *     #setInputs}, the first also for a name outside the rules, {@code VariantLimit} for a
+     *     further name beside the most, {@code VariantTooLarge} for one longer than a variant may
+     *     be
      * @throws PlanStore.Unavailable when the plan's file cannot be read or written
      */
     public PlanVariant keepVariant(
@@ -1650,10 +1654,20 @@ public final class Plans {
     }
 
     /**
-     * Refuses an issue of the order the plan does not hold or one named twice, a story bound of a
-     * story no issue of the plan is in, and too many sub-agents.
+     * Refuses another end than the plan's that is too late, an issue of the order the plan does not
+     * hold or one named twice, a story bound of a story no issue of the plan is in, and too many
+     * sub-agents.
      */
-    private static void checked(final Plan plan, final InputsChange change, final String project) {
+    private static void checked(
+            final Plan plan, final InputsChange change, final Instant now, final String project) {
+        final Instant end = change.end();
+        // The plan's own end is no change: one stored before ends had a bound goes on with it.
+        if (end != null && !end.equals(plan.bounds().end())) {
+            final @Nullable String problem = PlanDrafts.tooLate(end, now);
+            if (problem != null) {
+                throw WorkRefusal.invalidSettings(problem);
+            }
+        }
         final List<String> order = change.order();
         if (order != null) {
             final java.util.Set<String> named = new java.util.HashSet<>();

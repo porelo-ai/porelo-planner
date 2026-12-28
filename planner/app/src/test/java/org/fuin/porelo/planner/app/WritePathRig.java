@@ -1013,7 +1013,9 @@ final class WritePathRig implements AutoCloseable {
                 List.of(draft.id()),
                 "{\"seen\":{\"revision\":"
                         + draft.revision()
-                        + "},\"end\":\"2099-01-01T00:00:00Z\",\"tokens\":600000000}");
+                        + "},\"end\":\""
+                        + PlanEnds.END
+                        + "\",\"tokens\":600000000}");
         atWorkBesideItsDeputy(draft.id());
         return draft.id();
     }

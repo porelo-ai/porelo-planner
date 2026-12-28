@@ -773,7 +773,9 @@ final class WritePaths {
                                                 List.of(draft.id()),
                                                 "{\"seen\":{\"revision\":"
                                                         + draft.revision()
-                                                        + "},\"end\":\"2099-01-01T00:00:00Z\","
+                                                        + "},\"end\":\""
+                                                        + PlanEnds.END
+                                                        + "\","
                                                         + "\"tokens\":600000000}");
                                 if (rig.work().work(story) == null) {
                                     throw new AssertionError(
@@ -901,7 +903,9 @@ final class WritePaths {
                                                 List.of(draft.id()),
                                                 "{\"seen\":{\"revision\":"
                                                         + draft.revision()
-                                                        + "},\"end\":\"2099-01-01T00:00:00Z\","
+                                                        + "},\"end\":\""
+                                                        + PlanEnds.END
+                                                        + "\","
                                                         + "\"tokens\":600000000}");
                                 if (rig.work().work(story) == null) {
                                     throw new AssertionError(
@@ -1942,7 +1946,9 @@ final class WritePaths {
                 List.of(draft.id()),
                 "{\"seen\":{\"revision\":"
                         + draft.revision()
-                        + "},\"end\":\"2099-01-01T00:00:00Z\",\"tokens\":600000000}");
+                        + "},\"end\":\""
+                        + PlanEnds.END
+                        + "\",\"tokens\":600000000}");
         return draft.id();
     }
 
@@ -1970,7 +1976,9 @@ final class WritePaths {
                 List.of(draft.id()),
                 "{\"seen\":{\"revision\":"
                         + draft.revision()
-                        + "},\"end\":\"2099-01-01T00:00:00Z\",\"tokens\":600000000}");
+                        + "},\"end\":\""
+                        + PlanEnds.END
+                        + "\",\"tokens\":600000000}");
         for (final var run : rig.work().snapshot().runs().values()) {
             if (!draft.id().equals(run.plan())) {
                 continue;
@@ -2164,7 +2172,9 @@ final class WritePaths {
                 List.of(draft.id()),
                 "{\"seen\":{\"revision\":"
                         + draft.revision()
-                        + "},\"end\":\"2099-01-01T00:00:00Z\",\"tokens\":600000000}");
+                        + "},\"end\":\""
+                        + PlanEnds.END
+                        + "\",\"tokens\":600000000}");
         rig.atWorkBesideItsDeputy(draft.id());
         return draft.id();
     }

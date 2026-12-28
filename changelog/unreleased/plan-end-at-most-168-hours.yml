@@ -1,0 +1,2 @@
+title: The planner refuses a plan's end more than 168 hours after now at the release, in the plan's inputs, in a preview and in a variant, and tells a wrong end before a missing plan.
+type: fixed

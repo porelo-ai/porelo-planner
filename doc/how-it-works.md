@@ -406,11 +406,12 @@ baselines and forecasts are kept per story, and per issue of no story.
   tasks need, read before the open checks, and as DraftNotReady with the open checks while one is open; none changes
   anything. Otherwise it is one PLAN_STARTED under the draft's own id that names the whole scope and the end and the
   bound on tokens the person released, never a SCOPE_CHANGED: the released plan keeps the draft's name and never joins
-  another plan. The release names its `end`, later than now, and its `tokens`, a whole number from 1,000,000 to
-  100,000,000,000; a release without either, or with one out of range, is refused as InvalidSettings before any mark
-  is written. The draft answers what its release has to name, computed at each read and never written: the first tasks,
-  those held back, one reading and, for each further round, a rework and a reading of each issue an agent works, the
-  repositories and the issues a person works. A plan that is no longer a draft is not released again. A DRAFT_CHANGED changes nothing of a plan that is no
+  another plan. The release names its `end`, later than now and at most 168 hours after it, and its `tokens`, a whole
+  number from 1,000,000 to 100,000,000,000; a release without either, or with one out of range, is refused as
+  InvalidSettings before any mark is written, a wrong end also for a plan the project does not hold. The draft answers
+  what its release has to name, computed at each read and never written: the first tasks, those held back, one reading
+  and, for each further round, a rework and a reading of each issue an agent works, the repositories and the issues a
+  person works. A plan that is no longer a draft is not released again. A DRAFT_CHANGED changes nothing of a plan that is no
   draft.
 - **The person chooses each story's work mode in the draft.** The draft answers, for each story and issue of no story
   whose order would be made, the modes its work rule names and the one chosen: the person's choice, else the mode a
@@ -902,7 +903,9 @@ baselines and forecasts are kept per story, and per issue of no story.
   order of the stories, sub-agents per lane (at most 4), the WIP limit, the end, the usage bound and per story what the
   assistant may add. The change is one INPUT_CHANGED event of the person's, committed on its own under the record's
   lock, and the groups are then placed anew; nothing is written on the board, whose priorities stay. A task's signed
-  call is refused, as for every operation of the person's.
+  call is refused, as for every operation of the person's. An end more than 168 hours after now is refused as
+  InvalidSettings, also for a plan the project does not hold, and the same holds for a preview and a variant; the end
+  the plan has already is no change and is not judged, so a plan stored with a later one goes on.
 - **A plan's assistant changes one input at a time** (`POST /projects/{project}/plans/{plan}/inputs`), as a task of the
   plan whose role holds the right `plan`; the person's socket answers not found. It names the change, a reason of one
   line and the revision of the plan it saw. The change is one INPUT_CHANGED event with the task as its maker, written
@@ -972,7 +975,8 @@ baselines and forecasts are kept per story, and per issue of no story.
   bound every variant has, as every running plan does. Only what then differs from the plan is told as a change. A
   preview of a variant's inputs weighs them alone, so its ends can differ from the plan's after the take-over where
   something was set for a story, an issue or a lane the variant does not name. A variant whose end has passed is
-  refused, since it would end the plan, and so are inputs longer than one event may be; nothing is written then.
+  refused, since it would end the plan, and so are one whose end is more than 168 hours after now and inputs longer
+  than one event may be; nothing is written then.
 - **The person names the plan** (`PUT /projects/{project}/plans/{plan}/name` with the revision seen): 1 to 120 code
   points without a control character, a line or paragraph separator or an unpaired surrogate, blanks at its ends taken
   off. The rename is one PLAN_RENAMED event of the person's in the plan's log; it places nothing anew, reads no board

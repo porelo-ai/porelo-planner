@@ -33,7 +33,7 @@ Map<String, dynamic> mockPlanJson() =>
 /// [mockPlanJson] read.
 PlanRead mockPlan() => planRead(mockPlanJson());
 
-final _until = DateTime.utc(2099);
+final _until = DateTime.now().toUtc().add(const Duration(days: 2));
 
 /// Releases [plan] of the project `any` seen at [seen], until [_until] and with the tokens the rules propose.
 Future<PlanReleased> _release(MockPlanningSource source, String plan, int seen) =>

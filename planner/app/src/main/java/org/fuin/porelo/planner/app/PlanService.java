@@ -376,15 +376,37 @@ public class PlanService {
      * @return the placements at the plan's revision after them
      * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that does not
      *     run, {@code PlanChanged} when the revision is not the one seen, {@code InvalidInput} for
-     *     a story or sub-agents refused, {@code WorkRecordUnavailable} when the plan's log cannot
-     *     be written
+     *     a story or sub-agents refused, {@code InvalidSettings} for an end too late, also of a
+     *     missing plan, {@code WorkRecordUnavailable} when the plan's log cannot be written
      */
     public PlanPlacements setInputs(
             final String project,
             final String id,
             final long seen,
             final org.fuin.porelo.planner.core.plan.InputsChange change) {
-        return placed(project, () -> plans(project, id).setInputs(seen, change, project));
+        return endJudged(
+                change,
+                () -> placed(project, () -> plans(project, id).setInputs(seen, change, project)));
+    }
+
+    /**
+     * Answers a call that names inputs; where the plan is missing, a too late end is refused in its
+     * place, as it can be taken by no plan. A plan found judges the end itself.
+     */
+    private static <T> T endJudged(
+            final org.fuin.porelo.planner.core.plan.InputsChange change,
+            final java.util.function.Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (final WorkRefusal refused) {
+            final @Nullable Instant end = change.end();
+            final @Nullable String problem =
+                    end == null || !refused.name().equals("NoPlan")
+                            ? null
+                            : org.fuin.porelo.planner.core.plan.PlanDrafts.tooLate(
+                                    end, Instant.now());
+            throw problem == null ? refused : WorkRefusal.invalidSettings(problem);
+        }
     }
 
     /** Sets a running plan's inputs, tells of it and answers the placements they give. */
@@ -460,9 +482,19 @@ public class PlanService {
      * @param change the inputs, a member left out standing for the plan's own
      * @return the variant as kept
      * @throws WorkRefusal as {@link Plans#keepVariant}, {@code NoPlan} for a plan the project does
-     *     not hold, {@code WorkRecordUnavailable} when the plan's file cannot be written
+     *     not hold, {@code InvalidSettings} in its place for an end too late, {@code
+     *     WorkRecordUnavailable} when the plan's file cannot be written
      */
     public PlanVariant keepVariant(
+            final String project,
+            final String id,
+            final long seen,
+            final String name,
+            final org.fuin.porelo.planner.core.plan.InputsChange change) {
+        return endJudged(change, () -> kept(project, id, seen, name, change));
+    }
+
+    private PlanVariant kept(
             final String project,
             final String id,
             final long seen,
@@ -580,10 +612,20 @@ public class PlanService {
      * @return the preview
      * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that does not
      *     run, {@code PlanChanged} when the revision is not the one seen, {@code InvalidInput} for
-     *     a story or sub-agents refused, {@code WorkRecordUnavailable} when the plan's files cannot
-     *     be read
+     *     a story or sub-agents refused, {@code InvalidSettings} for an end too late, also of a
+     *     missing plan, {@code WorkRecordUnavailable} when the plan's files cannot be read
      */
     public PlanPreview preview(
+            final String project,
+            final String id,
+            final long seen,
+            final org.fuin.porelo.planner.core.plan.InputsChange change,
+            final @Nullable String story,
+            final boolean placements) {
+        return endJudged(change, () -> weighed(project, id, seen, change, story, placements));
+    }
+
+    private PlanPreview weighed(
             final String project,
             final String id,
             final long seen,

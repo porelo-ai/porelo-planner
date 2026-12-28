@@ -281,7 +281,7 @@ class PlanDraftHttpTest {
                                                 new org.fuin.porelo.planner.core.plan.PlanDrafts
                                                         .Given(
                                                         java.time.Instant.parse(
-                                                                "2099-01-01T00:00:00Z"),
+                                                                "" + PlanEnds.END + ""),
                                                         org.fuin.porelo.planner.core.plan.PlanRules
                                                                 .TOKENS),
                                                 "project"))
@@ -851,9 +851,9 @@ class PlanDraftHttpTest {
         for (final String body :
                 List.of(
                         revision + "}",
-                        revision + ",\"end\":\"2099-01-01T00:00:00Z\"}",
-                        revision + ",\"end\":\"2099-01-01T00:00:00Z\",\"tokens\":999999}",
-                        revision + ",\"end\":\"2099-01-01T00:00:00Z\",\"tokens\":100000000001}",
+                        revision + ",\"end\":\"" + PlanEnds.END + "\"}",
+                        revision + ",\"end\":\"" + PlanEnds.END + "\",\"tokens\":999999}",
+                        revision + ",\"end\":\"" + PlanEnds.END + "\",\"tokens\":100000000001}",
                         revision + ",\"end\":\"2000-01-01T00:00:00Z\",\"tokens\":600000000}",
                         revision + ",\"end\":\"tomorrow\",\"tokens\":600000000}")) {
             assertThat(json(release(id, body), 400).path("title").asString())
@@ -868,16 +868,46 @@ class PlanDraftHttpTest {
                         release(
                                 id,
                                 revision
-                                        + ",\"end\":\"2099-01-01T00:00:00Z\","
+                                        + ",\"end\":\""
+                                        + PlanEnds.END
+                                        + "\","
                                         + "\"tokens\":100000000000}"),
                         200);
 
         assertThat(released.path("plan").path("bounds").path("end").asString())
                 .as("the end of the sentence")
-                .isEqualTo("2099-01-01T00:00:00Z");
+                .isEqualTo(PlanEnds.END.toString());
         assertThat(released.path("plan").path("bounds").path("tokens").asLong())
                 .as("the most tokens taken")
                 .isEqualTo(100_000_000_000L);
+    }
+
+    @Test
+    void aWrongEndIsRefusedBeforeTheDraftIsLookedForAndMarksNothing() throws Exception {
+        // Harm: the person looks for a plan that is gone while the end they sent was the fault, or
+        // a plan runs for weeks on one release.
+        final JsonNode made = json(create(ONE), 200);
+        final String id = made.path("id").asString();
+        final String seen =
+                "{\"seen\":{\"revision\":" + made.path("revision").asLong() + "},\"end\":\"";
+        final String tokens = "\",\"tokens\":600000000}";
+        final java.time.Instant tooLate =
+                java.time.Instant.now().plus(java.time.Duration.ofDays(8));
+        for (final String end : List.of(tooLate.toString(), "2000-01-01T00:00:00Z")) {
+            for (final String plan : List.of(id, "no-such-plan")) {
+                assertThat(json(release(plan, seen + end + tokens), 400).path("title").asString())
+                        .as("the end %s for %s", end, plan)
+                        .isEqualTo("InvalidSettings");
+            }
+        }
+        assertThat(
+                        json(release("no-such-plan", seen + PlanEnds.END + tokens), 404)
+                                .path("title")
+                                .asString())
+                .as("an end that can be taken, of no plan")
+                .isEqualTo("NoPlan");
+        assertThat(board.issue("AA1").orElseThrow().plan()).as("no issue marked").isNull();
+        assertThat(listed("DRAFT")).as("still a draft").containsExactly(id);
     }
 
     @Test
@@ -1016,8 +1046,7 @@ class PlanDraftHttpTest {
             plans.release(
                     chosen.plan().revision(),
                     new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
-                            java.time.Instant.parse("2099-01-01T00:00:00Z"),
-                            org.fuin.porelo.planner.core.plan.PlanRules.TOKENS),
+                            PlanEnds.END, org.fuin.porelo.planner.core.plan.PlanRules.TOKENS),
                     board,
                     "project",
                     java.util.Map::of);
@@ -1105,8 +1134,7 @@ class PlanDraftHttpTest {
         draft.release(
                 made.path("revision").asLong(),
                 new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
-                        java.time.Instant.parse("2099-01-01T00:00:00Z"),
-                        org.fuin.porelo.planner.core.plan.PlanRules.TOKENS),
+                        PlanEnds.END, org.fuin.porelo.planner.core.plan.PlanRules.TOKENS),
                 board,
                 "project",
                 java.util.Map::of);
@@ -1375,7 +1403,9 @@ class PlanDraftHttpTest {
                 id,
                 "{\"seen\":{\"revision\":"
                         + seen
-                        + "},\"end\":\"2099-01-01T00:00:00Z\",\"tokens\":600000000}");
+                        + "},\"end\":\""
+                        + PlanEnds.END
+                        + "\",\"tokens\":600000000}");
     }
 
     private MockHttpServletResponse release(final String id, final String body) throws Exception {

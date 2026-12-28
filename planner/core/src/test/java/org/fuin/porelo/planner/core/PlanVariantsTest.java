@@ -423,6 +423,111 @@ class PlanVariantsTest {
         assertThat(names(p.plans())).as("its variants").containsExactly("short");
     }
 
+    private static InputsChange ending(final Instant end) {
+        return new InputsChange(null, null, null, end, null, null, null);
+    }
+
+    /** Sets the plan's end as a planner without a latest end did. */
+    private static void storedEnd(final PlanTest.Planned p, final Instant end) {
+        final String id = p.plan().id();
+        p.record.commitPlan(
+                id,
+                revision ->
+                        p.codec.line(
+                                new PlanEvent(
+                                        revision,
+                                        p.clock.now,
+                                        EventKind.INPUT_CHANGED,
+                                        Maker.PERSON,
+                                        PlanReasons.INPUTS_SET,
+                                        null,
+                                        id,
+                                        ending(end).change())));
+    }
+
+    @Test
+    void anEndLaterThanAPlanMayRunIsRefusedInEveryInputsAndTheLatestIsTaken() {
+        // Harm: a plan of 168 hours at most is made to run on for weeks through its inputs.
+        final PlanTest.Planned p = planned();
+        final Instant latest = p.clock.now.plus(Duration.ofHours(168));
+        final InputsChange tooLate = ending(latest.plusSeconds(1));
+        final Plan seen = p.plan();
+        final long revision = seen.revision();
+
+        for (final ThrowingCallable call :
+                List.<ThrowingCallable>of(
+                        () -> p.plans().setInputs(revision, tooLate, PROJECT),
+                        () -> p.plans().preview(revision, tooLate, null, PROJECT),
+                        () -> keep(p, "late", tooLate))) {
+            assertThat(refusal(call).name()).as("the refusal").isEqualTo("InvalidSettings");
+        }
+        assertThat(p.plan()).as("the plan").isEqualTo(seen);
+        assertThat(kept(p.plans())).as("no variant kept").isEmpty();
+
+        assertThat(p.plans().preview(revision, ending(latest), null, PROJECT).plan().bounds().end())
+                .as("the latest end weighed")
+                .isEqualTo(latest);
+        assertThat(keep(p, "latest", ending(latest)).inputs().end())
+                .as("the latest end kept")
+                .isEqualTo(latest);
+        assertThat(p.plans().setInputs(revision, ending(latest), PROJECT).bounds().end())
+                .as("the latest end set")
+                .isEqualTo(latest);
+    }
+
+    @Test
+    void aVariantStoredWithALaterEndThanAPlanMayRunIsReadAndNotTakenOver() {
+        // Harm: a variant kept before ends had a bound lets the plan run on for weeks, or its
+        // plan cannot be read any more.
+        final PlanTest.Planned p = planned();
+        final Instant latest = p.clock.now.plus(Duration.ofHours(168));
+        final PlanVariant kept = keep(p, "stored", ending(latest));
+        plant(
+                p,
+                new PlanVariant(
+                        kept.name(),
+                        kept.at(),
+                        kept.revision(),
+                        ending(latest.plusSeconds(1)),
+                        kept.estimates(),
+                        kept.ends(),
+                        kept.calibration()));
+        final Plan seen = p.plan();
+
+        final WorkRefusal refused =
+                refusal(() -> p.plans().takeVariant(seen.revision(), "stored", PROJECT));
+
+        assertThat(refused.name()).as("the refusal").isEqualTo("InvalidSettings");
+        assertThat(p.plan()).as("the plan").isEqualTo(seen);
+        assertThat(names(p.plans())).as("its variants").containsExactly("stored");
+        p.clock.now = p.clock.now.plusSeconds(1);
+        assertThat(p.plans().takeVariant(seen.revision(), "stored", PROJECT).bounds().end())
+                .as("taken over once its end is the latest one")
+                .isEqualTo(latest.plusSeconds(1));
+    }
+
+    @Test
+    void aPlanStoredWithALaterEndGoesOnAndItsUnchangedEndIsNotJudged() {
+        // Harm: a plan that runs already can be changed in nothing any more, as the window sends
+        // its end with every other input.
+        final PlanTest.Planned p = planned();
+        final Instant stored = p.clock.now.plus(Duration.ofDays(30));
+        storedEnd(p, stored);
+        final long seen = p.plan().revision();
+        final InputsChange other = new InputsChange(null, null, 2, stored, null, null, null);
+
+        assertThat(p.plan().running()).as("still runs").isTrue();
+        assertThat(p.plans().preview(seen, other, null, PROJECT).plan().bounds().end())
+                .as("weighed with its own end")
+                .isEqualTo(stored);
+        keep(p, "same end", other);
+        final Plan set = p.plans().setInputs(seen, ending(stored), PROJECT);
+        assertThat(set.bounds().end()).as("set with its own end").isEqualTo(stored);
+        final Plan taken = p.plans().takeVariant(set.revision(), "same end", PROJECT);
+        assertThat(taken.inputs().wip()).as("the variant taken over").isEqualTo(2);
+        assertThat(taken.bounds().end()).as("its end as stored").isEqualTo(stored);
+    }
+
     @Test
     void inputsLongerThanAnEventAreRefusedWithNothingWritten() {
         // Harm: the person reads an internal error, or half of the inputs stand.

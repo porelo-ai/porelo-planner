@@ -66,11 +66,17 @@ class PlanReleaseDialog extends StatefulWidget {
 }
 
 class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
-  late final _until = TextEditingController(text: planEndWords(widget.draft.plan.endsAt.toLocal()));
+  late final _until = TextEditingController(text: planEndWords(_endProposed.toLocal()));
   late final _tasks = TextEditingController(text: '${_proposal.tasks}');
   late final _tokens = TextEditingController(text: releaseGrouped(widget.draft.plan.bounds.tokens));
 
   String get _title => widget.title ?? widget.draft.title;
+
+  /// The draft's end, or the latest one a release may have where the draft's is later.
+  DateTime get _endProposed {
+    final (end, latest) = (widget.draft.plan.endsAt, widget.keys?.latestEnd());
+    return latest != null && latest.isBefore(end) ? latest : end;
+  }
 
   ReleaseProposal get _proposal => ReleaseProposal(
     first: widget.draft.release.firstTasks,

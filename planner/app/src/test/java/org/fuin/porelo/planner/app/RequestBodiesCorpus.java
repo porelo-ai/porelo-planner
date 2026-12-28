@@ -973,7 +973,7 @@ final class RequestBodiesCorpus {
 
     private static ObjectNode release(final JsonNode draft) {
         return seen(JSON.createObjectNode(), draft)
-                .put("end", "2099-01-01T00:00:00Z")
+                .put("end", PlanEnds.END.toString())
                 .put("tokens", 600000000);
     }
 
@@ -1037,7 +1037,7 @@ final class RequestBodiesCorpus {
         final ObjectNode inputs = JSON.createObjectNode();
         inputs.putArray("issueOrder").add(ISSUE);
         inputs.putObject("subAgents").put("example-app", 1);
-        inputs.put("wip", 2).put("end", "2099-01-02T00:00:00Z");
+        inputs.put("wip", 2).put("end", PlanEnds.LATER.toString());
         final ObjectNode usage = inputs.putObject("usage").put("tokens", 700000000);
         usage.putObject("perModel").put("model", 600000000);
         inputs.putObject("storyBounds").putObject(STORY).put("issues", 2).put("minutes", 90);

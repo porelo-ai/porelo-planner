@@ -260,14 +260,17 @@ class PlanReleaseSentenceTest {
     }
 
     @Test
-    void tokensOutsideTheirRangeAndAnEndNotLaterThanNowAreRefusedMarkingNothing() {
-        // Harm: 600 typed for 600 million stops the plan at its first task, unseen.
+    void tokensOutsideTheirRangeAndAnEndNotLaterThanNowOrTooLateAreRefusedMarkingNothing() {
+        // Harm: 600 typed for 600 million stops the plan at its first task, unseen, and a wrong
+        // year lets the plan run for ever.
         final Instant end = NOW.plus(Duration.ofHours(30));
         for (final PlanDrafts.Given wrong :
                 List.of(
                         new PlanDrafts.Given(end, 999_999L),
                         new PlanDrafts.Given(end, 100_000_000_001L),
-                        new PlanDrafts.Given(NOW, 50_000_000L))) {
+                        new PlanDrafts.Given(NOW, 50_000_000L),
+                        new PlanDrafts.Given(
+                                NOW.plus(Duration.ofHours(168)).plusSeconds(1), 50_000_000L))) {
             final PlanReleases.Draft draft = draft(oneStory());
             assertThatThrownBy(() -> release(draft, wrong))
                     .as("%s refused", wrong)
@@ -284,6 +287,14 @@ class PlanReleaseSentenceTest {
                     .as("still a draft")
                     .isEqualTo(PlanState.DRAFT);
         }
+    }
+
+    @Test
+    void theLatestEndIsTaken() {
+        // Harm: the work rules' 168 hours, proposed by the draft, are refused at its release.
+        final Instant end = NOW.plus(Duration.ofHours(168));
+        final Plan plan = release(draft(oneStory()), new PlanDrafts.Given(end, 50_000_000L)).plan();
+        assertThat(plan.bounds().end()).as("168 hours after now").isEqualTo(end);
     }
 
     @ParameterizedTest

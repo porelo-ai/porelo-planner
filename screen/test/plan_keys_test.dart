@@ -342,6 +342,21 @@ void main() {
       expect(_keys(FakeKeyCertifier()).proposedEnd(null), isNull, reason: 'the person sets it');
     });
 
+    // Harm: the person releases until an end the planner refuses, for a certificate that holds longer than a plan may.
+    test('is never past 168 hours from now, less the minute until it arrives, however long the certificate holds', () {
+      final certifier = FakeKeyCertifier()..latestEnd = _now.add(const Duration(days: 30));
+      final keys = _keys(certifier);
+      final latest = DateTime(2030, 1, 22, 9, 6);
+      expect(keys.releaseEndProblem(latest), isNull);
+      expect(
+        keys.releaseEndProblem(latest.add(const Duration(minutes: 1))),
+        'The latest end can be 2030-01-22 09:06 at most.',
+      );
+      expect(keys.proposedEnd(200 * 60), latest, reason: 'the end proposed keeps the bound too');
+      certifier.latestEnd = _end;
+      expect(keys.latestEnd(), _end, reason: 'an earlier end of the certificate stands');
+    });
+
     test('refuses an end that is not later than now', () {
       final keys = _keys(FakeKeyCertifier());
       expect(keys.endProblem(_now), isNotNull, reason: 'the keys would hold for no time');
@@ -644,7 +659,7 @@ void main() {
     await tester.tap(find.byKey(const Key('plan-certify-more')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('plan-keys-end')), findsOneWidget, reason: 'no end is kept, so it is asked');
-    await tester.enterText(find.byKey(const Key('plan-keys-end')), '2099-01-01 12:00');
+    await tester.enterText(find.byKey(const Key('plan-keys-end')), '2030-01-16 12:00');
     await tester.pump();
     await tester.tap(find.byKey(const Key('plan-keys-certify')));
     await tester.pumpAndSettle();
@@ -845,7 +860,7 @@ void main() {
       expect(find.text('nothing is released for this story yet'), findsOneWidget, reason: 'no release was seen for it');
       await tester.tap(find.byKey(const Key('plan-certify-more')));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('plan-keys-end')), '2099-01-01 12:00');
+      await tester.enterText(find.byKey(const Key('plan-keys-end')), '2030-01-16 12:00');
       await tester.pump();
       await tester.tap(find.byKey(const Key('plan-keys-certify')));
       await tester.pumpAndSettle();

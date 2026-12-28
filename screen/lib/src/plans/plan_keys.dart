@@ -167,6 +167,10 @@ class PlanKeysState {
   PlanRelease? release;
 }
 
+/// The longest a release may hold from now: the 168 hours the planner takes, less a minute, so that an end at the bound
+/// is still taken when it arrives.
+const releaseLongest = Duration(hours: 167, minutes: 59);
+
 /// How long the key of a start the person pressed holds: the screen knows no run length of the planner's work rules,
 /// so a press is certified for a working day.
 const pressRunLength = Duration(hours: 8);
@@ -221,16 +225,20 @@ class PlanKeys extends ChangeNotifier {
   /// The stock of a start a person pressed for one offer.
   static String pressPurpose(String offer) => 'planner/press/$offer';
 
-  /// [minutes] from now, rounded up to the next quarter hour; null where the minutes are not known, so the person sets
-  /// the end.
+  /// [minutes] from now, rounded up to the next quarter hour, and never past the latest end a release may have; null
+  /// where the minutes are not known, so the person sets the end.
   DateTime? proposedEnd(double? minutes) {
     if (minutes == null) return null;
     final end = _now().add(Duration(milliseconds: (minutes * Duration.millisecondsPerMinute).ceil()));
     final quarter = const Duration(minutes: 15).inMicroseconds;
     final past = end.microsecondsSinceEpoch % quarter;
     final floored = DateTime.fromMicrosecondsSinceEpoch(end.microsecondsSinceEpoch - past);
-    return past == 0 ? end : floored.add(const Duration(minutes: 15));
+    return _earlier(past == 0 ? end : floored.add(const Duration(minutes: 15)), latestEnd() ?? _bound);
   }
+
+  DateTime get _bound => _now().add(releaseLongest);
+
+  static DateTime _earlier(DateTime one, DateTime other) => other.isBefore(one) ? other : one;
 
   /// Why [end] cannot be a latest end, or null when it can.
   String? endProblem(DateTime? end) {
@@ -238,11 +246,15 @@ class PlanKeys extends ChangeNotifier {
     return end.isAfter(_now()) ? null : 'The latest end must be later than now.';
   }
 
-  /// The latest end a release may have, or null while the window does not know it.
-  DateTime? latestEnd() => certifier.latestReleaseEnd();
+  /// The latest end a release may have: the window's, and never later than [releaseLongest] from now; null while the
+  /// window does not know its own.
+  DateTime? latestEnd() {
+    final latest = certifier.latestReleaseEnd();
+    return latest == null ? null : _earlier(latest, _bound);
+  }
 
-  /// Why [end] cannot be the end of a release, or null when it can: as [endProblem], and no later than the window's
-  /// latest end, which has to be known.
+  /// Why [end] cannot be the end of a release, or null when it can: as [endProblem], and no later than
+  /// [latestEnd], which has to be known.
   String? releaseEndProblem(DateTime? end) {
     if (endProblem(end) case final problem?) return problem;
     final latest = latestEnd();

@@ -726,7 +726,9 @@ class DraftAnalysisHttpTest {
                                 .content(
                                         "{\"seen\":{\"revision\":"
                                                 + seen
-                                                + "},\"end\":\"2099-01-01T00:00:00Z\","
+                                                + "},\"end\":\""
+                                                + PlanEnds.END
+                                                + "\","
                                                 + "\"tokens\":600000000}")
                                 .with(PersonCalls.mvc()))
                 .andReturn()
