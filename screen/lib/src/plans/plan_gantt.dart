@@ -268,7 +268,7 @@ class _Change {
 }
 
 class _PlanGanttState extends State<PlanGantt> {
-  final _across = ScrollController();
+  late final ScrollController _across = ScrollController()..addListener(() => setState(() {}));
   PlanRead get _plan => widget.plan;
   late List<String> _rank = _ranked(widget.plan);
   double _zoom = 1;
@@ -819,6 +819,8 @@ class _PlanGanttState extends State<PlanGantt> {
           _timelineScroll,
           shifts: _shifts,
           labelStyle: _timelineLabelStyle(theme),
+          viewFrom: _across.hasClients ? _across.offset : 0,
+          viewTo: _across.hasClients ? _across.offset + viewport : null,
         );
         final total = constraints.maxHeight.isFinite ? constraints.maxHeight : 1000.0;
         final stories = _storiesHeight.clamp(60.0, math.max(60.0, total - 160)).toDouble();
@@ -2335,6 +2337,8 @@ class _GanttLayout {
     this.scroll, {
     Map<String, PlanStoryShift> shifts = const {},
     TextStyle? labelStyle,
+    double viewFrom = 0,
+    double? viewTo,
   }) {
     final times = [
       for (final placed in plan.placements) ...[?placed.start, ?placed.end],
@@ -2397,7 +2401,11 @@ class _GanttLayout {
     // Each story's number with its shift, or that it has no end forecast, after its later mark, so a line is read
     // without looking to the left; where it does not fit there, before its earlier mark. Where it fits on neither
     // side, it stands at the chart's right edge over its own line, shortened with an ellipsis where it is wider than
-    // the chart. A line outside the timeline's shown band gets none.
+    // the chart. A line outside the timeline's shown band gets none. Where the place before the earlier mark is out of
+    // the part of the chart shown but the later mark is in it, it stands just before the later one.
+    final seen = (viewTo ?? width) - viewFrom;
+    // After zooming out the scroll view moves back to the chart's new end only once this is laid out.
+    final seenFrom = math.max(0.0, math.min(viewFrom, width - seen));
     for (final story in line == 0 ? const <PlanStoryEnd>[] : plan.stories) {
       final y = storyY(story.story);
       if (!inTimeline(y)) continue;
@@ -2412,11 +2420,14 @@ class _GanttLayout {
         maxLines: 1,
       )..layout();
       final ends = [x(end ?? planStart), if (shift != null) x(shift.baseline)];
-      final after = ends.reduce(math.max) + 10;
+      final later = ends.reduce(math.max);
+      final after = later + 10;
       final before = ends.reduce(math.min) - 10 - painter.width;
       final shown = math.min(painter.width, width - 4);
       final left = after + painter.width <= width - 2
           ? after
+          : before >= 2 && before < seenFrom && later >= seenFrom && later <= seenFrom + seen
+          ? math.max(seenFrom + 2, later - 10 - shown)
           : before >= 2
           ? before
           : math.max(2.0, width - 2 - shown);
@@ -2661,6 +2672,14 @@ class _ChartPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.5,
         );
+        // A label between the marks stands on the plain surface, so the line that joins them strikes no word through.
+        final (earlier, later) = (math.min(promised, built), math.max(promised, built));
+        if (layout.labels[end.story] case (_, final rect) when rect.right > earlier && rect.right < later) {
+          canvas.drawRect(
+            Rect.fromLTRB(math.max(rect.left - 3, earlier + 5), rect.top, rect.right + 3, rect.bottom),
+            Paint()..color = theme.colorScheme.surface,
+          );
+        }
       }
       canvas.drawCircle(
         Offset(built, y),

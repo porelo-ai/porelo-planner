@@ -120,6 +120,39 @@ String _side(WidgetTester tester, String story, Rect chart) {
   return 'none';
 }
 
+/// The plan with ST3 beside it, built at the chart's end long after its baseline end.
+PlanRead _builtLast() {
+  final json = _json();
+  json['stories'] = [
+    ...json['stories'] as List<dynamic>,
+    {
+      'story': 'ST3',
+      'title': 'Story three, built last',
+      'endByEstimates': '2026-01-01T19:59:00Z',
+      'baseline': {'at': '2026-01-01T12:00:00Z', 'end': '2026-01-01T18:00:00Z'},
+    },
+  ];
+  return planRead(json);
+}
+
+Finder _chartScroll() =>
+    find.ancestor(of: find.byKey(const Key('plan-gantt')), matching: find.byType(Scrollable)).first;
+
+/// How far the chart is scrolled across.
+ScrollPosition _across(WidgetTester tester) => tester.state<ScrollableState>(_chartScroll()).position;
+
+/// The part of the chart the person sees.
+Rect _view(WidgetTester tester) => tester.getRect(_chartScroll());
+
+/// Where ST3's later mark, its built end, stands across: the key's box reaches 8 past it.
+double _laterMark(WidgetTester tester) => tester.getRect(find.byKey(const Key('plan-story-mark ST3'))).right - 8;
+
+void _expectBesideLaterMark(WidgetTester tester, String at) {
+  final label = tester.getRect(find.byKey(const Key('plan-story-label ST3')));
+  expect(label.left, greaterThanOrEqualTo(_view(tester).left), reason: '$at: the label is not cut');
+  expect(_laterMark(tester) - label.right, closeTo(10, 0.01), reason: '$at: the label ends just before the mark');
+}
+
 Future<void> _hover(WidgetTester tester, Offset at) async {
   final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
   await mouse.addPointer(location: at);
@@ -301,5 +334,53 @@ void main() {
       chart.width - 4,
       reason: 'shortened to the chart',
     );
+  });
+
+  testWidgets('a story\'s label stands in view just left of its later mark at the right end of the widest zoom', (
+    tester,
+  ) async {
+    // Harm: the person scrolls to the stories built last and finds a mark without a number, its label screens away.
+    for (final width in [560.0, 1600.0]) {
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, plan: _builtLast(), width: width);
+      await tester.tap(find.byKey(const Key('plan-show-timeline')));
+      await tester.pumpAndSettle();
+      // Zooming back out moves the right end under the person, who stays at it.
+      for (final zoom in [PlanGantt.mostZoom, PlanGantt.mostZoom / 2]) {
+        tester.widget<Slider>(find.byKey(const Key('plan-zoom'))).onChanged!(zoom);
+        await tester.pumpAndSettle();
+        if (zoom == PlanGantt.mostZoom) _across(tester).jumpTo(_across(tester).maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(_across(tester).extentAfter, 0, reason: 'at $width wide, zoom $zoom, the right end is shown');
+        _expectBesideLaterMark(tester, 'at $width wide, zoom $zoom');
+      }
+      await tester.tapAt(tester.getCenter(find.byKey(const Key('plan-story-label ST3'))));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plan-story-clear')), findsOneWidget, reason: 'a click on the label opens ST3');
+    }
+  });
+
+  testWidgets('a story\'s label stays in view while its later mark is, and stands before the earlier one past it', (
+    tester,
+  ) async {
+    // Harm: the label leaves the view, or jumps to a mark that is not shown, while the person scrolls.
+    for (final width in [560.0, 1600.0]) {
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, plan: _builtLast(), width: width);
+      await tester.tap(find.byKey(const Key('plan-show-timeline')));
+      await tester.pumpAndSettle();
+      tester.widget<Slider>(find.byKey(const Key('plan-zoom'))).onChanged!(PlanGantt.mostZoom);
+      await tester.pumpAndSettle();
+      final across = _across(tester)..jumpTo(_across(tester).maxScrollExtent);
+      await tester.pumpAndSettle();
+      // As far back as the later mark is still seen.
+      across.jumpTo(across.pixels - (_view(tester).right - _laterMark(tester) - 1));
+      await tester.pumpAndSettle();
+      _expectBesideLaterMark(tester, 'at $width wide, the later mark at the right edge');
+      across.jumpTo(across.maxScrollExtent / 2);
+      await tester.pumpAndSettle();
+      expect(_laterMark(tester), greaterThan(_view(tester).right), reason: 'the later mark is out of view');
+      expect(_side(tester, 'ST3', tester.getRect(find.byKey(const Key('plan-gantt')))), 'before');
+    }
   });
 }
