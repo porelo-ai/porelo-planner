@@ -58,7 +58,7 @@ public final class PlacedOffers {
      * @param group the group, or the repository for a reading or a rework, which is of no group
      * @param lane its lane, blank where the plan does not place it
      * @param reasonCode why it waits, or null where it is placed to start and only the plan's
-     *     reasons, or Porelo's restart, keep it
+     *     reasons keep it
      * @param reasonText the reason in words, or null with no code
      */
     public record HeldGroup(
@@ -308,8 +308,8 @@ public final class PlacedOffers {
         if (bound != null) {
             return new HeldGroup(offer, group, placement.lane(), bound.code().name(), bound.text());
         }
-        // The plan's own reasons are shown once for the plan, and the restart's not at all; a
-        // usage limit keeps only the offers that start its agents.
+        // The plan's own reasons are shown once for the plan; a usage limit keeps only the offers
+        // that start its agents.
         return plan.startsNothing(agent)
                 ? new HeldGroup(offer, group, placement.lane(), null, null)
                 : null;

@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import java.time.Duration;
@@ -657,13 +658,13 @@ class ProjectWorkHttpTest {
             assertThat(reason.path("code").asString())
                     .as("the account's starts are held")
                     .isEqualTo("STARTS_HELD");
-            assertThat(reason.path("holds")).as("the emergency hold alone").hasSize(1);
-            assertThat(reason.path("holds").get(0).path("kind").asString())
-                    .as("by its kind")
-                    .isEqualTo("emergency");
-            assertThat(reason.path("holds").get(0).path("liftable").asBoolean())
-                    .as("which the person lifts")
-                    .isTrue();
+            assertThat(reason.path("holds")).as("Porelo's restart and the stop").hasSize(2);
+            assertThat(reason.path("holds"))
+                    .as("each by its kind, and lifted by the person")
+                    .extracting(
+                            hold -> hold.path("kind").asString(),
+                            hold -> hold.path("liftable").asBoolean())
+                    .containsExactly(tuple("restart", true), tuple("emergency", true));
             assertThat(answer.path("placedAt").asString())
                     .as("the placements' read is timed")
                     .isNotEmpty();

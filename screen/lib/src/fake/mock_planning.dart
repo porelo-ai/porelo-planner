@@ -93,6 +93,22 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   /// The running work each project answers, as `getProjectWork` answers it; a project without one is refused.
   final Map<String, Map<String, dynamic>> projectWork = {};
 
+  /// Holds [project]'s starts by Porelo's restart hold, as the planner names it after a restart of the machine.
+  void holdByRestart(String project) => projectWork[project] = {
+    'runs': const <Object>[],
+    'needsYou': const <Object>[],
+    ...?projectWork[project],
+    'planHeld': [
+      {
+        'code': 'STARTS_HELD',
+        'text': 'The account\'s unattended starts are held.',
+        'holds': [
+          {'kind': 'restart', 'id': 'restart-1', 'since': '2026-01-01T08:00:00Z', 'liftable': true},
+        ],
+      },
+    ],
+  };
+
   /// The plan each project answers, as getPlan answers it with its placements; a project without one is refused.
   final Map<String, Map<String, dynamic>> plans = {};
 

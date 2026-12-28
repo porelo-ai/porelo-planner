@@ -24,7 +24,7 @@ public interface StartsHolds {
         return PlanHolds.Usage.NONE;
     }
 
-    /** The kind of the hold Porelo sets for its own restart, which is no reason of the plan. */
+    /** The kind of the hold Porelo sets for its own restart, which the person lifts. */
     String RESTART = "restart";
 
     /** The kind of the hold the person's emergency stop sets. */
@@ -66,8 +66,8 @@ public interface StartsHolds {
         }
 
         /**
-         * @return whether it is Porelo's own restart hold, which keeps the starts back but is no
-         *     reason the plan shows
+         * @return whether it is Porelo's own restart hold, under which a task made before the
+         *     restart is still looked for
          */
         public boolean restart() {
             return RESTART.equals(kind);
@@ -88,6 +88,13 @@ public interface StartsHolds {
          *     readable
          */
         boolean blocksStarts();
+
+        /**
+         * @return whether Porelo's restart hold stands and no other
+         */
+        default boolean restartAlone() {
+            return false;
+        }
 
         /** No hold stands. */
         record None() implements Held {
@@ -114,6 +121,11 @@ public interface StartsHolds {
             @Override
             public boolean blocksStarts() {
                 return true;
+            }
+
+            @Override
+            public boolean restartAlone() {
+                return holds.stream().allMatch(Hold::restart);
             }
         }
 

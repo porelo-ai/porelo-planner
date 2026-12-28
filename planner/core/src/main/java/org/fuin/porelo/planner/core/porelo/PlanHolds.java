@@ -8,8 +8,8 @@ import org.fuin.porelo.planner.core.plan.PlanHeld;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Judges why a plan starts nothing now. Porelo's restart hold keeps the starts back too, but it is
- * the host's and no reason of the plan: it is neither shown nor written as an event.
+ * Judges why a plan starts nothing now. Porelo's restart hold is named like every other hold, so
+ * the person sees what keeps the plan and lifts it.
  */
 public final class PlanHolds {
 
@@ -102,8 +102,7 @@ public final class PlanHolds {
      *
      * @param shown the reasons the plan shows, in the codes' order
      * @param startsNothing whether the plan starts nothing of any agent: a reason other than a
-     *     usage limit or a function only some starts need is shown, or Porelo's restart holds the
-     *     starts
+     *     usage limit or a function only some starts need is shown
      * @param usage the usage limits, which keep only the starts of their agents
      */
     public record Reasons(List<PlanHeld> shown, boolean startsNothing, Usage usage) {
@@ -135,8 +134,8 @@ public final class PlanHolds {
 
         /**
          * Whether the plan keeps even the look for a task that a Start sent before may have made. A
-         * missing function does not, as nothing is started. Porelo's restart hold is not among the
-         * reasons, so the caller judges it.
+         * missing function does not, as nothing is started. Nor does Porelo's restart hold alone:
+         * the task may have been made before that restart, and looking for it starts nothing.
          *
          * @param agent the agent the offer starts, blank where it names none
          * @return whether the look waits
@@ -144,12 +143,20 @@ public final class PlanHolds {
         boolean keepsLookup(final String agent) {
             return usage.keeps(agent)
                     || shown.stream()
+                            .filter(reason -> !restartAlone(reason))
                             .map(PlanHeld::code)
                             .anyMatch(
                                     code ->
                                             code != PlanHeld.Code.USAGE_REACHED
                                                     && code != PlanHeld.Code.NO_DEPUTY
                                                     && code != PlanHeld.Code.FUNCTION_NOT_OFFERED);
+        }
+
+        private static boolean restartAlone(final PlanHeld reason) {
+            return reason.code() == PlanHeld.Code.STARTS_HELD
+                    && !reason.holds().isEmpty()
+                    && reason.holds().stream()
+                            .allMatch(hold -> StartsHolds.RESTART.equals(hold.kind()));
         }
 
         /**
@@ -168,7 +175,6 @@ public final class PlanHolds {
      */
     public static Reasons of(final Inputs inputs) {
         final List<PlanHeld> shown = new ArrayList<>();
-        boolean restart = false;
         switch (inputs.starts()) {
             case StartsHolds.Held.None none -> {}
             // An answer that cannot be read is never taken as no hold.
@@ -179,30 +185,22 @@ public final class PlanHolds {
                                     "Porelo did not say whether the account's unattended starts"
                                             + " are held.",
                                     List.of()));
-            case StartsHolds.Held.Standing standing -> {
-                final List<PlanHeld.Hold> holds = new ArrayList<>();
-                for (final StartsHolds.Hold hold : standing.holds()) {
-                    if (hold.restart()) {
-                        restart = true;
-                    } else {
-                        holds.add(
-                                new PlanHeld.Hold(
-                                        hold.kind(),
-                                        hold.id(),
-                                        hold.since(),
-                                        hold.by(),
-                                        hold.reasons(),
-                                        hold.liftable()));
-                    }
-                }
-                if (!holds.isEmpty()) {
+            case StartsHolds.Held.Standing standing ->
                     shown.add(
                             new PlanHeld(
                                     PlanHeld.Code.STARTS_HELD,
                                     PlanHeld.Code.STARTS_HELD.text(),
-                                    holds));
-                }
-            }
+                                    standing.holds().stream()
+                                            .map(
+                                                    hold ->
+                                                            new PlanHeld.Hold(
+                                                                    hold.kind(),
+                                                                    hold.id(),
+                                                                    hold.since(),
+                                                                    hold.by(),
+                                                                    hold.reasons(),
+                                                                    hold.liftable()))
+                                            .toList()));
         }
         if (inputs.vaultLocked()) {
             shown.add(new PlanHeld(PlanHeld.Code.VAULT_LOCKED));
@@ -225,7 +223,7 @@ public final class PlanHolds {
                             NeededFunctions.words(inputs.missing()),
                             List.of()));
         }
-        return new Reasons(shown, restart || planWide, inputs.usage());
+        return new Reasons(shown, planWide, inputs.usage());
     }
 
     /** The usage reason the plan shows, naming each agent, or null where no limit is reached. */

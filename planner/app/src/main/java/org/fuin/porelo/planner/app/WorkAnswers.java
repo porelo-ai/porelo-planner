@@ -248,7 +248,7 @@ public final class WorkAnswers {
     }
 
     /**
-     * Answers why the running plan starts nothing, never naming Porelo's restart hold.
+     * Answers why the running plan starts nothing.
      *
      * @param reasons the plan's reasons
      * @return each reason, in its order

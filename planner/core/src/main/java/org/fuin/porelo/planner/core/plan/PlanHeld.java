@@ -9,8 +9,8 @@ import org.jspecify.annotations.Nullable;
  *
  * @param code the reason's code
  * @param text the reason in words
- * @param holds for {@link Code#STARTS_HELD}, each hold of the account's starts the plan shows,
- *     never one of Porelo's restart; empty where Porelo did not say, and for every other code
+ * @param holds for {@link Code#STARTS_HELD}, each hold of the account's starts, Porelo's restart
+ *     hold among them; empty where Porelo did not say, and for every other code
  */
 public record PlanHeld(Code code, String text, List<Hold> holds) {
 

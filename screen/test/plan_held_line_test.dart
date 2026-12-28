@@ -66,6 +66,8 @@ const _host = {
   'liftable': false,
 };
 
+const _restart = {'kind': 'restart', 'id': 'r1', 'since': '2026-12-01T08:00:00Z', 'liftable': true};
+
 const _open = Key('plan-held-open-machine');
 
 Future<ValueNotifier<ProjectWorkState>> _show(WidgetTester tester, PlanningHost host, ProjectWorkReply read) async {
@@ -120,6 +122,24 @@ void main() {
     expect(find.textContaining('(lock, down)'), findsOne, reason: 'the host\'s reasons');
     expect(find.textContaining('only the host lifts it'), findsOne, reason: 'said to be the host\'s');
     expect(find.byKey(_open), findsNothing, reason: 'no way to a lift that cannot work');
+  });
+
+  // Harm: after a restart of the machine the plan stands still and nothing says why or how it goes on.
+  testWidgets('Porelo\'s restart hold is said with the way to lift it and opens the machine\'s page', (tester) async {
+    final window = _Window();
+    await _show(
+      tester,
+      window,
+      _read([
+        _startsHeld([_restart, _emergency]),
+      ]),
+    );
+
+    expect(find.textContaining('restart since'), findsOne, reason: 'the hold by its kind and since');
+    expect(find.textContaining('porelo lift restart'), findsOne, reason: 'and how it is lifted');
+    expect(find.textContaining('emergency since'), findsOne, reason: 'beside the person\'s own stop');
+    await tester.tap(find.byKey(_open));
+    expect(window.opened, ['workstation'], reason: 'the machine\'s page is opened, where the hold is lifted');
   });
 
   // Harm: a chat out of reach is told as a plan that stands still, though its other tasks start.

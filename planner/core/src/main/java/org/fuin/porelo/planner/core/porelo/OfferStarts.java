@@ -979,15 +979,28 @@ public final class OfferStarts {
                         lookedUp
                                 || takes.unanswered(project, key(candidate))
                                         && !sentHere.contains(key);
+                // Porelo may restart alone too, while a Start of this planner is without an answer.
+                final boolean searched =
+                        onlyFound || read.restartAlone() && inFlight.containsKey(key);
                 final String agent = candidate.offered().task().agent();
-                final boolean held =
-                        read.blocksStarts()
-                                || (plan == null
-                                        ? vault
-                                        : onlyFound
-                                                ? plan.keepsLookup(agent)
-                                                : plan.startsNothing(agent));
+                final boolean kept =
+                        plan == null
+                                ? vault
+                                : searched ? plan.keepsLookup(agent) : plan.startsNothing(agent);
+                final boolean held = read.blocksStarts() || kept;
                 try {
+                    // Porelo brings its tasks back under its restart hold, so one made before is
+                    // followed at once; a task not found is judged only once the hold is lifted.
+                    if (searched
+                            && !kept
+                            && read.restartAlone()
+                            && wanted.test(candidate)
+                            && lookup.byCallerKey(project, key(candidate))
+                                    instanceof TaskLookup.Found.Task found) {
+                        runOf.put(key, candidate.run());
+                        goesOn(project, candidate, found);
+                        continue;
+                    }
                     if (!handle(
                             project,
                             candidate,
@@ -1452,13 +1465,7 @@ public final class OfferStarts {
         final List<String> key = List.of(project, key(candidate));
         return switch (lookup.byCallerKey(project, key(candidate))) {
             case TaskLookup.Found.Task found -> {
-                results.put(key, new StartResult.Started(found.container(), machine));
-                settled.add(key);
-                begun.put(key, new Begun(candidate, keyAsk.clock().instant()));
-                inFlight.remove(key);
-                if (pressing.remove(key)) {
-                    stockEnds.ended(project, StockPurposes.press(key(candidate)));
-                }
+                goesOn(project, candidate, found);
                 yield true;
             }
             case TaskLookup.Found.NotFound none -> {
@@ -1485,6 +1492,20 @@ public final class OfferStarts {
                 yield false;
             }
         };
+    }
+
+    /** Settles an offer as started by the task found by its key. */
+    private void goesOn(
+            final String project, final Candidate candidate, final TaskLookup.Found.Task found) {
+        final List<String> key = List.of(project, key(candidate));
+        results.put(key, new StartResult.Started(found.container(), machine));
+        settled.add(key);
+        begun.put(key, new Begun(candidate, keyAsk.clock().instant()));
+        inFlight.remove(key);
+        if (candidate.pressed()) {
+            pressing.remove(key);
+            stockEnds.ended(project, StockPurposes.press(key(candidate)));
+        }
     }
 
     /** Keeps a refusal as the offer's result, settled, and reports it; false where that failed. */

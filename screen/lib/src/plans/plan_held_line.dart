@@ -12,7 +12,7 @@ import '../shared/reading.dart';
 /// The board's held line: each reason why the project's plan starts nothing now, as the planner's running work names
 /// it, with the way to the machine's page of the window, where the person lifts a hold of the account's starts. A hold
 /// of kind host is said to be the host's and offers no way there, since only the host lifts it. Porelo's restart hold
-/// is no reason of the plan, so the planner never names it and the line never shows it.
+/// is said with the way to lift it, as nobody set it.
 class PlanHeldLine extends StatefulWidget {
   /// Shows the held plan of [board]'s project, opening the page of [provider], the machine supplying the board, through
   /// [host]; [work] is the project's running work as the boards read it, or null where none is read, which shows
@@ -47,6 +47,11 @@ class _PlanHeldLineState extends State<PlanHeldLine> {
   }
 
   static String _hold(StartsHold hold) {
+    if (hold.kind == 'restart') {
+      final since = hold.sinceTime;
+      return 'restart${since == null ? '' : ' since ${planEndWords(since.toLocal())}'}'
+          ' - lift it with Go on in Porelo (porelo lift restart)';
+    }
     final parts = [
       hold.kind,
       if (hold.sinceTime case final since?) 'since ${planEndWords(since.toLocal())}',

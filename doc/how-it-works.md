@@ -824,8 +824,9 @@ baselines and forecasts are kept per story, and per issue of no story.
   it on porelod's Watch wakes every followed plan, whose next pass reads them afresh, so a plan goes on by
   itself once a limit ends; the planner never ends a limit itself when its time passes, porelod's next answer does.
   NO_DEPUTY stands for each plan by itself, while its own [deputy](#a-plans-deputy) does not live. In mock mode
-  neither stands. Porelo's restart hold keeps every start back too but is the host's: it is neither
-  shown nor written. STARTS_HELD and VAULT_LOCKED keep every offer, as Porelo or the vault refuse its Start anyway;
+  neither stands. Porelo's restart hold is a reason of STARTS_HELD like every other hold, which the
+  person lifts; while it stands alone, the task of a Start sent before the planner's own restart is still looked for,
+  and one not found is judged only after the lift. STARTS_HELD and VAULT_LOCKED keep every offer, as Porelo or the vault refuse its Start anyway;
   FUNCTION_NOT_OFFERED keeps each offer whose own start needs the function, a pressed one included;
   RECORDS_UNREAD, USAGE_REACHED and NO_DEPUTY keep only the offers of the plan's groups, never one the person pressed
   for or one of no group. A plan that cannot be read, as its files or the computer's installation cannot be, starts

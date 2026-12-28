@@ -358,7 +358,7 @@ class PlacedOffersTest {
     }
 
     @Test
-    void a_restart_hold_alone_starts_nothing_and_shows_no_reason_and_no_event() {
+    void a_restart_hold_alone_starts_nothing_and_is_shown_with_its_lift() {
         placements.add("s1/repo", "repo");
 
         final PlacedOffers.Decision held =
@@ -370,7 +370,9 @@ class PlacedOffersTest {
                         Set.of());
 
         assertThat(offers(held)).as("nothing starts under the restart hold").isEmpty();
-        assertThat(held.plan().shown()).as("the restart hold is no reason of the plan").isEmpty();
+        assertThat(held.plan().shown().getFirst().holds())
+                .as("the restart hold is named like any other")
+                .containsExactly(new PlanHeld.Hold("restart", "r1", SINCE, null, List.of(), true));
         assertThat(held.held())
                 .as("the group placed to start is kept without a reason")
                 .containsExactly(new PlacedOffers.HeldGroup("o1", "s1/repo", "repo", null, null));
@@ -387,7 +389,7 @@ class PlacedOffersTest {
     }
 
     @Test
-    void beside_an_emergency_hold_a_restart_hold_is_not_shown() {
+    void beside_an_emergency_hold_a_restart_hold_is_shown_in_the_same_reason() {
         final PlanHolds.Reasons reasons = PlanHolds.of(free(held(restart(), emergency())));
 
         assertThat(reasons.shown())
@@ -396,9 +398,24 @@ class PlacedOffersTest {
                 .satisfies(
                         reason ->
                                 assertThat(reason.holds())
-                                        .as("naming the emergency hold alone")
+                                        .as("naming both holds")
                                         .extracting(PlanHeld.Hold::kind)
-                                        .containsExactly("emergency"));
+                                        .containsExactly("restart", "emergency"));
+    }
+
+    @Test
+    void the_restart_hold_alone_keeps_no_look_for_a_task_and_another_hold_beside_it_does() {
+        // Harm: a task made before the restart is not found while the hold stands, or the look goes
+        // on under the person's emergency stop.
+        assertThat(PlanHolds.of(free(held(restart()))).keepsLookup("claude"))
+                .as("the restart hold alone")
+                .isFalse();
+        assertThat(PlanHolds.of(free(held(restart(), emergency()))).keepsLookup("claude"))
+                .as("an emergency hold beside it")
+                .isTrue();
+        assertThat(PlanHolds.of(free(new StartsHolds.Held.NotReadable())).keepsLookup("claude"))
+                .as("holds Porelo did not say")
+                .isTrue();
     }
 
     @Test

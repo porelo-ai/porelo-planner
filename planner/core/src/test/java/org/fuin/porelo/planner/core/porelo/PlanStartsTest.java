@@ -184,9 +184,43 @@ class PlanStartsTest {
                     new OfferStarts.KeyAsk(
                             Duration.ofMinutes(3), clock, (project, offer, on) -> {}),
                     planStarts,
-                    OfferTakes.NONE,
+                    new SentBefore(),
                     deciding(candidate -> places.apply(candidate)),
                     functions);
+
+    /** The offers whose Start went out before the planner restarted, set by the test. */
+    private final Set<String> sentBefore = new LinkedHashSet<>();
+
+    /** Takes that keep the Start of each offer sent before the restart, and no other. */
+    private final class SentBefore implements OfferTakes {
+        @Override
+        public Take take(final String project, final String offer) {
+            return sentBefore.contains(offer)
+                    ? new Take.Taken(true, false)
+                    : OfferTakes.NONE.take(project, offer);
+        }
+
+        @Override
+        public boolean unanswered(final String project, final String offer) {
+            return sentBefore.contains(offer);
+        }
+
+        @Override
+        public boolean sent(
+                final String project, final String offer, final @Nullable Instant releaseEnd) {
+            return OfferTakes.NONE.sent(project, offer, releaseEnd);
+        }
+
+        @Override
+        public boolean unsent(final String project, final String offer) {
+            return OfferTakes.NONE.unsent(project, offer);
+        }
+
+        @Override
+        public void owe(final String project, final String offer) {
+            OfferTakes.NONE.owe(project, offer);
+        }
+    }
 
     private @Nullable PlanUsage usage(final Plan plan) {
         return usages.get(plan.id());
@@ -876,20 +910,25 @@ class PlanStartsTest {
     }
 
     @Test
-    void a_restart_hold_alone_starts_nothing_names_no_hold_and_starts_after_its_lift() {
-        // Harm: the host's restart hold is shown as the plan's, or a start runs through it.
+    void a_restart_hold_alone_starts_nothing_is_named_and_starts_after_its_lift() {
+        // Harm: a plan kept by the restart hold says nothing, or a start runs through the hold.
         issue("O1", "S1", PlanSchedule.State.OPEN);
         holds.script().then(standing(restart()));
 
         pass(offer("o1", "S1"));
 
         assertThat(started()).as("nothing starts under the restart hold").isEmpty();
-        assertThat(placed().plan().shown()).as("no reason of the plan is named").isEmpty();
+        assertThat(placed().plan().shown().getFirst().holds())
+                .extracting(PlanHeld.Hold::kind, PlanHeld.Hold::liftable)
+                .as("the restart hold is named, for the person to lift")
+                .containsExactly(Tuple.tuple("restart", true));
         assertThat(placed().held())
                 .as("the group placed to start is kept without a reason")
                 .extracting(PlacedOffers.HeldGroup::reasonCode)
                 .containsOnlyNulls();
-        assertThat(written).as("and no reason names it").containsExactly(List.of());
+        assertThat(written)
+                .as("and the plan keeps the reason")
+                .containsExactly(List.of(PlanHeld.Code.STARTS_HELD));
 
         starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
         pass(offer("o1", "S1"));
@@ -898,8 +937,8 @@ class PlanStartsTest {
     }
 
     @Test
-    void beside_an_emergency_hold_only_that_one_is_shown() {
-        // Harm: the restart hold appears beside the person's own as one the person must lift.
+    void beside_an_emergency_hold_the_restart_hold_is_named_too() {
+        // Harm: the person lifts the emergency hold and the plan still starts nothing, unexplained.
         issue("O1", "S1", PlanSchedule.State.OPEN);
         holds.script().then(standing(restart(), emergency()));
 
@@ -907,8 +946,76 @@ class PlanStartsTest {
 
         assertThat(placed().plan().shown().getFirst().holds())
                 .extracting(PlanHeld.Hold::kind)
-                .as("the emergency hold alone")
-                .containsExactly("emergency");
+                .as("both holds, in Porelo's order")
+                .containsExactly("restart", "emergency");
+    }
+
+    @Test
+    void under_the_restart_hold_alone_a_start_sent_before_the_restart_is_looked_for() {
+        // Harm: a task that works on is not followed until the person lifts the hold.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        sentBefore.add("o1");
+        holds.script().then(standing(restart()));
+        lookup.script().then(new TaskLookup.Found.Task("task-1", TaskLookup.State.RUNNING));
+
+        pass(offer("o1", "S1"));
+
+        assertThat(rule.result("p", "o1"))
+                .as("its task is found by its key")
+                .isEqualTo(new StartResult.Started("task-1", "box"));
+        assertThat(started()).as("and no Start is sent").isEmpty();
+    }
+
+    @Test
+    void under_the_restart_hold_a_start_sent_by_this_planner_without_an_answer_is_looked_for() {
+        // Harm: Porelo alone restarts while a Start is out, and its task is not followed until the
+        // person lifts the hold.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        pass(offer("o1", "S1"));
+        assertThat(rule.result("p", "o1"))
+                .as("Start did not answer")
+                .isInstanceOf(StartResult.Starting.class);
+        holds.script().then(standing(restart()));
+        lookup.script().then(new TaskLookup.Found.Task("task-1", TaskLookup.State.RUNNING));
+
+        pass(offer("o1", "S1"));
+
+        assertThat(rule.result("p", "o1"))
+                .as("its task is found by its key")
+                .isEqualTo(new StartResult.Started("task-1", "box"));
+        assertThat(started()).as("and no second Start is sent").containsExactly("o1");
+    }
+
+    @Test
+    void under_the_restart_hold_a_task_not_found_asks_nobody_and_waits_for_the_lift() {
+        // Harm: the person is asked for a lost Start while Porelo still brings its tasks back.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        sentBefore.add("o1");
+        holds.script().then(standing(restart()));
+        lookup.script().then(new TaskLookup.Found.NotFound());
+
+        assertThat(pass(offer("o1", "S1"))).as("looked at again").isEqualTo(OfferStarts.Next.AGAIN);
+
+        assertThat(rule.result("p", "o1"))
+                .as("it waits for the hold")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.STARTS_HELD));
+        assertThat(refused).as("nobody is asked").isEmpty();
+        assertThat(started()).as("and no Start is sent").isEmpty();
+    }
+
+    @Test
+    void beside_an_emergency_hold_a_start_sent_before_the_restart_is_not_looked_for() {
+        // Harm: the person's emergency stop no longer keeps the planner still.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        sentBefore.add("o1");
+        holds.script().then(standing(restart(), emergency()));
+
+        pass(offer("o1", "S1"));
+
+        assertThat(lookup.script().calls()).as("Porelo is not asked").isEmpty();
+        assertThat(rule.result("p", "o1"))
+                .as("it waits for the hold")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.STARTS_HELD));
     }
 
     @Test
