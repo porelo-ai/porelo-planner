@@ -70,8 +70,8 @@ extension PlanWorkTaskView on PlanWorkTask {
   /// Where the run works; null for a new task's own gate push, and where [placeUnreadable].
   RunPlace? get placeShown => placeUnreadable ? null : place;
 
-  /// The undecided held items Porelo's newest record of the task gave, as served; null where the planner read no
-  /// record of the task, which is not none held. Shown, never judged.
+  /// The held items that wait for the person, as Porelo's newest record of the task gave them; null where the planner
+  /// read no record of the task, which is not none held. Shown, never judged.
   int? get heldCount => held == null || held! < 0 ? null : held;
 }
 
