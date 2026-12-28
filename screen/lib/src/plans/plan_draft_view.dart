@@ -13,7 +13,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:porelo_contracts_planner/planner.dart'
-    show Issue, PlanDraft, PlanDraftCheck, PlanDraftIssue, PlanReleased, Story;
+    show Issue, PlanDraft, PlanDraftCheck, PlanDraftCheckKind, PlanDraftIssue, PlanReleased, Story;
 
 import '../shared/client.dart';
 import '../shared/ui/style.dart';
@@ -563,8 +563,13 @@ class _PlanDraftViewState extends State<PlanDraftView> {
     );
   }
 
-  /// The draft's open checks by their kinds, with those a refused release named beside them.
-  List<PlanCheckGroup> _groupsOfChecks(PlanDraft draft) => planCheckGroups([...draft.checks, ..._refusedChecks]);
+  /// The draft's open checks by their kinds, with those a refused release named beside them, but for a missing analysis
+  /// that a read after it made.
+  List<PlanCheckGroup> _groupsOfChecks(PlanDraft draft) => planCheckGroups([
+    ...draft.checks,
+    for (final check in _refusedChecks)
+      if (check.kind != PlanDraftCheckKind.analysisNotMade || draft.draftAnalysis == null) check,
+  ]);
 
   /// What the person can do with the whole draft, and what a release waits for beside it.
   Widget _actions(ThemeData theme, TextStyle? text, PlanDraft draft) {

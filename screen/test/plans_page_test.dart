@@ -585,6 +585,28 @@ void main() {
         expect(tester.takeException(), isNull);
       });
 
+      // Harm: the list promises a new try that only the draft's own page makes, and the person waits for it here.
+      testWidgets('a release refused as no analysis could be made promises no new try in the list', (tester) async {
+        final shown = await _show(
+          tester,
+          width: width,
+          setUp: (source) => source.analysesNotMade['porelo/telemetry-1'] = "The project's board could not be read",
+        );
+        await _tap(tester, 'plans-release telemetry-1');
+        await _sure(tester);
+        expect(shown.source.releases, isEmpty, reason: 'refused');
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('plans-checks telemetry-1')),
+            matching: find.text("The plan's analysis could not be made: The project's board could not be read."),
+          ),
+          findsOneWidget,
+          reason: 'why, and no more',
+        );
+        _wraps(tester);
+        expect(tester.takeException(), isNull);
+      });
+
       // Harm: a draft whose checks are settled is not released, or the list still shows it as a draft.
       testWidgets('a settled draft is released and listed as running', (tester) async {
         final shown = await _show(tester, width: width);

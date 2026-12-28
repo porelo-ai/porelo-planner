@@ -341,6 +341,26 @@ void main() {
       expect(await refusal(source.readDraft('any', other.id)), 'NoPlan');
     });
 
+    test('refuses the release of a draft whose analysis could not be made with that check and its reason', () async {
+      // Harm: the window's tests of such a release meet a draft released without its analysis, or a refusal that names
+      // an analysis there is none of.
+      final source = MockPlanningSource()..boards['any'] = mockPlanningBoard();
+      final draft = await source.createDraft('any', const [PlanDraftIssue(issue: 'B871', story: 'ST296')]);
+      source.analysesNotMade['any/${draft.id}'] = "The project's board could not be read";
+      try {
+        await _release(source, draft.id, draft.revision);
+        fail('a draft without its analysis is released');
+      } on PlanningRefusal catch (refusal) {
+        expect(refusal.name, 'DraftAnalysisNotAccepted');
+        expect(refusal.parameters.containsKey('analysis'), isFalse, reason: 'there is none');
+        expect(
+          [for (final check in planChecksOf(refusal)) (check.kind, check.names)],
+          [('ANALYSIS_NOT_MADE', "The project's board could not be read")],
+        );
+      }
+      expect(source.releases, isEmpty);
+    });
+
     test('answers a release, an end and a plan by its id as the contract does', () async {
       // Harm: the window's tests of a release or an end meet another answer than the planner gives: an empty draft or
       // a running plan released, a listed draft refused without its checks, checks left on a running plan, or a plan

@@ -589,6 +589,7 @@ class PlanReleaseSentenceTest {
                                 .read(
                                         Objects.requireNonNull(
                                                 run.plans(draft.plan().id()), "the draft"),
+                                        true,
                                         "project")
                                 .plan()
                                 .revision())
@@ -655,6 +656,7 @@ class PlanReleaseSentenceTest {
                 run.releases()
                         .read(
                                 Objects.requireNonNull(run.plans(chosen.plan().id()), "the draft"),
+                                true,
                                 "project");
 
         assertThat(read.release().modes())
@@ -692,6 +694,7 @@ class PlanReleaseSentenceTest {
                 run.releases()
                         .read(
                                 Objects.requireNonNull(run.plans(chosen.plan().id()), "the draft"),
+                                true,
                                 "project");
         assertThat(read.release().modes())
                 .as("the choice still named beside what the rule offers now")
@@ -708,6 +711,7 @@ class PlanReleaseSentenceTest {
                 run.releases()
                         .read(
                                 Objects.requireNonNull(run.plans(read.plan().id()), "the draft"),
+                                true,
                                 "project");
         assertThat(after.plan().revision()).as("still the draft").isEqualTo(read.plan().revision());
         assertThat(f.store.board().issue("AA1").orElseThrow().plan())

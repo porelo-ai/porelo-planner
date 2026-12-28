@@ -384,6 +384,10 @@ public class PlanListService {
                             + " plans.";
             case NO_ESTIMATE -> issue + " has no estimate.";
             case ANALYSIS_NOT_ACCEPTED -> "The plan's analysis is not accepted yet.";
+            case ANALYSIS_NOT_MADE ->
+                    "The plan's analysis could not be made"
+                            + (names == null ? "" : ": " + names)
+                            + ".";
             case DEPENDENCY_OUTSIDE ->
                     issue
                             + " waits on "

@@ -172,7 +172,7 @@ class PlacedDraftTest {
         final Snapshot before = run.snapshot();
         final int events = plans.kept().size();
 
-        final PlanReleases.Draft read = run.releases().read(plans, "project");
+        final PlanReleases.Draft read = run.releases().read(plans, true, "project");
 
         assertThat(read.checks())
                 .as("the checks beside the picture")

@@ -239,7 +239,7 @@ class DraftAnalysisReleaseTest {
 
         drafts.accepted.add("analysis-1");
 
-        assertThat(run.releases().read(plans(draft), "project").checks())
+        assertThat(run.releases().read(plans(draft), true, "project").checks())
                 .as("no check once it is accepted")
                 .isEmpty();
         assertThat(release(draft.plan().id()).orders()).as("then released").hasSize(1);
@@ -864,8 +864,315 @@ class DraftAnalysisReleaseTest {
                 .isEqualTo("Analyzed");
     }
 
+    @Test
+    void aDraftWhoseAnalysisCouldNotBeMadeSaysWhyAndThePersonsReadMakesIt() {
+        // Harm: the draft waits for the acceptance of an analysis that does not exist, and only a
+        // needless change of its issues ever makes one.
+        drafts.failure = new DraftAnalyses.NotMade("The story ST1 is not on the board", null);
+
+        final PlanReleases.Draft draft = drafted("AA1");
+
+        assertNotMade(draft, "The story ST1 is not on the board");
+        drafts.failure = null;
+
+        final PlanReleases.Draft read = run.releases().read(plans(draft), true, "project");
+
+        assertThat(drafts.made).as("exactly one made").containsExactly("d1:[ST1]");
+        assertThat(read.checks())
+                .singleElement()
+                .satisfies(
+                        check -> {
+                            assertThat(check.kind())
+                                    .isEqualTo(DraftCheck.Kind.ANALYSIS_NOT_ACCEPTED);
+                            assertThat(check.names()).isEqualTo("analysis-1");
+                        });
+        run.releases().read(plans(draft), true, "project");
+        assertThat(drafts.made).as("the next read makes no second one").hasSize(1);
+    }
+
+    @Test
+    void anAgentsReadMakesNoAnalysis() {
+        // Harm: an agent that may only read makes an analysis, which it is refused to make.
+        drafts.failure = new DraftAnalyses.NotMade("The story ST1 is not on the board", null);
+        final PlanReleases.Draft draft = drafted("AA1");
+        drafts.failure = null;
+
+        assertNotMade(
+                run.releases().read(plans(draft), false, "project"),
+                "The story ST1 is not on the board");
+        assertThat(drafts.made).as("none made").isEmpty();
+        assertThat(drafts.tried).as("tried at the draft's change alone").isEqualTo(1);
+    }
+
+    @Test
+    void aDraftWhoseFailureIsNoLongerKnownSaysThatItHasNoAnalysis() {
+        // Harm: after a restart of the planner the draft waits again for the acceptance of an
+        // analysis that does not exist.
+        final Plans plans = Objects.requireNonNull(run.plans("d9"), "a plan");
+        // Made at the plan alone, which makes no analysis and keeps no reason.
+        plans.setDraft(null, new Scope(List.of(new Scope.Entry("AA1", "ST1"))), "project");
+
+        assertNotMade(run.releases().read(plans, false, "project"), null);
+    }
+
+    @Test
+    void aReleaseMakesTheMissingAnalysisAndIsRefusedUntilItIsAccepted() {
+        // Harm: the release asks for the acceptance of an analysis nobody can find.
+        drafts.failure = new DraftAnalyses.NotMade("The story ST1 is not on the board", null);
+        final String id = drafted("AA1").plan().id();
+
+        assertThatThrownBy(() -> release(id))
+                .as("while none can be made")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> {
+                            assertThat(refused.name()).isEqualTo("DraftAnalysisNotAccepted");
+                            assertThat(refused.getMessage())
+                                    .contains("The story ST1 is not on the board");
+                            assertThat(refused.parameters()).doesNotContainKey("analysis");
+                            assertThat(String.valueOf(refused.parameters().get("checks")))
+                                    .contains("ANALYSIS_NOT_MADE");
+                        });
+        assertThat(drafts.tried).as("tried at the change and at the release").isEqualTo(2);
+        drafts.failure = null;
+
+        assertThatThrownBy(() -> release(id))
+                .as("once it is made")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> {
+                            assertThat(refused.name()).isEqualTo("DraftAnalysisNotAccepted");
+                            assertThat(refused.parameters())
+                                    .containsEntry("analysis", "analysis-1");
+                        });
+        drafts.accepted.add("analysis-1");
+        assertThat(release(id).orders()).as("released once accepted").hasSize(1);
+    }
+
+    @Test
+    void aReleaseOfAnOlderDraftThanTheOneThatStandsMakesNoAnalysis() {
+        // Harm: a release refused because the draft changed leaves an analysis nobody asked for.
+        drafts.failure = new DraftAnalyses.NotMade("The story ST1 is not on the board", null);
+        final PlanReleases.Draft draft = drafted("AA1");
+        drafts.failure = null;
+
+        assertThatThrownBy(
+                        () ->
+                                run.releases()
+                                        .release(
+                                                plans(draft),
+                                                draft.plan().revision() + 1,
+                                                given(draft.plan()),
+                                                "project"))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("PlanChanged"));
+        assertThat(drafts.made).isEmpty();
+    }
+
+    @Test
+    void aLastingFailureIsTriedOncePerRead() {
+        // Harm: one look at the page asks a failing disk or tracker again and again.
+        drafts.failure = new DraftAnalyses.NotMade("The story ST1 is not on the board", null);
+        final PlanReleases.Draft draft = drafted("AA1");
+
+        run.releases().read(plans(draft), true, "project");
+        run.releases().read(plans(draft), true, "project");
+
+        assertThat(drafts.tried).as("one per call").isEqualTo(3);
+    }
+
+    @Test
+    void aFailuresOwnTextStaysInTheLog() {
+        // Harm: the person reads a path or a class name of the program in place of a reason, or
+        // the log no longer tells what failed.
+        drafts.failure =
+                new IllegalStateException(
+                        "outer", new java.io.IOException("/home/x/analyses: no space left"));
+
+        final PlanReleases.Draft draft = drafted("AA1");
+
+        assertNotMade(draft, "The planner failed to make it, and its log says why");
+        assertThat(told)
+                .singleElement()
+                .asString()
+                .contains("d1", "outer", "/home/x/analyses: no space left");
+    }
+
+    @Test
+    void anAnalysisOfOtherStoriesThatStillStandsIsReplacedAtTheNextRead() {
+        // Harm: the end of the earlier analysis failed once, and the draft is never analyzed as it
+        // stands now, nor released.
+        final PlanReleases.Draft draft = drafted("AA1");
+        drafts.failure = new IllegalStateException("not ended");
+        final PlanReleases.Draft changed =
+                run.releases()
+                        .set(
+                                plans(draft),
+                                draft.plan().revision(),
+                                new Scope(List.of(new Scope.Entry("AA2", "ST3"))),
+                                "project");
+
+        assertThat(changed.checks().getLast().kind())
+                .as("none of its stories as they are now")
+                .isEqualTo(DraftCheck.Kind.ANALYSIS_NOT_MADE);
+        assertThat(run.draftAnalysis(changed.plan()))
+                .as("the one of other stories is not the draft's")
+                .isNull();
+        drafts.failure = null;
+
+        final PlanReleases.Draft read = run.releases().read(plans(draft), true, "project");
+
+        assertThat(drafts.made).containsExactly("d1:[ST1]", "d1:[ST3]");
+        assertThat(read.checks().getLast().names()).isEqualTo("analysis-2");
+        assertThat(run.draftAnalysis(read.plan())).isEqualTo("analysis-2");
+    }
+
+    @Test
+    void aDraftOfNoStoryAndOneWhoseRulesAskForNoAnalysisAreNeverTried() {
+        // Harm: a draft nobody wants analyzed is held back by an analysis.
+        final PlanReleases.Draft alone =
+                run.releases().create(new Scope(List.of(new Scope.Entry("AA1", null))), "project");
+        assertThat(run.releases().read(plans(alone), true, "project").checks())
+                .extracting(DraftCheck.Check::kind)
+                .doesNotContain(DraftCheck.Kind.ANALYSIS_NOT_MADE);
+
+        f.store.work = NextStepTest.rules();
+        final PlanReleases.Draft unasked = drafted("AA1");
+        assertThat(run.releases().read(plans(unasked), true, "project").checks()).isEmpty();
+
+        assertThat(drafts.tried).isZero();
+    }
+
+    @Test
+    void twoReadsAtOnceMakeOneAnalysis() throws Exception {
+        // Harm: two windows open the draft together and it gets two analyses, one accepted and
+        // the other asked for.
+        drafts.failure = new IllegalStateException("once");
+        final PlanReleases.Draft draft = drafted("AA1");
+        drafts.failure = null;
+        final var second = new java.util.concurrent.atomic.AtomicReference<@Nullable Thread>();
+        drafts.whileMaking =
+                () -> {
+                    drafts.whileMaking = () -> {};
+                    final Thread other =
+                            Thread.ofPlatform()
+                                    .start(
+                                            () ->
+                                                    run.releases()
+                                                            .read(plans(draft), true, "project"));
+                    second.set(other);
+                    // Until it waits for this make, or has gone past it.
+                    while (other.getState() != Thread.State.BLOCKED && other.isAlive()) {
+                        Thread.onSpinWait();
+                    }
+                };
+
+        run.releases().read(plans(draft), true, "project");
+        Objects.requireNonNull(second.get(), "the second read").join();
+
+        assertThat(drafts.made).as("one analysis").containsExactly("d1:[ST1]");
+    }
+
+    @Test
+    void aDraftDeletedWhileItsAnalysisIsMadeKeepsNone() {
+        // Harm: an analysis stands that belongs to no draft, and its agents can be started.
+        drafts.failure = new IllegalStateException("once");
+        final PlanReleases.Draft draft = drafted("AA1");
+        drafts.failure = null;
+        drafts.whileMaking =
+                () -> {
+                    drafts.whileMaking = () -> {};
+                    // From another thread, as another window's call, so it cannot wait for the
+                    // make.
+                    final Thread person =
+                            Thread.ofPlatform()
+                                    .start(
+                                            () ->
+                                                    run.releases()
+                                                            .delete(
+                                                                    plans(draft),
+                                                                    draft.plan().revision(),
+                                                                    "project"));
+                    try {
+                        assertThat(person.join(java.time.Duration.ofSeconds(10)))
+                                .as("the draft deleted while its analysis is made")
+                                .isTrue();
+                    } catch (final InterruptedException interrupted) {
+                        throw new IllegalStateException(interrupted);
+                    }
+                };
+
+        assertThatThrownBy(() -> run.releases().read(plans(draft), true, "project"))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("NoPlan"));
+
+        assertThat(drafts.made).as("one was made").hasSize(1);
+        assertThat(drafts.standing).as("and ended with its draft").isEmpty();
+        assertThatThrownBy(() -> run.releases().read(plans(draft), true, "project"))
+                .isInstanceOf(WorkRefusal.class);
+        assertThat(drafts.made).as("a deleted draft gets none").hasSize(1);
+    }
+
+    @Test
+    void theRecordIsWrittenWhileAnAnalysisIsMade() {
+        // Harm: the analysis takes its own lock first and the record's second; a make that held
+        // the record's would wait for it forever, and every save of the project with it.
+        final PlanReleases.Draft draft = drafted("AA2");
+        drafts.failure = new IllegalStateException("once");
+        final PlanReleases.Draft failing = drafted("AA1");
+        drafts.failure = null;
+        final List<Boolean> written = new ArrayList<>();
+        drafts.whileMaking =
+                () -> {
+                    final Thread other =
+                            Thread.ofPlatform()
+                                    .start(
+                                            () ->
+                                                    plans(draft)
+                                                            .deleteDraft(
+                                                                    draft.plan().revision(),
+                                                                    "project"));
+                    try {
+                        written.add(other.join(java.time.Duration.ofSeconds(10)));
+                    } catch (final InterruptedException interrupted) {
+                        throw new IllegalStateException(interrupted);
+                    }
+                };
+
+        run.releases().read(plans(failing), true, "project");
+
+        assertThat(written).as("written within the make").containsExactly(true);
+    }
+
+    /** The draft's one open check says that no analysis could be made, and why. */
+    private static void assertNotMade(
+            final PlanReleases.Draft draft, final @Nullable String reason) {
+        assertThat(draft.checks())
+                .singleElement()
+                .satisfies(
+                        check -> {
+                            assertThat(check.kind()).isEqualTo(DraftCheck.Kind.ANALYSIS_NOT_MADE);
+                            assertThat(check.issue())
+                                    .as("the draft's first issue")
+                                    .isEqualTo("AA1");
+                            assertThat(check.names()).as("why").isEqualTo(reason);
+                            assertThat(check.settles()).isEmpty();
+                        });
+    }
+
     /** The analysis module as the app runs it for drafts, its analyses made and accepted. */
     private static final class Drafts implements DraftAnalyses {
+        /** What each make fails with while set. */
+        volatile @Nullable RuntimeException failure;
+
+        /** What happens while an analysis is made, before it stands. */
+        volatile Runnable whileMaking = () -> {};
+
+        /** How often an analysis was to be made or replaced. */
+        int tried;
+
         final List<String> made = new ArrayList<>();
         final List<String> ended = new ArrayList<>();
         final Set<String> accepted = new HashSet<>();
@@ -883,6 +1190,12 @@ class DraftAnalysisReleaseTest {
                 standing.remove(draft.id());
                 return null;
             }
+            tried++;
+            final @Nullable RuntimeException failing = failure;
+            if (failing != null) {
+                throw failing;
+            }
+            whileMaking.run();
             made.add(draft.id() + ":" + of);
             final String id = "analysis-" + made.size();
             standing.put(draft.id(), id);

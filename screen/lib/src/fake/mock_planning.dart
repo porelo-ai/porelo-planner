@@ -692,11 +692,23 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   /// answers no analysis.
   final Map<String, String> draftAnalyses = {};
 
+  /// The drafts whose analysis could not be made, by `project/plan`, each with the reason, or null where none is kept.
+  final Map<String, String?> analysesNotMade = {};
+
   /// The analyses the person accepted, by their ids.
   final Set<String> analysesAccepted = {};
 
-  /// The check ANALYSIS_NOT_ACCEPTED of [plan] of [project], on its first issue [first], while its analysis waits.
+  /// The check of the analysis of [plan] of [project], on its first issue [first]: ANALYSIS_NOT_MADE while none could be
+  /// made, ANALYSIS_NOT_ACCEPTED while its analysis waits.
   Map<String, dynamic>? _analysisCheck(String project, String plan, String? first) {
+    if (first != null && analysesNotMade.containsKey('$project/$plan')) {
+      return {
+        'kind': 'ANALYSIS_NOT_MADE',
+        'issue': first,
+        'names': ?analysesNotMade['$project/$plan'],
+        'settles': const <String>[],
+      };
+    }
     final analysis = draftAnalyses['$project/$plan'];
     if (analysis == null || first == null || analysesAccepted.contains(analysis)) return null;
     return {'kind': 'ANALYSIS_NOT_ACCEPTED', 'issue': first, 'names': analysis, 'settles': const <String>[]};
@@ -847,7 +859,8 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     'name': ?draft['name'],
     'revision': draft['revision'],
     'made': draft['made'] ??= (draftMade ?? DateTime.now()).toUtc().toIso8601String(),
-    'draftAnalysis': ?draftAnalyses['$project/${draft['id']}'],
+    if (!analysesNotMade.containsKey('$project/${draft['id']}'))
+      'draftAnalysis': ?draftAnalyses['$project/${draft['id']}'],
     'issues': draft['issues'],
     'checks': _draftChecks(project, draft),
     'modes': _draftModes(project, draft),
@@ -1310,8 +1323,16 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     }
     // A draft listed alone names its checks by code and words, and its analysis's as the planner finds it now.
     final checks = draft == null ? _listedChecks(summary!) : _draftChecks(project, draft);
-    if (draft == null && !checks.any((check) => check['kind'] == 'ANALYSIS_NOT_ACCEPTED')) {
+    const analysisKinds = ['ANALYSIS_NOT_ACCEPTED', 'ANALYSIS_NOT_MADE'];
+    if (draft == null && !checks.any((check) => analysisKinds.contains(check['kind']))) {
       if (_analysisCheck(project, plan, plan) case final waits?) checks.add(waits);
+    }
+    if (checks.length == 1 && checks.single['kind'] == 'ANALYSIS_NOT_MADE') {
+      final why = checks.single['names'];
+      throw PlanningRefusal('DraftAnalysisNotAccepted', {
+        'project': project,
+        'checks': checks,
+      }, "The plan's analysis could not be made${why == null ? '' : ': $why'}.");
     }
     if (checks.length == 1 && checks.single['kind'] == 'ANALYSIS_NOT_ACCEPTED') {
       throw PlanningRefusal('DraftAnalysisNotAccepted', {

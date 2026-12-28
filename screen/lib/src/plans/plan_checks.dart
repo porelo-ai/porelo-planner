@@ -31,7 +31,12 @@ class PlanCheckGroup {
   bool get leavesOut => _checks.every((check) => check.ways.contains(PlanDraftSettle.leaveOut));
 
   /// Whether it is about its issues; a check of the board or of the whole draft names an issue only to stand on.
-  bool get ofIssues => kind != PlanDraftCheckKind.noPlanField && kind != PlanDraftCheckKind.analysisNotAccepted;
+  bool get ofIssues => switch (kind) {
+    PlanDraftCheckKind.noPlanField ||
+    PlanDraftCheckKind.analysisNotAccepted ||
+    PlanDraftCheckKind.analysisNotMade => false,
+    _ => true,
+  };
 
   /// The group in one line, with the number of its issues.
   String get words {
@@ -39,7 +44,9 @@ class PlanCheckGroup {
     final one = count == 1;
     final many = one ? '1 issue' : '$count issues';
     return switch (kind) {
-      PlanDraftCheckKind.noPlanField || PlanDraftCheckKind.analysisNotAccepted => first.words,
+      PlanDraftCheckKind.noPlanField ||
+      PlanDraftCheckKind.analysisNotAccepted ||
+      PlanDraftCheckKind.analysisNotMade => first.words,
       PlanDraftCheckKind.notOnBoard => '$many ${one ? 'is' : 'are'} not on the board',
       PlanDraftCheckKind.notInStory => '$many ${one ? 'is not in its' : 'are not in their'} story',
       PlanDraftCheckKind.notInBacklog => '$many ${one ? 'is' : 'are'} no longer in Backlog',

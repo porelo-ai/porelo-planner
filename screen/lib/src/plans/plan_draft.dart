@@ -21,7 +21,7 @@ import 'package:porelo_contracts_wire/wire.dart' show BrokenAnswer;
 import '../shared/client.dart';
 import 'plan_read.dart';
 
-/// The checks a `DraftNotReady` refusal names in its `checks` parameter, and the one check ANALYSIS_NOT_ACCEPTED a
+/// The checks a `DraftNotReady` refusal names in its `checks` parameter, and the one check of its analysis a
 /// `DraftAnalysisNotAccepted` refusal names there; none for every other refusal or a parameter that cannot be read.
 List<PlanDraftCheck> planChecksOf(PlanningRefusal refusal) {
   if (refusal.name != 'DraftNotReady' && refusal.name != 'DraftAnalysisNotAccepted') return const [];
@@ -55,8 +55,12 @@ extension PlanDraftCheckView on PlanDraftCheck {
     PlanDraftCheckKind.heldByPlan => '$issue is held by the running plan${names == null ? '' : ' $names'}.',
     PlanDraftCheckKind.storyHeld => "$issue's story is held by the running plan${names == null ? '' : ' $names'}.",
     PlanDraftCheckKind.analysisNotAccepted => "The plan's analysis is not accepted yet.",
+    PlanDraftCheckKind.analysisNotMade => '${_analysisNotMade(names)} It is tried again when this page is read.',
     _ => '$issue: $kind${names == null ? '' : ' ($names)'}.',
   };
+
+  /// The [words] in the list of plans, whose read tries no analysis again.
+  String get listed => kind == PlanDraftCheckKind.analysisNotMade ? _analysisNotMade(names) : words;
 }
 
 /// The words of a check NO_PLAN_FIELD, naming the [field] it lacks.
@@ -64,6 +68,12 @@ String _noPlanField(String? field) => [
   "The project's board has no text field ${field ?? 'Plan'}, which a released plan marks its issues in;",
   'add it to the board to release a plan. A project kept in a local directory keeps no plans.',
 ].join(' ');
+
+/// The words of a check ANALYSIS_NOT_MADE with the [reason], which the planner keeps none of after its restart.
+String _analysisNotMade(String? reason) {
+  final why = reason == null || reason.isEmpty ? '' : ': $reason';
+  return "The plan's analysis could not be made$why${why.endsWith('.') ? '' : '.'}";
+}
 
 /// The picture of each draft's plan, made once, so what is drawn of an unchanged draft stays the same object.
 final _pictures = Expando<PlanRead>('draft pictures');
@@ -108,7 +118,7 @@ extension PlanDraftFacts on PlanDraft {
     bounds: PlanSummaryBounds(end: plan.bounds.end, tokens: plan.bounds.tokens),
     needsYou: 0,
     lanes: const [],
-    checks: [for (final check in checks) PlanReason(code: check.kind, text: check.words)],
+    checks: [for (final check in checks) PlanReason(code: check.kind, text: check.listed)],
   );
 }
 

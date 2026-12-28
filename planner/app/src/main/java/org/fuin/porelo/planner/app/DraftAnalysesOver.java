@@ -1,8 +1,10 @@
 package org.fuin.porelo.planner.app;
 
+import java.io.UncheckedIOException;
 import java.util.List;
 import org.fuin.porelo.planner.core.DraftAnalyses;
 import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.store.StoreException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -30,7 +32,29 @@ final class DraftAnalysesOver implements DraftAnalyses {
 
     @Override
     public @Nullable String made(final Plan draft) {
-        return analyses.makeOfDraft(project, draft.id(), DraftAnalyses.stories(draft.scope()));
+        try {
+            return analyses.makeOfDraft(project, draft.id(), DraftAnalyses.stories(draft.scope()));
+        } catch (final StoreException | UncheckedIOException | Refusal failed) {
+            final @Nullable String reason = reason(failed);
+            if (reason == null) {
+                throw failed;
+            }
+            throw new NotMade(reason, failed);
+        }
+    }
+
+    /** Why a make failed, in words for the person; null where the planner has none for it. */
+    private static @Nullable String reason(final RuntimeException failed) {
+        return switch (failed) {
+            case StoreException unread -> "The project's board could not be read";
+            case UncheckedIOException disk ->
+                    "The planner could not read or write its analyses on this computer";
+            case Refusal refusal
+                    when refusal.name().equals("NoStory")
+                            && refusal.parameters().get("story") != null ->
+                    "The story " + refusal.parameters().get("story") + " is not on the board";
+            default -> null;
+        };
     }
 
     @Override

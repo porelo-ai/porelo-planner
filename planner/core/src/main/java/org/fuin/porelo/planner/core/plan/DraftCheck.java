@@ -50,11 +50,17 @@ public final class DraftCheck {
         STORY_HELD,
         /**
          * The work rules ask for an analysis and the draft's analysis is not accepted; {@code
-         * names} is the analysis, absent while none is made. It stands on the draft's first issue
-         * alone, after every other check, and is settled in the analysis, by its acceptance, not in
-         * the draft.
+         * names} is the analysis. It stands on the draft's first issue alone, after every other
+         * check, and is settled in the analysis, by its acceptance, not in the draft.
          */
-        ANALYSIS_NOT_ACCEPTED
+        ANALYSIS_NOT_ACCEPTED,
+        /**
+         * The work rules ask for an analysis and no analysis of the draft's stories could be made;
+         * {@code names} says why in one sentence, absent while no reason is kept, as after a
+         * restart. It stands where {@link #ANALYSIS_NOT_ACCEPTED} does, and nothing in the draft
+         * settles it: the person's next read of the draft, or its release, tries again.
+         */
+        ANALYSIS_NOT_MADE
     }
 
     /** What the person may do to settle a check. */
@@ -70,10 +76,11 @@ public final class DraftCheck {
      *
      * @param kind what stands against the issue
      * @param issue the draft's issue it stands on
-     * @param names the issue, plan or state it names besides, or null when it names none
+     * @param names the issue, plan, state or reason it names besides, or null when it names none
      * @param settles what the person may do in the draft, in this order; empty only for {@link
-     *     Kind#NO_PLAN_FIELD}, which is settled outside the planner, and {@link
-     *     Kind#ANALYSIS_NOT_ACCEPTED}, which is settled in the analysis
+     *     Kind#NO_PLAN_FIELD}, which is settled outside the planner, {@link
+     *     Kind#ANALYSIS_NOT_ACCEPTED}, which is settled in the analysis, and {@link
+     *     Kind#ANALYSIS_NOT_MADE}, which the planner tries again itself
      */
     public record Check(Kind kind, String issue, @Nullable String names, List<Settle> settles) {
 
@@ -82,7 +89,8 @@ public final class DraftCheck {
             settles = List.copyOf(settles);
             if (settles.isEmpty()
                     && kind != Kind.NO_PLAN_FIELD
-                    && kind != Kind.ANALYSIS_NOT_ACCEPTED) {
+                    && kind != Kind.ANALYSIS_NOT_ACCEPTED
+                    && kind != Kind.ANALYSIS_NOT_MADE) {
                 throw new IllegalArgumentException("A check names how it is settled");
             }
         }

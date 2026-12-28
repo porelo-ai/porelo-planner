@@ -141,7 +141,8 @@ public class PlanController {
     }
 
     /**
-     * Answers a plan's draft with its open checks and its plan placed.
+     * Answers a plan's draft with its open checks and its plan placed; the person's read makes the
+     * draft's missing analysis, a task's makes none.
      *
      * @param project the project's name
      * @param plan the plan's id
@@ -157,7 +158,10 @@ public class PlanController {
         plans.requireInstallation(name);
         final String @Nullable [] placements = request.getParameterValues("placements");
         return plans.draft(
-                name, id(plan, name), placements == null || placements(placements, name));
+                name,
+                id(plan, name),
+                placements == null || placements(placements, name),
+                !Caller.of(request).task());
     }
 
     /**

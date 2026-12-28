@@ -49,24 +49,30 @@ final class DraftRefusals {
     }
 
     /**
-     * Refuses the release of a draft whose one open check is its analysis, not accepted yet.
+     * Refuses the release of a draft whose one open check is its analysis, not accepted yet or not
+     * to be made.
      *
      * @param project the project's name
-     * @param check the open check, which names the draft's analysis, or none while none is made
+     * @param check the open check, which names the draft's analysis, or why none could be made
      * @return the refusal
      */
     static WorkRefusal draftAnalysisNotAccepted(
             final String project, final DraftCheck.Check check) {
         final Map<String, Object> parameters = new java.util.LinkedHashMap<>();
         parameters.put("project", project);
-        final @Nullable String analysis = check.names();
-        if (analysis != null) {
-            parameters.put("analysis", analysis);
+        final @Nullable String names = check.names();
+        final boolean made = check.kind() != DraftCheck.Kind.ANALYSIS_NOT_MADE;
+        if (made && names != null) {
+            parameters.put("analysis", names);
         }
         parameters.put("checks", named(List.of(check)));
         return new WorkRefusal(
                 "DraftAnalysisNotAccepted",
-                "The plan's analysis is not accepted yet; accept it before the release.",
+                made
+                        ? "The plan's analysis is not accepted yet; accept it before the release."
+                        : "The plan's analysis could not be made"
+                                + (names == null ? "" : ": " + names)
+                                + ".",
                 java.util.Collections.unmodifiableMap(parameters));
     }
 }

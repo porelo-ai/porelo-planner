@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,6 +12,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import org.fuin.porelo.planner.analysis.Event;
+import org.fuin.porelo.planner.store.files.DiskForce;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,6 +26,32 @@ class AnalysisJournalTest {
 
     private AnalysisJournal journal() {
         return new AnalysisJournal(PrivateFiles.ofSystem(), () -> project);
+    }
+
+    /** A journal whose disk refuses the force of the append with the given number, from 1. */
+    private AnalysisJournal refusingForce(final int refused) {
+        return new AnalysisJournal(
+                PrivateFiles.ofSystem(),
+                () -> project,
+                new DiskForce() {
+                    private int forced;
+
+                    @Override
+                    public void file(final Path file) throws IOException {
+                        forced++;
+                        if (forced == refused) {
+                            throw new IOException("the disk refused");
+                        }
+                        super.file(file);
+                    }
+                });
+    }
+
+    private static Event made() {
+        return AnalysisCodecTest.every().stream()
+                .filter(Event.Made.class::isInstance)
+                .findFirst()
+                .orElseThrow();
     }
 
     private Path file(final String id) {
@@ -100,6 +128,44 @@ class AnalysisJournalTest {
         assertThat(Files.readString(file("a1"), StandardCharsets.UTF_8))
                 .as("ends with its line break")
                 .endsWith("\n");
+    }
+
+    // Harm: a restart shows two analyses of the same stories, one of which was answered as failed.
+    @Test
+    void anAnalysisWhoseFirstAppendFailedIsNotThereAfterARestart() {
+        final AnalysisJournal journal = refusingForce(1);
+        assertThatThrownBy(() -> journal.append("a1", made()))
+                .as("the failed append is told")
+                .isInstanceOf(UncheckedIOException.class);
+        journal.append("a2", made());
+
+        final AnalysisJournal after = journal();
+
+        assertThat(after.analyses()).as("the next try's analysis alone").containsExactly("a2");
+        assertThat(after.events("a2")).as("as it was journaled").containsExactly(made());
+    }
+
+    // Harm: an accepted proposal's issue stands on the board, the restart has forgotten it, and the
+    // next acceptance creates it a second time.
+    @Test
+    void anAnswerThatNamesACreatedIssueIsReadAfterARestartThoughItsForceFailed() {
+        final Event answered =
+                AnalysisCodecTest.every().stream()
+                        .filter(
+                                event ->
+                                        event instanceof Event.Answered answer
+                                                && answer.filed() != null)
+                        .findFirst()
+                        .orElseThrow();
+        final AnalysisJournal journal = refusingForce(2);
+        journal.append("a1", made());
+        assertThatThrownBy(() -> journal.append("a1", answered))
+                .as("the failed append is told")
+                .isInstanceOf(UncheckedIOException.class);
+
+        assertThat(journal().events("a1"))
+                .as("the answer with the created issue's id")
+                .containsExactly(made(), answered);
     }
 
     // Harm: a file named outside the pattern is written or read as an analysis.

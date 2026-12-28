@@ -904,10 +904,7 @@ public class PlanService {
             final WorkRun work = projects.work(project);
             final PlanReleases.Draft made = work.releases().create(scope, project);
             return draft(
-                    made,
-                    true,
-                    work.draftAnalysis(made.plan().id()),
-                    deputy(work, made.plan().id()));
+                    made, true, work.draftAnalysis(made.plan()), deputy(work, made.plan().id()));
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         }
@@ -919,19 +916,20 @@ public class PlanService {
      * @param project the project's checked name
      * @param id the plan's checked id
      * @param placements whether the plan names its placements
+     * @param person whether the person reads it, whose read makes the draft's missing analysis; a
+     *     task's makes none
      * @return the draft
      * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that is no
      *     draft, {@code WorkRecordUnavailable} when the plan's log cannot be read
      */
-    public PlanDraft draft(final String project, final String id, final boolean placements) {
+    public PlanDraft draft(
+            final String project, final String id, final boolean placements, final boolean person) {
         refuseMockDraft(project);
         try {
             final WorkRun work = projects.work(project);
-            return draft(
-                    work.releases().read(plans(project, id), project),
-                    placements,
-                    work.draftAnalysis(id),
-                    deputy(work, id));
+            final PlanReleases.Draft read =
+                    work.releases().read(plans(project, id), person, project);
+            return draft(read, placements, work.draftAnalysis(read.plan()), deputy(work, id));
         } catch (final PlanStore.Unavailable unreadable) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -963,11 +961,9 @@ public class PlanService {
         refuseMockDraft(project);
         try {
             final WorkRun work = projects.work(project);
-            return draft(
-                    work.releases().set(plans(project, id), seen, scope, modes, project),
-                    true,
-                    work.draftAnalysis(id),
-                    deputy(work, id));
+            final PlanReleases.Draft set =
+                    work.releases().set(plans(project, id), seen, scope, modes, project);
+            return draft(set, true, work.draftAnalysis(set.plan()), deputy(work, id));
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {

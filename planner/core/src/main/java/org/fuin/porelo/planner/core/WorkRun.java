@@ -1322,22 +1322,23 @@ public final class WorkRun implements RefusedEventResave {
      *
      * @param checks the draft's other checks
      * @param draft the draft
-     * @return the checks, ANALYSIS_NOT_ACCEPTED last while its analysis is not accepted
+     * @return the checks, last ANALYSIS_NOT_MADE while it has no analysis, or ANALYSIS_NOT_ACCEPTED
+     *     while the one it has is not accepted
      */
     public List<org.fuin.porelo.planner.core.plan.DraftCheck.Check> draftChecked(
             final List<org.fuin.porelo.planner.core.plan.DraftCheck.Check> checks,
             final org.fuin.porelo.planner.core.plan.Plan draft) {
-        return DraftAnalyses.checked(checks, draft, rules().current(), drafts);
+        return releases.analysisChecked(checks, draft);
     }
 
     /**
-     * The draft's analysis that stands, as the module answers it.
+     * The analysis of the draft's stories as they are now that stands.
      *
-     * @param draft the draft's id
-     * @return the analysis's id, or null where none was made or no module runs
+     * @param draft the draft
+     * @return the analysis's id, or null where none of these stories stands or no module runs
      */
-    public @Nullable String draftAnalysis(final String draft) {
-        return drafts.runs() ? drafts.of(draft) : null;
+    public @Nullable String draftAnalysis(final org.fuin.porelo.planner.core.plan.Plan draft) {
+        return drafts.runs() ? DraftAnalyses.covering(draft, drafts) : null;
     }
 
     /**
@@ -1384,7 +1385,7 @@ public final class WorkRun implements RefusedEventResave {
                                         || plan.state()
                                                 != org.fuin.porelo.planner.core.plan.PlanState.DRAFT
                                 ? null
-                                : draftAnalysis(plan.id());
+                                : draftAnalysis(plan);
                 if (plan != null && analysis != null && drafts.accepted(analysis)) {
                     more.put(analysis, plan.scope().ids());
                 }

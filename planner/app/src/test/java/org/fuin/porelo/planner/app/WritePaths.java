@@ -1551,7 +1551,8 @@ final class WritePaths {
                                 + " reads the board as last read for the draft's checks and its"
                                 + " placement and asks no store or tracker. Where the work rules"
                                 + " ask for an analysis it makes the draft's analysis, as"
-                                + " makeAnalysis writes it, outside the lock."));
+                                + " makeAnalysis writes it, outside the lock; the person's read of"
+                                + " a draft and its release do so too where it has none."));
         all.add(
                 undriven(
                         "putDraft",

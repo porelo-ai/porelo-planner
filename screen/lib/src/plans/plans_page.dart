@@ -637,7 +637,7 @@ class _PlansPageState extends State<_PlansView> {
     if (!draft.releasable) {
       // A draft with a check open opens no dialog: the checks that wait stand in its fold, opened.
       setState(() {
-        _refused[plan.id] = [for (final check in draft.checks) check.words];
+        _refused[plan.id] = [for (final check in draft.checks) check.listed];
         _unfolded.add(plan.id);
       });
       return;
@@ -677,7 +677,7 @@ class _PlansPageState extends State<_PlansView> {
         // The checks the planner named stand in the draft's fold, opened, as a check the list named does.
         if (mounted) {
           setState(() {
-            _refused[plan.id] = [for (final check in checks) check.words];
+            _refused[plan.id] = [for (final check in checks) check.listed];
             _unfolded.add(plan.id);
           });
         }

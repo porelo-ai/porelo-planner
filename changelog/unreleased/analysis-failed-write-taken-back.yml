@@ -1,0 +1,2 @@
+title: An analysis whose first write to disk failed no longer appears after a restart beside the one made by the next try.
+type: fixed

@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.planner.analysis.Event;
 import org.fuin.porelo.planner.analysis.Journal;
 import org.fuin.porelo.planner.store.LogText;
+import org.fuin.porelo.planner.store.files.DiskForce;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,6 +39,8 @@ final class AnalysisJournal implements Journal {
 
     private final Supplier<Path> directory;
 
+    private final DiskForce force;
+
     /**
      * Keeps a project's analyses.
      *
@@ -45,6 +48,12 @@ final class AnalysisJournal implements Journal {
      * @param project answers the project's state directory, made when missing
      */
     AnalysisJournal(final PrivateFiles files, final Supplier<Path> project) {
+        this(files, project, new DiskForce());
+    }
+
+    /** Keeps a project's analyses, forcing them to disk as told. */
+    AnalysisJournal(final PrivateFiles files, final Supplier<Path> project, final DiskForce force) {
+        this.force = force;
         this.files = files;
         this.project = project;
         this.directory =
@@ -58,9 +67,12 @@ final class AnalysisJournal implements Journal {
         final byte[] line = (AnalysisCodec.write(event) + "\n").getBytes(StandardCharsets.UTF_8);
         final Path path = file(analysis);
         try {
-            if (Files.exists(path, LinkOption.NOFOLLOW_LINKS)) {
+            final boolean fresh = !Files.exists(path, LinkOption.NOFOLLOW_LINKS);
+            if (!fresh) {
                 files.requireOwnFile(path, true);
             }
+            final long before = fresh ? 0 : Files.size(path);
+            boolean whole = false;
             try (FileChannel channel =
                     FileChannel.open(
                             path,
@@ -74,7 +86,14 @@ final class AnalysisJournal implements Journal {
                 while (buffer.hasRemaining()) {
                     channel.write(buffer);
                 }
-                channel.force(true);
+                whole = true;
+                force.file(path);
+            } catch (final IOException failed) {
+                // A whole later line may be all that names an issue the board just got.
+                if (fresh || !whole) {
+                    undo(path, fresh, before, failed);
+                }
+                throw failed;
             }
         } catch (final IOException failed) {
             throw new UncheckedIOException(
@@ -146,7 +165,26 @@ final class AnalysisJournal implements Journal {
         return events;
     }
 
-    /** Cuts a half last line back. */
+    /**
+     * Takes back what a failed append left: a file it made is removed, so no analysis answered as
+     * failed is there after a restart, and half a line is cut off, so the next append follows a
+     * whole one.
+     */
+    private void undo(
+            final Path path, final boolean fresh, final long before, final IOException failed) {
+        try {
+            if (fresh) {
+                Files.deleteIfExists(path);
+                force.directory(directory.get());
+            } else {
+                cut(path, before);
+            }
+        } catch (final IOException cutting) {
+            failed.addSuppressed(cutting);
+        }
+    }
+
+    /** Cuts a file back to its given length. */
     private static void cut(final Path path, final long length) throws IOException {
         try (FileChannel channel =
                 FileChannel.open(path, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {

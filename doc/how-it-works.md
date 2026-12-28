@@ -431,19 +431,24 @@ baselines and forecasts are kept per story, and per issue of no story.
   modes, with no answer of the person; the draft keeps those blockers, and its plan is placed by them. A stop between
   taking such a result and its revision applies it at the next start, once. Until the person accepts the analysis the
   draft names the open check ANALYSIS_NOT_ACCEPTED, and its release is refused as DraftAnalysisNotAccepted, or as
-  DraftNotReady beside other checks. The acceptance moves each of the draft's issues that stands where an analysis
-  rule takes from to that rule's done state; an issue in the backlog stays. At the release, after the marks and before
-  the plan starts, the draft's blockers are written to the board, each issue's added to those it has, so they hold
-  their issues as any blocker does. The work record notes which blockers the release adds before they are sent. A
-  release that is refused, at any point, takes each of them off the board again beside clearing its marks: at once,
-  or, where the tracker did not tell how the write ended or a stop of the planner cut it off, once the queue knows it.
-  It works them out on the board read then, behind the saves of these issues made before it, so a blocker that stood
-  before or that a person added since stays, and the log names each one taken off. One the release never sent, or
-  whose write was refused as its issue had changed, is not the release's: where it stands on the board a person set
-  it, and it stays. A later release of the same draft takes off what an earlier refused one added and it does not
-  need; a plan that ran keeps its blockers. A released, deleted or changed draft takes nothing more from its analysis.
-  A story's analysis made at a Start is ended when the run's write fails, when a new Start replaces its run, or when
-  its run is stopped, unless the person accepted it.
+  DraftNotReady beside other checks. A draft whose analysis could not be made stands all the same and names
+  ANALYSIS_NOT_MADE instead, with the reason in one sentence for the person; the log has the whole cause. The person's
+  next read of the draft and its release try again, one make at a time per project, wherever no analysis of the
+  draft's stories as they are now stands; an agent's read and the plan list make none. The reason is kept in memory
+  alone, so after a restart the check stands without one until the next try. A draft deleted while its analysis is
+  made has it ended. The acceptance moves each of the draft's issues that stands where an analysis rule takes from to
+  that rule's done state; an issue in the backlog stays. At the release, after the marks and before the plan starts,
+  the draft's blockers are written to the board, each issue's added to those it has, so they hold their issues as any
+  blocker does. The work record notes which blockers the release adds before they are sent. A release that is refused,
+  at any point, takes each of them off the board again beside clearing its marks: at once, or, where the tracker did
+  not tell how the write ended or a stop of the planner cut it off, once the queue knows it. It works them out on the
+  board read then, behind the saves of these issues made before it, so a blocker that stood before or that a person
+  added since stays, and the log names each one taken off. One the release never sent, or whose write was refused as
+  its issue had changed, is not the release's: where it stands on the board a person set it, and it stays. A later
+  release of the same draft takes off what an earlier refused one added and it does not need; a plan that ran keeps
+  its blockers. A released, deleted or changed draft takes nothing more from its analysis. A story's analysis made at
+  a Start is ended when the run's write fails, when a new Start replaces its run, or when its run is stopped, unless
+  the person accepted it.
 - **The person drafts, changes, deletes and releases a draft over the plan paths.** `POST /projects/{project}/plans`
   makes a new draft under an id the planner makes, as every plan's id is made, so two windows never draft under one
   id; `GET`, `PUT` and `DELETE /projects/{project}/plans/{plan}/draft` read it with its checks over the board as last

@@ -16,6 +16,35 @@ import org.jspecify.annotations.Nullable;
  */
 public interface DraftAnalyses {
 
+    /** An analysis that could not be made, with why in words for the person. */
+    final class NotMade extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final String reason;
+
+        /**
+         * Keeps why none could be made.
+         *
+         * @param reason one sentence a person can read, without its full stop, never the text of an
+         *     exception
+         * @param cause what failed, for the log, or null for none
+         */
+        public NotMade(final String reason, final @Nullable Throwable cause) {
+            super(reason, cause);
+            this.reason = reason;
+        }
+
+        /**
+         * Why none could be made.
+         *
+         * @return one sentence, without its full stop
+         */
+        public String reason() {
+            return reason;
+        }
+    }
+
     /** No analysis module: a draft has no analysis, and a release waits for none. */
     DraftAnalyses NONE =
             new DraftAnalyses() {
@@ -57,8 +86,8 @@ public interface DraftAnalyses {
      *
      * @param draft the draft as it stands now
      * @return the analysis's id, or null where the draft holds no story
-     * @throws WorkRefusal {@code InvalidSettings} where the draft's id gives no chat name Porelo
-     *     takes
+     * @throws NotMade where none could be made, with why in words for the person; any other
+     *     exception is told to the person as a failure of the planner alone
      */
     @Nullable String made(Plan draft);
 
@@ -144,35 +173,53 @@ public interface DraftAnalyses {
     }
 
     /**
-     * The draft's checks with its analysis's: ANALYSIS_NOT_ACCEPTED last, on its first issue, while
-     * the draft is analyzed and its analysis is not accepted.
+     * The analysis that stands and analyzes the draft's stories as they are now.
+     *
+     * @param draft the draft
+     * @param analyses the module
+     * @return the analysis's id, or null where none stands or the one that does is of other stories
+     */
+    static @Nullable String covering(final Plan draft, final DraftAnalyses analyses) {
+        final @Nullable String analysis = analyses.of(draft.id());
+        return analysis != null && analyses.covers(analysis, stories(draft.scope()))
+                ? analysis
+                : null;
+    }
+
+    /**
+     * The draft's checks with its analysis's last, on its first issue, while the draft is analyzed:
+     * ANALYSIS_NOT_MADE while no analysis of its stories stands, ANALYSIS_NOT_ACCEPTED while the
+     * one that does is not accepted.
      *
      * @param checks the draft's other checks
      * @param draft the draft
      * @param work the work rules
      * @param analyses the module
+     * @param notMade why the last make of the draft's analysis failed, or null where no reason is
+     *     kept
      * @return the checks
      */
     static List<DraftCheck.Check> checked(
             final List<DraftCheck.Check> checks,
             final Plan draft,
             final Work work,
-            final DraftAnalyses analyses) {
+            final DraftAnalyses analyses,
+            final @Nullable String notMade) {
         if (!analyzed(draft, work, analyses)) {
             return checks;
         }
-        final @Nullable String analysis = analyses.of(draft.id());
-        if (analysis != null
-                && analyses.covers(analysis, stories(draft.scope()))
-                && analyses.accepted(analysis)) {
+        final @Nullable String analysis = covering(draft, analyses);
+        if (analysis != null && analyses.accepted(analysis)) {
             return checks;
         }
         final List<DraftCheck.Check> all = new ArrayList<>(checks);
         all.add(
                 new DraftCheck.Check(
-                        DraftCheck.Kind.ANALYSIS_NOT_ACCEPTED,
+                        analysis == null
+                                ? DraftCheck.Kind.ANALYSIS_NOT_MADE
+                                : DraftCheck.Kind.ANALYSIS_NOT_ACCEPTED,
                         draft.scope().issues().getFirst().issue(),
-                        analysis,
+                        analysis == null ? notMade : analysis,
                         List.of()));
         return all;
     }

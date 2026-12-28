@@ -288,6 +288,7 @@ core.PlanBlockers planner
 core.deputy.* planner
 core.Draft planner
 core.DraftAnalyses planner
+core.DraftMakes planner
 core.DraftRefusals planner
 core.Edits tracker
 core.FieldsOfMany tracker

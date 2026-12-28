@@ -54,6 +54,7 @@ public final class PlanReleases {
     private final Consumer<String> told;
     private final FeatureHolder.Place features;
     private final Supplier<DraftAnalyses> analyses;
+    private final DraftMakes makes;
     private final Supplier<OfferedFunctions> functions;
 
     /**
@@ -91,6 +92,7 @@ public final class PlanReleases {
         this.told = told;
         this.features = features;
         this.analyses = analyses;
+        this.makes = new DraftMakes(analyses, rules, told);
     }
 
     /**
@@ -206,19 +208,24 @@ public final class PlanReleases {
         final PlanRecording plans = plans(project);
         final Plans made = plans.plans(plans.newId());
         analyzable(made.id(), scope, project);
-        return checked(made, analyzed(made.setDraft(null, scope, project)), project);
+        made.setDraft(null, scope, project);
+        return analyzed(made, project);
     }
 
     /**
-     * Reads a draft with its checks on the board read now.
+     * Reads a draft with its checks on the board read now. The person's read first makes the
+     * draft's analysis where the work rules ask for one and none of its stories stands; an agent's
+     * makes none.
      *
      * @param draft the plan's operations
+     * @param person whether the person reads it
      * @param project the project's name, for a refusal
      * @return the draft with its checks
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft
      */
-    public Draft read(final Plans draft, final String project) {
-        return checked(draft, draft.draft(project), project);
+    public Draft read(final Plans draft, final boolean person, final String project) {
+        final Plan read = draft.draft(project);
+        return person ? analyzed(draft, project) : checked(draft, read, project);
     }
 
     /**
@@ -279,7 +286,8 @@ public final class PlanReleases {
                     });
         }
         analyzable(draft.id(), scope, project);
-        return checked(draft, analyzed(draft.setDraft(seen, scope, modes, project)), project);
+        draft.setDraft(seen, scope, modes, project);
+        return analyzed(draft, project);
     }
 
     /**
@@ -293,28 +301,10 @@ public final class PlanReleases {
      */
     public void delete(final Plans draft, final long seen, final String project) {
         draft.deleteDraft(seen, project);
-        ended(draft.id());
+        makes.ended(draft.id());
     }
 
-    // The draft's analysis, in this one place: its chat, its making at a change, its check, its
-    // gate at the release, its end with the draft and the blockers its agents set.
-
-    /** Ends a deleted draft's analysis; a failure is told, and the draft stays deleted. */
-    private void ended(final String draft) {
-        final DraftAnalyses module = analyses.get();
-        if (!module.runs()) {
-            return;
-        }
-        try {
-            module.ended(draft);
-        } catch (final RuntimeException failed) {
-            told.accept(
-                    "The analysis of the deleted draft "
-                            + draft
-                            + " was not ended: "
-                            + failed.getMessage());
-        }
-    }
+    // The draft's analysis: its chat, its check and its gate at the release.
 
     /**
      * Refuses, before anything is written, a draft to be analyzed whose id gives no chat name
@@ -335,23 +325,23 @@ public final class PlanReleases {
     }
 
     /**
-     * Makes the draft's analysis anew where its stories changed; a failure is told and leaves the
-     * check open, as the draft was written already.
+     * The draft with its checks, once its analysis was made where it lacked one; read again after,
+     * as an order its agents gave before a stop may have been applied to it meanwhile.
      */
-    private Plan analyzed(final Plan draft) {
-        final DraftAnalyses module = analyses.get();
-        if (module.runs() && DraftAnalyses.asked(rules.current())) {
-            try {
-                module.made(draft);
-            } catch (final RuntimeException failed) {
-                told.accept(
-                        "The analysis of the draft "
-                                + draft.id()
-                                + " was not made: "
-                                + failed.getMessage());
-            }
-        }
-        return draft;
+    private Draft analyzed(final Plans draft, final String project) {
+        makes.make(draft);
+        return checked(draft, draft.draft(project), project);
+    }
+
+    /**
+     * A draft's checks with its analysis's last.
+     *
+     * @param checks the draft's other checks
+     * @param draft the draft
+     * @return the checks
+     */
+    List<DraftCheck.Check> analysisChecked(final List<DraftCheck.Check> checks, final Plan draft) {
+        return makes.checked(checks, draft);
     }
 
     /** The draft's open checks on a board, its analysis's last. */
@@ -360,11 +350,8 @@ public final class PlanReleases {
             final Board board,
             final String host,
             final Map<String, String> held) {
-        return DraftAnalyses.checked(
-                DraftCheck.check(draft, board, host, store.keepsPlanMarks(), held),
-                draft,
-                rules.current(),
-                analyses.get());
+        return makes.checked(
+                DraftCheck.check(draft, board, host, store.keepsPlanMarks(), held), draft);
     }
 
     /**
@@ -372,7 +359,9 @@ public final class PlanReleases {
      * analysis is the only one, else DraftNotReady naming each.
      */
     private static WorkRefusal notReady(final String project, final List<DraftCheck.Check> open) {
-        if (open.size() == 1 && open.getFirst().kind() == DraftCheck.Kind.ANALYSIS_NOT_ACCEPTED) {
+        if (open.size() == 1
+                && (open.getFirst().kind() == DraftCheck.Kind.ANALYSIS_NOT_ACCEPTED
+                        || open.getFirst().kind() == DraftCheck.Kind.ANALYSIS_NOT_MADE)) {
             return DraftRefusals.draftAnalysisNotAccepted(project, open.getFirst());
         }
         return DraftRefusals.draftNotReady(project, open);
@@ -591,6 +580,10 @@ public final class PlanReleases {
         }
         final PlanRecording plans = plans(project);
         plans.requireRelease(project);
+        // Before the feature is held too. A draft changed since is refused as that below.
+        if (draft.draft(project).revision() == seen) {
+            makes.make(draft);
+        }
         // Asked before the feature is held and the board is read, as the answer may take its time.
         final @Nullable Set<String> offered = functions.get().read();
         // Held from here on, so the homeserver cannot go between this check and the plan's start.
@@ -670,6 +663,7 @@ public final class PlanReleases {
         } catch (final StoreException.Changed changed) {
             throw recheckedAfter(changed, judged, host, project);
         }
+        makes.forget(plan.id());
         return new Released(plan, order(draft, plan, plan.scope().runs(), project));
     }
 

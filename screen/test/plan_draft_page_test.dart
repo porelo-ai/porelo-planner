@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_contracts_planner/planner.dart' show PlanDraftCheck, PlanDraftIssue;
+import 'package:porelo_contracts_planner/planner.dart' show PlanDraftCheck, PlanDraftIssue, PlanReleased;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board/planning_board.dart';
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/plans/plan_checks.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
 import 'package:porelo_planning/src/plans/plan_view.dart';
+import 'package:porelo_planning/src/plans/planner_draft_analysis.dart';
 import 'package:porelo_planning/src/plans/ui/plan_checks_box.dart';
 
 import 'support/fake_planning.dart';
@@ -35,8 +36,12 @@ Map<String, dynamic> _boardWith({
 const _review = {'state': 'Review'};
 
 /// A planner over [board], and that board read.
-Future<(MockPlanningSource, ProjectBoard)> _over(WidgetTester tester, Map<String, dynamic> board) async {
-  final source = MockPlanningSource()..boards['demo'] = board;
+Future<(MockPlanningSource, ProjectBoard)> _over(
+  WidgetTester tester,
+  Map<String, dynamic> board, {
+  MockPlanningSource? over,
+}) async {
+  final source = (over ?? MockPlanningSource())..boards['demo'] = board;
   final read = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
@@ -46,13 +51,38 @@ Future<(MockPlanningSource, ProjectBoard)> _over(WidgetTester tester, Map<String
   return (source, read);
 }
 
+/// A planner whose release finds no analysis and can make none, and whose next read of the draft makes it.
+class _MadeAtTheNextRead extends MockPlanningSource {
+  @override
+  Future<PlanReleased> releasePlan(
+    String project,
+    String plan,
+    int seen, {
+    required DateTime end,
+    required int tokens,
+  }) async {
+    analysesNotMade['$project/$plan'] = "The project's board could not be read";
+    try {
+      return await super.releasePlan(project, plan, seen, end: end, tokens: tokens);
+    } finally {
+      analysesNotMade.remove('$project/$plan');
+      draftAnalyses['$project/$plan'] = 'an-1';
+    }
+  }
+}
+
 Future<void> _answered(WidgetTester tester) async {
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
   await settle(tester);
 }
 
 /// The page of the draft [plan] of [board].
-Future<void> _show(WidgetTester tester, ProjectBoard board, String plan) async {
+Future<void> _show(
+  WidgetTester tester,
+  ProjectBoard board,
+  String plan, {
+  void Function(String draft, String analysis)? onOpenAnalysis,
+}) async {
   tester.view
     ..physicalSize = const Size(1280, 1600)
     ..devicePixelRatio = 1;
@@ -60,7 +90,13 @@ Future<void> _show(WidgetTester tester, ProjectBoard board, String plan) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: PlanningPlanView(board: board, now: () => DateTime.utc(2026, 1, 1, 8, 30), plan: plan),
+        body: PlanningPlanView(
+          board: board,
+          now: () => DateTime.utc(2026, 1, 1, 8, 30),
+          plan: plan,
+          draftAnalysis: const PlannerDraftAnalysis(),
+          onOpenAnalysis: onOpenAnalysis,
+        ),
       ),
     ),
   );
@@ -350,6 +386,50 @@ void main() {
     final said = tester.getRect(find.byKey(const Key('plan-draft-words')));
     final box = tester.getRect(find.byKey(const Key('plan-draft-checks NOT_IN_BACKLOG')));
     expect(box.top - said.bottom, inInclusiveRange(0, 40));
+  });
+
+  // Harm: a release refused since the analysis could not be made does not say why, or sends the person to an analysis
+  // that does not exist.
+  testWidgets('a release refused as the analysis could not be made says why and opens no analysis', (tester) async {
+    final (source, board) = await _over(tester, mockPlanningBoard());
+    final draft = await source.createDraft('demo', const [PlanDraftIssue(issue: 'F444', story: _st292)]);
+    await _show(tester, board, draft.id, onOpenAnalysis: (_, _) {});
+    await _tap(tester, 'plan-draft-release');
+    source.analysesNotMade['demo/${draft.id}'] = "The project's board could not be read";
+    await tester.enterText(
+      find.byKey(const Key('plan-release-until')),
+      planEndWords(DateTime.now().add(const Duration(days: 1))),
+    );
+    await _tap(tester, 'plan-release-sure');
+
+    expect(source.releases, isEmpty);
+    expect(_boxes(tester), ['ANALYSIS_NOT_MADE']);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('plan-draft-checks ANALYSIS_NOT_MADE')),
+        matching: find.textContaining(": The project's board could not be read. "),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('plan-draft-open-analysis')), findsNothing);
+  });
+
+  // Harm: the page says at once that the analysis could not be made and that the one made waits to be accepted.
+  testWidgets('an analysis made by the read after a refused release takes the place of what the refusal said', (
+    tester,
+  ) async {
+    final (source, board) = await _over(tester, mockPlanningBoard(), over: _MadeAtTheNextRead());
+    final draft = await source.createDraft('demo', const [PlanDraftIssue(issue: 'F444', story: _st292)]);
+    await _show(tester, board, draft.id, onOpenAnalysis: (_, _) {});
+    await _tap(tester, 'plan-draft-release');
+    await tester.enterText(
+      find.byKey(const Key('plan-release-until')),
+      planEndWords(DateTime.now().add(const Duration(days: 1))),
+    );
+    await _tap(tester, 'plan-release-sure');
+
+    expect(source.releases, isEmpty);
+    expect(_boxes(tester), ['ANALYSIS_NOT_ACCEPTED']);
   });
 
   // Harm: the person cannot tell two drafts apart and releases or deletes the wrong one.

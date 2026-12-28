@@ -7,6 +7,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         Moves,
         PassOver,
         PlanDraft,
+        PlanDraftCheck,
         PlanDraftIssue,
         PlanDraftSettle,
         PlanInputs,
@@ -472,6 +473,20 @@ void main() {
     expect(draft.checks.single.ways, isEmpty, reason: 'settled in the analysis');
     final none = PlanDraft.fromJson(wholePlanDraft(served(null)));
     expect(analyses.analysisOf(none), isNull, reason: 'a draft the rules ask no analysis of, or the mock mode');
+  });
+
+  // Harm: the person reads a code of the program instead of why the draft has no analysis, or a gap where the planner
+  // keeps no reason after its restart.
+  test('a check of an analysis that could not be made says why, and still reads as a sentence without a reason', () {
+    PlanDraftCheck served(String? reason) =>
+        PlanDraftCheck.fromJson({'kind': 'ANALYSIS_NOT_MADE', 'issue': 'B1', 'names': ?reason, 'settles': <Object?>[]});
+    const again = 'It is tried again when this page is read.';
+    const because = "The plan's analysis could not be made: The project's board could not be read. $again";
+    expect(served("The project's board could not be read").words, because);
+    expect(served("The project's board could not be read.").words, because, reason: 'one full stop, not two');
+    expect(served(null).words, "The plan's analysis could not be made. $again", reason: 'no reason kept');
+    expect(served('x').ways, isEmpty, reason: 'nothing of the draft settles it');
+    expect(const PlannerDraftAnalysis().waitsForAnalysis(served('x')), isFalse, reason: 'no analysis to accept');
   });
 
   // Harm: a move of one issue proposes and starts the work of the whole story, so agents start on issues nobody moved.

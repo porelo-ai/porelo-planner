@@ -690,7 +690,86 @@ class DraftAnalysisHttpTest {
                         refused -> assertThat(refused.name()).isEqualTo("InvalidSettings"));
     }
 
+    @Test
+    void onlyThePersonsReadMakesTheAnalysisADraftLacks() throws Exception {
+        // Harm: an agent's read makes an analysis, which agents are refused to make; or the
+        // person's makes none, and the draft can never be released.
+        journal.failing =
+                new java.io.UncheckedIOException(
+                        "The analysis a1 could not be written: /home/x/analyses: No space left",
+                        new java.io.IOException("No space left"));
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String reason = "The planner could not read or write its analyses on this computer";
+        assertNotMade(draft, reason);
+        journal.failing = null;
+
+        assertNotMade(readByATask(id), reason);
+        assertThat(journal.analyses()).as("none made by the agent").isEmpty();
+        assertThat(listedChecks(id))
+                .as("the Plans page's words")
+                .containsExactly("The plan's analysis could not be made: " + reason + ".");
+        assertThat(journal.analyses()).as("none made by the list").isEmpty();
+
+        final JsonNode read = json(send(get(PLANS + "/" + id + "/draft"), null), 200);
+
+        assertThat(journal.analyses())
+                .as("the one the person's read made")
+                .containsExactly(read.path("draftAnalysis").asString());
+        assertThat(read.path("checks").findValuesAsString("kind"))
+                .containsExactly("ANALYSIS_NOT_ACCEPTED");
+        assertThat(read.path("checks").findValuesAsString("names"))
+                .containsExactly(read.path("draftAnalysis").asString());
+    }
+
+    @Test
+    void aDraftOfAStoryTheBoardLostNamesThatStoryAsTheReason() throws Exception {
+        // Harm: the person cannot tell what to change so that the draft gets its analysis.
+        final JsonNode draft =
+                json(
+                        send(post(PLANS), "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST9\"}]}"),
+                        200);
+
+        assertThat(draft.path("checks").findValuesAsString("names"))
+                .contains("The story ST9 is not on the board");
+        assertThat(draft.path("checks").findValuesAsString("kind")).contains("ANALYSIS_NOT_MADE");
+    }
+
     // -- Helpers --
+
+    /** The draft's one open check says why it has no analysis, and the draft names none. */
+    private static void assertNotMade(final JsonNode draft, final String reason) {
+        assertThat(draft.has("draftAnalysis")).as("no analysis named").isFalse();
+        assertThat(draft.path("checks"))
+                .singleElement()
+                .satisfies(
+                        check -> {
+                            assertThat(check.path("kind").asString())
+                                    .isEqualTo("ANALYSIS_NOT_MADE");
+                            assertThat(check.path("issue").asString()).isEqualTo("AA1");
+                            assertThat(check.path("names").asString()).isEqualTo(reason);
+                            assertThat(check.path("settles")).isEmpty();
+                        });
+    }
+
+    /** The draft as a Porelo task reads it, its caller set as the access filter sets it. */
+    private JsonNode readByATask(final String id) throws Exception {
+        final MockMvc task =
+                MockMvcBuilders.standaloneSetup(
+                                new PlanController(new PlanService(projects, changes)))
+                        .setMessageConverters(AnswerMvc.converters())
+                        .setControllerAdvice(new Problems(projects.tracker()))
+                        .build();
+        return json(
+                task.perform(
+                                get(PLANS + "/" + id + "/draft")
+                                        .requestAttr(
+                                                Caller.ATTRIBUTE,
+                                                new Caller("task:project:task-1")))
+                        .andReturn()
+                        .getResponse(),
+                200);
+    }
 
     /** AA2 first, AA1 blocked by AA2. */
     private static final String ORDER =
@@ -885,8 +964,15 @@ class DraftAnalysisHttpTest {
         /** Refuses to keep an event of this kind, as a stop before it was written. */
         volatile @Nullable Class<? extends Event> refuse;
 
+        /** What each write fails with while set, as on a full disk. */
+        volatile @Nullable RuntimeException failing;
+
         @Override
         public synchronized void append(final String analysis, final Event event) {
+            final @Nullable RuntimeException full = failing;
+            if (full != null) {
+                throw full;
+            }
             final @Nullable Class<? extends Event> refused = refuse;
             if (refused != null && refused.isInstance(event)) {
                 throw new Stopped();

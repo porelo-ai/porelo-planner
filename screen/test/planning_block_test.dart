@@ -382,6 +382,47 @@ void main() {
     expect(find.byKey(const Key('plan-draft-open-analysis')), findsOneWidget, reason: 'the analysis opens from here');
   });
 
+  // Harm: the person is offered an analysis that does not exist, or sees a count of issues and a code where the page
+  // has to say that the analysis could not be made and why.
+  testWidgets('a draft whose analysis could not be made says why on its page, with no button and no Release', (
+    tester,
+  ) async {
+    source.boards['demo'] = mockPlanningBoard();
+    source.machinePlans = [];
+    final draft = (await tester.runAsync(
+      () => source.createDraft('demo', const [PlanDraftIssue(issue: 'F444', story: 'ST292')]),
+    ))!;
+    source.analysesNotMade['demo/${draft.id}'] = "The project's board could not be read";
+    final client = FakePlanningClient([provider('here', source)]);
+    final block = _block(host, client);
+    addTearDown(block.dispose);
+    host.go(
+      BlockPlace(
+        place: PlansPlace(project: 'demo', plan: draft.id, view: PlansView.plan).written,
+      ),
+    );
+    await tester.pumpWidget(_Window(block, host));
+    await until(tester, () => find.byKey(const Key('plan-draft-delete')).evaluate().isNotEmpty, 'the draft');
+
+    final box = find.byKey(const Key('plan-draft-checks ANALYSIS_NOT_MADE'));
+    expect(
+      find.descendant(of: box, matching: find.textContaining("The project's board could not be read")),
+      findsOneWidget,
+      reason: 'why there is none',
+    );
+    expect(
+      find.descendant(of: box, matching: find.byWidgetPredicate((widget) => widget is ButtonStyleButton)),
+      findsNothing,
+      reason: 'the next read tries again by itself',
+    );
+    expect(find.byKey(const Key('plan-draft-checks-fold ANALYSIS_NOT_MADE')), findsNothing, reason: 'of no issue');
+    expect(
+      tester.widget<FilledButton>(find.byKey(const Key('plan-draft-release'))).onPressed,
+      isNull,
+      reason: 'no Release',
+    );
+  });
+
   // Harm: a saved place shows another project's board than the one it names, or a click on the Board row changes the
   // project because a story waits for a review in another one.
   testWidgets('a place shows the project it names, and the Board row stays at the project shown', (tester) async {
