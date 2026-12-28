@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -41,9 +42,18 @@ final class SaveStops {
 
     private final Path state;
 
+    /** Tells the write the stop is at, the first by default. */
+    private final Predicate<StandInTracker.Request> at;
+
     SaveStops(final WritePathRig rig, final Path state) {
+        this(rig, state, StandInTracker.Request::write);
+    }
+
+    SaveStops(
+            final WritePathRig rig, final Path state, final Predicate<StandInTracker.Request> at) {
         this.rig = rig;
         this.state = state;
+        this.at = at;
     }
 
     /**
@@ -64,13 +74,14 @@ final class SaveStops {
         final AtomicReference<Map<Path, byte[]>> begun = new AtomicReference<>();
         rig.atCall =
                 method -> {
-                    if (method.equals("judgment")) {
-                        queued.compareAndSet(null, files());
+                    if (method.equals("judgment") && begun.get() == null) {
+                        // Of several saves the one the stop is at.
+                        queued.set(files());
                     }
                 };
         rig.tracker.gate(
                 request -> {
-                    if (request.write() && begun.compareAndSet(null, files())) {
+                    if (at.test(request) && begun.compareAndSet(null, files())) {
                         if (step.compareTo(Step.SEND) < 0) {
                             throw new Stopped();
                         }

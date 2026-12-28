@@ -201,6 +201,24 @@ class KnownGroupsTest {
         assertThat(after.known("g1")).isEqualTo(new Known.NeverTaken());
     }
 
+    @Test
+    void aGroupThatMayStandUnseenHasNotEndedUntilItIsGivenUp() {
+        // Harm: a caller takes back what it sees of a save whose write shows only later, or waits
+        // for ever for one that is refused or given up.
+        failure = new StoreException.Unreachable("porelo-lib", "timed out");
+        final ProjectQueue queue = opened();
+        queue.submit(idea("g1"));
+        failure = new StoreException.NotSavable("porelo-lib#1", "no");
+        queue.submit(idea("g2"));
+
+        assertThat(queue.ends("g1")).as("one that may stand").isFalse();
+        assertThat(queue.held().groups()).as("it stays for the owner account").hasSize(1);
+        assertThat(queue.ends("g2")).as("one refused").isTrue();
+        queue.held().drop("g1");
+        assertThat(queue.ends("g1")).as("one given up").isTrue();
+        assertThat(queue.ends("g3")).as("one that never came").isTrue();
+    }
+
     private static CommandGroup idea(final String group) {
         return new CommandGroup(
                 group,

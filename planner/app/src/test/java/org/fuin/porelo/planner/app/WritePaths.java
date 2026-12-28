@@ -746,7 +746,7 @@ final class WritePaths {
                 path(
                         "releasePlan, of one story",
                         "releasePlan",
-                        "PlanMarks.noted PlanMarks.forget",
+                        "PlanMarks.noted PlanMarks.replaced",
                         (rig, n) -> {
                             final String story = WritePathRig.story(storyOf(n));
                             rig.issuesOf(storyOf(n)).forEach(id -> rig.tracker.estimated(id, 30));
@@ -868,7 +868,7 @@ final class WritePaths {
                 path(
                         "releasePlan, with the blockers its analysis set",
                         "releasePlan",
-                        "PlanMarks.noted PlanMarks.forget",
+                        "PlanMarks.noted PlanMarks.replaced",
                         (rig, n) -> {
                             final String story = WritePathRig.story(storyOf(n));
                             final String other = WritePathRig.story(3);
@@ -1588,8 +1588,10 @@ final class WritePaths {
                                 + " a release that did not end, it clears the Plan field this"
                                 + " planner wrote on each noted issue, holding no lock: one group,"
                                 + " one write per issue, as setIssueFields writes a field, after"
-                                + " one reading of the board anew. It drops the note through"
-                                + " PlanMarks.forget, as releasePlan does."));
+                                + " one reading of the board anew. The blockers that release added"
+                                + " go the same way, one group with one write per issue after one"
+                                + " more reading; a release that is refused does both itself. It drops the note through"
+                                + " PlanMarks.replaced, as releasePlan does."));
         all.add(
                 new Entry(
                         "the start's plan events of saves kept due",

@@ -309,6 +309,11 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         @Override
+        public boolean ends(final String group) {
+            return runner.ends(group);
+        }
+
+        @Override
         public org.fuin.porelo.planner.store.EndedSaves ended() {
             return outbox;
         }

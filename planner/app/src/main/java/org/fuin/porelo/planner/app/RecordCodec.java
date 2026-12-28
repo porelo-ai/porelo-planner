@@ -110,6 +110,16 @@ final class RecordCodec {
         if (tree instanceof ObjectNode root && !root.has("markings")) {
             root.putObject("markings");
         }
+        // A note written before it kept the blockers of its release names none.
+        for (final JsonNode marking : tree.path("markings")) {
+            if (marking instanceof ObjectNode noted && !noted.has("blockers")) {
+                noted.putObject("blockers");
+            }
+            // One written before it kept those of the release under way apart names none.
+            if (marking instanceof ObjectNode noted && !noted.has("adding")) {
+                noted.putNull("adding");
+            }
+        }
         // A record written before the runs read the ended saves says nothing of them.
         if (tree instanceof ObjectNode root && !root.has("moves")) {
             final ObjectNode moves = root.putObject("moves");

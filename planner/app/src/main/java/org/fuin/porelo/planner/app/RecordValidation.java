@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -409,6 +410,14 @@ final class RecordValidation {
             throw new IllegalArgumentException("a note of marks fails its check");
         }
         marking.groups().forEach(group -> drawnId(group, "a note of marks"));
+        checkedBlockers(marking.blockers());
+        final org.fuin.porelo.planner.core.work.Marking.@Nullable Adding adding = marking.adding();
+        if (adding != null) {
+            checkedBlockers(adding.blockers());
+            if (!marking.groups().contains(adding.group())) {
+                throw new IllegalArgumentException("a note of marks fails its check");
+            }
+        }
         final org.fuin.porelo.planner.core.work.Marking.@Nullable Joining joins = marking.joins();
         if (joins != null) {
             Ids.story(joins.story());
@@ -416,6 +425,14 @@ final class RecordValidation {
                 throw new IllegalArgumentException("a note of marks fails its check");
             }
         }
+    }
+
+    private static void checkedBlockers(final Map<String, List<String>> blockers) {
+        blockers.forEach(
+                (issue, by) -> {
+                    Ids.issue(issue);
+                    by.forEach(Ids::issue);
+                });
     }
 
     private static void drawnId(final String id, final String of) {

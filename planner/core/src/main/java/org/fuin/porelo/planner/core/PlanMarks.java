@@ -26,6 +26,8 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.SaveOrder;
+import org.fuin.porelo.planner.store.SaveTurns;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Workflow;
@@ -46,6 +48,9 @@ import org.jspecify.annotations.Nullable;
  * issues still join a running plan is {@link PlanJoins}' to finish first.
  */
 final class PlanMarks {
+
+    /** How often blockers are worked out anew when their issues changed right before the write. */
+    private static final int MOST_TRIES = 3;
 
     private final PlanningStore store;
     private final WorkRun.Record record;
@@ -115,8 +120,9 @@ final class PlanMarks {
      * writes the blockers its analysis set to the board after the marks and before the release
      * runs, each issue's blockers on the board and the draft's together, so every reader of the
      * board holds the issue back. A blocker write that is refused refuses the release as a refused
-     * mark does: the marks are cleared again and nothing starts; a write refused part-way may leave
-     * some of the blockers on the board.
+     * mark does: the marks are cleared again and nothing starts. Whatever refuses the release, the
+     * blockers it added are taken off the board again, once the queue knows how their write ended;
+     * one that stood before, or that a person added, stays.
      *
      * @param draft the draft as judged
      * @param board the board the draft was judged on
@@ -179,81 +185,119 @@ final class PlanMarks {
             final Map<String, List<String>> blockers,
             final Supplier<T> release) {
         final String group = UUID.randomUUID().toString();
-        final Marking noted = noted(draft.id(), draft.scope().ids(), group, null);
+        final String second = UUID.randomUUID().toString();
+        Marking noted = noted(draft.id(), draft.scope().ids(), List.of(group), null);
         @Nullable Board marked = board;
         if (!marks.isEmpty()) {
             try {
                 marked = written(group, Writes.plans(marks), board);
             } catch (final RuntimeException refused) {
-                // Whether the queue keeps the group, only the queue can tell.
-                unmark(draft.id(), noted, null, mark, null, refused);
+                // Whether the queue keeps the marks' group, only the queue can tell.
+                unmark(draft.id(), noted, Set.of(), mark, null, refused);
                 throw refused;
             }
         }
         final T answer;
-        @Nullable Blocked written = null;
+        Set<String> over = Set.of(group);
         try {
-            written = blocked(draft.id(), blockers, marked == null ? board : marked);
+            final Board now = marked == null ? board : marked;
+            final Map<String, List<String>> adds = added(blockers, now);
+            if (!adds.isEmpty()) {
+                // Noted only now, right before they are sent: until then one of them that stands
+                // is a person's.
+                final Marking adding = noted.adding(second, adds);
+                replaced(draft.id(), noted, adding);
+                noted = adding;
+                // What is written now changes the issues: their marks are cleared on a new read.
+                marked = null;
+                blocked(second, adds, now);
+                over = Set.of(group, second);
+            }
             answer = release.get();
         } catch (final RuntimeException refused) {
-            if (written != null) {
-                unblocked(draft.id(), written, refused);
-            }
-            unmark(draft.id(), noted, group, mark, marked, refused);
+            unmark(draft.id(), noted, over, mark, marked, refused);
             throw refused;
         }
-        if (draft.scope().ids().containsAll(noted.issues())) {
-            try {
-                forget(draft.id(), noted);
-            } catch (final RuntimeException kept) {
-                // The plan runs: its note is dropped when the notes are looked at next.
-                told.accept(
-                        "The note of the marks of plan "
-                                + draft.id()
-                                + " stays: "
-                                + kept.getMessage());
+        try {
+            if (!without(noted.blockers(), blockers).isEmpty()) {
+                // An earlier release of the draft was refused and added more than this one needs.
+                settled(draft.id(), noted, over, mark, null);
+            } else if (draft.scope().ids().containsAll(noted.issues())) {
+                replaced(draft.id(), noted, null);
             }
+        } catch (final RuntimeException kept) {
+            // The plan runs: its note is dropped when the notes are looked at next.
+            told.accept(
+                    "The note of the marks of plan " + draft.id() + " stays: " + kept.getMessage());
         }
         return answer;
     }
 
     /**
      * Notes the marks about to be written, before any is sent. What an earlier attempt left is kept
-     * with it: its issues, and its groups that may still be written.
+     * with it: its issues, the blockers it added, and its groups that may still be written.
      *
+     * @param drawn the ids of the attempt's own groups
      * @param joins what joins the running plan once the marks stand, or null for a release
      */
     Marking noted(
             final String plan,
             final List<String> marked,
-            final String group,
+            final List<String> drawn,
             final Marking.@Nullable Joining joins) {
         return record.locked(
                 session -> {
                     final Snapshot snapshot = session.read();
                     final Set<String> issues = new LinkedHashSet<>(marked);
                     final List<String> groups = new ArrayList<>();
+                    Map<String, List<String>> blockers = Map.of();
                     final @Nullable Marking before = snapshot.markings().get(plan);
                     if (before != null) {
                         issues.addAll(before.issues());
+                        // Before its groups are let go of, as the queue then tells less of them.
+                        blockers = addedBy(before);
                         before.groups().stream().filter(id -> !ended(id)).forEach(groups::add);
                     }
-                    groups.add(group);
-                    final Marking note = new Marking(groups, List.copyOf(issues), joins);
+                    groups.addAll(drawn);
+                    final Marking note = new Marking(groups, List.copyOf(issues), blockers, joins);
                     session.write(with(snapshot, plan, note));
                     return note;
                 });
     }
 
-    /** Drops a note, unless another took its place. */
-    private void forget(final String plan, final Marking note) {
+    /**
+     * The blockers on the board that are a note's releases': those of the one under way as far as
+     * the queue may have written them, never one a person set in their place.
+     */
+    private Map<String, List<String>> addedBy(final Marking note) {
+        final Marking.@Nullable Adding adding = note.adding();
+        if (adding == null) {
+            return note.blockers();
+        }
+        final Map<String, List<String>> sent =
+                switch (queue.known(adding.group())) {
+                    case CommandQueue.Known.NeverTaken _ -> Map.of();
+                    case CommandQueue.Known.Untold untold when !untold.changed().isEmpty() -> {
+                        // Refused as an issue changed: only what the queue knows as written.
+                        final Map<String, List<String>> written =
+                                new LinkedHashMap<>(adding.blockers());
+                        written.keySet().retainAll(untold.standing());
+                        yield written;
+                    }
+                    default -> adding.blockers();
+                };
+        return both(note.blockers(), sent);
+    }
+
+    /** Puts a note in place of one, or drops it for null, unless another took its place. */
+    private void replaced(final String plan, final Marking note, final @Nullable Marking by) {
         record.locked(
                 session -> {
                     final Snapshot snapshot = session.read();
                     if (!note.equals(snapshot.markings().get(plan))) {
                         return false;
                     }
-                    session.write(with(snapshot, plan, null));
+                    session.write(with(snapshot, plan, by));
                     return true;
                 });
     }
@@ -269,13 +313,16 @@ final class PlanMarks {
         return snapshot.withMarkings(Math.addExact(snapshot.generation(), 1), markings);
     }
 
-    /** Whether a group surely writes nothing any more; one kept refused is let go of. */
+    /**
+     * Whether a group surely writes nothing any more; one kept refused is let go of, also with a
+     * part of it standing.
+     */
     private boolean ended(final String group) {
         return switch (queue.known(group)) {
             case CommandQueue.Known.Written _ -> true;
             case CommandQueue.Known.NeverTaken _ -> true;
             case CommandQueue.Known.Waiting _ -> false;
-            case CommandQueue.Known.Untold _ -> queue.letGo(group);
+            case CommandQueue.Known.Untold _ -> queue.letGo(group) || queue.ends(group);
         };
     }
 
@@ -288,11 +335,11 @@ final class PlanMarks {
 
     /**
      * Settles each noted release that did not come to be, as one a stop of the planner cut off:
-     * clears the plan's mark on each noted issue, and drops the note once none is left and no group
-     * of it may still be written. An issue of a plan that runs keeps its mark, and so does a built
-     * one of an ended plan. A note whose issues still join a running plan is left alone. It does
-     * nothing while nothing is noted and never throws: what is left is told and tried again at the
-     * next call.
+     * clears the plan's mark on each noted issue, takes the blockers its release added off the
+     * board, and drops the note once none is left and no group of it may still be written. An issue
+     * of a plan that runs keeps its mark, and so does a built one of an ended plan. A note whose
+     * issues still join a running plan is left alone. It does nothing while nothing is noted and
+     * never throws: what is left is told and tried again at the next call.
      */
     void settle() {
         for (final String plan : record.latest().markings().keySet()) {
@@ -316,27 +363,35 @@ final class PlanMarks {
         }
     }
 
-    /** Clears the plan's mark on each noted issue the plan does not hold. */
+    /** Clears the plan's mark and takes off its blockers on what the plan does not hold. */
     void settled(final String plan, final Marking note) {
-        settled(plan, note, null, mark(plan), null);
+        settled(plan, note, Set.of(), mark(plan), null);
     }
 
     /**
-     * Clears the marks of a release that did not come to be and drops its note where nothing is
-     * left of it.
+     * Clears the marks of a release that did not come to be, takes its blockers off the board and
+     * drops its note where nothing is left of it.
      *
-     * @param over the group known to have ended, or null to ask the queue of each
+     * @param over the groups known to have ended; the queue is asked of each other one
      * @param known the board the marks left, or null to read the store's
      */
     private void settled(
             final String plan,
-            final Marking note,
-            final @Nullable String over,
+            final Marking noted,
+            final Set<String> over,
             final String mark,
             final @Nullable Board known) {
+        Marking note = noted;
+        final Marking.@Nullable Adding adding = noted.adding();
+        if (adding != null
+                && !(queue.known(adding.group()) instanceof CommandQueue.Known.Waiting)) {
+            // Written down before the group is let go of, as the queue then tells less of it.
+            note = new Marking(noted.groups(), noted.issues(), addedBy(noted), noted.joins());
+            replaced(plan, noted, note);
+        }
         // Asked before the board is read: a group that ends between the two stays noted.
         final boolean ended =
-                note.groups().stream().allMatch(group -> group.equals(over) || ended(group));
+                note.groups().stream().allMatch(group -> over.contains(group) || ended(group));
         // The note is dropped only on a board read anew: the one held after a start can be older
         // than the marks written right before the stop.
         final Board board = known != null ? known : ended ? store.refresh() : store.board();
@@ -365,8 +420,117 @@ final class PlanMarks {
         if (!clear.isEmpty()) {
             written(UUID.randomUUID().toString(), Writes.plans(clear), board);
         }
-        if (whole && ended) {
-            forget(plan, note);
+        if (!ended || !takenOff(plan, note, now)) {
+            return;
+        }
+        if (whole) {
+            replaced(plan, note, null);
+        } else if (!note.blockers().isEmpty()) {
+            // Off the board: one a person sets from now on is theirs.
+            replaced(plan, note, note.withBlockers(Map.of()));
+        }
+    }
+
+    /**
+     * Takes each noted blocker the plan does not need off its issue, on a board read anew; a plan
+     * that ever ran keeps its own. It passes no save made before it: while one of the same issues
+     * waits, it writes nothing and the next look tries again. What fails is told.
+     *
+     * @return whether none is left on the board
+     */
+    private boolean takenOff(final String plan, final Marking note, final Plan now) {
+        final boolean ran = now.state() != PlanState.DRAFT && !Plans.deleted(now);
+        final Map<String, List<String>> off =
+                without(note.blockers(), ran ? now.inputs().blockers() : Map.of());
+        if (off.isEmpty()) {
+            return true;
+        }
+        final Set<String> touched = new LinkedHashSet<>(off.keySet());
+        off.values().forEach(touched::addAll);
+        final SaveOrder.Names names = new SaveOrder.Names(touched, Set.of());
+        try (SaveTurns.Turn turn = queue.turns().admit(names)) {
+            return turn.start(names) && takenOff(plan, note, off);
+        } catch (final RuntimeException left) {
+            told.accept(
+                    "The blockers a release of plan "
+                            + plan
+                            + " added stay for now on those of "
+                            + off.keySet()
+                            + " that show them: "
+                            + left.getMessage());
+            return false;
+        }
+    }
+
+    private boolean takenOff(
+            final String plan, final Marking note, final Map<String, List<String>> off) {
+        for (int tries = 1; ; tries++) {
+            final Board board = store.refresh();
+            final Basis seen = Basis.of(board);
+            final String id = UUID.randomUUID().toString();
+            final Map<String, List<String>> stand = new LinkedHashMap<>();
+            final List<Command> commands = new ArrayList<>();
+            boolean whole = true;
+            for (final Map.Entry<String, List<String>> each : off.entrySet()) {
+                final @Nullable Issue issue = board.issue(each.getKey()).orElse(null);
+                if (issue == null) {
+                    whole &= board.faults().isEmpty();
+                    continue;
+                }
+                final List<String> rest = new ArrayList<>(issue.blockedBy());
+                if (rest.removeAll(each.getValue())) {
+                    final List<String> gone = new ArrayList<>(each.getValue());
+                    gone.retainAll(issue.blockedBy());
+                    stand.put(issue.id(), gone);
+                    commands.add(blockers(id, commands.size(), issue.id(), rest, seen));
+                }
+            }
+            if (commands.isEmpty()) {
+                return whole;
+            }
+            switch (queue.submit(chained(id, commands))) {
+                case CommandOutcome.Done _ -> {
+                    tellOff(plan, stand, commands);
+                    return whole;
+                }
+                case CommandOutcome.Refused refused -> {
+                    tellOff(plan, stand, refused.done());
+                    final boolean conflict =
+                            refused.cause() instanceof StoreException.Changed
+                                    || refused.cause() instanceof StoreException.StaleRevision;
+                    if (!conflict || tries == MOST_TRIES) {
+                        throw SaveOutcomes.passedOn(refused.cause());
+                    }
+                }
+                case CommandOutcome.Held held -> {
+                    tellOff(plan, stand, held.done());
+                    // Noted, so nothing is sent beside it before the queue knows how it ended.
+                    final List<String> groups = new ArrayList<>(note.groups());
+                    groups.add(id);
+                    replaced(
+                            plan,
+                            note,
+                            new Marking(groups, note.issues(), note.blockers(), note.joins()));
+                    throw held.mayHaveWritten()
+                            ? SaveOutcomes.heldInPart(held)
+                            : new StoreException.Busy("");
+                }
+            }
+        }
+    }
+
+    private void tellOff(
+            final String plan, final Map<String, List<String>> stand, final List<Command> written) {
+        for (final Command command : written) {
+            final String issue = ((Command.SetBlockers) command).issue();
+            told.accept(
+                    "Issue "
+                            + issue
+                            + " is no longer blocked by "
+                            + String.join(", ", stand.getOrDefault(issue, List.of()))
+                            + ", which a refused release of plan "
+                            + plan
+                            + " had added.");
         }
     }
 
@@ -505,7 +669,7 @@ final class PlanMarks {
     private void unmark(
             final String plan,
             final Marking note,
-            final @Nullable String over,
+            final Set<String> over,
             final String mark,
             final @Nullable Board known,
             final RuntimeException failure) {
@@ -523,57 +687,73 @@ final class PlanMarks {
         }
     }
 
-    /**
-     * Writes the marks through the queue, holding no lock, checked against the board they were
-     * judged on, and answers the board after them, or null where the store could not answer one.
-     *
-     * @param id the group's id, under which the queue writes it once
-     */
-    /**
-     * The blockers a release wrote: each issue's blockers as they stood before, and the board after
-     * the write.
-     */
-    private record Blocked(Map<String, List<String>> before, Board after) {}
+    /** The blockers of a draft its issues do not hold on the board, by the issue's id. */
+    private static Map<String, List<String>> added(
+            final Map<String, List<String>> blockers, final Board board) {
+        final Map<String, List<String>> held = new LinkedHashMap<>();
+        blockers.keySet()
+                .forEach(
+                        id ->
+                                held.put(
+                                        id,
+                                        board.issue(id).map(Issue::blockedBy).orElse(List.of())));
+        return without(blockers, held);
+    }
 
-    /**
-     * Writes the draft's blockers beside those each issue holds on the board, as one group, and
-     * answers what they were before, or null where nothing was written.
-     */
-    private @Nullable Blocked blocked(
-            final String plan, final Map<String, List<String>> blockers, final Board board) {
-        final Basis seen = Basis.of(board);
-        final String id = "blockers-" + plan + "-" + UUID.randomUUID();
-        final List<Command> commands = new ArrayList<>();
-        final Map<String, List<String>> before = new java.util.LinkedHashMap<>();
+    /** The blockers of the first that the second does not name for the same issue. */
+    private static Map<String, List<String>> without(
+            final Map<String, List<String>> blockers, final Map<String, List<String>> others) {
+        final Map<String, List<String>> left = new LinkedHashMap<>();
         blockers.forEach(
                 (issue, by) -> {
-                    final List<String> held =
-                            board.issue(issue).map(Issue::blockedBy).orElse(List.of());
-                    final Set<String> all = new LinkedHashSet<>(held);
-                    all.addAll(by);
-                    if (all.size() != held.size()) {
-                        before.put(issue, List.copyOf(held));
-                        commands.add(
-                                new Command.SetBlockers(
-                                        id + "/" + commands.size(),
-                                        issue,
-                                        List.copyOf(all),
-                                        basis(seen, issue),
-                                        Recheck.none()));
+                    final Set<String> rest = new LinkedHashSet<>(by);
+                    others.getOrDefault(issue, List.of()).forEach(rest::remove);
+                    if (!rest.isEmpty()) {
+                        left.put(issue, List.copyOf(rest));
                     }
                 });
-        if (commands.isEmpty()) {
-            return null;
-        }
-        return switch (queue.submit(chained(id, commands))) {
-            case CommandOutcome.Done done ->
-                    new Blocked(before, java.util.Objects.requireNonNullElse(done.board(), board));
+        return left;
+    }
+
+    /** The blockers of both, each once. */
+    private static Map<String, List<String>> both(
+            final Map<String, List<String>> one, final Map<String, List<String>> other) {
+        final Map<String, List<String>> all = new LinkedHashMap<>(one);
+        without(other, one)
+                .forEach(
+                        (issue, by) -> {
+                            final List<String> joined =
+                                    new ArrayList<>(all.getOrDefault(issue, List.of()));
+                            joined.addAll(by);
+                            all.put(issue, joined);
+                        });
+        return all;
+    }
+
+    /**
+     * Writes blockers beside those each issue holds on the board, as one group.
+     *
+     * @throws StoreException when they are refused or held, also with a part of them written
+     */
+    private void blocked(final String id, final Map<String, List<String>> adds, final Board board) {
+        final Basis seen = Basis.of(board);
+        final List<Command> commands = new ArrayList<>();
+        adds.forEach(
+                (issue, by) -> {
+                    final List<String> all =
+                            new ArrayList<>(
+                                    board.issue(issue).map(Issue::blockedBy).orElse(List.of()));
+                    all.addAll(by);
+                    commands.add(blockers(id, commands.size(), issue, all, seen));
+                });
+        switch (queue.submit(chained(id, commands))) {
+            case CommandOutcome.Done _ -> {}
             case CommandOutcome.Refused refused -> throw SaveOutcomes.passedOn(refused.cause());
             case CommandOutcome.Held held ->
                     throw held.mayHaveWritten()
                             ? SaveOutcomes.heldInPart(held)
                             : new StoreException.Busy("");
-        };
+        }
     }
 
     /**
@@ -597,41 +777,22 @@ final class PlanMarks {
         return new CommandGroup(id, commands, false).needing(needs);
     }
 
-    /**
-     * Writes back the blockers a refused release wrote, as each issue held them before, as one
-     * group; what fails is added to the refusal and told.
-     */
-    private void unblocked(
-            final String plan, final Blocked written, final RuntimeException refused) {
-        final Basis seen = Basis.of(written.after());
-        final String id = "unblockers-" + plan + "-" + UUID.randomUUID();
-        final List<Command> commands = new ArrayList<>();
-        written.before()
-                .forEach(
-                        (issue, by) ->
-                                commands.add(
-                                        new Command.SetBlockers(
-                                                id + "/" + commands.size(),
-                                                issue,
-                                                by,
-                                                basis(seen, issue),
-                                                Recheck.none())));
-        try {
-            if (!(queue.submit(chained(id, commands)) instanceof CommandOutcome.Done)) {
-                throw new StoreException.Busy("");
-            }
-        } catch (final RuntimeException left) {
-            refused.addSuppressed(left);
-            told.accept(
-                    "The blockers the release of plan "
-                            + plan
-                            + " wrote stay on "
-                            + written.before().keySet()
-                            + ": "
-                            + left.getMessage());
-        }
+    private static Command blockers(
+            final String group,
+            final int at,
+            final String issue,
+            final List<String> by,
+            final Basis seen) {
+        return new Command.SetBlockers(
+                group + "/" + at, issue, List.copyOf(by), basis(seen, issue), Recheck.none());
     }
 
+    /**
+     * Writes the marks through the queue, holding no lock, checked against the board they were
+     * judged on, and answers the board after them, or null where the store could not answer one.
+     *
+     * @param id the group's id, under which the queue writes it once
+     */
     @Nullable Board written(final String id, final Writes writes, final Board board) {
         final Basis seen = Basis.of(board);
         final List<Command> commands = new ArrayList<>();

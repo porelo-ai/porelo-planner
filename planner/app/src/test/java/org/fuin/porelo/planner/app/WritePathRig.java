@@ -527,14 +527,19 @@ final class WritePathRig implements AutoCloseable {
         resumed();
     }
 
+    /** The branch the project was given from last, which a start gives it from again. */
+    private @Nullable String branch;
+
     /** Gives the project from another branch, so it is opened anew with no board read yet. */
     void giveUnread() throws Exception {
-        projects.put(PROJECT, StandInBoard.CLONE, "another");
+        branch = "another";
+        projects.put(PROJECT, StandInBoard.CLONE, branch);
     }
 
     /** Gives the project from another branch, so it is opened anew, and reads its board. */
     void giveAnew() throws Exception {
-        projects.put(PROJECT, StandInBoard.CLONE, "another");
+        branch = "another";
+        projects.put(PROJECT, StandInBoard.CLONE, branch);
         resumed();
     }
 
@@ -586,7 +591,7 @@ final class WritePathRig implements AutoCloseable {
 
     /** Gives the project as a planner that starts does, with every group the open resumes. */
     void start() throws Exception {
-        projects.put(PROJECT, StandInBoard.CLONE, null);
+        projects.put(PROJECT, StandInBoard.CLONE, branch);
         resumed();
     }
 

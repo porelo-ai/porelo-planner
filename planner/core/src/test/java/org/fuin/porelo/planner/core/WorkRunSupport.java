@@ -2505,6 +2505,9 @@ abstract class WorkRunSupport {
         /** The stage results saved. */
         final List<org.fuin.porelo.planner.store.StageResult> results = new java.util.ArrayList<>();
 
+        /** The issue whose blockers the next write of them refuses, once. */
+        @Nullable String refusesBlockersOf;
+
         /** Saves a stage's result by moving its issues to the states it names. */
         /** Blocked-by lists written, by issue, in order. */
         final java.util.Map<String, List<String>> blockers = new java.util.LinkedHashMap<>();
@@ -2517,6 +2520,10 @@ abstract class WorkRunSupport {
             }
             if (!revision.equals(current.revision())) {
                 throw new StoreException.StaleRevision(current.revision().value());
+            }
+            if (issue.equals(refusesBlockersOf)) {
+                refusesBlockersOf = null;
+                throw new StoreException.NotSavable(issue, issue + ": refused");
             }
             blockers.put(issue, List.copyOf(blockedBy));
             current =

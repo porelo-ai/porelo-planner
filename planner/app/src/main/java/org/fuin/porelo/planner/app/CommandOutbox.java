@@ -3344,6 +3344,31 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
     }
 
     /**
+     * Tells whether each command of a group stands or is surely unwritten, and gives up what the
+     * outbox keeps of those unwritten, so nobody sends them once the caller took back the others.
+     *
+     * @param group the group's id
+     * @return whether the group ended; false while any of it waits, is begun or may stand unseen,
+     *     and for one kept from another source
+     */
+    synchronized boolean ends(final String group) {
+        running();
+        if (earlier.stream()
+                .flatMap(each -> each.entries().stream())
+                .anyMatch(e -> e.group().equals(group))) {
+            return false;
+        }
+        final List<Entry> of = entries.stream().filter(e -> e.group().equals(group)).toList();
+        if (!of.stream().allMatch(e -> e.state() == State.DONE || surelyUnwritten(e))) {
+            return false;
+        }
+        if (of.stream().anyMatch(Entry::stopped)) {
+            drop(group);
+        }
+        return true;
+    }
+
+    /**
      * Whether a group kept as refused had no command written: it then names what it would have
      * written, and none of its commands stands behind one that is not kept refused beside it, as
      * two commands of one item always do.

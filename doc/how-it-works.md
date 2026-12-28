@@ -424,20 +424,26 @@ baselines and forecasts are kept per story, and per issue of no story.
 - **Where the work rules ask for an analysis, a draft is analyzed whole before its release.** When a rule asks for a
   story's analysis or estimate, creating or changing a draft that holds a story makes the draft's analysis of its
   stories, in the plan's chat `plan-<id>`, which the released plan keeps; the person starts it from the analysis page.
-  A change of the draft's stories ends that analysis, an accepted one too, and makes a new one; a draft of issues of no
-  story alone has none, and a draft whose id gives no chat name is refused as InvalidSettings with nothing written.
+  A change of the draft's stories ends that analysis, an accepted one too, and makes a new one; a draft of issues of
+  no story alone has none, and a draft whose id gives no chat name is refused as InvalidSettings with nothing written.
   The analysis's agents set the plan's order in their result: each move of an issue and each blocker between two of
   its issues becomes a revision of the draft by the planner, one DRAFT_CHANGED naming the agent that keeps the draft's
-  modes, with no answer of the person; the draft keeps those blockers, and its plan is placed by them. A stop between taking such a result and its
-  revision applies it at the next start, once. Until the person accepts the analysis the draft names the open check
-  ANALYSIS_NOT_ACCEPTED, and its release is refused as DraftAnalysisNotAccepted, or as DraftNotReady beside other
-  checks. The acceptance moves each of the draft's issues that stands where an analysis rule takes from to that rule's
-  done state; an issue in the backlog stays. At the release, after the marks and before the plan starts, the draft's
-  blockers are written to the board, each issue's added to those it has, so they hold their issues as any blocker
-  does; a refused write releases nothing, though one refused part-way may leave some of them on the board, and a
-  release refused after that write writes each issue's blockers back as they stood before, beside clearing its marks. A released,
-  deleted or changed draft takes nothing more from its analysis. A story's analysis made at a Start is ended when the
-  run's write fails, when a new Start replaces its run, or when its run is stopped, unless the person accepted it.
+  modes, with no answer of the person; the draft keeps those blockers, and its plan is placed by them. A stop between
+  taking such a result and its revision applies it at the next start, once. Until the person accepts the analysis the
+  draft names the open check ANALYSIS_NOT_ACCEPTED, and its release is refused as DraftAnalysisNotAccepted, or as
+  DraftNotReady beside other checks. The acceptance moves each of the draft's issues that stands where an analysis
+  rule takes from to that rule's done state; an issue in the backlog stays. At the release, after the marks and before
+  the plan starts, the draft's blockers are written to the board, each issue's added to those it has, so they hold
+  their issues as any blocker does. The work record notes which blockers the release adds before they are sent. A
+  release that is refused, at any point, takes each of them off the board again beside clearing its marks: at once,
+  or, where the tracker did not tell how the write ended or a stop of the planner cut it off, once the queue knows it.
+  It works them out on the board read then, behind the saves of these issues made before it, so a blocker that stood
+  before or that a person added since stays, and the log names each one taken off. One the release never sent, or
+  whose write was refused as its issue had changed, is not the release's: where it stands on the board a person set
+  it, and it stays. A later release of the same draft takes off what an earlier refused one added and it does not
+  need; a plan that ran keeps its blockers. A released, deleted or changed draft takes nothing more from its analysis.
+  A story's analysis made at a Start is ended when the run's write fails, when a new Start replaces its run, or when
+  its run is stopped, unless the person accepted it.
 - **The person drafts, changes, deletes and releases a draft over the plan paths.** `POST /projects/{project}/plans`
   makes a new draft under an id the planner makes, as every plan's id is made, so two windows never draft under one
   id; `GET`, `PUT` and `DELETE /projects/{project}/plans/{plan}/draft` read it with its checks over the board as last

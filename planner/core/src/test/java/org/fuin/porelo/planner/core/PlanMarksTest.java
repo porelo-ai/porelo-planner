@@ -103,9 +103,49 @@ class PlanMarksTest {
         /** What it knows of a group; as a queue that keeps none unless a test says so. */
         Known known = new Known.Untold();
 
+        /** Whether each group has ended and nothing of it is sent any more. */
+        boolean ends;
+
         @Override
         public Known known(final String group) {
             return known;
+        }
+
+        @Override
+        public boolean ends(final String group) {
+            return ends;
+        }
+
+        /** Whether a person's save made before waits, which nothing made later may pass. */
+        boolean behind;
+
+        /** The places given and not closed. */
+        int open;
+
+        @Override
+        public org.fuin.porelo.planner.store.SaveTurns turns() {
+            return names -> {
+                open++;
+                return new org.fuin.porelo.planner.store.SaveTurns.Turn() {
+                    @Override
+                    public void await() {
+                        throw new AssertionError("a pass over the notes waits for nobody");
+                    }
+
+                    @Override
+                    public boolean start(final org.fuin.porelo.planner.store.SaveOrder.Names now) {
+                        return !behind;
+                    }
+
+                    @Override
+                    public void pause() {}
+
+                    @Override
+                    public void close() {
+                        open--;
+                    }
+                };
+            };
         }
 
         /** Runs as a group is taken, before anything of it is written. */
@@ -669,6 +709,292 @@ class PlanMarksTest {
                 });
 
         assertThat(queue.plans()).as("the marks alone").containsExactly(Map.of("AA1", MARK));
+    }
+
+    /** A note of a release that added AA3 to the blockers of AA1, its groups ended. */
+    private void noted() {
+        record.value =
+                record.value.withMarkings(
+                        record.value.generation() + 1,
+                        Map.of(
+                                "plan-2",
+                                new org.fuin.porelo.planner.core.work.Marking(
+                                        List.of("00000000-0000-0000-0000-000000000001"),
+                                        List.of("AA1"),
+                                        Map.of("AA1", List.of("AA3")),
+                                        null)));
+    }
+
+    /** AA1 with the blockers given, AA3 and AA4 beside it. */
+    private static Board blocked(final String... blockers) {
+        final Issue plain = issue("AA1", "Backlog", null);
+        return board(
+                new Issue(
+                        plain.id(),
+                        plain.repository(),
+                        plain.title(),
+                        plain.state(),
+                        plain.size(),
+                        List.of(blockers),
+                        null,
+                        null,
+                        "",
+                        Worker.AGENT,
+                        Risk.ORDINARY,
+                        30.0,
+                        null),
+                issue("AA3", "Backlog", null),
+                issue("AA4", "Backlog", null));
+    }
+
+    private static List<List<String>> blockersWritten(final Groups queue) {
+        return blockersWritten(queue, 0);
+    }
+
+    /** The blockers each group after the first ones writes. */
+    private static List<List<String>> blockersWritten(final Groups queue, final int first) {
+        return queue.taken.stream()
+                .skip(first)
+                .flatMap(group -> group.commands().stream())
+                .map(command -> ((Command.SetBlockers) command).blockedBy())
+                .toList();
+    }
+
+    @Test
+    void aPlanThatEverRanKeepsItsBlockersAndADeletedDraftKeepsNone() {
+        // Harm: the note of a plan that ran outlives a failed write, and its blockers go once the
+        // plan ended; or those of a deleted draft hold their issue for good.
+        final Groups queue = new Groups();
+        queue.known = new CommandQueue.Known.Written(List.of());
+        final Inputs needs =
+                new Inputs(
+                        List.of(),
+                        Map.of(),
+                        Map.of("AA1", List.of("AA3")),
+                        Map.of(),
+                        null,
+                        Map.of());
+        for (final Plan ran :
+                List.of(
+                        plan("plan-2", PlanState.RUNNING, "AA1"),
+                        plan("plan-2", PlanState.ENDED, "AA1"))) {
+            noted();
+            recorded = with(ran, needs, ran.ended());
+
+            marks(new HeldStore(blocked("AA3")), queue).settle();
+
+            assertThat(queue.taken).as("nothing written, %s", ran.state()).isEmpty();
+            assertThat(record.value.markings()).as("the note dropped").isEmpty();
+        }
+        noted();
+        recorded = with(plan("plan-2", PlanState.ENDED, "AA1"), needs, PlanReasons.DRAFT_DELETED);
+
+        marks(new HeldStore(blocked("AA3", "AA4")), queue).settle();
+
+        assertThat(blockersWritten(queue))
+                .as("the deleted draft's")
+                .containsExactly(List.of("AA4"));
+        assertThat(record.value.markings()).isEmpty();
+    }
+
+    private static Plan with(
+            final Plan plan,
+            final Inputs inputs,
+            final org.fuin.porelo.planner.core.plan.@Nullable Reason ended) {
+        return new Plan(
+                plan.id(),
+                plan.state(),
+                plan.revision(),
+                plan.started(),
+                plan.scope(),
+                plan.bounds(),
+                inputs,
+                List.of(),
+                Map.of(),
+                Map.of(),
+                List.of(),
+                ended);
+    }
+
+    @Test
+    void aBlockerThePersonSetWhileTheMarksWereWrittenIsNotTheReleases() {
+        // Harm: the refused release takes off a blocker it never wrote, and the person's issue
+        // starts too early.
+        final Board board = blocked();
+        final Board marked = blocked("AA3");
+        final HeldStore store = new HeldStore(marked);
+        final Groups queue = new Groups();
+        queue.known = new CommandQueue.Known.Written(List.of());
+        queue.answers.add(new CommandOutcome.Done(marked, Map.of()));
+
+        assertThatThrownBy(
+                        () ->
+                                marks(store, queue)
+                                        .released(
+                                                plan("plan-2", PlanState.DRAFT, "AA1"),
+                                                board,
+                                                Map.of("AA1", List.of("AA3")),
+                                                () -> {
+                                                    throw WorkRefusal.planChanged("demo");
+                                                }))
+                .isInstanceOf(WorkRefusal.class);
+
+        assertThat(queue.taken)
+                .as("the marks alone, no blocker set or taken off")
+                .singleElement()
+                .satisfies(
+                        group ->
+                                assertThat(group.commands())
+                                        .hasOnlyElementsOfType(Command.Write.class));
+        assertThat(record.value.markings()).isEmpty();
+    }
+
+    /** A release of plan-2 that would have AA1 wait for AA3, refused by one of its writes. */
+    private void refusedRelease(final PlanMarks marks, final Board board, final String... by) {
+        assertThatThrownBy(
+                        () ->
+                                marks.released(
+                                        plan("plan-2", PlanState.DRAFT, "AA1"),
+                                        board,
+                                        Map.of("AA1", List.of(by)),
+                                        () -> "released"))
+                .isInstanceOf(StoreException.class);
+    }
+
+    private static CommandOutcome changed(final Command refused) {
+        return new CommandOutcome.Refused(
+                refused, new StoreException.Changed(List.of("AA1")), List.of(), List.of());
+    }
+
+    @Test
+    void aBlockerThePersonSetStaysWhenTheMarksOfAReleaseAreRefused() {
+        // Harm: the release never sent its blocker, yet its clean-up takes off the same one the
+        // person set meanwhile, and the person's issue starts too early.
+        final Groups queue = new Groups();
+        queue.known = new CommandQueue.Known.Written(List.of());
+        queue.answers.add(changed(new Command.Comment("c1", "AA1", "x")));
+
+        refusedRelease(marks(new HeldStore(blocked("AA3")), queue), blocked(), "AA3");
+
+        assertThat(queue.taken).as("the marks alone, no blocker taken off").hasSize(1);
+        assertThat(record.value.markings()).as("nothing left to settle").isEmpty();
+    }
+
+    @Test
+    void theBlockersOfAnEarlierAttemptAreStillTakenOffWhenTheMarksAreRefused() {
+        // Harm: with this attempt's blocker the clean-up forgets what an earlier refused release
+        // added, which then holds its issue for good.
+        noted();
+        final Groups queue = new Groups();
+        queue.known = new CommandQueue.Known.Written(List.of());
+        queue.answers.add(changed(new Command.Comment("c1", "AA1", "x")));
+
+        refusedRelease(marks(new HeldStore(blocked("AA3", "AA4")), queue), blocked("AA3"), "AA4");
+
+        assertThat(blockersWritten(queue, 1))
+                .as("the earlier one goes, the person's stays")
+                .containsExactly(List.of("AA4"));
+        assertThat(record.value.markings()).isEmpty();
+    }
+
+    @Test
+    void aBlockerThePersonSetStaysWhenAStopKeptTheReleasesFromTheQueue() {
+        // Harm: the note tells the next start of a blocker that was never sent, and the start
+        // takes off the same one the person set meanwhile.
+        final Groups queue = new Groups();
+        queue.onTaken =
+                () -> {
+                    if (!queue.taken.isEmpty()) {
+                        throw new AssertionError("stopped before the queue took the blockers");
+                    }
+                };
+        assertThatThrownBy(
+                        () ->
+                                marks(new HeldStore(blocked()), queue)
+                                        .released(
+                                                plan("plan-2", PlanState.DRAFT, "AA1"),
+                                                blocked(),
+                                                Map.of("AA1", List.of("AA3")),
+                                                () -> "released"))
+                .isInstanceOf(AssertionError.class);
+        assertThat(record.value.markings()).as("noted").containsKey("plan-2");
+        queue.onTaken = () -> {};
+        queue.known = new CommandQueue.Known.NeverTaken();
+
+        marks(new HeldStore(blocked("AA3")), queue).settle();
+
+        assertThat(queue.taken).as("the marks alone, no blocker taken off").hasSize(1);
+        assertThat(record.value.markings()).as("nothing left to settle").isEmpty();
+    }
+
+    @Test
+    void aBlockerThePersonSetFirstStaysWhenTheReleasesIsRefusedAsChanged() {
+        // Harm: the person sets the same blocker right before the release's is written; that one
+        // is refused as changed, and the clean-up takes the person's off.
+        final Groups queue = new Groups();
+        queue.ends = true;
+        queue.known = new CommandQueue.Known.Untold(List.of(), Map.of("AA1", List.of()));
+        queue.answers.add(new CommandOutcome.Done(blocked(), Map.of()));
+        queue.answers.add(changed(new Command.Comment("c1", "AA1", "x")));
+
+        refusedRelease(marks(new HeldStore(blocked("AA3")), queue), blocked(), "AA3");
+
+        assertThat(queue.taken).as("the marks and the refused blocker").hasSize(2);
+        assertThat(record.value.markings()).as("nothing left to settle").isEmpty();
+    }
+
+    @Test
+    void takingBlockersAwayNeverPassesASaveThePersonMadeBefore() {
+        // Harm: the person's save of the same issue, made first, is refused as changed and held.
+        noted();
+        final Groups queue = new Groups();
+        queue.known = new CommandQueue.Known.Written(List.of());
+        queue.behind = true;
+        final HeldStore store = new HeldStore(blocked("AA3"));
+
+        marks(store, queue).settle();
+
+        assertThat(queue.taken).as("while the person's save waits").isEmpty();
+        assertThat(record.value.markings()).as("looked at again later").containsKey("plan-2");
+
+        queue.behind = false;
+        store.board = blocked("AA4", "AA3");
+        marks(store, queue).settle();
+
+        assertThat(blockersWritten(queue))
+                .as("worked out on the board the person's save left")
+                .containsExactly(List.of("AA4"));
+        assertThat(queue.open).as("each place given up").isZero();
+        assertThat(record.value.markings()).isEmpty();
+    }
+
+    @Test
+    void aConflictWhileTakingBlockersAwayIsWorkedOutAnew() {
+        // Harm: a person's write at the tracker between the read and the write leaves the refused
+        // release's blocker for good, or is written over.
+        noted();
+        final Groups queue = new Groups();
+        queue.known = new CommandQueue.Known.Written(List.of());
+        final HeldStore store = new HeldStore(blocked("AA3"));
+        queue.onTaken =
+                () -> {
+                    queue.onTaken = () -> {};
+                    store.board = blocked("AA3", "AA4");
+                    queue.answers.add(
+                            new CommandOutcome.Refused(
+                                    new Command.Comment("c", "AA1", "x"),
+                                    new StoreException.Changed(List.of("AA1")),
+                                    false,
+                                    List.of(),
+                                    List.of()));
+                };
+
+        marks(store, queue).settle();
+
+        assertThat(blockersWritten(queue))
+                .as("the second try on the board read anew")
+                .isEqualTo(List.of(List.of(), List.of("AA4")));
+        assertThat(record.value.markings()).isEmpty();
     }
 
     /** One plan, read as given. */

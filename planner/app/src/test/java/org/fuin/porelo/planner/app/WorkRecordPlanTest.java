@@ -139,6 +139,93 @@ class WorkRecordPlanTest {
         }
     }
 
+    @Test
+    void aRecordWrittenBeforeANoteKeptBlockersIsReadWithItsNote() throws Exception {
+        // Harm: the planner refuses the record of the version before, or forgets the marks of a
+        // release a stop cut off, once it is updated.
+        final String group = "3f0c5a52-6f0b-4d0e-9d6e-0a6f4f2f7b11";
+        try (WorkRecord records = new WorkRecord(environment(directory), false)) {
+            write(records.open("project", SOURCE, null), event("one"));
+        }
+        Files.writeString(
+                projectDirectory().resolve("work.json"),
+                """
+                {"version":1,"project":"project","repository":"%s","branch":null,"generation":7,
+                 "runs":{},"ideas":{},"results":{},"followed":{},"reports":{},"planEvents":{},
+                 "markings":{"plan-1":{"groups":["%s"],"issues":["AA1","AA2"],"joins":null}},
+                 "moves":{"number":-1,"waiting":{}},"builds":{},"refusedStarts":{},"deputy":{},
+                 "deputies":{},"assistants":{},"reported":{},"splits":{}}
+                """
+                        .formatted(SOURCE, group),
+                StandardCharsets.UTF_8);
+        try (WorkRecord again = new WorkRecord(environment(directory), false)) {
+            assertThat(again.open("project", SOURCE, null).latest().markings())
+                    .as("the note, which adds no blocker")
+                    .containsExactly(
+                            Map.entry(
+                                    "plan-1", new Marking(List.of(group), List.of("AA1", "AA2"))));
+        }
+    }
+
+    @Test
+    void theBlockersOfANoteAreKeptAfterARestartAndOneOfNoIssueIsRefused() {
+        // Harm: a stop forgets which blockers a refused release added, and they stay for good.
+        final Marking note =
+                new Marking(
+                                List.of(java.util.UUID.randomUUID().toString()),
+                                List.of("AA1", "AA2"),
+                                Map.of("AA2", List.of("AA1", "AA3")),
+                                null)
+                        .adding(
+                                java.util.UUID.randomUUID().toString(),
+                                Map.of("AA1", List.of("AA3")));
+        try (WorkRecord records = new WorkRecord(environment(directory), false)) {
+            note(records.open("project", SOURCE, null), note);
+        }
+        try (WorkRecord again = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = again.open("project", SOURCE, null);
+            assertThat(record.latest().markings())
+                    .as("the note after a restart")
+                    .containsExactly(Map.entry("plan-1", note));
+            note(record, note.withBlockers(Map.of("AA2", List.of("../AA1"))));
+        }
+        try (WorkRecord damaged = new WorkRecord(environment(directory), false)) {
+            assertThatThrownBy(() -> damaged.open("project", SOURCE, null).latest())
+                    .as("a record whose note names no issue as a blocker")
+                    .isInstanceOf(org.fuin.porelo.planner.core.WorkRefusal.class);
+        }
+    }
+
+    @Test
+    void theNoteOfAReleaseOf500IssuesWithTheirBlockersHasRoomInTheRecord() {
+        // Harm: a large draft can never be released, as what it adds cannot be noted.
+        final List<String> issues = new java.util.ArrayList<>();
+        final Map<String, List<String>> blockers = new java.util.LinkedHashMap<>();
+        for (int at = 1; at <= 500; at++) {
+            final String issue = "a-repository-with-a-rather-long-name#" + (10_000 + at);
+            if (at > 10) {
+                blockers.put(issue, List.copyOf(issues.subList(at - 11, at - 1)));
+            }
+            issues.add(issue);
+        }
+        final Marking note =
+                new Marking(
+                        List.of(
+                                java.util.UUID.randomUUID().toString(),
+                                java.util.UUID.randomUUID().toString()),
+                        issues,
+                        blockers,
+                        null);
+        try (WorkRecord records = new WorkRecord(environment(directory), false)) {
+            note(records.open("project", SOURCE, null), note);
+        }
+        try (WorkRecord again = new WorkRecord(environment(directory), false)) {
+            assertThat(again.open("project", SOURCE, null).latest().markings())
+                    .as("the whole note after a restart")
+                    .containsExactly(Map.entry("plan-1", note));
+        }
+    }
+
     private static void note(final WorkRun.Record record, final Marking note) {
         record.locked(
                 session -> {

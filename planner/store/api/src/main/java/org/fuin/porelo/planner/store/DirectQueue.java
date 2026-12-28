@@ -45,6 +45,12 @@ public final class DirectQueue implements CommandQueue {
         }
     }
 
+    /** Every group ended on its call: nothing is kept to be sent later. */
+    @Override
+    public boolean ends(final String group) {
+        return true;
+    }
+
     private CommandOutcome written(final CommandGroup group) {
         final List<Command> commands = group.commands();
         final List<Command> done = new ArrayList<>();

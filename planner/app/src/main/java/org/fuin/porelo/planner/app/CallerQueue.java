@@ -195,4 +195,9 @@ final class CallerQueue implements CommandQueue {
     public boolean letGo(final String group) {
         return queue.letGo(group);
     }
+
+    @Override
+    public boolean ends(final String group) {
+        return queue.ends(group);
+    }
 }

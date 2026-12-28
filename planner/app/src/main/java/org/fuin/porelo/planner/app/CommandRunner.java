@@ -1170,6 +1170,23 @@ final class CommandRunner implements CommandQueue {
         }
     }
 
+    @Override
+    public boolean ends(final String group) {
+        enter();
+        try {
+            if (!take(group)) {
+                return false;
+            }
+            try {
+                return outbox.ends(group);
+            } finally {
+                hand(group);
+            }
+        } finally {
+            leave();
+        }
+    }
+
     /**
      * Tells what the runner and its outbox hold of a group.
      *

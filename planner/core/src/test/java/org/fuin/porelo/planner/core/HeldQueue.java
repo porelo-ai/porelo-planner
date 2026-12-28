@@ -68,6 +68,14 @@ final class HeldQueue implements CommandQueue {
         return known.getOrDefault(group, new Known.Untold());
     }
 
+    /** Whether how a group ended is not known yet, as after a write the tracker did not answer. */
+    boolean unsettled;
+
+    @Override
+    public boolean ends(final String group) {
+        return !unsettled && direct.ends(group);
+    }
+
     /** The groups that have their place and were neither submitted nor given up. */
     final java.util.Set<String> places = new java.util.HashSet<>();
 

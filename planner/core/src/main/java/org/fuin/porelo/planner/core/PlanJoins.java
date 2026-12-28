@@ -254,7 +254,7 @@ public final class PlanJoins implements SplitJoins {
         }
         if (!lacking.isEmpty()) {
             final String group = UUID.randomUUID().toString();
-            marks.noted(plan, joining.issues(), group, joining);
+            marks.noted(plan, joining.issues(), List.of(group), joining);
             marks.written(group, Writes.plans(lacking), board);
         }
     }
@@ -303,9 +303,9 @@ public final class PlanJoins implements SplitJoins {
             in.addAll(issues);
         }
         final @Nullable Marking left =
-                note == null || in.containsAll(note.issues())
+                note == null || in.containsAll(note.issues()) && note.blockers().isEmpty()
                         ? null
-                        : new Marking(note.groups(), note.issues());
+                        : new Marking(note.groups(), note.issues(), note.blockers(), null);
         final Snapshot next = PlanMarks.with(after.withGeneration(before.generation()), plan, left);
         session.preflight(next);
         session.write(next);

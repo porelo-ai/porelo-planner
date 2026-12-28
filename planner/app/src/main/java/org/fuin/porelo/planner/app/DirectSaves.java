@@ -152,6 +152,11 @@ final class DirectSaves implements CommandQueue, HeldSaves {
     }
 
     @Override
+    public boolean ends(final String group) {
+        return direct.ends(group);
+    }
+
+    @Override
     public EndedSaves ended() {
         return saves;
     }

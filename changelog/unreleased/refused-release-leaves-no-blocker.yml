@@ -1,0 +1,2 @@
+title: A plan's release that is refused while it writes its blockers takes each blocker it added off the board again, also when the tracker tells only later how the write ended or the planner was restarted meanwhile, and leaves every other blocker as it stands, also the same one a person set meanwhile.
+type: fixed

@@ -524,6 +524,208 @@ class DraftAnalysisReleaseTest {
         assertThat(run.snapshot().runs()).as("nothing ordered").isEmpty();
     }
 
+    /**
+     * A draft of AA1, AA2 and AA3, each in the backlog, that may be released, with the blockers its
+     * analysis set.
+     */
+    private Plans blocked(final Map<String, List<String>> blockers) {
+        final Board now = board("Backlog");
+        f.store.current =
+                new Board(
+                        now.revision(),
+                        now.workflow(),
+                        now.stories(),
+                        List.of(
+                                issue("AA1", "Backlog"),
+                                issue("AA2", "Backlog"),
+                                issue("AA3", "Backlog")),
+                        now.repositories());
+        final Plans plans =
+                plans(
+                        run.releases()
+                                .create(
+                                        new Scope(
+                                                List.of(
+                                                        new Scope.Entry("AA1", "ST1"),
+                                                        new Scope.Entry("AA2", "ST3"),
+                                                        new Scope.Entry("AA3", "ST2"))),
+                                        "project"));
+        ordered(plans, blockers);
+        drafts.accepted.add("analysis-1");
+        return plans;
+    }
+
+    private static void ordered(final Plans plans, final Map<String, List<String>> blockers) {
+        final Plan draft = Objects.requireNonNull(plans.plan(), "the draft");
+        assertThat(
+                        plans.orderDraft(
+                                "analysis-1",
+                                (int) draft.revision(),
+                                draft.revision(),
+                                "porelo",
+                                draft.scope(),
+                                blockers))
+                .as("the blockers kept in the draft")
+                .isTrue();
+    }
+
+    /** AA2 and AA3 each blocked by AA1, written in this order. */
+    private static Map<String, List<String>> two() {
+        final Map<String, List<String>> blockers = new LinkedHashMap<>();
+        blockers.put("AA2", List.of("AA1"));
+        blockers.put("AA3", List.of("AA1"));
+        return blockers;
+    }
+
+    private List<String> blockersOf(final String issue) {
+        return f.store.board().issue(issue).orElseThrow().blockedBy();
+    }
+
+    /** A person's own write of an issue's blockers at the tracker. */
+    private void person(final String issue, final String... blockers) {
+        f.store.setBlockedBy(f.store.current.revision(), issue, List.of(blockers));
+    }
+
+    private long blockerWrites() {
+        return f.queue.groups.stream()
+                .filter(
+                        group ->
+                                group.commands().getFirst()
+                                        instanceof
+                                        org.fuin.porelo.planner.store.Command.SetBlockers)
+                .count();
+    }
+
+    /**
+     * A release whose blockers the tracker took the first of, its answer lost, so the queue keeps
+     * the group until it knows how it ended.
+     */
+    private void lost(final Plans plans) {
+        f.store.onSave =
+                () -> {
+                    f.store.onSave = null;
+                    f.queue.unsettled = true;
+                    f.queue.answer =
+                            new org.fuin.porelo.planner.store.CommandOutcome.Held(
+                                    List.of(), List.of(), "timed out", true);
+                };
+        assertThatThrownBy(() -> release(plans.id())).as("the release refused").isNotNull();
+        person("AA2", "AA1");
+    }
+
+    @Test
+    void aReleaseRefusedAtItsSecondBlockerLeavesNoneOnTheBoard() {
+        // Harm: an issue waits for a blocker of a plan that never started, and nobody set it.
+        final Plans plans = blocked(two());
+        f.store.refusesBlockersOf = "AA3";
+
+        assertThatThrownBy(() -> release(plans.id()))
+                .as("the release refused")
+                .isInstanceOf(StoreException.NotSavable.class);
+
+        assertThat(f.store.blockers).as("the first was written").containsKey("AA2");
+        assertThat(blockersOf("AA2")).as("and is off the board again").isEmpty();
+        assertThat(blockersOf("AA3")).isEmpty();
+        assertThat(f.store.board().issue("AA2").orElseThrow().plan())
+                .as("its mark cleared")
+                .isNullOrEmpty();
+        assertThat(run.snapshot().runs()).as("nothing ordered").isEmpty();
+        assertThat(run.snapshot().markings()).as("nothing left to settle").isEmpty();
+        assertThat(told)
+                .as("the log names each blocker taken away")
+                .anySatisfy(line -> assertThat(line).contains("AA1").contains("AA2"));
+    }
+
+    @Test
+    void aBlockerWhoseWriteWasNotToldGoesOnceTheQueueKnowsHowItEnded() {
+        // Harm: the tracker's lost answer hides a blocker of a plan that never started, and it
+        // holds its issue for good.
+        final Plans plans = blocked(two());
+        lost(plans);
+
+        run.clearEndedMarks();
+        assertThat(blockersOf("AA2")).as("while the write may still come").containsExactly("AA1");
+        assertThat(run.snapshot().markings()).as("still noted").containsKey(plans.id());
+
+        f.queue.unsettled = false;
+        run.clearEndedMarks();
+
+        assertThat(blockersOf("AA2")).as("once the queue knows").isEmpty();
+        assertThat(run.snapshot().markings()).as("nothing left to settle").isEmpty();
+    }
+
+    @Test
+    void aBlockerThePersonAddedMeanwhileStaysWhenTheReleasesOwnIsTakenAway() {
+        // Harm: the person's own blocker is lost with the refused plan's, and their issue starts
+        // too early.
+        final Plans plans = blocked(two());
+        lost(plans);
+        person("AA2", "AA1", "AA3");
+
+        f.queue.unsettled = false;
+        run.clearEndedMarks();
+
+        assertThat(blockersOf("AA2")).containsExactly("AA3");
+    }
+
+    @Test
+    void aBlockerThatStoodBeforeTheReleaseIsNeverTakenAway() {
+        // Harm: a refused release takes off a blocker the person set before it, though the draft
+        // only names it too.
+        final Map<String, List<String>> blockers = two();
+        blockers.put("AA2", List.of("AA1", "AA3"));
+        final Plans plans = blocked(blockers);
+        person("AA2", "AA1");
+        f.store.refusesBlockersOf = "AA3";
+
+        assertThatThrownBy(() -> release(plans.id())).isInstanceOf(StoreException.class);
+
+        assertThat(blockersOf("AA2")).as("as the person left it").containsExactly("AA1");
+    }
+
+    @Test
+    void aReleaseRefusedBeforeItsFirstBlockerWritesNoneBack() {
+        // Harm: a write back of a list nobody changed overwrites what a person sets meanwhile.
+        final Plans plans = blocked(two());
+        f.store.refusesBlockersOf = "AA2";
+
+        assertThatThrownBy(() -> release(plans.id())).isInstanceOf(StoreException.class);
+
+        assertThat(blockerWrites()).as("the refused group alone").isEqualTo(1);
+        assertThat(run.snapshot().markings()).as("nothing left to settle").isEmpty();
+    }
+
+    @Test
+    void aLaterReleaseTakesAwayWhatAnEarlierRefusedOneAddedAndItDoesNotNeed() {
+        // Harm: the draft is changed and runs, and an issue of it waits for a blocker neither the
+        // plan nor the person knows of.
+        final Plans plans = blocked(two());
+        lost(plans);
+        f.queue.unsettled = false;
+        ordered(plans, Map.of("AA3", List.of("AA1")));
+
+        release(plans.id());
+
+        assertThat(blockersOf("AA2")).as("the earlier release's alone").isEmpty();
+        assertThat(blockersOf("AA3")).as("the running plan's").containsExactly("AA1");
+        assertThat(run.snapshot().markings()).as("nothing left to settle").isEmpty();
+    }
+
+    @Test
+    void aLaterReleaseKeepsABlockerAnEarlierRefusedOneAddedThatItNeedsToo() {
+        // Harm: the running plan's blocked issue starts beside its blocker.
+        final Plans plans = blocked(two());
+        lost(plans);
+        f.queue.unsettled = false;
+
+        release(plans.id());
+        run.clearEndedMarks();
+
+        assertThat(blockersOf("AA2")).containsExactly("AA1");
+        assertThat(blockersOf("AA3")).containsExactly("AA1");
+        assertThat(run.snapshot().markings()).as("nothing left to settle").isEmpty();
+    }
+
     @Test
     void aRefusedBlockerWriteReleasesNothing() {
         // Harm: the plan runs without the blocker its analysis set, so the blocked issue starts

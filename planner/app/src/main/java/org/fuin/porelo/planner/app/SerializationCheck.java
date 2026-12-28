@@ -353,6 +353,10 @@ final class SerializationCheck {
                         new org.fuin.porelo.planner.core.work.Marking(
                                 List.of("00000000-0000-0000-0000-000000000006"),
                                 List.of("AA1", "AA2"),
+                                Map.of("AA2", List.of("AA1")),
+                                new org.fuin.porelo.planner.core.work.Marking.Adding(
+                                        "00000000-0000-0000-0000-000000000006",
+                                        Map.of("AA1", List.of("AA3"))),
                                 new org.fuin.porelo.planner.core.work.Marking.Joining(
                                         "ST1", List.of("AA2")))),
                 new org.fuin.porelo.planner.core.work.MovesRead(

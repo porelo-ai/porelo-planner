@@ -286,6 +286,27 @@ class PlanJoinsTest {
     }
 
     @Test
+    void aJoinKeepsWhatARefusedReleaseStillHasToTakeOffTheBoard() {
+        // Harm: the join drops the note, and a blocker neither the plan nor the person knows of
+        // holds its issue for good.
+        stopAfterTheMarks();
+        final org.fuin.porelo.planner.core.work.Marking note =
+                java.util.Objects.requireNonNull(f.record.value.markings().get(PLAN));
+        f.record.value =
+                f.record.value.withMarkings(
+                        f.record.value.generation() + 1,
+                        java.util.Map.of(PLAN, note.withBlockers(Map.of("AA1", List.of("BB2")))));
+        f.store.setBlockedBy(f.store.current.revision(), "AA1", List.of("BB2"));
+
+        restarted();
+
+        assertThat(f.store.current.issue("AA1").orElseThrow().blockedBy())
+                .as("the refused release's blocker")
+                .isEmpty();
+        assertJoinedOnce();
+    }
+
+    @Test
     void aJoinCutOffAfterItsEventIsAnsweredAndChangesNothingMore() {
         // Harm: the issues join a second time, or their marks are cleared, after a restart.
         join("AA3");

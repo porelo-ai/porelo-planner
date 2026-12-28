@@ -201,6 +201,20 @@ public interface CommandQueue {
     }
 
     /**
+     * Whether a group has ended and what of it stands is known, so its caller can take that back:
+     * it is written, refused, also with a part of it written, given up or never taken. What is kept
+     * of it for the owner account is given up with it, so nothing sends the rest later. A queue
+     * that cannot tell answers false.
+     *
+     * @param group the group's id
+     * @return whether nothing of it is sent any more; false while any of it waits, runs or may
+     *     stand unseen
+     */
+    default boolean ends(final String group) {
+        return false;
+    }
+
+    /**
      * The places of the saves written while their callers wait. A queue that keeps no groups has
      * nothing a save could wait behind.
      *
