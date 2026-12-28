@@ -1,0 +1,2 @@
+title: An analysis nobody changed is no longer sent to the window again at every wake of the event stream.
+type: fixed
