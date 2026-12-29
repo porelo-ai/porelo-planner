@@ -64,6 +64,8 @@ class WorkRunHttpTest {
     @AfterEach
     void closeTheFollower() {
         changes.close();
+        // Drains the outbox, so nothing is written into the folder being deleted.
+        projects.tracker().close();
         durable.forEach(WorkRecord::close);
     }
 

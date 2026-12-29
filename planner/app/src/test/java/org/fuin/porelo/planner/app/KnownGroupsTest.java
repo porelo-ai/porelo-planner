@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.store.Basis;
@@ -18,6 +19,7 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -32,6 +34,14 @@ class KnownGroupsTest {
                     List.of());
 
     @TempDir Path directory;
+
+    /** Every queue opened, drained after the test, so none writes into the folder being deleted. */
+    private final List<ProjectQueue> queues = new ArrayList<>();
+
+    @AfterEach
+    void drained() {
+        queues.forEach(queue -> queue.drain(java.time.Duration.ofSeconds(5)));
+    }
 
     private @Nullable Throwable failure;
 
@@ -94,6 +104,7 @@ class KnownGroupsTest {
                                                 .ofSystem()),
                                 store,
                                 () -> {});
+        queues.add(queue);
         queue.open(ids -> shown);
         return queue;
     }
