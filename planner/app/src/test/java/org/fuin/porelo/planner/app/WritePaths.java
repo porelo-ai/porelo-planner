@@ -1827,7 +1827,7 @@ final class WritePaths {
                 + "\",\"warning\":\"NoPriority\",\"choice\":\"High\"}";
     }
 
-    private static String unlabeled(final int at) {
+    static String unlabeled(final int at) {
         return "{\"repository\":\""
                 + WritePathRig.REPOSITORIES.get(at)
                 + "\",\"warning\":\"TopicLabels\"}";

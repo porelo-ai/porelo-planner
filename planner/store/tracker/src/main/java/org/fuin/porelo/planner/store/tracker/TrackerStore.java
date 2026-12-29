@@ -1585,6 +1585,7 @@ public final class TrackerStore implements PlanningStore {
             if (limited != null) {
                 throw limited;
             }
+            labelsFollow(commands, ran.commands());
             // Read before the ids are told, so a made issue is named as the board names it and laid
             // with its version. The read runs outside `holding`, which only marking unread and
             // laying the answer take after it, never around a call to the tracker.
@@ -1637,6 +1638,46 @@ public final class TrackerStore implements PlanningStore {
                                                             .Unknown(command.id(), told))
                             .toList(),
                     null);
+        }
+    }
+
+    /**
+     * Has the labels kept follow each labels correction sent, so its warning goes with the save:
+     * one told written is laid on them, and one that may stand in part or whole has its
+     * repository's labels read again.
+     */
+    private void labelsFollow(
+            final List<Command> commands,
+            final List<org.fuin.porelo.planner.store.CommandWritten> written) {
+        final Map<String, org.fuin.porelo.planner.store.CommandWritten> told =
+                new LinkedHashMap<>();
+        written.forEach(each -> told.put(each.command(), each));
+        for (final Command command : commands) {
+            if (!(command instanceof Command.CorrectLabels correct)) {
+                continue;
+            }
+            switch (told.get(correct.id())) {
+                case org.fuin.porelo.planner.store.CommandWritten.Done _ ->
+                        parts.labels().written(correct.repository(), correct.calls());
+                case org.fuin.porelo.planner.store.CommandWritten.Unchanged _ ->
+                        parts.labels().written(correct.repository(), correct.calls());
+                case org.fuin.porelo.planner.store.CommandWritten.NotSent _ -> {
+                    // Nothing was made, so the labels kept still stand.
+                }
+                case null, default -> labelsReadAgain(correct.repository());
+            }
+        }
+    }
+
+    private void labelsReadAgain(final String repository) {
+        try {
+            parts.labels().reread(repository);
+        } catch (final RuntimeException e) {
+            // The fault the read noted stands for the labels; the correction's own refusal is what
+            // the person is told.
+            LOG.debug(
+                    "The labels after a correction could not be read again: {}",
+                    e.getClass().getSimpleName());
         }
     }
 

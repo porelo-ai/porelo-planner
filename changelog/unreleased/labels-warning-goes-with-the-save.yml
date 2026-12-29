@@ -1,0 +1,2 @@
+title: The warning of a repository's wrong labels goes as soon as they were set right, instead of staying until the board was reloaded.
+type: fixed

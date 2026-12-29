@@ -1041,6 +1041,11 @@ final class WritePathRig implements AutoCloseable {
 
     // ---- what is measured ----
 
+    /** Follows the project as a window's stream does. */
+    org.fuin.porelo.planner.core.Changes.Subscription subscribe() {
+        return changes.subscribe(PROJECT);
+    }
+
     /** Forgets what was counted so far, and lets the hold's time run out. */
     void forget() {
         labelsRead();

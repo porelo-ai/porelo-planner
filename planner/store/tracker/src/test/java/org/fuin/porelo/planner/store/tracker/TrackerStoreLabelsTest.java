@@ -674,6 +674,100 @@ class TrackerStoreLabelsTest {
                 .satisfies(sought -> assertThat(sought.stands()).isFalse());
     }
 
+    @Test
+    void aCorrectionWrittenThroughTheQueueTakesItsWarningOffTheBoardHeld() {
+        // Harm: the person is told the labels were set right while the board still warns of them.
+        final TrackerStore store = storeOfTheLabelsTracker();
+        final List<RepositoryWarning.Call> calls = warningOf(labelled(store), OWN).calls();
+
+        final org.fuin.porelo.planner.store.GroupWritten written = sentAgain(store, calls);
+
+        assertThat(written.commands())
+                .singleElement()
+                .isInstanceOf(org.fuin.porelo.planner.store.CommandWritten.Done.class);
+        assertThat(writes()).as("the calls made").hasSameSizeAs(calls);
+        assertThat(store.board().repositoryWarning(OWN, RepositoryWarning.TOPIC_LABELS))
+                .as("the warning on the board held after the save")
+                .isEmpty();
+    }
+
+    @Test
+    void aCorrectionWrittenInPartHasItsRepositorysLabelsReadAgain() {
+        // Harm: the board warns of labels the correction set right before a call was refused, or
+        // no longer warns of the one that was not made.
+        final TrackerStore store = storeOfTheLabelsTracker();
+        final List<RepositoryWarning.Call> calls = warningOf(labelled(store), OWN).calls();
+        memory.failLabel("security", new Failure.Refused(null, "secret words"));
+
+        final org.fuin.porelo.planner.store.GroupWritten written = sentAgain(store, calls);
+
+        assertThat(written.commands())
+                .singleElement()
+                .isNotInstanceOf(org.fuin.porelo.planner.store.CommandWritten.Done.class);
+        final RepositoryWarning left = warningOf(store.board(), OWN);
+        assertThat(left.defaults()).as("the defaults deleted").isEmpty();
+        assertThat(left.missing())
+                .as("the label refused, but not the one made before it")
+                .contains("security")
+                .doesNotContain("documentation");
+    }
+
+    @Test
+    void aReadUnderWayDuringTheSaveDoesNotBringTheOldLabelsBack() throws Exception {
+        // Harm: a reload that asked for the labels just before the save ends just after it, and the
+        // warning set right stands on the board again until the next reload.
+        final CountDownLatch asked = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicBoolean holds = new AtomicBoolean();
+        final IssueTracker slow =
+                new IssueTracker() {
+                    @Override
+                    public <R> R read(final View<R> view, final Progress progress) {
+                        final R answer = tracker.read(view, progress);
+                        if (view instanceof View.Labels && holds.compareAndSet(true, false)) {
+                            asked.countDown();
+                            try {
+                                assertThat(release.await(30, TimeUnit.SECONDS))
+                                        .as("the read released")
+                                        .isTrue();
+                            } catch (final InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                throw new IllegalStateException(e);
+                            }
+                        }
+                        return answer;
+                    }
+
+                    @Override
+                    public List<BatchResult> execute(
+                            final List<Batch> batches, final Duration within) {
+                        return tracker.execute(batches, within);
+                    }
+                };
+        final RepositoryLabels labels =
+                new RepositoryLabels(
+                        slow,
+                        TrackerStoreLabelsTest::scope,
+                        TrackerLimits.WRITE_WITHIN,
+                        () -> MemoryTracker.GITHUB_DEFAULTS);
+        final List<String> names = List.of(OWN, LIB);
+        labels.read(names, () -> false);
+        final List<RepositoryWarning.Call> calls = labels.warnings(names).getFirst().calls();
+        holds.set(true);
+        final Thread read = Thread.ofVirtual().start(() -> labels.read(names, () -> false));
+        assertThat(asked.await(10, TimeUnit.SECONDS)).as("the old labels read").isTrue();
+
+        calls.forEach(this::madeByHand);
+        assertThat(CompletableFuture.runAsync(() -> labels.written(OWN, calls)))
+                .as("the save waits for no read under way")
+                .succeedsWithin(Duration.ofSeconds(10));
+        assertThat(labels.warnings(names)).as("right after the save").isEmpty();
+        release.countDown();
+        assertThat(read.join(Duration.ofSeconds(10))).as("the read ended").isTrue();
+
+        assertThat(labels.warnings(names)).as("after the read under way ended").isEmpty();
+    }
+
     /** Makes a call's change at the forge as a person does, beside the planner. */
     private void madeByHand(final RepositoryWarning.Call call) {
         switch (call.action()) {

@@ -71,6 +71,13 @@ public final class RepositoryLabels {
 
     private boolean read;
 
+    /** Whether a read asks the tracker for labels now. */
+    private boolean reading;
+
+    /** The calls written since the read under way began, by repository. */
+    private final Map<String, List<RepositoryWarning.Call>> writtenMeanwhile =
+            new LinkedHashMap<>();
+
     /**
      * Held for a whole read or correction, so two never interleave their calls and results; the
      * calls to the tracker run under it alone, never under the monitor that every answer about the
@@ -173,6 +180,18 @@ public final class RepositoryLabels {
             final IssueTracker calls,
             final List<String> repositories,
             final BooleanSupplier stopped) {
+        readBegins();
+        try {
+            readEach(calls, repositories, stopped);
+        } finally {
+            readEnded();
+        }
+    }
+
+    private void readEach(
+            final IssueTracker calls,
+            final List<String> repositories,
+            final BooleanSupplier stopped) {
         final Map<String, Map<String, Kept>> found = new LinkedHashMap<>();
         final Map<String, String> failed = new LinkedHashMap<>();
         @Nullable String limited = null;
@@ -207,6 +226,7 @@ public final class RepositoryLabels {
         }
         synchronized (this) {
             read = true;
+            found.forEach(this::layWritten);
             kept.clear();
             faults.clear();
             kept.putAll(found);
@@ -237,9 +257,11 @@ public final class RepositoryLabels {
     }
 
     private void rereading(final IssueTracker calls, final String repository) {
+        readBegins();
         try {
             final Map<String, Kept> found = labelsOf(calls, repository);
             synchronized (this) {
+                layWritten(repository, found);
                 kept.put(repository, found);
                 faults.remove(repository);
             }
@@ -254,6 +276,8 @@ public final class RepositoryLabels {
         } catch (final RuntimeException e) {
             failed(repository, NO_ANSWER);
             throw e;
+        } finally {
+            readEnded();
         }
     }
 
@@ -446,6 +470,41 @@ public final class RepositoryLabels {
                 throw refusal;
             }
         }
+    }
+
+    /**
+     * Keeps the labels as a correction the store's own write sent left them, asking the tracker
+     * nothing. It waits for no read of the labels under way: such a read may have asked before the
+     * calls were made, so the calls are laid on what it brings too.
+     *
+     * @param repository the repository's name
+     * @param calls the calls, each of which stands at the tracker
+     */
+    public synchronized void written(
+            final String repository, final List<RepositoryWarning.Call> calls) {
+        final Map<String, Kept> labels = kept.get(repository);
+        if (labels != null) {
+            calls.forEach(call -> keep(call, labels));
+        }
+        if (reading) {
+            writtenMeanwhile.computeIfAbsent(repository, name -> new ArrayList<>()).addAll(calls);
+        }
+    }
+
+    /** Begins a read, from which on the calls written are laid on what it brings. */
+    private synchronized void readBegins() {
+        reading = true;
+        writtenMeanwhile.clear();
+    }
+
+    private synchronized void readEnded() {
+        reading = false;
+        writtenMeanwhile.clear();
+    }
+
+    /** Lays the calls written since the read began on the labels it brought. */
+    private void layWritten(final String repository, final Map<String, Kept> found) {
+        writtenMeanwhile.getOrDefault(repository, List.of()).forEach(call -> keep(call, found));
     }
 
     /**
