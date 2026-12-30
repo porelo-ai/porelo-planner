@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.BoardAssistant;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRule;
@@ -394,6 +395,31 @@ class StoryWorkHttpTest {
         assertThat(json(lines(), 503).get("title").asString())
                 .as("a file that is no YAML")
                 .isEqualTo("ViewUnavailable");
+    }
+
+    @Test
+    void toolsOnlyTheOwnRepositorysFileNamesAreToldAsMissingInTheFilePoreloStartsBy()
+            throws Exception {
+        // Harm: Porelo starts by the organization's file, and the person is told that nothing
+        // lacks.
+        projectFile =
+                "signed: [planner]\ntools:\n  planner: {tools: ["
+                        + String.join(", ", BoardAssistant.OPERATIONS)
+                        + "]}\n";
+
+        projects.tools(released(new ToolReleases.Answer.NotReleased("planner", null)));
+        assertThat(json(lines(), 503).get("detail").asString())
+                .as("no tool of the planner")
+                .contains("does not list planner under signed")
+                .contains("organization's file")
+                .endsWith("took its last change.");
+
+        projects.tools(
+                released(new ToolReleases.Answer.NotReleased("planner", "applyBoardChange")));
+        assertThat(json(lines(), 503).get("detail").asString())
+                .as("one tool")
+                .contains("does not release applyBoardChange of planner")
+                .endsWith("took its last change.");
     }
 
     private static org.fuin.porelo.planner.core.ToolCheck released(

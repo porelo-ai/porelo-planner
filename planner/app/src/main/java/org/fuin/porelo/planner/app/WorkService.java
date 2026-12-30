@@ -418,10 +418,17 @@ public class WorkService {
             case ToolReleases.Answer.NotReleased(String server, String entry) -> {
                 final List<String> lines = lacking(given);
                 if (lines.isEmpty()) {
+                    // Porelo starts by the organization's file where it has one, whose text it
+                    // does not give, so the lines cannot be told. A reason is cut at 200
+                    // characters.
                     throw assistantUnavailable(
-                            "The project's file names every tool, but Porelo does not release "
-                                    + (entry == null ? server : entry)
-                                    + " yet; check that it took the file's last change");
+                            "Porelo's project.yml does not "
+                                    + (entry == null
+                                            ? "list " + server + " under signed"
+                                            : "release " + entry + " of " + server)
+                                    + ", but the one in its own repository does. Check the"
+                                    + " organization's file, if there is one, and that Porelo took"
+                                    + " its last change");
                 }
                 yield lines;
             }
