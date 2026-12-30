@@ -86,8 +86,7 @@
                         <configuration>
                             <executable>dart</executable>
                             <arguments>
-                                <argument>analyze</argument>
-                                <argument>--fatal-infos</argument>
+                                <argument>../screen/tool/analyze.dart</argument>
                             </arguments>
                         </configuration>
                     </execution>

@@ -6,7 +6,7 @@ version: 0.1.0-SNAPSHOT
 environment:
     sdk: ^3.13.0
     # The screen's pin, so the app runs the screen with the Flutter the screen builds with. CI reads the screen's.
-    flutter: 3.47.0
+    flutter: 3.50.4
 
 dependencies:
     flutter:
