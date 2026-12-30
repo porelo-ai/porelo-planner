@@ -1,7 +1,7 @@
 /// The plan as a list, for a window too narrow for its chart.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'plan_gantt.dart';
 import 'plan_read.dart';

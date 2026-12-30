@@ -1,7 +1,7 @@
 /// The example an empty draft shows in place of its picture.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A small fixed picture of what a plan looks like, marked as an example. No pointer reaches it, nothing in it takes
 /// the focus, and a screen reader hears its sentence alone; a [narrow] one is that sentence without the picture.

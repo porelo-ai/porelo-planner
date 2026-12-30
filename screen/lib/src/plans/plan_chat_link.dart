@@ -1,7 +1,7 @@
 /// The way from a plan to its chat, in the person's own client.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../shared/client.dart';
 import '../shared/hooks.dart';

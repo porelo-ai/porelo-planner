@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_planning/src/board/ui/label_symbols.dart';
 
 /// The labels the planner sets with their colors, read from the server's own list.

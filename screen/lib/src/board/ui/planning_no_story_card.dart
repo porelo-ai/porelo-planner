@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' show Issue;
 
 import '../board_models.dart';

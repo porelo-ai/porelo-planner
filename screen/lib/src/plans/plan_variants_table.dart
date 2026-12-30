@@ -3,7 +3,7 @@ library;
 
 import 'dart:math' show max;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' show PlanPreview, PlanVariant, PlanVariantEnd;
 
 import '../shared/reading.dart';

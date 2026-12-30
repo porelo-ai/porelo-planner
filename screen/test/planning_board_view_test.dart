@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show Issue, Move, MovePreview, MoveWarningKind, Moves, ProjectRow, ProjectRowState, RunAtWork, StoryWorkReply;
 import 'package:porelo_planning/planning_fake.dart';

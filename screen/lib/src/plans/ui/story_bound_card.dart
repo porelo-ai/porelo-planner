@@ -3,7 +3,7 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' show PlanStoryBound, PlanStoryUsed;
 
 import '../../board/ui/planning_detail_widgets.dart';

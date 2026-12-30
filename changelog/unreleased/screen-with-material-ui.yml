@@ -1,0 +1,2 @@
+title: The planning screen takes its buttons, fields and dialogs from Flutter's package material_ui, as Flutter's own library of them is deprecated.
+type: changed

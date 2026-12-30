@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import '../../shared/reading.dart';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' show IssueWorker, ItemWarning;
 
 import '../planning_board.dart';

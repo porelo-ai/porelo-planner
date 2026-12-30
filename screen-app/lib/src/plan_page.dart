@@ -3,7 +3,7 @@
 
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/plans/plan_view.dart';
 import 'package:porelo_planning/src/board/tracker_source.dart';

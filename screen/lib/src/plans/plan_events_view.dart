@@ -2,7 +2,7 @@
 /// the whole plan, why it was made and what it changed.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' show PlanEvent;
 
 import 'plan_events.dart';

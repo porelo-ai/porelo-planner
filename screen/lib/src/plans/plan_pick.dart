@@ -3,8 +3,8 @@
 /// planner alone says what can be planned and why not; [PlanPick] holds what is shown.
 library;
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' show PlanDraftIssue;
 
 import '../board/planning_board.dart';

@@ -4,8 +4,8 @@ import '../board_models.dart';
 import '../../shared/hooks.dart';
 import '../../shared/reading.dart';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' show Issue, IssueDetail, IssueWorker;
 
 import '../planning_board.dart';

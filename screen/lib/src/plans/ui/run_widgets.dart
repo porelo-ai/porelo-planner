@@ -1,7 +1,7 @@
 /// What the pages say of a run's tasks: its link, its role and place, and why a start was refused.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' show PlanWorkTask, RunPlace, TaskRefusal;
 
 import '../../board/ui/planning_detail_widgets.dart';

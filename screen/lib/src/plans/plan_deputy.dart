@@ -1,7 +1,7 @@
 /// What the plan's chart draws of the plan's deputy: when it ran and what it did.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' show DeputyAnswerWord, PlanDeputy, PlanDeputyAct, ReportOutcome;
 
 /// When a plan's deputy ran, and what it did.

@@ -1,7 +1,7 @@
 /// The yellow box of one kind of a draft's open checks.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' show PlanDraftCheck, PlanDraftSettle;
 
 import '../../shared/reading.dart';

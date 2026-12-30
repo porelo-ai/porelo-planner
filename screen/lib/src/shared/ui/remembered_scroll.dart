@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A scroll that starts where its column was left, read when it attaches, so a column built again keeps its place.
 class RememberedScroll extends ScrollController {

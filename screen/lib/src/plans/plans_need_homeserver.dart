@@ -2,7 +2,7 @@
 /// need it, and the way to the machine's Installation entry, where the person installs it.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../shared/hooks.dart';
 

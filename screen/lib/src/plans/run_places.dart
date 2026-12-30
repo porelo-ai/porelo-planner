@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' show Issue, PlanWorkIssue, StartedTaskWaitsOn, Story;
 import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 

@@ -2,7 +2,7 @@
 /// where it belongs.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' show StateKind;
 
 import '../board/board_models.dart';

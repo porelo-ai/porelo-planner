@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Shows [child] only once [active] has lasted longer than a moment, so a quick read shows nothing.
 class SlowProgress extends StatefulWidget {

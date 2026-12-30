@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:porelo_planning/src/board.dart';
 
 Future<List<Uri>> _show(WidgetTester tester, String text, {String format = 'MARKDOWN', Object? refusal}) async {

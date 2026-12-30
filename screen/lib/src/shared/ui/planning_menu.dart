@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A menu whose entries are built when it opens, so a board that changes while it stands open changes no entry: each
 /// runs against what the person saw. A group of entries is a [SubmenuButton] among them; a list longer than the window

@@ -13,6 +13,8 @@ dependencies:
     flutter:
         sdk: flutter
     markdown: ^7.3.1
+    # The buttons, fields and themes. The window's version exactly, as the screen stands in the window's theme.
+    material_ui: 1.14.0
     # The planner's contract: its models and the client, generated from its one source. The window takes the same commit.
     porelo_contracts_planner:
         git:

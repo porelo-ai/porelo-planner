@@ -11,6 +11,8 @@ environment:
 dependencies:
     flutter:
         sdk: flutter
+    # The screen's version, so the app gives the screen its theme.
+    material_ui: 1.14.0
     porelo_planning:
         path: ../screen
     # The commit the screen takes its contract from.
