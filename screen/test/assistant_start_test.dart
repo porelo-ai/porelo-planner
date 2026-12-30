@@ -109,6 +109,37 @@ void main() {
     expect([certified, start.state], [1, AssistantStartState.starting]);
   });
 
+  // Harm: a start the person stopped goes on by itself, is told as ready, and spends what they meant to save.
+  test('another try of a stopped start is stopped too', () async {
+    take(_answer());
+    window.starts.value = [_start(id: 'a')];
+    await start.stop();
+    window.starts.value = const [];
+    expect(start.state, AssistantStartState.none);
+    window.starts.value = [_start(id: 'b')];
+    await pumpEventQueue();
+    expect(window.stopped, ['a', 'b']);
+    window.starts.value = [_start(id: 'b')];
+    await pumpEventQueue();
+    expect(window.stopped, ['a', 'b'], reason: 'each try is stopped once');
+    window.starts.value = const [];
+    expect(start.state, AssistantStartState.none);
+  });
+
+  // Harm: the person stops the start and reads in red that it did not start.
+  test('a refusal that says the start was stopped is no failure', () {
+    take(_answer());
+    start.hear(
+      const StartedTask(
+        offer: 'k',
+        key: 'k',
+        state: StartedTaskState.refused,
+        refusal: TaskRefusal(name: 'StartFailed', parameters: {'reason': 'start_stopped'}, detail: 'stopped'),
+      ),
+    );
+    expect(start.state, AssistantStartState.none);
+  });
+
   // Harm: the last reason is not the one the person has to put right.
   test('a refusal the planner tells later wins over an older try', () {
     take(_answer());

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_contracts_planner/planner.dart' show StartedTask, StartedTaskState, StartedTaskWaitsOn;
@@ -65,6 +67,9 @@ class AssistantStart extends ChangeNotifier {
 
   /// Whether the machine took the person's stop.
   bool _stopped = false;
+
+  /// The try the person's stop was sent for.
+  String? _stoppedTry;
   bool _disposed = false;
 
   /// What the person typed for it; null where this window did not ask for it.
@@ -111,6 +116,7 @@ class AssistantStart extends ChangeNotifier {
     final answer = _answer;
     if (answer == null || _over) return AssistantStartState.none;
     if (_task != null) return AssistantStartState.ready;
+    if (answer.refusal?.parameters['reason'] == _stoppedReason) return AssistantStartState.none;
     if (_entry case final entry?) {
       if (!entry.failed) return AssistantStartState.starting;
       if (entry.reason == _stoppedReason) return AssistantStartState.none;
@@ -318,6 +324,7 @@ class AssistantStart extends ChangeNotifier {
     _task = null;
     _over = false;
     _stopped = false;
+    _stoppedTry = null;
     _stopping = false;
     _keyMissed = 0;
     _problem = null;
@@ -377,6 +384,7 @@ class AssistantStart extends ChangeNotifier {
     final id = _entry!.id;
     final (key, window) = (this.key, _window!);
     _stopping = true;
+    _stoppedTry = id;
     try {
       await _press(() async {
         await window.stop(id);
@@ -424,6 +432,12 @@ class AssistantStart extends ChangeNotifier {
   void _look() {
     final (state, entry) = (this.state, _entry);
     _read();
+    if (_stopped && _entry?.failed == false && _entry!.id != _stoppedTry) {
+      // The person stopped the start, so another try of it is stopped too; one that cannot be is shown.
+      _stopped = false;
+      _stopping = false;
+      unawaited(stop());
+    }
     if (this.state != state) _problem = null;
     // The machine's lists change for every other task too.
     if (this.state != state || !identical(_entry, entry)) _changed();
