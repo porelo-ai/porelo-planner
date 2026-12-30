@@ -116,6 +116,9 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
 
   Timer? _again;
 
+  /// Whether a plan ran or was held at the last read that answered; a read that failed since says nothing of it.
+  bool _planned = false;
+
   final PlannerSource _source;
 
   /// The source whose project is followed.
@@ -216,22 +219,22 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
     _underWay = 0;
     _known = now is ProjectWorkKnown ? now : null;
     _set(now);
-    _readAgainWhilePlanned(now);
+    if (now case ProjectWorkKnown(:final read)) _planned = read.plan != null || read.heldReasons.isNotEmpty;
+    _readAgainWhilePlanned();
   }
 
-  void _readAgainWhilePlanned(ProjectWorkState now) {
+  void _readAgainWhilePlanned() {
     _again?.cancel();
     _again = null;
-    if (_disposed || _board == null) return;
-    if (now case ProjectWorkKnown(:final read) when read.plan != null || read.heldReasons.isNotEmpty) {
-      final limits = switch (_source) {
-        PlanningLimited(:final limits) => limits,
-        _ => PlanningLimits.ones,
-      };
-      _again = Timer(limits.pollingOf(_planPeriod), () {
-        if (_board?.live ?? false) renew();
-      });
-    }
+    if (_disposed || _board == null || !_planned) return;
+    final limits = switch (_source) {
+      PlanningLimited(:final limits) => limits,
+      _ => PlanningLimits.ones,
+    };
+    _again = Timer(limits.pollingOf(_planPeriod), () {
+      // A board that is not live now may be again by the next time.
+      _board?.live ?? false ? renew() : _readAgainWhilePlanned();
+    });
   }
 
   void _set(ProjectWorkState now) {

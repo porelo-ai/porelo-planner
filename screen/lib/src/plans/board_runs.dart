@@ -304,6 +304,8 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
       if (!_sameRuns(source, name) || last == null || !identical(_assistants[name], start) || start.key != key) return;
       if (last.key == key) {
         start.hear(last);
+        // A window that did not begin the start has no task to certify, so another assistant may begin.
+        if (last.waitsForKey && start.state == AssistantStartState.none) _sayCannotCertify();
       } else {
         start.replaced();
         takeOverAssistant(last);
@@ -345,26 +347,21 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   }
 
   /// Asks the planner for an assistant with what the person [typed] and [model], as [startAssistant] does, and shows
-  /// the start from now on: also that the planner refused it, and why. A board that shows another project by the time
-  /// the planner answers shows nothing of it.
+  /// the start from now on: also that the planner refused it, and why. It stays through a new connection to the same
+  /// machine; a board that shows another project or machine by the time the planner answers shows nothing of it.
   Future<void> beginAssistant(AssistantTyped typed, {String? model, PlanningPress? press}) async {
-    final (source, name, sent) = (planner, project, assistant);
-    sent.send(typed);
+    final (name, sent) = (project, assistant);
+    final window = startHooks?.starts?.call(planner, name);
+    bool shown() => !_disposed && project == name && identical(_assistants[name], sent);
+    sent.send(typed, window: window);
     try {
       final asked = await _askForAssistant(typed.words, agent: typed.agent, model: model, press: press);
-      if (asked != null && _sameRuns(source, name)) {
-        final window = startHooks?.starts?.call(source, name);
-        assistant.take(asked.start, window: window, typed: typed, certify: asked.certify);
-      }
+      if (asked == null || !shown()) return sent.forget();
+      sent.take(asked.start, window: window, typed: typed, certify: asked.certify);
     } catch (error) {
-      if (_sameRuns(source, name)) {
-        assistant.refuse(planningFailureWords(error));
-      } else {
-        board.reportActionProblem(error);
-      }
-    } finally {
-      // The board may show another one by now, or this project over another connection.
-      if (!_sameRuns(source, name) || !identical(sent, assistant)) sent.forget();
+      if (shown()) return sent.refuse(planningFailureWords(error));
+      sent.forget();
+      if (!_disposed) board.reportActionProblem(error);
     }
   }
 
@@ -678,9 +675,10 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
         call: (key) => source.startAssistant(name, words, agent: agent, model: model, requestKey: key),
       ),
     );
-    Future<void> certify() => _pressAssistant(source, name, assistant, press);
+    // Later, the board may have a new connection to the same machine; the start is dropped with any other one.
+    Future<void> certify() => _pressAssistant(planner, name, assistant, press);
     final now = assistant.start.waitsForKey;
-    if (now) await certify();
+    if (now) await _pressAssistant(source, name, assistant, press);
     return (start: assistant.start, certify: now || press == null ? null : certify);
   });
 
@@ -704,7 +702,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   ) async {
     if (!_sameRuns(source, name)) return _sayNoKey(name);
     if (press == null) {
-      board.sayActionProblem('The assistant waits: this window cannot certify the key it needs.');
+      _sayCannotCertify();
       return;
     }
     try {
@@ -715,6 +713,9 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
       board.reportActionProblem(error, again: () => _pressAssistant(source, name, assistant, press));
     }
   }
+
+  void _sayCannotCertify() =>
+      board.sayActionProblem('The assistant waits: this window cannot certify the key it needs.');
 
   /// Says on the board, which shows another project or planner by now, that the assistant of [name] got no key.
   void _sayNoKey(String name) => board.sayActionProblem(

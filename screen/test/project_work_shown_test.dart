@@ -22,6 +22,9 @@ class _Planner extends MockPlanningSource {
   /// How many times `GET /projects/demo/work` was read.
   int workReads = 0;
 
+  /// Whether a read of the work fails.
+  bool failing = false;
+
   @override
   Stream<BoardSnapshot> watchStories(String project) =>
       PlanningWatch(super.watchStories(project), reconnecting, savesChanged: savesTold);
@@ -29,6 +32,7 @@ class _Planner extends MockPlanningSource {
   @override
   Future<ProjectWorkReply> readProjectWork(String project) {
     workReads++;
+    if (failing) return Future.error(StateError('not answered'));
     return super.readProjectWork(project);
   }
 }
@@ -136,9 +140,14 @@ void main() {
         {'code': 'SIGN_IN_NEEDED', 'text': 'claude has no sign-in here.', 'holds': <Object>[], 'agent': 'claude'},
       ],
     };
+    planner.failing = true;
     await tester.pump(const Duration(seconds: 20));
     await tester.pump();
-    expect(read().heldReasons.single.agent, 'claude');
+    expect(plans.workOf(board)!.value, isA<ProjectWorkUnknown>());
+    planner.failing = false;
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pump();
+    expect(read().heldReasons.single.agent, 'claude', reason: 'one read that failed ends nothing');
     planner.projectWork['demo'] = {'runs': <Object>[], 'needsYou': <Object>[]};
     await tester.pump(const Duration(seconds: 20));
     await tester.pump();

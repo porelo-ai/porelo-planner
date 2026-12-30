@@ -16,6 +16,7 @@ class _Source extends MockPlanningSource {
   int reads = 0;
   Completer<void>? gate;
   Completer<void>? asked;
+  bool needsSignIn = false;
 
   @override
   Future<AssistantStarted> startAssistant(
@@ -26,7 +27,18 @@ class _Source extends MockPlanningSource {
     String? requestKey,
   }) async {
     await asked?.future;
-    return super.startAssistant(project, words, agent: agent, model: model, requestKey: requestKey);
+    final order = await super.startAssistant(project, words, agent: agent, model: model, requestKey: requestKey);
+    if (!needsSignIn) return order;
+    return AssistantStarted(
+      task: order.task,
+      start: StartedTask(
+        offer: order.task.offer,
+        key: order.task.offer,
+        state: StartedTaskState.waiting,
+        waitsOn: StartedTaskWaitsOn.signInNeeded,
+        signInAgent: 'claude',
+      ),
+    );
   }
 
   @override
@@ -126,6 +138,60 @@ void main() {
     await asked;
     expect(board.runs.assistant.state, AssistantStartState.none);
     expect(begun.state, AssistantStartState.none, reason: 'nor does it start for ever on the project left');
+  });
+
+  // Harm: the connection breaks while Porelo looks at the start, and neither the start nor its refusal is ever seen.
+  test('a start asked for stays through a new connection to its machine', () async {
+    for (final fails in [false, true]) {
+      board.runs.assistant.forget();
+      source.asked = Completer<void>();
+      final asked = board.runs.beginAssistant(_typed);
+      final start = board.runs.assistant;
+      board.runs.planner = _Source();
+      expect(board.runs.assistant, same(start));
+      fails ? source.asked!.completeError(StateError('gone')) : source.asked!.complete();
+      await asked;
+      expect(start.state, fails ? AssistantStartState.failed : isNot(AssistantStartState.none));
+      board.runs.planner = source;
+    }
+  });
+
+  // Harm: a second start is asked for beside the first, is never sent, and its line stands for good.
+  test('a start that was not asked for leaves no line', () async {
+    board.runs.assistantPending = true;
+    await board.runs.beginAssistant(_typed);
+    expect(board.runs.assistant.state, AssistantStartState.none);
+  });
+
+  // Harm: after a new connection Certify again says that the board moved on, and the key is never made.
+  test('a key needed later is certified over the connection the board has then', () async {
+    final asked = <PlannerSource>[];
+    source.needsSignIn = true;
+    board.runs.assistant.forget();
+    await board.runs.beginAssistant(_typed, press: (source, _, _, _) async => asked.add(source));
+    final start = board.runs.assistant;
+    final anew = _Source();
+    board.runs.planner = anew;
+    start.hear(
+      StartedTask(
+        offer: start.key!,
+        key: start.key!,
+        state: StartedTaskState.waiting,
+        waitsOn: StartedTaskWaitsOn.noCertifiedKey,
+      ),
+    );
+    await start.remedy!.run();
+    expect(asked, [same(anew)]);
+    expect(start.state, AssistantStartState.starting);
+  });
+
+  // Harm: a window opened later drops the line without a word once the start needs a key it cannot certify.
+  test('a start of another window that needs a key is said', () async {
+    source.last = _answer(StartedTaskState.waiting, waitsOn: StartedTaskWaitsOn.noCertifiedKey);
+    source.push(board.project, {...source.board(board.project), 'revision': 'r-key'});
+    await pumpEventQueue();
+    expect(board.runs.assistant.state, AssistantStartState.none, reason: 'another one may begin');
+    expect(board.actionProblem, contains('cannot certify the key it needs'));
   });
 
   // Harm: a connection made anew takes the line away, or one to another machine keeps it.

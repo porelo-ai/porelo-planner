@@ -288,12 +288,12 @@ class AssistantStart extends ChangeNotifier {
   /// Whether it can be stopped now: only a start the machine lists can, and once.
   bool get canStop => _underWay != null && !_stopping;
 
-  /// Takes that the planner is asked for a start with what the person [typed], until [take], [refuse] or [forget] says
-  /// what became of it.
-  void send(AssistantTyped typed) {
+  /// Takes that the planner of the machine [window] tells is asked for a start with what the person [typed], until
+  /// [take], [refuse] or [forget] says what became of it.
+  void send(AssistantTyped typed, {MachineStarts? window}) {
     _unlisten();
     _answer = null;
-    _window = null;
+    _window = window;
     _anew(typed);
     _sent = true;
     _changed();
