@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.StoreException;
@@ -54,6 +55,9 @@ final class TrackerAlone {
     private final AtomicBoolean fails = new AtomicBoolean();
 
     private final PlanningStore store;
+
+    /** Whether the queue's worker is still on a save. */
+    private Predicate<String> worked = save -> false;
 
     private TrackerAlone(final PlanningStore store) {
         this.store = store;
@@ -123,6 +127,7 @@ final class TrackerAlone {
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         try {
+            alone.worked = save -> projects.held("alpha").working(save).isPresent();
             final CommandQueues queues =
                     (name, at) -> new CallerQueue(name, projects.queue(name, at));
             final Callable<BoardService> edits =
@@ -499,7 +504,17 @@ final class TrackerAlone {
                         "/states",
                         "{\"moves\": [{\"issue\": \"" + issue + "\", \"to\": \"" + to + "\"}]}");
         ended(queued);
-        return queued.path("save").asString("none");
+        final String save = queued.path("save").asString("none");
+        // Told as held just before the worker lets go of it: until then a resend or a drop is
+        // refused.
+        final long until = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+        while (worked.test(save) && System.nanoTime() - until < 0) {
+            Thread.sleep(10);
+        }
+        if (worked.test(save)) {
+            answers.put("getSave", "the worker is still on the held save " + save);
+        }
+        return save;
     }
 
     /** Asks for a save's state until it ended. */
