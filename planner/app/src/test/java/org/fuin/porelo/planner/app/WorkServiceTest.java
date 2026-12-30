@@ -20,7 +20,6 @@ import org.fuin.porelo.contracts.planner.StoryWorkProposalRequest;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.NextStep;
-import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.ShownRun;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRefusal;
@@ -622,8 +621,7 @@ class WorkServiceTest {
                         "codex",
                         "model",
                         "Build it.",
-                        null,
-                        List.of());
+                        null);
         final Throwable refused =
                 catchThrowable(
                         () ->
@@ -654,29 +652,6 @@ class WorkServiceTest {
                     .as("the saved state reaches the window")
                     .isEqualTo("Building");
             assertThat(reports.get()).as("the task watch reads again").isEqualTo(1);
-        }
-    }
-
-    @Test
-    void anEventAsksASoonReadOfTheProjectsReports() throws Exception {
-        // Harm: a report a task wrote beside its event would wait for the next tick to be taken.
-        final CountDownLatch asked = new CountDownLatch(1);
-        try (var reading =
-                new ReportReading(
-                        project -> {
-                            asked.countDown();
-                            return new ReportTaking.Outcome(
-                                    List.of(), List.of(), List.of(), List.of());
-                        },
-                        java.util.Set::of,
-                        project -> {},
-                        Executors.newVirtualThreadPerTaskExecutor(),
-                        null)) {
-            service = new WorkService(projects, changes, reading, new TaskHelds());
-            service.taskEvent("project", "build", started(offer()));
-            assertThat(asked.await(2, TimeUnit.SECONDS))
-                    .as("the project's reports are read after the event")
-                    .isTrue();
         }
     }
 
@@ -745,7 +720,6 @@ class WorkServiceTest {
                 new WorkService(
                         projects,
                         changes,
-                        ReportReading.idle(),
                         new TaskHelds(),
                         new org.fuin.porelo.planner.core.RunStops(lookup, stops));
 
@@ -797,7 +771,6 @@ class WorkServiceTest {
                 new WorkService(
                         projects,
                         changes,
-                        ReportReading.idle(),
                         new TaskHelds(),
                         org.fuin.porelo.planner.core.RunStops.unavailable(),
                         stocks);
@@ -840,7 +813,6 @@ class WorkServiceTest {
                 new WorkService(
                         projects,
                         changes,
-                        ReportReading.idle(),
                         new TaskHelds(),
                         new org.fuin.porelo.planner.core.RunStops(lookup, stops));
 
@@ -1484,7 +1456,6 @@ class WorkServiceTest {
         return new WorkService(
                 projects,
                 changes,
-                ReportReading.idle(),
                 new TaskHelds(),
                 new org.fuin.porelo.planner.core.RunStops(lookup, stops));
     }
@@ -1591,21 +1562,27 @@ class WorkServiceTest {
     }
 
     @Test
-    void aDiscussionRecordsOnlyItsOfferAndTheCoreRefusesAnEmptyIdea() throws Exception {
-        // Harm: reports would be lost if their discussion offer was not followed.
+    void theAssistantsStartRecordsItsOfferAloneAndTheCoreRefusesNoWords() throws Exception {
+        // Harm: an assistant whose offer is not recorded is a task like any other, without the
+        // rights the person started it for.
+        projects.tools(TestProjects.RELEASED);
+        final String offer;
         try (var window = changes.subscribe("project")) {
-            service.discussIdea("project", "Keep the data.", false, null, null);
-            assertThat(projects.work("project").snapshot().followed())
-                    .as("discussion reports will be read")
-                    .hasSize(1);
+            offer =
+                    service.startAssistant("project", "Keep the data.", false, null, null)
+                            .task()
+                            .offer();
+            assertThat(projects.work("project").snapshot().boardAssistants())
+                    .as("the key the planner knows it by")
+                    .containsOnlyKeys(offer);
             assertThat(window.nextFrame(Duration.ZERO))
-                    .as("a discussion announces no board change")
+                    .as("the start announces no board change")
                     .isEmpty();
         }
-        assertThat(catchThrowable(() -> service.discussIdea("project", "", false, null, null)))
-                .as("core rejects an empty discussion")
+        assertThat(catchThrowable(() -> service.startAssistant("project", "", false, null, null)))
+                .as("no words")
                 .isInstanceOf(WorkRefusal.class);
-        assertThat(store.saves).as("a discussion writes no planning state").isEqualTo(1);
+        assertThat(store.saves).as("the start writes no planning state").isEqualTo(1);
     }
 
     @Test
@@ -1717,6 +1694,7 @@ class WorkServiceTest {
     @Test
     void everyWorkWriterWaitsForTheProjectsExistingWriter() throws Exception {
         // Harm: two writers could replace each other's offers or record generations.
+        projects.tools(TestProjects.RELEASED);
         final String offer = offer();
         final List<Runnable> writers =
                 List.of(
@@ -1728,7 +1706,9 @@ class WorkServiceTest {
                                         WorkService.FindingsWrite.NONE),
                         () -> service.taskEvent("project", "build", started(offer)),
                         () -> service.stopStoryWork("project", "ST1", NOT_SHOWN, given -> Set.of()),
-                        () -> service.discussIdea("project", "Keep the data.", false, null, null),
+                        () ->
+                                service.startAssistant(
+                                        "project", "Keep the data.", false, null, null),
                         () ->
                                 service.chooseReading(
                                         "project", "AA1", choice(1, Basis.of(store.board()))),

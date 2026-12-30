@@ -378,6 +378,8 @@ void main() {
       contains('PL2'),
       reason: 'the dialog names it',
     );
+    await tester.tap(find.byKey(const Key('story-work-open repo')));
+    await settle(tester);
     expect(tester.widget<Text>(find.byKey(const Key('story-work-issues repo'))).data, isNot(contains('PL2')));
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -392,7 +394,9 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await settle(tester);
-    await nextUntil(tester, find.byKey(const Key('story-work-main-effort repo')));
+    await nextUntil(tester, find.byKey(const Key('story-work-open repo')));
+    await tester.tap(find.byKey(const Key('story-work-open repo')));
+    await settle(tester);
     final field = find.byKey(const Key('story-work-main-effort repo'));
     expect(
       tester.widget<EditableText>(find.descendant(of: field, matching: find.byType(EditableText))).controller.text,

@@ -13,8 +13,19 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * without it is the window's.
  *
  * @param principal the task's name, {@code task:<project>:<task>}, or null for the window
+ * @param assistant whether the task is the person's assistant, as the access filter told it
  */
-public record Caller(@Nullable String principal) {
+public record Caller(@Nullable String principal, Assistant assistant) {
+
+    /** Whether a task is the assistant the planner started for the person. */
+    public enum Assistant {
+        /** It is another task, or the call asks for nothing only the assistant may. */
+        NO,
+        /** It is. */
+        YES,
+        /** Porelo's list of tasks could not be read, so nobody can say. */
+        UNREAD
+    }
 
     /** The request attribute the access filter sets to a task's caller. */
     public static final String ATTRIBUTE = Caller.class.getName();
@@ -32,6 +43,15 @@ public record Caller(@Nullable String principal) {
             // Checked as a group checks it, before it reaches a log line or the tracker.
             TaskName.checked(principal);
         }
+    }
+
+    /**
+     * A task that is not the person's assistant, or the window.
+     *
+     * @param principal the task's name, or null for the window
+     */
+    public Caller(final @Nullable String principal) {
+        this(principal, Assistant.NO);
     }
 
     /**

@@ -57,15 +57,14 @@ void main() {
     expect(detail.blockingFirst.last.severity, 'NOTE');
   });
 
-  // Harm: optional overrides erase daemon defaults or changed choices never reach the wire.
-  test('start serializes changed choices and omits unspecified overrides', () {
+  // Harm: an override nobody chose erases the planner's default.
+  test('start omits unspecified overrides', () {
     final request = chosenRequest(
       project: 'demo',
       story: 'S1',
       to: 'Building',
       mode: 'AGENT',
       seen: {'ST1': servedVersion},
-      subAgents: [StoryWorkChoice(repository: 'repo', name: 'reader', choice: 'CHANGE', agent: 'agent', model: '')],
     );
     expect(request.toJson(), {
       'project': 'demo',

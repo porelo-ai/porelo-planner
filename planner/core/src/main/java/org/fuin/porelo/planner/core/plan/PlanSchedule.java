@@ -568,7 +568,7 @@ public final class PlanSchedule implements PlanPlacements {
         // before it; the issue keeps what is left of its minutes after its steps, so its whole
         // time holds. A sub-issue of another owner, held on its own in another story or as an
         // issue of no story, is a group of its own, as its own run works it; so is one the story
-        // lists that waits for its issue, as it gets a task of its own after the issue's.
+        // lists that waits for its issue, as it is worked after the issue.
         final Map<String, List<Item>> stepsOf = new TreeMap<>();
         for (final Item item : all.values()) {
             final @Nullable String parent = item.parent();

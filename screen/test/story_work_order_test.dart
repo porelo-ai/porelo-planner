@@ -7,17 +7,17 @@ import 'package:porelo_planning/src/plans.dart';
 import 'support/read_work.dart';
 import 'support/served_story_work.dart';
 
-Map<String, dynamic> _discussion() => {
+Map<String, dynamic> _assistant() => {
   'offer': servedOffer(7),
-  'kind': 'discussion',
+  'kind': 'assistant',
   'opensTerminal': true,
   'issues': <String>[],
   'agent': 'codex',
-  'model': 'idea-model',
+  'model': 'a-model',
   'mode': 'AGENT',
-  'prompt': 'Discuss the idea.\n',
+  'prompt': 'Work on the board.\n',
   'allRepositories': true,
-  'rights': ['report'],
+  'rights': <String>[],
   'readLanded': <String>[],
   'projectServices': true,
   'screenGiven': true,
@@ -41,9 +41,9 @@ Map<String, dynamic> _overEveryRepository() => servedFollowUp(1, role: 'analyst'
 Map<String, dynamic> _stage() => servedFollowUp(1, role: 'analyst');
 
 void main() {
-  // Harm: the screen cannot read a discussion the planner offered, or reads it with altered arguments.
-  test('a discussion order reads without a repository, a role or a result file', () {
-    final task = readTask(_discussion());
+  // Harm: the screen cannot read an assistant the planner offered, or reads it with altered arguments.
+  test('an assistant order reads without a repository, a role or a result file', () {
+    final task = readTask(_assistant());
     expect(
       [
         task.offer,
@@ -63,19 +63,19 @@ void main() {
       ],
       [
         servedOffer(7),
-        'discussion',
+        'assistant',
         null,
         <String>[],
         null,
         'codex',
-        'idea-model',
+        'a-model',
         'AGENT',
-        'Discuss the idea.\n',
+        'Work on the board.\n',
         null,
         true,
         null,
         true,
-        ['report'],
+        <String>[],
       ],
       reason: 'every Start argument must come through as served',
     );
@@ -83,29 +83,30 @@ void main() {
 
   // Harm: a task reaches Start over one repository it should not own, unattended, over issues, or hands back a
   // file outside its result directory.
-  test('a discussion or task order that breaks the discussion rules is refused', () {
+  test('an assistant or task order that breaks its rules is refused', () {
     expect(
-      [readTask(_discussion()).kind, readTask(servedFollowUp(1, role: 'author')).kind],
-      ['discussion', 'work'],
+      [readTask(_assistant()).kind, readTask(servedFollowUp(1, role: 'author')).kind],
+      ['assistant', 'work'],
       reason: 'the unchanged fixtures must read, so each refusal below is its change\'s',
     );
     final changes = <String, Map<String, dynamic>>{
-      'discussion with a repository': _discussion()..['repository'] = 'repo',
-      'discussion unattended': _discussion()..['mode'] = 'UNATTENDED',
-      'discussion in a shell': _discussion()..['mode'] = 'SHELL',
-      'discussion over issues': _discussion()..['issues'] = ['PR1'],
-      'discussion with a role': _discussion()..['role'] = mockRole('author'),
-      // Harm: a discussion told to hand back a file nobody reads, so the person's idea is lost.
-      for (final name in ['idea.json', '../idea.json', ''])
-        'discussion with the result $name': _discussion()..['result'] = name,
+      'assistant with a repository': _assistant()..['repository'] = 'repo',
+      'assistant unattended': _assistant()..['mode'] = 'UNATTENDED',
+      'assistant in a shell': _assistant()..['mode'] = 'SHELL',
+      'assistant over issues': _assistant()..['issues'] = ['PR1'],
+      'assistant with a role': _assistant()..['role'] = mockRole('author'),
+      'assistant with a right': _assistant()..['rights'] = ['push'],
+      // Harm: an assistant told to hand back a file nobody reads.
+      for (final name in ['other.json', '../other.json', ''])
+        'assistant with the result $name': _assistant()..['result'] = name,
       'work without a repository': (servedFollowUp(1, role: 'author')..remove('repository')),
       'work without a role': (servedFollowUp(1, role: 'author')..remove('role')),
       'work of another kind': (servedFollowUp(1, role: 'author')..['kind'] = 'build'),
       'work without a kind': (servedFollowUp(1, role: 'author')..remove('kind')),
       'work that pushes with a result': servedFollowUp(1, role: 'author')..['result'] = 'analysis.json',
       'a reading with a result': servedFollowUp(1)..['result'] = 'analysis.json',
-      'discussion with an overlong agent': _discussion()..['agent'] = 'a' * 129,
-      'discussion with an overlong model': _discussion()..['model'] = 'm' * 129,
+      'assistant with an overlong agent': _assistant()..['agent'] = 'a' * 129,
+      'assistant with an overlong model': _assistant()..['model'] = 'm' * 129,
     };
     for (final MapEntry(key: name, value: map) in changes.entries) {
       expect(() => readTask(map), throwsNoAnswer, reason: name);
@@ -201,7 +202,7 @@ void main() {
       'a bad task name read': servedFollowUp(1)..['readLanded'] = ['../foo'],
       'a task read that is no name': servedFollowUp(1)..['readLanded'] = [4],
       'landed work read by a role at its own work': servedFollowUp(1, role: 'author')..['readLanded'] = ['b'],
-      'landed work read by a discussion': _discussion()..['readLanded'] = ['b'],
+      'landed work read by an assistant': _assistant()..['readLanded'] = ['b'],
       'landed work read at another task\'s work': _atPullRequest('tester')..['readLanded'] = ['b'],
       'no project services': servedFollowUp(1)..remove('projectServices'),
       'project services not a flag': servedFollowUp(1)..['projectServices'] = 'no',
@@ -215,13 +216,13 @@ void main() {
       'a role at its own work without a gate': servedFollowUp(1, role: 'author')..['noGate'] = true,
       'a role at another task\'s work read only': _atPullRequest('tester')..['readOnly'] = true,
       'a role at another task\'s work without a gate': _atPullRequest('tester')..['noGate'] = true,
-      'a discussion not over every repository': _discussion()..remove('allRepositories'),
-      'a discussion with readOnly beside every repository': _discussion()..['readOnly'] = true,
+      'an assistant not over every repository': _assistant()..remove('allRepositories'),
+      'an assistant with readOnly beside every repository': _assistant()..['readOnly'] = true,
       'a role over every repository with readOnly beside it': _overEveryRepository()..['readOnly'] = true,
       'a role over every repository with readOnly alone': _overEveryRepository()
         ..remove('allRepositories')
         ..['readOnly'] = true,
-      'a discussion without a gate': _discussion()..['noGate'] = true,
+      'an assistant without a gate': _assistant()..['noGate'] = true,
       // A task at another task's work always names that work's place, and asks Start under a name of its own.
       'another task\'s work at no place': servedFollowUp(1, role: 'tester'),
       'another task\'s work under its own task\'s name': _atPullRequest('tester')..remove('ownTask'),
@@ -259,7 +260,7 @@ void main() {
     expect(readTask(servedFollowUp(1, role: 'author')).task, isNull, reason: 'a new task names none');
     final changes = <String, Map<String, dynamic>>{
       'at another task\'s work': servedFollowUp(1, role: 'reviewer')..['task'] = 'builder-task',
-      'a discussion': _discussion()..['task'] = 'builder-task',
+      'an assistant': _assistant()..['task'] = 'builder-task',
       'a path': Map.of(rework)..['task'] = '../builder-task',
       'with a name of its own': Map.of(rework)..['ownTask'] = true,
       'no name': Map.of(rework)..['task'] = 4,
@@ -297,7 +298,7 @@ void main() {
   });
 
   // Harm: a stage's task is started without the issues' current texts, or a served order names a file outside its
-  // issues, writes an idea, or gives a pushing task files it does not read.
+  // issues, writes a file of its own, or gives a pushing task files it does not read.
   test('a stage order keeps its result and given files and refuses any other', () {
     Map<String, dynamic> stage() => _stage()
       ..['result'] = 'analysis.json'
@@ -312,7 +313,7 @@ void main() {
       reason: 'the planner hands Start each issue\'s text to read',
     );
     final changes = <String, Map<String, dynamic>>{
-      'an idea result': stage()..['result'] = 'idea.json',
+      'another result': stage()..['result'] = 'other.json',
       'a reading with a stage result': servedFollowUp(1)..['result'] = 'analysis.json',
       'given without a result': stage()..remove('result'),
       'more files than issues': stage()
@@ -372,7 +373,7 @@ void main() {
     }
   });
 
-  // Harm: Start names another tracker issue than the planner's, or a malformed one, or a discussion names one.
+  // Harm: Start names another tracker issue than the planner's, or a malformed one, or an assistant names one.
   test('a stage order reads the tracker parameters it carries and refuses one that is not its shape', () {
     Map<String, dynamic> stage() => _stage()..['issues'] = ['porelo-x#3', 'porelo-x#4'];
     Map<String, dynamic> params(Object? issue, Object? phase) => {'ISSUE': issue, 'PHASE': phase};
@@ -405,7 +406,7 @@ void main() {
         },
       'two phases': stage()..['parameters'] = params(['porelo-ai/porelo-x#3'], ['A', 'B']),
       'a phase that is no list': stage()..['parameters'] = params(['porelo-ai/porelo-x#3'], 'Analysis'),
-      'a discussion': _discussion()..['parameters'] = params(['porelo-ai/porelo-x#3'], ['Analysis']),
+      'an assistant': _assistant()..['parameters'] = params(['porelo-ai/porelo-x#3'], ['Analysis']),
       'more issues than the task\'s': stage()
         ..['parameters'] = params(
           ['porelo-ai/porelo-x#3', 'porelo-ai/porelo-x#4', 'porelo-ai/porelo-x#5'],
@@ -445,7 +446,6 @@ void main() {
             'model': 'main-model',
             'brief': 'Read.',
           },
-          'subAgents': <Map<String, dynamic>>[],
         },
       ],
     };
@@ -456,7 +456,6 @@ void main() {
       to: 'Reading',
       mode: 'AGENT',
       seen: const {'ST1': servedVersion},
-      subAgents: const [],
       proposedRepositories: proposal.repositories,
       issues: const ['PR1', 'PR2'],
     );
@@ -507,19 +506,6 @@ void main() {
         reason: name,
       );
     }
-    expect(
-      () => readProposal(
-        reading()
-          ..['repositories'] = [
-            {
-              ...(reading()['repositories'] as List).single as Map<String, dynamic>,
-              'subAgents': (servedProposal()['repositories'] as List).single['subAgents'],
-            },
-          ],
-      ),
-      throwsNoAnswer,
-      reason: 'a reading has no helpers',
-    );
   });
 
   // Harm: a request sends back the offered role's name over other parts, so the person confirmed one role and the
@@ -527,7 +513,7 @@ void main() {
   test('a request that sends back the offered role by its name with other parts is refused', () {
     final proposal = readProposal(servedProposal());
     final changed = servedProposal();
-    (((changed['repositories'] as List).single as Map)['main'] as Map)['role'] = {
+    (((changed['repositories'] as List).first as Map)['main'] as Map)['role'] = {
       ...mockRole('author'),
       'rights': ['push'],
     };
@@ -539,7 +525,6 @@ void main() {
         to: 'Building',
         mode: 'AGENT',
         seen: const {'ST1': servedVersion},
-        subAgents: const [],
         proposedRepositories: repositories,
       ),
       proposal: proposal,
@@ -610,10 +595,10 @@ void main() {
     }
   });
 
-  // Harm: a story's work order smuggles a discussion or a result file into a story's Start.
+  // Harm: a story's work order smuggles an assistant or a result file into a story's Start.
   test('a story order refuses a task that carries a result', () {
     final answer = servedOrder();
-    ((answer['tasks'] as List).last as Map)['result'] = 'idea.json';
+    ((answer['tasks'] as List).last as Map)['result'] = 'other.json';
     expect(() => readOrder(answer, request: servedRequest(), proposal: readProposal(servedProposal())), throwsNoAnswer);
   });
 
@@ -654,14 +639,14 @@ void main() {
         [4],
       ])
         (answer) => ((answer['tasks'] as List).last as Map)['issues'] = value,
-      // A helper builds, so a task of a role that only reads in its place is refused, as is a role word.
+      // The author builds, so a task of a role that only reads in its place is refused, as is a role word.
       for (final value in [mockRole('tester'), mockRole('screener'), 'author', 'tester'])
         (answer) => ((answer['tasks'] as List).last as Map)
           ..['role'] = value
           ..['rights'] = value is Map ? value['rights'] : <String>[],
       // The main task is of the role offered, by its name.
       (answer) => ((answer['tasks'] as List).first as Map)['role'] = {...mockRole('author'), 'name': 'builder'},
-      (answer) => ((answer['tasks'] as List).last as Map)['kind'] = 'discussion',
+      (answer) => ((answer['tasks'] as List).last as Map)['kind'] = 'assistant',
       (answer) => ((answer['tasks'] as List).last as Map)['opensTerminal'] = true,
       for (final value in ['UNATTENDED', 'FUTURE']) (answer) => ((answer['tasks'] as List).last as Map)['mode'] = value,
       (answer) => ((answer['tasks'] as List).last as Map)['prompt'] = 'é' * 32769,
@@ -710,74 +695,24 @@ void main() {
     expect(() => task.issues.clear(), throwsUnsupportedError);
   });
 
-  // Harm: a chosen builder is silently replaced or an explicitly dropped helper is still started.
-  test('an order matches changed main and builder choices and omits dropped builders', () {
+  // Harm: the agent a person chose for a repository is silently replaced.
+  test('an order matches the changed main of a repository and is refused with another', () {
     final proposal = readProposal(servedProposal());
-    for (final choice in ['KEEP', 'CHANGE', 'DROP']) {
-      final request = chosenRequest(
-        project: 'demo',
-        story: 'ST1',
-        to: 'Building',
-        mode: 'AGENT',
-        seen: const {'ST1': servedVersion},
-        subAgents: [
-          StoryWorkChoice(repository: 'repo', name: 'builder', choice: choice, agent: 'other', model: 'chosen'),
-        ],
-        repositories: const [StoryWorkMainAgent(repository: 'repo', agent: 'main-agent', model: 'chosen-main')],
-        proposedRepositories: proposal.repositories,
-        comment: choice == 'KEEP' ? null : 'Choose this work.',
-      );
-      final answer = servedOrder();
-      ((answer['tasks'] as List).first as Map).addAll(<String, Object>{'agent': 'main-agent', 'model': 'chosen-main'});
-      if (choice == 'CHANGE') {
-        ((answer['tasks'] as List).last as Map).addAll(<String, Object>{'agent': 'other', 'model': 'chosen'});
-      }
-      if (choice == 'DROP') {
-        (answer['tasks'] as List).removeLast();
-        (answer['starts'] as List).removeLast();
-      }
-      expect(readOrder(answer, request: request, proposal: proposal).tasks, hasLength(choice == 'DROP' ? 1 : 2));
-    }
+    final request = chosenRequest(
+      project: 'demo',
+      story: 'ST1',
+      to: 'Building',
+      mode: 'AGENT',
+      seen: const {'ST1': servedVersion},
+      repositories: const [StoryWorkMainAgent(repository: 'repo', agent: 'main-agent', model: 'chosen-main')],
+      proposedRepositories: proposal.repositories,
+    );
+    expect(() => readOrder(servedOrder(), request: request, proposal: proposal), throwsNoAnswer);
+    final answer = servedOrder();
+    ((answer['tasks'] as List).first as Map).addAll(<String, Object>{'agent': 'main-agent', 'model': 'chosen-main'});
+    expect(readOrder(answer, request: request, proposal: proposal).tasks, hasLength(2));
   });
 
-  // Harm: a helper of another kind than one that builds is kept or changed into an initial task.
-  test('only helpers that build can be kept or changed at start', () {
-    for (final kind in ['REVIEWING', 'TESTING', 'OTHER']) {
-      final map = servedProposal();
-      final repo = (map['repositories'] as List).single as Map;
-      ((repo['subAgents'] as List).single as Map)['kind'] = kind;
-      final proposal = readProposal(map);
-      final request = chosenRequest(
-        project: 'demo',
-        story: 'ST1',
-        to: 'Building',
-        mode: 'AGENT',
-        seen: const {'ST1': servedVersion},
-        subAgents: const [
-          StoryWorkChoice(repository: 'repo', name: 'builder', choice: 'CHANGE', agent: 'x', model: 'y'),
-        ],
-        proposedRepositories: proposal.repositories,
-      );
-      final selected = (request.toJson()['repositories'] as List).single as Map;
-      expect(((selected['subAgents'] as List).single as Map)['choice'], 'DROP');
-      final answer = servedOrder();
-      expect(() => readOrder(answer, request: request, proposal: proposal), throwsNoAnswer);
-    }
-  });
-
-  // Harm: a default order starts a proposed helper of another kind as an unreviewed build.
-  test('a default order refuses a kept helper that does not build', () {
-    for (final kind in ['REVIEWING', 'OTHER', '']) {
-      final map = servedProposal();
-      final repo = (map['repositories'] as List).single as Map;
-      ((repo['subAgents'] as List).single as Map)['kind'] = kind;
-      expect(
-        () => readOrder(servedOrder(), request: servedRequest(defaults: true), proposal: readProposal(map)),
-        throwsNoAnswer,
-        reason: kind,
-      );
-    }
-  });
   // Harm: an effort dropped or replaced between the planner, the person and the window.
   test('an order keeps the effort and its origin as served, and one served without an effort has none', () {
     final served = readTask(
@@ -794,33 +729,29 @@ void main() {
   // Harm: the planner starts another effort than the one the person confirmed.
   test('an order whose effort differs from the one sent back is refused before any start', () {
     final map = servedProposal();
-    final repo = (map['repositories'] as List).single as Map<String, dynamic>;
-    (repo['main'] as Map).addAll(<String, String>{'effort': 'max', 'chosenBy': 'Building, risk harm'});
-    ((repo['subAgents'] as List).single as Map).addAll(<String, String>{
-      'effort': 'max',
-      'chosenBy': 'Building, risk harm',
-    });
+    for (final repo in (map['repositories'] as List).cast<Map<String, dynamic>>()) {
+      (repo['main'] as Map).addAll(<String, String>{'effort': 'max', 'chosenBy': 'Building, risk harm'});
+    }
     final proposal = readProposal(map);
-    expect(proposal.repositories.single.main.effort, 'max', reason: 'the rule\'s effort is read');
+    expect(proposal.repositories.first.main.effort, 'max', reason: 'the rule\'s effort is read');
     final request = chosenRequest(
       project: 'demo',
       story: 'ST1',
       to: 'Building',
       mode: 'AGENT',
       seen: const {'ST1': servedVersion},
-      subAgents: const [StoryWorkChoice(repository: 'repo', name: 'builder', choice: 'KEEP')],
       repositories: const [StoryWorkMainAgent(repository: 'repo', agent: 'codex', model: 'main-model', effort: 'low')],
       proposedRepositories: proposal.repositories,
     );
-    final sent = (request.toJson()['repositories'] as List).single as Map<String, dynamic>;
+    final [sent, kept] = (request.toJson()['repositories'] as List).cast<Map<String, dynamic>>();
     expect((sent['main'] as Map)['effort'], 'low', reason: 'the changed effort is sent back');
     expect((sent['main'] as Map).containsKey('chosenBy'), isFalse, reason: 'where it came from is the planner\'s');
-    expect(((sent['subAgents'] as List).single as Map)['effort'], 'max', reason: 'a kept helper keeps the offer\'s');
-    Map<String, dynamic> answer(Object? main, Object? builder) {
+    expect((kept['main'] as Map)['effort'], 'max', reason: 'an unchanged main keeps the offer\'s');
+    Map<String, dynamic> answer(Object? main, Object? other) {
       final served = servedOrder();
       final tasks = [for (final task in served['tasks'] as List) Map<String, dynamic>.from(task as Map)];
       if (main != null) tasks.first['effort'] = main;
-      if (builder != null) tasks.last['effort'] = builder;
+      if (other != null) tasks.last['effort'] = other;
       return served..['tasks'] = tasks;
     }
 
@@ -828,11 +759,11 @@ void main() {
       'low',
       'max',
     ], reason: 'the efforts sent back reach the hook');
-    for (final (main, builder) in [('max', 'max'), (null, 'max'), ('low', null), ('low', 'low')]) {
+    for (final (main, other) in [('max', 'max'), (null, 'max'), ('low', null), ('low', 'low')]) {
       expect(
-        () => readOrder(answer(main, builder), request: request, proposal: proposal),
+        () => readOrder(answer(main, other), request: request, proposal: proposal),
         throwsNoAnswer,
-        reason: 'main $main, builder $builder',
+        reason: 'main $main, other $other',
       );
     }
   });
@@ -1003,14 +934,14 @@ void main() {
     });
   });
 
-  group('the planner\'s answer to a discussion', () {
-    Map<String, dynamic> answer() => {'task': _discussion(), 'start': servedStarted(servedOffer(7))};
+  group('the planner\'s answer to an assistant', () {
+    Map<String, dynamic> answer() => {'task': _assistant(), 'start': servedStarted(servedOffer(7))};
 
-    // Harm: a discussion is shown as started by an answer that is none: another offer's start, a task of a story, or
+    // Harm: an assistant is shown as started by an answer that is none: another offer's start, a task of a story, or
     // one that says more than the planner does.
-    test('it reads a discussion with the start of its offer', () {
-      final read = readDiscussion(answer());
-      expect(read.task.offer, servedOffer(7), reason: 'the offered discussion');
+    test('it reads an assistant with the start of its offer', () {
+      final read = readAssistant(answer());
+      expect(read.task.offer, servedOffer(7), reason: 'the offered assistant');
       expect(read.start.state, StartedTaskState.started, reason: 'what became of its start');
     });
 
@@ -1025,7 +956,7 @@ void main() {
       test('it refuses an answer with $name', () {
         final map = answer();
         change(map);
-        expect(() => readDiscussion(map), throwsNoAnswer, reason: name);
+        expect(() => readAssistant(map), throwsNoAnswer, reason: name);
       });
     }
   });

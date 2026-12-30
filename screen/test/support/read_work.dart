@@ -4,9 +4,9 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show
+        AssistantStarted,
         BrokenAnswer,
         Finding,
-        IdeaDiscussionStarted,
         IssueWork,
         IssueWorkReply,
         PassOver,
@@ -68,8 +68,8 @@ PlanningStartTask readTask(Map<String, dynamic> served) => PlanningStartTask.fro
 /// What became of one start, as served.
 StartedTask readStart(Map<String, dynamic> served) => StartedTask.fromJson(served)..check();
 
-/// A discussion and its start, as served.
-IdeaDiscussionStarted readDiscussion(Map<String, dynamic> served) => IdeaDiscussionStarted.fromJson(served)..check();
+/// An assistant and its start, as served.
+AssistantStarted readAssistant(Map<String, dynamic> served) => AssistantStarted.fromJson(served)..check();
 
 /// A role as served.
 TaskRole readRole(Map<String, dynamic> served) => TaskRole.fromJson(served)..check();
@@ -91,15 +91,14 @@ StoryWorkOrder readOrder(
 TaskRefusal taskRefusal({required String name, Map<String, String> parameters = const {}, String detail = ''}) =>
     TaskRefusal(name: name, parameters: parameters, detail: detail);
 
-/// The request of a start over [proposedRepositories] with the main agents [repositories] and the helpers' choices
-/// [subAgents] a person made; without a proposed repository it asks for the planner's own proposal.
+/// The request of a start over [proposedRepositories] with the main agents [repositories] a
+/// person chose; without a proposed repository it asks for the planner's own proposal.
 StoryWorkRequest chosenRequest({
   required String project,
   required String story,
   required String to,
   required String mode,
   required Map<String, String> seen,
-  List<StoryWorkChoice> subAgents = const [],
   List<StoryWorkMainAgent> repositories = const [],
   List<PlanRepositoryWork> proposedRepositories = const [],
   String? comment,
@@ -115,9 +114,7 @@ StoryWorkRequest chosenRequest({
   to: to,
   mode: mode,
   seen: seen,
-  repositories: proposedRepositories.isEmpty
-      ? null
-      : chosenWork(proposedRepositories, mains: repositories, helpers: subAgents),
+  repositories: proposedRepositories.isEmpty ? null : chosenWork(proposedRepositories, mains: repositories),
   comment: comment,
   readingRounds: readingRounds,
   issueReadingRounds: readingLimits(issueReadingRounds),

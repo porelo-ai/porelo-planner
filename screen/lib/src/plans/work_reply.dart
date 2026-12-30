@@ -30,7 +30,7 @@ void checkFollowUps(String revision, List<PlanningStartTask> tasks, PlanWork wor
   for (final task in tasks) {
     task.check();
     if (!offers.add(task.offer)) _bad('repeated offer');
-    // A follow-up reads the work again or pushes it again; a discussion or a stage's result is none.
+    // A follow-up reads the work again or pushes it again; an assistant or a stage's result is none.
     if (!(task.role?.readsWork == true || task.role?.pushesWork == true) ||
         task.issues.length != 1 ||
         !{'AGENT', 'UNATTENDED'}.contains(task.mode) ||

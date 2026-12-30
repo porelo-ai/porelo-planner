@@ -160,8 +160,8 @@ public class BoardChangeService {
         // Every item is judged on what needs no write before any is written.
         final List<Outcome> outcomes = new ArrayList<>(creates);
         outcomes.addAll(updates);
-        // A task's item into a closed state, or out of a reading state to a later one, is refused
-        // before it is judged, and stays so refused.
+        // A task's item that names a state only the person sets is refused before it is judged, and
+        // stays so refused.
         final java.util.@Nullable Set<String> readings =
                 caller.principal() == null ? null : projects.readingStates(name);
         for (int at = 0; at < outcomes.size(); at++) {

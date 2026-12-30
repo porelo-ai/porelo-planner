@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier, immutable;
 import 'package:porelo_contracts_planner/planner.dart'
     show
-        IdeaDiscussionStarted,
+        AssistantStart,
+        AssistantStarted,
         IssueWorkReply,
         Landing,
         Move,
@@ -60,14 +61,18 @@ abstract interface class PlannerSource {
   /// the order's `starts`.
   Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request);
 
-  /// Offers one task of the kind discussion, with no role, over [project]'s repositories for [idea], the person's first words.
+  /// Reads the lines [project]'s `project.yml` still lacks for the person's assistant, none where it lacks nothing. A
+  /// file that cannot be read is a refusal, never an empty answer.
+  Future<AssistantStart> getAssistantStart(String project);
+
+  /// Offers the person's assistant for [project] with [words], the person's first words.
   ///
   /// The offer belongs to no story: the planner records no run for it. The planner starts it with [agent] and [model],
-  /// or its work rule's where null, answers what became of the start, reads the reports of the task and saves the idea
-  /// it reports, which the changes stream then shows like any save.
-  Future<IdeaDiscussionStarted> discussIdea(
+  /// which come together, or its work rules' first where both are null, and answers what became of the start. A project
+  /// whose file does not let it write to the board is refused as `ProjectFileLacks` with the lines it lacks.
+  Future<AssistantStarted> startAssistant(
     String project,
-    String idea, {
+    String words, {
     String? agent,
     String? model,
     String? requestKey,

@@ -11,7 +11,7 @@ import 'board_view_model.dart';
 import '../../shared/ui/style.dart';
 
 /// What stands pinned under the head of a phase's column while it scrolls: the box of each of the phase's working
-/// states and of each other state that names one, and in the phase of the workflow's first state the Start discussion
+/// states and of each other state that names one, and in the phase of the workflow's first state the Start assistant
 /// button above them and Reopen below, since a reopened story lands there. The boxes are the only places a story is
 /// dropped on.
 class PhaseBoxes extends StatelessWidget {
@@ -35,7 +35,7 @@ class PhaseBoxes extends StatelessWidget {
     final first = board.reopenTo;
     final children = <Widget>[
       if (first != null && phase.states.contains(first.name))
-        if (model.places.discussion(context) case final discussion?) _discussion(context, discussion),
+        if (model.places.assistant(context) case final assistant?) _assistant(context, assistant),
       for (final state in board.states)
         if (phase.states.contains(state.name))
           if (state.kind == 'WORKING' ? state.name : state.boxLabel case final label?)
@@ -51,21 +51,21 @@ class PhaseBoxes extends StatelessWidget {
     );
   }
 
-  Widget _discussion(BuildContext context, BoardAction discussion) {
-    final unavailable = discussion.unavailable;
+  Widget _assistant(BuildContext context, BoardAction assistant) {
+    final unavailable = assistant.unavailable;
     final style = FilledButton.styleFrom(
-      backgroundColor: PlanningStyle.discussion(Theme.of(context).colorScheme),
+      backgroundColor: PlanningStyle.assistant(Theme.of(context).colorScheme),
       foregroundColor: Theme.of(context).colorScheme.onSurface,
       alignment: Alignment.centerLeft,
       padding: folded ? const EdgeInsets.symmetric(horizontal: Space.small) : null,
     );
-    final onPressed = unavailable == null ? discussion.run : null;
+    final onPressed = unavailable == null ? assistant.run : null;
     // A folded column is too narrow for the icon beside the label, so it shows the label alone, wrapped if need be.
-    final label = Text(discussion.label, maxLines: 2, overflow: TextOverflow.ellipsis);
+    final label = Text(assistant.label, maxLines: 2, overflow: TextOverflow.ellipsis);
     final button = folded
-        ? FilledButton(key: Key(discussion.id), style: style, onPressed: onPressed, child: label)
+        ? FilledButton(key: Key(assistant.id), style: style, onPressed: onPressed, child: label)
         : FilledButton.icon(
-            key: Key(discussion.id),
+            key: Key(assistant.id),
             style: style,
             onPressed: onPressed,
             icon: const Icon(Icons.forum_outlined, size: PlanningStyle.rowIcon),
@@ -73,7 +73,7 @@ class PhaseBoxes extends StatelessWidget {
           );
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.tight),
-      child: Tooltip(message: unavailable ?? 'Discuss an idea with an agent', child: button),
+      child: Tooltip(message: unavailable ?? 'Work with an assistant on the board', child: button),
     );
   }
 

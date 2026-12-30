@@ -1,7 +1,6 @@
 package org.fuin.porelo.planner.app;
 
 import java.util.List;
-import org.fuin.porelo.planner.core.HandedIdeas;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -45,10 +44,7 @@ final class RecordCodec {
         return new Snapshot(
                 doc.generation(),
                 doc.runs(),
-                doc.ideas(),
                 doc.results(),
-                doc.followed(),
-                doc.reports(),
                 doc.planEvents(),
                 doc.markings(),
                 doc.moves(),
@@ -58,7 +54,8 @@ final class RecordCodec {
                 doc.deputies(),
                 doc.assistants(),
                 doc.reported(),
-                doc.splits());
+                doc.splits(),
+                doc.boardAssistants());
     }
 
     // A parser's own words can quote the record's content, so they are never passed on.
@@ -72,35 +69,13 @@ final class RecordCodec {
         if (tree == null || tree.isMissingNode()) {
             throw owner.unavailable(project, "The work record is not valid JSON.");
         }
-        // A record written before ideas were handed in holds none.
-        if (tree instanceof ObjectNode root && !root.has("ideas")) {
-            root.putObject("ideas");
-        }
-        // An idea kept under a discussion's offer guarded a hand-in that is gone: ideas are
-        // taken from reports now, each kept under its task's name and number.
-        if (tree.path("ideas") instanceof ObjectNode ideas) {
-            final List<String> offers = new java.util.ArrayList<>();
-            ideas.propertyNames()
-                    .forEach(
-                            key -> {
-                                if (HandedIdeas.offerKey(key)) {
-                                    offers.add(key);
-                                }
-                            });
-            offers.forEach(ideas::remove);
-        }
-        // A record written before reports were read follows no offer and has taken none.
-        if (tree instanceof ObjectNode root && !root.has("followed")) {
-            root.putObject("followed");
-        }
-        // An offer followed before its task names were kept names none.
-        for (final JsonNode followed : tree.path("followed")) {
-            if (followed instanceof ObjectNode offer && !offer.has("names")) {
-                offer.putArray("names");
+        // An older record names ideas taken from tasks' reports, which nothing reads any more. An
+        // offer it followed was no assistant's, so it gives none the assistant's rights.
+        if (tree instanceof ObjectNode root) {
+            root.remove(List.of("ideas", "followed", "reports"));
+            if (!root.has("boardAssistants")) {
+                root.putObject("boardAssistants");
             }
-        }
-        if (tree instanceof ObjectNode root && !root.has("reports")) {
-            root.putObject("reports");
         }
         // A record written before the plan's events were committed by it carries none.
         if (tree instanceof ObjectNode root && !root.path("planEvents").isObject()) {
@@ -267,8 +242,10 @@ final class RecordCodec {
                 if (repository.path("main") instanceof ObjectNode main && !main.has("offered")) {
                     main.putArray("offered");
                 }
-                for (final JsonNode sub : repository.path("subAgents")) {
-                    olderChoice(sub);
+                // A run kept from when an order chose sub-agents names them; the offer of one that
+                // has a task goes on as that task's.
+                if (repository instanceof ObjectNode kept) {
+                    kept.remove("subAgents");
                 }
             }
             for (final JsonNode offer : run.path("offers")) {
@@ -352,9 +329,9 @@ final class RecordCodec {
         return tree;
     }
 
-    // A repository's main or sub-agent written before the risks names no effort and no basis.
-    private static void olderChoice(final JsonNode participant) {
-        if (participant instanceof ObjectNode object) {
+    // A repository's main written before the risks names no effort and no basis.
+    private static void olderChoice(final JsonNode main) {
+        if (main instanceof ObjectNode object) {
             if (!object.has("effort")) {
                 object.putNull("effort");
             }
@@ -426,10 +403,7 @@ final class RecordCodec {
                                     branch,
                                     snapshot.generation(),
                                     snapshot.runs(),
-                                    snapshot.ideas(),
                                     snapshot.results(),
-                                    snapshot.followed(),
-                                    snapshot.reports(),
                                     snapshot.planEvents(),
                                     snapshot.markings(),
                                     snapshot.moves(),
@@ -439,7 +413,8 @@ final class RecordCodec {
                                     snapshot.deputies(),
                                     snapshot.assistants(),
                                     snapshot.reported(),
-                                    snapshot.splits()));
+                                    snapshot.splits(),
+                                    snapshot.boardAssistants()));
             if (bytes.length > WorkRecord.MOST_RECORD) {
                 throw WorkRefusal.recordUnavailable(project, "The work record is full.");
             }

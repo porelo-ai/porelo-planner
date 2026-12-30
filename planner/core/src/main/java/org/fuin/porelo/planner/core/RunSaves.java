@@ -1654,25 +1654,6 @@ final class RunSaves {
     }
 
     /**
-     * The record without the runs whose story is gone, as {@link #without} drops them, for a story
-     * about to be saved: a run with a task still at work refuses it instead.
-     *
-     * @param snapshot the record
-     * @param board the board as read now
-     * @return the record without those runs
-     * @throws WorkRefusal WorkRunning, naming the story and its tasks, while such a task works
-     */
-    static Snapshot withoutGoneRuns(final Snapshot snapshot, final Board board) {
-        for (final Run run : gone(snapshot, board)) {
-            final List<String> working = atWork(run);
-            if (run.pending() == null && !working.isEmpty()) {
-                throw WorkRefusal.workRunning(run.story(), working);
-            }
-        }
-        return without(snapshot, goneRuns(snapshot, board));
-    }
-
-    /**
      * The runs whose story the board lacks.
      *
      * @param snapshot the record

@@ -342,13 +342,13 @@ final class RequestBodiesCorpus {
                         }));
         forms.add(
                 form(
-                        "discussIdea",
-                        "POST /projects/{project}/ideas/discussion",
+                        "startAssistant",
+                        "POST /projects/{project}/assistant",
                         calls ->
                                 new Prepared(
-                                        calls.path("/ideas/discussion"),
+                                        calls.path("/assistant"),
                                         json(
-                                                "{'idea':'Tag stories','confirm':true,"
+                                                "{'words':'Tag stories','confirm':true,"
                                                         + "'agent':'codex','model':'model'}"),
                                         null)));
     }

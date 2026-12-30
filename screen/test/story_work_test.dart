@@ -44,37 +44,9 @@ void main() {
     expect(backend.work.calls.where((call) => call.$1 == 'StartStoryWork').single.$2['mode'], 'UNATTENDED');
   });
 
-  // Harm: dropping a builder silently discards its assigned work.
-  test('drop requires a comment and sends no replacement agent', () async {
-    final repo = work.proposal!.repositories.first;
-    final reader = repo.subAgents.firstWhere((sub) => sub.isHelper);
-    work.choose(repo.repository, reader, 'DROP');
-    expect(work.canStart, isFalse);
-    expect(await work.start(), isFalse);
-    expect(backend.work.calls.where((call) => call.$1 == 'StartStoryWork'), isEmpty);
-    work.setComment('Use the repository review outside this run.');
-    expect(await work.start(), isTrue);
-    final request = backend.work.calls.where((call) => call.$1 == 'StartStoryWork').single.$2;
-    final sent =
-        (((request['repositories'] as List).cast<Map<String, dynamic>>().firstWhere(
-                  (item) => item['repository'] == repo.repository,
-                ))['subAgents']
-                as List)
-            .cast<Map<String, dynamic>>()
-            .firstWhere((item) => item['id'] == reader.id);
-    expect(sent['choice'], 'DROP');
-    expect(sent['brief'], reader.brief);
-    expect(sent['agent'], reader.agent);
-    expect(request['comment'], 'Use the repository review outside this run.');
-  });
-
-  // Harm: a changed participant or limit is ignored by the actual start request.
-  test('a changed builder and per issue rounds reach start exactly', () async {
-    final repo = work.proposal!.repositories.first;
-    final sub = repo.subAgents.firstWhere((sub) => sub.isHelper);
+  // Harm: a changed limit is ignored by the actual start request.
+  test('the rounds of the story and of one issue reach start exactly', () async {
     final issue = work.proposal!.issues.first.id;
-    work.choose(repo.repository, sub, 'CHANGE', agent: 'claude-code', model: 'chosen-model');
-    work.setComment('Use a different participant.');
     work.setRounds('5');
     work.setRounds('7', issue);
     expect(await work.start(), isTrue);
@@ -83,16 +55,6 @@ void main() {
     expect(request['issueReadingRounds'], [
       {'issue': issue, 'rounds': 7},
     ]);
-    final selected =
-        (((request['repositories'] as List).cast<Map<String, dynamic>>().firstWhere(
-                  (item) => item['repository'] == repo.repository,
-                ))['subAgents']
-                as List)
-            .cast<Map<String, dynamic>>()
-            .firstWhere((item) => item['id'] == sub.id);
-    expect(selected['choice'], 'CHANGE');
-    expect(selected['agent'], 'claude-code');
-    expect(selected['model'], 'chosen-model');
   });
 
   // Harm: the rule's effort dropped, or the person's replaced, before the order is sent.

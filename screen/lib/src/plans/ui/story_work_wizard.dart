@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_contracts_planner/planner.dart'
-    show PlanAssignment, PlanRepositoryWork, StartedTask, StartedTaskState, StartedTaskWaitsOn, StoryWorkProposal;
+    show PlanRepositoryWork, StartedTask, StartedTaskState, StartedTaskWaitsOn, StoryWorkProposal;
 
 import '../run_models.dart';
 import '../../shared/reading.dart';
@@ -16,7 +16,6 @@ import '../../shared/ui/style.dart';
 import '../start_hooks.dart';
 import '../plan_release.dart';
 import 'release_box.dart';
-import 'run_widgets.dart';
 import '../../shared/task_role.dart';
 
 /// What a proposal the board has moved past says.
@@ -120,14 +119,14 @@ class _StoryWorkSteps {
     ),
     BlockWizardStep(
       title: 'Who',
-      words: 'The agent, model and effort of each task, and its sub-agents.',
+      words: 'The agent, model and effort of each task.',
       panel: (context) => _proposed(context, _who),
       check: () => work.whoProblem,
       summary: _whoSummary,
     ),
     BlockWizardStep(
       title: 'Reading',
-      words: 'How often the work is read, and why a sub-agent changed.',
+      words: 'How often the work is read, and a comment for the task.',
       panel: (context) => _proposed(context, _reading),
       check: () => work.readingProblem,
       summary: () => [
@@ -321,28 +320,22 @@ class _StoryWorkSteps {
   /// An effort as Who's summary says it.
   String _effortShort(String? effort) => effort == null ? 'default effort' : 'effort ${_said(effort)}';
 
-  /// The setting of the task of [repo], in words.
-  String? _mainSaid(PlanRepositoryWork repo) => switch (work.repositories[repo.repository]) {
-    final main? => '${_said(main.agent)} · ${_modelSaid(main.agent, main.model)} · ${_effortShort(main.effort)}',
-    null => null,
-  };
-
-  /// The settings of the helpers of [repo], in words, each once; empty where it has none.
-  String _helpersSaid(PlanRepositoryWork repo) => {
-    for (final sub in repo.subAgents)
-      if (work.choices[(repo.repository, sub.id)] case final chosen?)
-        switch (chosen.choice) {
-          'KEEP' => 'keep ${_said(sub.agent)} · ${_modelSaid(sub.agent, sub.model)} · ${_effortShort(sub.effort)}',
-          'CHANGE' =>
-            'change to ${_said(chosen.agent ?? '')} · ${_modelSaid(chosen.agent, chosen.model ?? '')} · '
-                '${_effortShort(chosen.effort)}',
-          _ => 'drop ${_said(sub.name)}',
-        },
-  }.join(', ');
+  /// The agent, model and effort chosen for the task of [repo], in words; what is not chosen is said.
+  String _mainSaid(PlanRepositoryWork repo) {
+    final main = work.repositories[repo.repository];
+    if (main == null || main.agent.isEmpty) return 'no agent chosen';
+    final agent = work.agents.where((each) => each.name == main.agent).firstOrNull?.words ?? main.agent;
+    final model = work.takesNoModel(main.agent)
+        ? 'no model'
+        : main.model.trim().isEmpty
+        ? 'no model chosen'
+        : _said(main.model);
+    return '${_said(agent)} · $model · ${_effortShort(main.effort)}';
+  }
 
   /// The value most of [values] have; with a tie, the first of them.
-  static String? _most(List<String?> values) {
-    final counts = <String?, int>{};
+  static String? _most(List<String> values) {
+    final counts = <String, int>{};
     for (final value in values) {
       counts[value] = (counts[value] ?? 0) + 1;
     }
@@ -354,21 +347,17 @@ class _StoryWorkSteps {
     return most;
   }
 
-  /// Who in short: the setting most tasks have, that of their helpers, and one line for each repository that differs.
+  /// Who in short: the setting most tasks have and one line for each repository that differs.
   List<String> _whoSummary() {
     final proposal = work.proposal;
     if (proposal == null) return const ['The planner has not proposed the work yet.'];
     final repos = proposal.repositories;
     final mains = [for (final repo in repos) _mainSaid(repo)];
-    final helpers = [for (final repo in repos) _helpersSaid(repo)];
     final main = _most(mains);
-    final helper = _most(helpers);
     return [
       ?main,
-      if (helper != null && helper.isNotEmpty) 'Helpers: $helper',
       for (final (index, repo) in repos.indexed)
-        if (mains[index] != main || helpers[index] != helper)
-          'Different: ${_said(repo.repository)}: ${[if (mains[index] != main) ?mains[index], if (helpers[index] != helper) 'helpers ${helpers[index].isEmpty ? 'none' : helpers[index]}'].join('; ')}',
+        if (mains[index] != main) 'Different: ${_said(repo.repository)}: ${mains[index]}',
       _coordinatorShort,
       if (proposal.manual.isNotEmpty) 'Worked by a person, with no task: ${proposal.manual.join(', ')}',
       if (proposal.heldOnce.isNotEmpty)
@@ -386,45 +375,8 @@ class _StoryWorkSteps {
   Widget _who(BuildContext context, StoryWorkProposal proposal) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      for (final repo in proposal.repositories) ...[
-        const SizedBox(height: Space.normal),
-        Text(
-          releaseUnbroken(repo.repository),
-          key: Key('story-work-task ${repo.repository}'),
-          style: Theme.of(context).textTheme.titleSmall,
-        ),
-        Text(
-          'Issues: ${repo.issues.isEmpty ? 'none' : repo.issues.join(', ')}',
-          key: Key('story-work-issues ${repo.repository}'),
-        ),
-        Text(planningRoleText(repo.main.role), key: Key('story-work-role ${repo.repository}')),
-        if (work.passedOver[repo.repository] case final passed?)
-          Text(passed, key: Key('story-work-passed-over ${repo.repository}')),
-        ..._assignment(
-          what: repo.repository,
-          agent: work.repositories[repo.repository]!.agent,
-          model: work.repositories[repo.repository]!.model,
-          effort: work.repositories[repo.repository]!.effort,
-          proposed: (
-            agent: repo.main.agent,
-            model: repo.main.model,
-            effort: repo.main.effort,
-            chosenBy: repo.main.chosenBy,
-          ),
-          help: 'Model proposed for ${_said(work.to)}.',
-          keys: ('story-work-main-agent', 'story-work-main-model', 'story-work-main-models', 'story-work-main-effort'),
-          enabled: _enabled,
-          choose: ({agent, model, effort}) =>
-              work.chooseMain(repo.repository, agent: agent, model: model, effort: effort),
-        ),
-        for (final sub in repo.subAgents) _sub(repo.repository, sub, _enabled && sub.isHelper),
-        ExpansionTile(
-          title: Text('The work order for ${_said(repo.task)}'),
-          children: [
-            SelectableText(_said(repo.workOrder, multiline: true), key: Key('story-work-order ${repo.repository}')),
-          ],
-        ),
-      ],
+      const SizedBox(height: Space.normal),
+      _repositoryCard(proposal),
       if (proposal.manual.isNotEmpty) ...[
         const SizedBox(height: Space.normal),
         Text(
@@ -443,17 +395,152 @@ class _StoryWorkSteps {
     ],
   );
 
-  /// The model said for [agent]: none where it takes no model.
-  String _modelSaid(String? agent, String model) => work.takesNoModel(agent) ? 'no model' : _said(model);
+  /// The repositories whose block is open, kept here so that a person who comes back finds them as they left them.
+  final _open = <String>{};
 
-  /// The agent, model and effort of one task or changed sub-agent, keyed by [keys] and [what].
+  /// One card with a block for each repository's task.
+  Widget _repositoryCard(StoryWorkProposal proposal) => StatefulBuilder(
+    builder: (context, redraw) => Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLowest,
+      borderRadius: BorderRadius.circular(PlanningStyle.radiusSmall),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (index, repo) in proposal.repositories.indexed) ...[
+            if (index > 0) const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.wide, vertical: Space.normal),
+              child: _repository(context, repo, redraw),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+
+  /// One repository's block: what is chosen in short and what is wrong with it; open, its fields too.
+  Widget _repository(BuildContext context, PlanRepositoryWork repo, StateSetter redraw) {
+    final name = repo.repository;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _repositoryHead(context, repo, redraw),
+        if (work.passedOver[name] case final passed?)
+          _remark(Icons.info_outline, passed, key: Key('story-work-passed-over $name')),
+        if (work.repositoryProblem(repo) case final problem?)
+          _remark(
+            Icons.warning_amber,
+            problem,
+            key: Key('story-work-problem $name'),
+            color: Theme.of(context).colorScheme.error,
+          ),
+        if (_open.contains(name)) ..._repositoryFields(context, repo),
+      ],
+    );
+  }
+
+  /// The repository's name, what is chosen for its task, how many issues it works, and the button of its block.
+  Widget _repositoryHead(BuildContext context, PlanRepositoryWork repo, StateSetter redraw) {
+    final texts = Theme.of(context).textTheme;
+    final name = repo.repository;
+    final open = _open.contains(name);
+    final count = repo.issues.length;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(releaseUnbroken(name), key: Key('story-work-task $name'), style: texts.titleSmall),
+              Text(_mainSaid(repo), key: Key('story-work-chosen $name')),
+              Text('$count issue${count == 1 ? '' : 's'}', style: texts.bodySmall),
+            ],
+          ),
+        ),
+        TextButton(
+          key: Key('story-work-open $name'),
+          onPressed: () => redraw(() => open ? _open.remove(name) : _open.add(name)),
+          child: Text(open ? 'Close' : 'Change…'),
+        ),
+      ],
+    );
+  }
+
+  /// A line of a block with its mark: why an agent was passed over, or what is wrong, in [color].
+  Widget _remark(IconData icon, String words, {required Key key, Color? color}) => Padding(
+    key: key,
+    padding: const EdgeInsets.only(top: Space.small),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: Space.small,
+      children: [
+        Icon(icon, size: PlanningStyle.mark, color: color),
+        Expanded(
+          child: Text(words, style: color == null ? null : TextStyle(color: color)),
+        ),
+      ],
+    ),
+  );
+
+  /// What an open block adds: the choices, the role, the issues by name and the work order.
+  List<Widget> _repositoryFields(BuildContext context, PlanRepositoryWork repo) {
+    final texts = Theme.of(context).textTheme;
+    final name = repo.repository;
+    final chosen = work.repositories[name]!;
+    return [
+      const SizedBox(height: Space.wide),
+      _beside(
+        _assignment(
+          what: name,
+          agent: chosen.agent,
+          model: chosen.model,
+          effort: chosen.effort,
+          proposed: (
+            agent: repo.main.agent,
+            model: repo.main.model,
+            effort: repo.main.effort,
+            chosenBy: repo.main.chosenBy,
+          ),
+          help: 'Model proposed for ${_said(work.to)}.',
+          enabled: _enabled,
+          choose: ({agent, model, effort}) => work.chooseMain(name, agent: agent, model: model, effort: effort),
+        ),
+      ),
+      const SizedBox(height: Space.normal),
+      Text(planningRoleText(repo.main.role), key: Key('story-work-role $name'), style: texts.bodySmall),
+      Text(
+        'Issues: ${repo.issues.isEmpty ? 'none' : repo.issues.join(', ')}',
+        key: Key('story-work-issues $name'),
+        style: texts.bodySmall,
+      ),
+      ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        shape: const Border(),
+        title: Text('The work order for ${_said(repo.task)}', style: texts.bodyMedium),
+        children: [SelectableText(_said(repo.workOrder, multiline: true), key: Key('story-work-order $name'))],
+      ),
+    ];
+  }
+
+  /// Fields side by side, one below the other where the room is narrow.
+  Widget _beside(List<Widget> fields) => LayoutBuilder(
+    builder: (context, room) => room.maxWidth < PlanningStyle.fieldsBeside
+        ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: Space.normal, children: fields)
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: Space.normal,
+            children: [for (final field in fields) Expanded(child: field)],
+          ),
+  );
+
+  /// The agent, model and effort of the task of [what], a repository.
   List<Widget> _assignment({
     required String what,
     required String agent,
     required String model,
     required String? effort,
     required ({String agent, String model, String? effort, String? chosenBy}) proposed,
-    required (String, String, String, String) keys,
     required bool enabled,
     required void Function({String? agent, String? model, String? effort}) choose,
     String? help,
@@ -463,7 +550,7 @@ class _StoryWorkSteps {
     final efforts = listed?.efforts;
     return [
       _agentPicker(
-        key: Key('${keys.$1} $what'),
+        key: Key('story-work-main-agent $what'),
         value: agent,
         proposed: proposed.agent,
         enabled: enabled,
@@ -471,14 +558,14 @@ class _StoryWorkSteps {
       ),
       if (work.takesNoModel(agent))
         Padding(
-          key: Key('${keys.$2} $what'),
+          key: Key('story-work-main-model $what'),
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Text('${planningShown(agent)} takes no model.'),
         )
       else
         PlanningModelField(
-          fieldKey: Key('${keys.$2} $what'),
-          listKey: Key('${keys.$3} $what'),
+          fieldKey: Key('story-work-main-model $what'),
+          listKey: Key('story-work-main-models $what'),
           initialValue: model,
           models: listed?.models ?? const [],
           proposed: ownProposal ? proposed.model : null,
@@ -492,14 +579,14 @@ class _StoryWorkSteps {
         key: ValueKey(('effort', what, agent)),
         child: efforts == null
             ? _effortField(
-                key: Key('${keys.$4} $what'),
+                key: Key('story-work-main-effort $what'),
                 value: effort,
                 chosenBy: proposed.chosenBy,
                 enabled: enabled,
                 onChanged: (value) => choose(effort: value),
               )
             : _effortList(
-                key: Key('${keys.$4} $what'),
+                key: Key('story-work-main-effort $what'),
                 value: effort,
                 efforts: efforts,
                 proposed: proposed.effort,
@@ -551,51 +638,6 @@ class _StoryWorkSteps {
           : (value) {
               if (value != null) choose(value);
             },
-    );
-  }
-
-  Widget _sub(String repository, PlanAssignment sub, bool enabled) {
-    final chosen = work.choices[(repository, sub.id)]!;
-    return Padding(
-      key: Key('story-work-sub $repository ${sub.id}'),
-      padding: const EdgeInsets.only(top: Space.small),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            '${_said(sub.name)} · ${planningKindText(sub.kind)} · ${_said(sub.agent)} · ${_modelSaid(sub.agent, sub.model)}',
-          ),
-          if (sub.brief.isNotEmpty) Text(_said(sub.brief, multiline: true)),
-          Wrap(
-            spacing: Space.small,
-            children: [
-              for (final choice in ['KEEP', 'CHANGE', 'DROP'])
-                ChoiceChip(
-                  key: Key('story-work-choice $repository ${sub.id} $choice'),
-                  label: Text(switch (choice) {
-                    'KEEP' => 'Keep',
-                    'CHANGE' => 'Change',
-                    _ => 'Drop',
-                  }),
-                  selected: chosen.choice == choice,
-                  onSelected: !enabled ? null : (_) => work.choose(repository, sub, choice),
-                ),
-            ],
-          ),
-          if (chosen.choice == 'CHANGE')
-            ..._assignment(
-              what: '$repository ${sub.id}',
-              agent: chosen.agent ?? '',
-              model: chosen.model ?? '',
-              effort: chosen.effort,
-              proposed: (agent: sub.agent, model: sub.model, effort: sub.effort, chosenBy: sub.chosenBy),
-              keys: ('story-work-agent', 'story-work-model', 'story-work-models', 'story-work-effort'),
-              enabled: enabled,
-              choose: ({agent, model, effort}) =>
-                  work.choose(repository, sub, 'CHANGE', agent: agent, model: model, effort: effort),
-            ),
-        ],
-      ),
     );
   }
 
@@ -676,10 +718,7 @@ class _StoryWorkSteps {
         initialValue: planningShown(work.comment),
         maxLines: null,
         enabled: _enabled,
-        decoration: InputDecoration(
-          labelText: 'Comment',
-          helperText: work.needsComment ? 'Required when a sub-agent is changed or dropped.' : 'Optional',
-        ),
+        decoration: const InputDecoration(labelText: 'Comment', helperText: 'Optional'),
         onChanged: work.setComment,
       ),
       TextFormField(

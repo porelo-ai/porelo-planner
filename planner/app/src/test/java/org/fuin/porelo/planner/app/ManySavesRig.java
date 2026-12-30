@@ -254,12 +254,7 @@ final class ManySavesRig implements AutoCloseable {
      * @return whether it is taken, or asked again
      */
     ResultTaking.Taken takeResult(final String task, final String offer, final byte[] bytes) {
-        return new WorkService(
-                        projects,
-                        changes,
-                        ReportReading.idle(),
-                        new TaskHelds(),
-                        RunStops.unavailable())
+        return new WorkService(projects, changes, new TaskHelds(), RunStops.unavailable())
                 .takeStageResult(
                         StandInBoard.PROJECT, task, offer, AgentTexts.resultFromBytes(bytes));
     }

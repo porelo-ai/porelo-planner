@@ -34,6 +34,7 @@ app.AttachmentViews tracker
 app.AttachmentsController tracker
 app.AttachmentsService tracker
 app.BoardAnswers tracker
+app.BoardAssistantTasks planner
 app.BoardChangeController tracker
 app.BoardChangeCreates tracker
 app.BoardChangeRequests tracker
@@ -172,6 +173,7 @@ app.PoreloTaskRecords planner
 app.PoreloTaskReports planner
 app.PoreloTaskVerifier planner
 app.Problems tracker
+app.ProjectFileLacks tracker
 app.ProjectFollow planner
 app.ProjectName neutral
 app.ProjectQueue tracker
@@ -191,7 +193,6 @@ app.RefusalAnswers neutral
 app.RefusedAnswer tracker
 app.RefusedStartReporter wiring
 app.ReleaseNotes tracker
-app.ReportReading planner
 app.ResultValues tracker
 app.RoleReader planner
 app.RoleTools planner
@@ -279,6 +280,7 @@ core.Choice planner
 core.Corrections tracker
 core.DeputyReports planner
 core.AssistantRules planner
+core.BoardAssistants planner
 core.DeputyRules planner
 core.DeputyAnswer planner
 core.DeputyAnswers planner
@@ -294,11 +296,9 @@ core.Edits tracker
 core.FieldsOfMany tracker
 core.FreedBlockers tracker
 core.GiveBacks planner
-core.HandedIdeas planner
 core.HandedResults planner
 core.HeldValues tracker
-core.IdeaDiscussion planner
-core.IdeaReports planner
+core.BoardAssistant planner
 core.IssueBuilds planner
 core.IssuePlace planner
 core.ItemSaves tracker
@@ -333,7 +333,6 @@ core.ReadingPlaces planner
 core.RefusalCounts planner
 core.RefusedEventResave planner
 core.ReportIntake planner
-core.ReportTaking planner
 core.ReportedTasks planner
 core.RestartWatch neutral
 core.ResultTaking planner
@@ -533,6 +532,7 @@ store.git.PoreloExecutable tracker
 store.git.PoreloProgram tracker
 store.git.Project tracker
 store.git.ProjectFile tracker
+store.git.ProjectFileLines tracker
 store.git.Remote tracker
 store.git.RepoPath tracker
 store.git.Repository tracker

@@ -1,11 +1,10 @@
 import 'package:porelo_contracts_planner/planner.dart' show StoryWorkRequest;
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/plans.dart';
 
 import 'whole_answers.dart';
 import 'read_work.dart';
 
-/// A proposal with the author's main task and a helper that builds the sub-issue, served by the planner.
+/// A proposal with one author's task in each of two repositories, served by the planner.
 Map<String, dynamic> servedProposal() => wholeProposal({
   'revision': 'r1',
   'modes': ['AGENT', 'UNATTENDED'],
@@ -24,19 +23,17 @@ Map<String, dynamic> servedProposal() => wholeProposal({
         'model': 'main-model',
         'brief': 'Complete the story.',
       },
-      'subAgents': [
-        {
-          'id': 'builder',
-          'issue': 'PR1.1',
-          'name': 'builder',
-          'kind': planningHelper,
-          'agent': 'codex',
-          'model': 'builder-model',
-          'workingState': 'Building',
-          'brief': 'Build the sub-issue.',
-          'choice': 'KEEP',
-        },
-      ],
+    },
+    {
+      'repository': 'tools',
+      'issues': ['TO1'],
+      'main': {
+        'name': 'main',
+        'role': mockRole('author'),
+        'agent': 'codex',
+        'model': 'tools-model',
+        'brief': 'Build the tools.',
+      },
     },
   ],
 });
@@ -60,26 +57,25 @@ Map<String, dynamic> servedOrder() => {
     {
       ...servedStart('author'),
       'offer': servedOffer(2),
-      'repository': 'repo',
-      'repositoryKey': 'repo',
-      'issues': ['PR1.1'],
+      'repository': 'tools',
+      'repositoryKey': 'tools',
+      'issues': ['TO1'],
       'agent': 'codex',
-      'model': 'builder-model',
+      'model': 'tools-model',
       'mode': 'AGENT',
-      'prompt': 'Build the sub-issue.\n',
+      'prompt': 'Build the tools.\n',
     },
   ],
   'starts': [servedStarted(servedOffer(1)), servedStarted(servedOffer(2))],
 };
 
 /// The complete revision-bound choices corresponding to the served order.
-StoryWorkRequest servedRequest({List<StoryWorkChoice> choices = const [], bool defaults = false}) => chosenRequest(
+StoryWorkRequest servedRequest({bool defaults = false}) => chosenRequest(
   project: 'demo',
   story: 'ST1',
   to: 'Building',
   mode: 'AGENT',
   seen: const {'ST1': servedVersion},
-  subAgents: choices,
   proposedRepositories: defaults ? const [] : readProposal(servedProposal()).repositories,
 );
 
@@ -129,7 +125,7 @@ Map<String, dynamic> servedStart(String role, {List<String>? readLanded}) {
   };
 }
 
-/// A single-issue continuation of the role [role], distinct from the initial main and helper order: by default a
+/// A single-issue continuation of the role [role], distinct from the initial order: by default a
 /// reader, which reads the builder's landed work.
 Map<String, dynamic> servedFollowUp(int number, {String role = 'reader'}) => {
   ...servedStart(role),

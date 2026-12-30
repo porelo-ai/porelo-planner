@@ -2,8 +2,9 @@ package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Set;
-import org.fuin.porelo.contracts.planner.IdeaDiscussionRequest;
-import org.fuin.porelo.contracts.planner.IdeaDiscussionStarted;
+import org.fuin.porelo.contracts.planner.AssistantRequest;
+import org.fuin.porelo.contracts.planner.AssistantStart;
+import org.fuin.porelo.contracts.planner.AssistantStarted;
 import org.fuin.porelo.contracts.planner.IssueWorkReply;
 import org.fuin.porelo.contracts.planner.MovesOverWork;
 import org.fuin.porelo.contracts.planner.ProjectWorkReply;
@@ -25,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Serves the runs' operations as the contract describes them: what is offered and started for a
- * story, a discussion or a reading, and what its tasks report.
+ * story, the person's assistant or a reading, and what its tasks report.
  */
 @RestController
 public class StoryWorkController {
@@ -45,18 +46,27 @@ public class StoryWorkController {
         this.work = work;
     }
 
+    /** Answers the lines the project's file lacks for the person's assistant. */
+    @GetMapping("/projects/{project}/assistant")
+    public AssistantStart getAssistantStart(@PathVariable("project") final String project) {
+        return new AssistantStart(work.assistantLines(BoardController.name(project)));
+    }
+
     /**
-     * Offers one task that discusses an idea over every repository of the project and starts it;
-     * the reports of the task started with the offer are read and its idea saved, and nothing is
-     * saved or announced on the board.
+     * Starts the person's assistant, one task over every repository of the project that changes the
+     * board by the planner's operations; the start itself saves and announces nothing.
      */
-    @PostMapping("/projects/{project}/ideas/discussion")
-    public IdeaDiscussionStarted discussIdea(
+    @PostMapping("/projects/{project}/assistant")
+    public AssistantStarted startAssistant(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
-        final IdeaDiscussionRequest idea = PlanRequests.idea(SentBody.of(request, SentBody.MOST));
-        return work.discussIdea(
-                name, idea.idea(), Boolean.TRUE.equals(idea.confirm()), idea.agent(), idea.model());
+        final AssistantRequest asked = PlanRequests.assistant(SentBody.of(request, SentBody.MOST));
+        return work.startAssistant(
+                name,
+                asked.words(),
+                Boolean.TRUE.equals(asked.confirm()),
+                asked.agent(),
+                asked.model());
     }
 
     /** Answers the project's sound work rules and what could not be read of them. */

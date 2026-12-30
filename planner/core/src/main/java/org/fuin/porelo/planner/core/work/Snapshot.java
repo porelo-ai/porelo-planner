@@ -1,25 +1,20 @@
 package org.fuin.porelo.planner.core.work;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
-import org.fuin.porelo.planner.core.HandedIdeas;
 import org.fuin.porelo.planner.core.HandedResults;
-import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.PlanStore;
 
 /**
- * The current runs, the ideas taken from reports by task and number, the stage offers whose results
- * were handed in, the offers whose tasks' reports are read and the last report taken of each task's
- * name, with a monotonically increasing local generation.
+ * The current runs, the stage offers whose results were handed in, what is kept of the plans and
+ * the assistants the person started on the board, with a monotonically increasing local generation.
  *
  * @param generation the record's generation
  * @param runs the runs, by story
- * @param ideas the ideas saved or being saved, by {@link HandedIdeas#key}
  * @param results the stages' results, by offer
- * @param followed the offers whose tasks' reports are read, by offer
- * @param reports the last report taken, by the task's container name
  * @param planEvents the events this generation commits by plan id, each list in revision order; the
  *     replacement of the record is their commit
  * @param markings the marks being written of drafts whose release is tried, by plan id
@@ -33,14 +28,12 @@ import org.fuin.porelo.planner.store.PlanStore;
  * @param reported what the plans' deputies reported of a task, by the offer of that task
  * @param splits the splits of the plans' stories under way, and the ended ones whose call may come
  *     again, by the split's id
+ * @param boardAssistants when each assistant of the person was started on the board, by its offer
  */
 public record Snapshot(
         long generation,
         Map<String, Run> runs,
-        Map<String, HandedIdeas.Handed> ideas,
         Map<String, HandedResults.Handed> results,
-        Map<String, ReportTaking.Followed> followed,
-        Map<String, ReportTaking.Mark> reports,
         Map<String, List<PlanStore.Line>> planEvents,
         Map<String, Marking> markings,
         MovesRead moves,
@@ -50,17 +43,15 @@ public record Snapshot(
         Map<String, PlanDeputy> deputies,
         Map<String, PlanDeputy> assistants,
         Map<String, ReportedTask> reported,
-        Map<String, StorySplit> splits) {
+        Map<String, StorySplit> splits,
+        Map<String, Instant> boardAssistants) {
     /** Prevents actions from mutating an already published generation. */
     public Snapshot {
         if (generation < 0) {
             throw WorkRefusal.invalidSettings();
         }
         runs = Map.copyOf(runs);
-        ideas = Map.copyOf(ideas);
         results = Map.copyOf(results);
-        followed = Map.copyOf(followed);
-        reports = Map.copyOf(reports);
         final Map<String, List<PlanStore.Line>> kept = new java.util.LinkedHashMap<>();
         planEvents.forEach((id, lines) -> kept.put(id, List.copyOf(lines)));
         planEvents = Map.copyOf(kept);
@@ -72,34 +63,8 @@ public record Snapshot(
         assistants = Map.copyOf(assistants);
         reported = Map.copyOf(reported);
         splits = Map.copyOf(splits);
+        boardAssistants = Map.copyOf(boardAssistants);
         java.util.Objects.requireNonNull(moves);
-    }
-
-    /** A snapshot that commits no event of the plan. */
-    public Snapshot(
-            final long generation,
-            final Map<String, Run> runs,
-            final Map<String, HandedIdeas.Handed> ideas,
-            final Map<String, HandedResults.Handed> results,
-            final Map<String, ReportTaking.Followed> followed,
-            final Map<String, ReportTaking.Mark> reports) {
-        this(
-                generation,
-                runs,
-                ideas,
-                results,
-                followed,
-                reports,
-                Map.of(),
-                Map.of(),
-                MovesRead.NONE,
-                Map.of(),
-                Map.of(),
-                Map.of(),
-                Map.of(),
-                Map.of(),
-                Map.of(),
-                Map.of());
     }
 
     /**
@@ -113,10 +78,7 @@ public record Snapshot(
         return new Snapshot(
                 generation,
                 runs,
-                ideas,
                 results,
-                followed,
-                reports,
                 planEvents,
                 markings,
                 moves,
@@ -126,16 +88,8 @@ public record Snapshot(
                 deputies,
                 assistants,
                 reported,
-                splits);
-    }
-
-    /** A snapshot that follows no offer's reports and has taken none. */
-    public Snapshot(
-            final long generation,
-            final Map<String, Run> runs,
-            final Map<String, HandedIdeas.Handed> ideas,
-            final Map<String, HandedResults.Handed> results) {
-        this(generation, runs, ideas, results, Map.of(), Map.of());
+                splits,
+                boardAssistants);
     }
 
     /**
@@ -149,10 +103,7 @@ public record Snapshot(
         return new Snapshot(
                 generation,
                 runs,
-                ideas,
                 results,
-                followed,
-                reports,
                 planEvents,
                 markings,
                 moves,
@@ -162,34 +113,8 @@ public record Snapshot(
                 deputies,
                 assistants,
                 reported,
-                splits);
-    }
-
-    /**
-     * This record at another generation with other ideas, all else kept.
-     *
-     * @param generation the generation
-     * @param ideas the ideas
-     * @return the record
-     */
-    public Snapshot withIdeas(final long generation, final Map<String, HandedIdeas.Handed> ideas) {
-        return new Snapshot(
-                generation,
-                runs,
-                ideas,
-                results,
-                followed,
-                reports,
-                planEvents,
-                markings,
-                moves,
-                builds,
-                refusedStarts,
-                deputy,
-                deputies,
-                assistants,
-                reported,
-                splits);
+                splits,
+                boardAssistants);
     }
 
     /**
@@ -204,10 +129,7 @@ public record Snapshot(
         return new Snapshot(
                 generation,
                 runs,
-                ideas,
                 results,
-                followed,
-                reports,
                 planEvents,
                 markings,
                 moves,
@@ -217,38 +139,8 @@ public record Snapshot(
                 deputies,
                 assistants,
                 reported,
-                splits);
-    }
-
-    /**
-     * This record at another generation with other followed offers and report marks.
-     *
-     * @param generation the generation
-     * @param followed the followed offers
-     * @param reports the report marks
-     * @return the record
-     */
-    public Snapshot withReading(
-            final long generation,
-            final Map<String, ReportTaking.Followed> followed,
-            final Map<String, ReportTaking.Mark> reports) {
-        return new Snapshot(
-                generation,
-                runs,
-                ideas,
-                results,
-                followed,
-                reports,
-                planEvents,
-                markings,
-                moves,
-                builds,
-                refusedStarts,
-                deputy,
-                deputies,
-                assistants,
-                reported,
-                splits);
+                splits,
+                boardAssistants);
     }
 
     /**
@@ -261,10 +153,7 @@ public record Snapshot(
         return new Snapshot(
                 generation,
                 runs,
-                ideas,
                 results,
-                followed,
-                reports,
                 planEvents,
                 markings,
                 moves,
@@ -274,7 +163,8 @@ public record Snapshot(
                 deputies,
                 assistants,
                 reported,
-                splits);
+                splits,
+                boardAssistants);
     }
 
     /**
@@ -288,10 +178,7 @@ public record Snapshot(
         return new Snapshot(
                 generation,
                 runs,
-                ideas,
                 results,
-                followed,
-                reports,
                 planEvents,
                 markings,
                 moves,
@@ -301,18 +188,33 @@ public record Snapshot(
                 deputies,
                 assistants,
                 reported,
-                splits);
+                splits,
+                boardAssistants);
     }
 
-    /** A snapshot of runs and handed-in ideas without a handed-in result. */
+    /** A snapshot of runs and handed-in results that keeps nothing else. */
     public Snapshot(
             final long generation,
             final Map<String, Run> runs,
-            final Map<String, HandedIdeas.Handed> ideas) {
-        this(generation, runs, ideas, Map.of());
+            final Map<String, HandedResults.Handed> results) {
+        this(
+                generation,
+                runs,
+                results,
+                Map.of(),
+                Map.of(),
+                MovesRead.NONE,
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of(),
+                Map.of());
     }
 
-    /** A snapshot of runs without a handed-in idea or result. */
+    /** A snapshot of runs without a handed-in result. */
     public Snapshot(final long generation, final Map<String, Run> runs) {
         this(generation, runs, Map.of());
     }
@@ -328,10 +230,7 @@ public record Snapshot(
         return new Snapshot(
                 generation,
                 runs,
-                ideas,
                 results,
-                followed,
-                reports,
                 planEvents,
                 markings,
                 moves,
@@ -341,7 +240,8 @@ public record Snapshot(
                 deputies,
                 assistants,
                 reported,
-                splits);
+                splits,
+                boardAssistants);
     }
 
     /**
@@ -355,10 +255,7 @@ public record Snapshot(
         return new Snapshot(
                 generation,
                 runs,
-                ideas,
                 results,
-                followed,
-                reports,
                 planEvents,
                 markings,
                 moves,
@@ -368,7 +265,8 @@ public record Snapshot(
                 deputies,
                 assistants,
                 reported,
-                splits);
+                splits,
+                boardAssistants);
     }
 
     /**
@@ -382,10 +280,7 @@ public record Snapshot(
         return new Snapshot(
                 generation,
                 runs,
-                ideas,
                 results,
-                followed,
-                reports,
                 planEvents,
                 markings,
                 moves,
@@ -395,7 +290,8 @@ public record Snapshot(
                 deputies,
                 assistants,
                 reported,
-                splits);
+                splits,
+                boardAssistants);
     }
 
     /**
@@ -409,10 +305,7 @@ public record Snapshot(
         return new Snapshot(
                 generation,
                 runs,
-                ideas,
                 results,
-                followed,
-                reports,
                 planEvents,
                 markings,
                 moves,
@@ -422,7 +315,8 @@ public record Snapshot(
                 deputies,
                 assistants,
                 reported,
-                splits);
+                splits,
+                boardAssistants);
     }
 
     /**
@@ -436,10 +330,7 @@ public record Snapshot(
         return new Snapshot(
                 generation,
                 runs,
-                ideas,
                 results,
-                followed,
-                reports,
                 planEvents,
                 markings,
                 moves,
@@ -449,7 +340,8 @@ public record Snapshot(
                 deputies,
                 assistants,
                 reported,
-                splits);
+                splits,
+                boardAssistants);
     }
 
     /**
@@ -463,10 +355,7 @@ public record Snapshot(
         return new Snapshot(
                 generation,
                 runs,
-                ideas,
                 results,
-                followed,
-                reports,
                 planEvents,
                 markings,
                 moves,
@@ -476,7 +365,8 @@ public record Snapshot(
                 deputies,
                 assistants,
                 reported,
-                splits);
+                splits,
+                boardAssistants);
     }
 
     /**
@@ -499,10 +389,7 @@ public record Snapshot(
         return new Snapshot(
                 generation,
                 runs,
-                ideas,
                 results,
-                followed,
-                reports,
                 planEvents,
                 markings,
                 moves,
@@ -512,7 +399,8 @@ public record Snapshot(
                 deputies,
                 assistants,
                 reported,
-                splits);
+                splits,
+                boardAssistants);
     }
 
     /**
@@ -526,10 +414,7 @@ public record Snapshot(
         return new Snapshot(
                 generation,
                 runs,
-                ideas,
                 results,
-                followed,
-                reports,
                 planEvents,
                 markings,
                 moves,
@@ -539,6 +424,33 @@ public record Snapshot(
                 deputies,
                 assistants,
                 reported,
-                splits);
+                splits,
+                boardAssistants);
+    }
+
+    /**
+     * This record at another generation with other assistants of the person, all else kept.
+     *
+     * @param generation the generation
+     * @param boardAssistants when each was started, by its offer
+     * @return the record
+     */
+    public Snapshot withBoardAssistants(
+            final long generation, final Map<String, Instant> boardAssistants) {
+        return new Snapshot(
+                generation,
+                runs,
+                results,
+                planEvents,
+                markings,
+                moves,
+                builds,
+                refusedStarts,
+                deputy,
+                deputies,
+                assistants,
+                reported,
+                splits,
+                boardAssistants);
     }
 }

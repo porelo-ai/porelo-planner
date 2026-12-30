@@ -6,6 +6,7 @@ import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
+import 'support/story_work_support.dart';
 
 class _Host extends ChangeNotifier implements PlanningHost {
   PlanningPlace _place = const BoardPlace();
@@ -47,11 +48,6 @@ class _Tasks implements PlanningTaskChanges {
   }) {}
 }
 
-class _Agents implements PlanningAgents {
-  @override
-  Future<BlockAgents> on(PlannerSource source) async => const BlockAgents([BlockAgent('agent', choice: Text('agent'))]);
-}
-
 void main() {
   // Harm: opening a story bypasses the window's history, so Back and the leave question miss it.
   testWidgets('opening a story asks the window to go there, on the provider that supplied it', (tester) async {
@@ -65,7 +61,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PlanningScreen(plans: plans, host: host, press: null, taskChanges: _Tasks(), agents: _Agents()),
+          body: PlanningScreen(plans: plans, host: host, press: null, taskChanges: _Tasks(), agents: FakeAgents()),
         ),
       ),
     );

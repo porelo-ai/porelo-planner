@@ -89,7 +89,7 @@ void main() {
     expect(chosen, [(39, 'r1')], reason: 'the last entry is reached and runs');
   });
 
-  // Harm: an action the board has meanwhile made unavailable, such as a second discuss while one runs, is run from a
+  // Harm: an action the board has meanwhile made unavailable, such as a second start while one runs, is run from a
   // menu that opened before.
   testWidgets('an action menu runs an action only as its owner holds it when the entry is chosen', (tester) async {
     var runs = 0;
@@ -105,10 +105,10 @@ void main() {
                 tooltip: 'Board actions',
                 actions: [
                   BoardAction(
-                    id: 'discuss',
-                    label: 'Discuss an idea…',
+                    id: 'start',
+                    label: 'Start it…',
                     run: () => runs++,
-                    unavailable: busy ? 'A discussion is under way.' : null,
+                    unavailable: busy ? 'A start is under way.' : null,
                   ),
                 ],
               );
@@ -122,7 +122,7 @@ void main() {
     rebuild(() => busy = true);
     await settle(tester);
 
-    await tester.tap(find.byKey(const ValueKey<String>('discuss')), warnIfMissed: false);
+    await tester.tap(find.byKey(const ValueKey<String>('start')), warnIfMissed: false);
     await settle(tester);
 
     expect(runs, 0, reason: 'the action unavailable when it was chosen does not run');

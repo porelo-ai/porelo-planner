@@ -21,13 +21,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
-import org.fuin.porelo.planner.core.HandedIdeas;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ProjectRules;
 import org.fuin.porelo.planner.core.ReadingCycle;
-import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.ReviewOpen;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunPlace;
@@ -2353,10 +2351,9 @@ class WorkRecordTest {
     }
 
     @Test
-    void aRecordWrittenBeforeRisksOpensWithItsRepositoriesMainAndSubAgent() throws Exception {
+    void aRecordWrittenBeforeRisksOpensWithItsRepositoriesMain() throws Exception {
         // An upgrade must not make a running story's work record unreadable when its run names
-        // repositories, whose main and sub-agents were written without an effort and a basis, and
-        // whose main without the offered agents.
+        // repositories, whose main was written without an effort, a basis and the offered agents.
         writeTaskRecord(
                 "box",
                 List.of(
@@ -2370,34 +2367,18 @@ class WorkRecordTest {
                                         "careful",
                                         "brief",
                                         "max",
-                                        "Building, risk harm"),
-                                List.of(
-                                        new WorkProposal.Assignment(
-                                                "sub",
-                                                MADE_UP_ISSUE,
-                                                "helper",
-                                                WorkProposal.HELPER,
-                                                "codex",
-                                                "careful",
-                                                "Building",
-                                                "brief",
-                                                "KEEP",
-                                                "max",
-                                                "Building, risk harm")))));
+                                        "Building, risk harm"))));
         final Path file = directory.resolve("porelo-planner/project/work.json");
         final JsonMapper json = JsonMapper.builder().build();
         final var document = json.readTree(Files.readString(file));
         final ObjectNode repository =
                 (ObjectNode) document.path("runs").iterator().next().path("repositories").get(0);
         final ObjectNode main = (ObjectNode) repository.get("main");
-        final ObjectNode sub = (ObjectNode) repository.path("subAgents").get(0);
-        for (final ObjectNode older : List.of(main, sub)) {
-            assertThat(older.has("effort") && older.has("basis"))
-                    .as("the reference record holds the effort and the basis")
-                    .isTrue();
-            older.remove("effort");
-            older.remove("basis");
-        }
+        assertThat(main.has("effort") && main.has("basis"))
+                .as("the reference record holds the effort and the basis")
+                .isTrue();
+        main.remove("effort");
+        main.remove("basis");
         assertThat(main.has("offered"))
                 .as("the reference record holds the main's offered agents")
                 .isTrue();
@@ -2417,18 +2398,53 @@ class WorkRecordTest {
             assertThat(read.main().offered())
                     .as("the main's absent offered agents stay none")
                     .isEmpty();
-            assertThat(read.subAgents())
-                    .as("the older record keeps its sub-agent")
-                    .singleElement()
-                    .satisfies(
-                            helper -> {
-                                assertThat(helper.effort())
-                                        .as("the sub-agent's absent effort stays none")
-                                        .isNull();
-                                assertThat(helper.basis())
-                                        .as("the sub-agent's absent basis stays empty")
-                                        .isEmpty();
-                            });
+        }
+    }
+
+    @Test
+    void aRecordWhoseRunNamesTheSubAgentsOfItsOrderOpensAndItsTaskGoesOn() throws Exception {
+        // Harm: an upgrade makes the record unreadable, so the person loses the running work of
+        // every story of the project.
+        final Run written =
+                writeTaskRecord(
+                        "box",
+                        List.of(
+                                new WorkProposal.Repository(
+                                        "alpha",
+                                        List.of(MADE_UP_ISSUE),
+                                        new WorkProposal.Main(
+                                                "main",
+                                                Roles.AUTHOR,
+                                                "codex",
+                                                "careful",
+                                                "brief"))));
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final var document = json.readTree(Files.readString(file));
+        final ObjectNode repository =
+                (ObjectNode) document.path("runs").iterator().next().path("repositories").get(0);
+        repository.set(
+                "subAgents",
+                json.readTree(
+                        """
+                        [{"id":"alpha/%1$s/helper","issue":"%1$s","name":"builder","kind":"HELPER",
+                          "agent":"codex","model":"careful","workingState":"Building",
+                          "brief":"brief","choice":"KEEP","effort":"max","basis":"Building"}]
+                        """
+                                .formatted(MADE_UP_ISSUE)));
+        Files.writeString(file, json.writeValueAsString(document));
+
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            final Run restored =
+                    records.open("project", "https://example.org/store.git", null)
+                            .locked(session -> session.read().runs().values().iterator().next());
+            assertThat(restored.repositories())
+                    .as("the repository without its sub-agents")
+                    .isEqualTo(written.repositories());
+            assertThat(restored.offers())
+                    .as("every task as it was recorded")
+                    .isEqualTo(written.offers());
         }
     }
 
@@ -2456,7 +2472,6 @@ class WorkRecordTest {
                                         new Snapshot(
                                                 2,
                                                 Map.of(run.story(), run),
-                                                Map.of(),
                                                 Map.of(offer, handed)));
                                 return true;
                             });
@@ -2526,7 +2541,6 @@ class WorkRecordTest {
                                         new Snapshot(
                                                 2,
                                                 Map.of(run.story(), run),
-                                                Map.of(),
                                                 Map.of(offer, handed)));
                                 return true;
                             });
@@ -2787,136 +2801,98 @@ class WorkRecordTest {
     }
 
     @Test
-    void takenReportsSurviveRestartAndARecordWrittenBeforeThemReads() throws Exception {
-        // Harm: a lost mark or key saves a report's idea a second time after a restart; an older
-        // record that no longer opens stops all work.
-        final String offer = "4f2c1d7e-8a3b-4c5d-9e6f-0a1b2c3d4e5f";
-        final String key = "porelo-project_talk#3";
-        final HandedIdeas.Handed done =
-                new HandedIdeas.Handed(HandedIdeas.DONE, "ST7", List.of(), 1);
-        final ReportTaking.Followed followed =
-                new ReportTaking.Followed(
-                        "2026-11-25T08:00:00Z", 2, false, List.of("porelo-project_talk"));
-        final ReportTaking.Mark mark = new ReportTaking.Mark(3, 3);
+    void aRecordWrittenBeforeOpensAndHoldsNoAssistantOfThePerson() throws Exception {
+        // Harm: a record of the version before stops all work, or a discussion it followed is
+        // taken for the person's assistant and may write on the board.
         final var environment = Map.of("XDG_STATE_HOME", directory.toString());
         try (WorkRecord records = new WorkRecord(environment, false)) {
             records.open("project", "https://example.org/store.git", null)
                     .locked(
                             session -> {
-                                session.write(
-                                        new Snapshot(
-                                                1,
-                                                Map.of(),
-                                                Map.of(key, done),
-                                                Map.of(),
-                                                Map.of(offer, followed),
-                                                Map.of("porelo-project_talk", mark)));
+                                session.write(new Snapshot(1, Map.of()));
                                 return true;
                             });
         }
         final Path file = directory.resolve("porelo-planner/project/work.json");
-        try (WorkRecord records = new WorkRecord(environment, false)) {
-            final Snapshot restored =
-                    records.open("project", "https://example.org/store.git", null)
-                            .locked(session -> session.read());
-            assertThat(restored.ideas())
-                    .as("the report's story")
-                    .containsExactly(Map.entry(key, done));
-            assertThat(restored.followed())
-                    .as("the followed offer")
-                    .containsExactly(Map.entry(offer, followed));
-            assertThat(restored.reports())
-                    .as("the mark")
-                    .containsExactly(Map.entry("porelo-project_talk", mark));
-        }
         final JsonMapper json = JsonMapper.builder().build();
         final ObjectNode document = (ObjectNode) json.readTree(Files.readString(file));
-        assertThat(document.has("followed")).as("the record holds the followed offers").isTrue();
-        ((ObjectNode) document.get("followed").get(offer)).remove("names");
-        Files.writeString(file, json.writeValueAsString(document));
-        try (WorkRecord records = new WorkRecord(environment, false)) {
-            assertThat(
-                            records.open("project", "https://example.org/store.git", null)
-                                    .locked(session -> session.read())
-                                    .followed())
-                    .as("an offer followed before its names were kept names none")
-                    .containsExactly(
-                            Map.entry(
-                                    offer,
-                                    new ReportTaking.Followed("2026-11-25T08:00:00Z", 2, false)));
-        }
-        document.remove(List.of("ideas", "followed", "reports"));
+        document.remove("boardAssistants");
         document.putObject("ideas")
-                .putObject(offer)
-                .put("status", HandedIdeas.DONE)
+                .putObject("porelo-project_talk#3")
+                .put("status", "DONE")
                 .put("story", "ST7")
                 .put("order", 1)
                 .putArray("pushed");
+        document.putObject("followed")
+                .putObject(OFFER)
+                .put("since", "2026-11-25T08:00:00Z")
+                .put("order", 2)
+                .put("closed", false)
+                .putArray("names")
+                .add("porelo-project_talk");
+        document.putObject("reports")
+                .putObject("porelo-project_talk")
+                .put("seq", 3)
+                .put("order", 3);
         Files.writeString(file, json.writeValueAsString(document));
+
         try (WorkRecord records = new WorkRecord(environment, false)) {
-            final Snapshot read =
-                    records.open("project", "https://example.org/store.git", null)
-                            .locked(session -> session.read());
-            assertThat(read.ideas())
-                    .as("an idea kept under a discussion's offer, from the hand-in, is dropped")
-                    .isEmpty();
-            assertThat(read.followed()).as("a record from before follows nothing").isEmpty();
-            assertThat(read.reports()).as("and has taken no report").isEmpty();
+            final WorkRun.Record record =
+                    records.open("project", "https://example.org/store.git", null);
+            assertThat(record.latest().generation()).as("the record opened").isEqualTo(1);
+            assertThat(record.latest().boardAssistants()).as("the assistants").isEmpty();
+            record.locked(
+                    session -> {
+                        session.write(withAssistant(session.read()));
+                        return true;
+                    });
         }
+
+        assertThat(json.readTree(Files.readString(file)).propertyNames())
+                .as("the record written since")
+                .doesNotContain("ideas", "followed", "reports");
+        try (WorkRecord records = new WorkRecord(environment, false)) {
+            assertThat(
+                            records.open("project", "https://example.org/store.git", null)
+                                    .latest()
+                                    .boardAssistants())
+                    .as("an assistant noted since stands after a restart")
+                    .containsExactly(Map.entry(OFFER, ASSISTANT_STARTED));
+        }
+    }
+
+    @Test
+    void anAssistantUnderNoOfferOrWithoutItsStartIsRefused() throws Exception {
+        // Harm: a record changed by hand names a key the planner never gave as the assistant's.
+        final var environment = Map.of("XDG_STATE_HOME", directory.toString());
+        try (WorkRecord records = new WorkRecord(environment, false)) {
+            records.open("project", "https://example.org/store.git", null)
+                    .locked(
+                            session -> {
+                                session.write(new Snapshot(1, Map.of()));
+                                return true;
+                            });
+        }
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final ObjectNode document = (ObjectNode) json.readTree(Files.readString(file));
         final Map<String, java.util.function.Consumer<ObjectNode>> forgeries =
-                new java.util.LinkedHashMap<>();
-        forgeries.put(
-                "an idea whose story fails its check",
-                forged ->
-                        forged.putObject("ideas")
-                                .putObject(key)
-                                .put("status", HandedIdeas.DONE)
-                                .put("story", "../ST7")
-                                .put("order", 1)
-                                .putArray("pushed"));
-        forgeries.put(
-                "an idea under a key of no report",
-                forged ->
-                        forged.putObject("ideas")
-                                .putObject("../escape")
-                                .put("status", HandedIdeas.DONE)
-                                .put("story", "ST7")
-                                .put("order", 1)
-                                .putArray("pushed"));
-        forgeries.put(
-                "a followed offer that is no offer",
-                forged ->
-                        forged.putObject("followed")
-                                .putObject("../escape")
-                                .put("since", "2026-11-25T08:00:00Z")
-                                .put("order", 1)
-                                .put("closed", false));
-        forgeries.put(
-                "a followed offer since a time of no zone",
-                forged ->
-                        forged.putObject("followed")
-                                .putObject(offer)
-                                .put("since", "2026-11-25T08:00:00")
-                                .put("order", 1)
-                                .put("closed", false));
-        forgeries.put(
-                "a mark of no task's name",
-                forged ->
-                        forged.putObject("reports")
-                                .putObject("../escape")
-                                .put("seq", 1)
-                                .put("order", 1));
-        forgeries.put(
-                "a mark below one",
-                forged ->
-                        forged.putObject("reports")
-                                .putObject("porelo-project_talk")
-                                .put("seq", 0)
-                                .put("order", 1));
+                Map.of(
+                        "a key that is no offer",
+                        kept -> kept.put("../escape", "2026-11-25T08:00:00Z"),
+                        "an offer in capitals",
+                        kept ->
+                                kept.put(
+                                        OFFER.toUpperCase(java.util.Locale.ROOT),
+                                        "2026-11-25T08:00:00Z"),
+                        "a start that is no time",
+                        kept -> kept.put(OFFER, "escape"),
+                        "no start",
+                        kept -> kept.putNull(OFFER));
         for (final Map.Entry<String, java.util.function.Consumer<ObjectNode>> forgery :
                 forgeries.entrySet()) {
             final ObjectNode forged = document.deepCopy();
-            forgery.getValue().accept(forged);
+            forgery.getValue().accept(forged.putObject("boardAssistants"));
             Files.writeString(file, json.writeValueAsString(forged));
             try (WorkRecord records = new WorkRecord(environment, false)) {
                 final WorkRefusal refused =
@@ -3955,7 +3931,6 @@ class WorkRecordTest {
                                     new Snapshot(
                                             0,
                                             withRun(snapshot, run("ST1", false)).runs(),
-                                            snapshot.ideas(),
                                             snapshot.results()));
             assertThat(after.runs())
                     .as("the other save's mark, written after this one's, stands")
@@ -4334,11 +4309,11 @@ class WorkRecordTest {
 
     private static final String OFFER = "4f2c1d7e-8a3b-4c5d-9e6f-0a1b2c3d4e5f";
 
-    private static Snapshot withReading(final Snapshot snapshot) {
-        return snapshot.withReading(
-                snapshot.generation() + 1,
-                Map.of(OFFER, new ReportTaking.Followed("2026-11-25T08:00:00Z", 1, false)),
-                Map.of("porelo-project_talk", new ReportTaking.Mark(3, 1)));
+    private static final Instant ASSISTANT_STARTED = Instant.parse("2026-11-25T08:00:00Z");
+
+    private static Snapshot withAssistant(final Snapshot snapshot) {
+        return snapshot.withBoardAssistants(
+                snapshot.generation() + 1, Map.of(OFFER, ASSISTANT_STARTED));
     }
 
     private static java.util.function.UnaryOperator<Snapshot> runOnly(final Run run) {
@@ -4350,36 +4325,34 @@ class WorkRecordTest {
     }
 
     @Test
-    void aRunSavedAfterReportsWereTakenKeepsTheFollowedOffersAndMarks() throws Exception {
-        // Harm: a save of a run drops the followed offers and report marks, so reported ideas
-        // are read again and an offer's task is never read.
+    void aRunSavedAfterAnAssistantWasNotedKeepsIt() throws Exception {
+        // Harm: a save of a run drops the person's assistant, whose calls are then refused.
         try (WorkRecord records = new WorkRecord(Map.of(), true, Duration.ofMillis(200))) {
             final WorkRecord.Entry record = entry(records);
             record.locked(
                     session -> {
-                        session.write(withReading(session.read()));
+                        session.write(withAssistant(session.read()));
                         return null;
                     });
 
             final WorkRecord.Mark mark = record.mark("save-1", runOnly(run("ST1", true)));
             record.outcome(mark, runOnly(run("ST1", false)));
 
-            assertThat(record.latest().followed()).as("the offer").containsKey(OFFER);
-            assertThat(record.latest().reports()).as("the mark").containsKey("porelo-project_talk");
+            assertThat(record.latest().boardAssistants()).as("the assistant").containsKey(OFFER);
             assertThat(record.latest().runs()).as("and the run").containsKey("ST1");
         }
     }
 
     @Test
-    void aReportTakingsWriteStandsBesideARunSavedWhileItWasJudged() throws Exception {
-        // Harm: the followed offers and marks a reading wrote are lost to a run's save made while
-        // it read, or the run's save is lost to the reading's write.
+    void anAssistantsNoteStandsBesideARunSavedWhileItWasMade() throws Exception {
+        // Harm: an assistant's note is lost to a run's save made meanwhile, or the run's save is
+        // lost to the note.
         final var entered = new CountDownLatch(1);
         final var release = new CountDownLatch(1);
         try (WorkRecord records = new WorkRecord(Map.of(), true, Duration.ofMillis(200));
                 var executor = Executors.newFixedThreadPool(2)) {
             final WorkRecord.Entry record = entry(records);
-            final var reading =
+            final var noting =
                     executor.submit(
                             () ->
                                     record.locked(
@@ -4387,20 +4360,19 @@ class WorkRecordTest {
                                                 final Snapshot read = session.read();
                                                 entered.countDown();
                                                 await(release);
-                                                session.write(withReading(read));
+                                                session.write(withAssistant(read));
                                                 return null;
                                             }));
             assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
             final WorkRecord.Mark mark = record.mark("save-1", runOnly(run("ST1", true)));
             record.outcome(mark, runOnly(run("ST1", false)));
             release.countDown();
-            reading.get(5, TimeUnit.SECONDS);
+            noting.get(5, TimeUnit.SECONDS);
 
             assertThat(record.latest().runs()).as("the run saved meanwhile").containsKey("ST1");
-            assertThat(record.latest().followed()).as("the offer written").containsKey(OFFER);
-            assertThat(record.latest().reports())
-                    .as("the mark written")
-                    .containsKey("porelo-project_talk");
+            assertThat(record.latest().boardAssistants())
+                    .as("the assistant noted")
+                    .containsKey(OFFER);
         }
     }
 
@@ -4652,7 +4624,7 @@ class WorkRecordTest {
     private static Snapshot withRun(final Snapshot snapshot, final Run run) {
         final Map<String, Run> runs = new java.util.HashMap<>(snapshot.runs());
         runs.put(run.story(), run);
-        return new Snapshot(snapshot.generation(), runs, snapshot.ideas(), snapshot.results());
+        return new Snapshot(snapshot.generation(), runs, snapshot.results());
     }
 
     private static java.util.function.UnaryOperator<Snapshot> with(final Run run) {
@@ -4941,7 +4913,6 @@ class WorkRecordTest {
                                                     return new Snapshot(
                                                             now.generation() + 1,
                                                             runs,
-                                                            now.ideas(),
                                                             now.results());
                                                 }));
                                 marked.countDown();
@@ -4961,14 +4932,9 @@ class WorkRecordTest {
                         final Map<String, Run> runs = new java.util.LinkedHashMap<>(first.runs());
                         runs.put("ST8", mine);
                         final Snapshot x =
-                                new Snapshot(
-                                        first.generation() + 1,
-                                        runs,
-                                        first.ideas(),
-                                        first.results());
+                                new Snapshot(first.generation() + 1, runs, first.results());
                         session.write(x);
-                        session.write(
-                                new Snapshot(x.generation() + 1, x.runs(), x.ideas(), x.results()));
+                        session.write(new Snapshot(x.generation() + 1, x.runs(), x.results()));
                         return true;
                     });
             other.get(10, TimeUnit.SECONDS);

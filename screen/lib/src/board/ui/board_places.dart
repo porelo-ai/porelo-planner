@@ -93,9 +93,9 @@ abstract interface class BoardPlaces {
   /// The notes at [at], none for an empty list.
   List<Widget> head(BuildContext context, BoardHead at);
 
-  /// The action that starts a discussion of an idea, whose button stands over the workflow's first state; null for
+  /// The action that starts the person's assistant, whose button stands over the workflow's first state; null for
   /// none.
-  BoardAction? discussion(BuildContext context);
+  BoardAction? assistant(BuildContext context);
 
   /// The lines of [story]'s card under its title.
   List<BoardLine> lines(Story story);
@@ -141,7 +141,7 @@ class NoPlaces implements BoardPlaces {
   List<Widget> head(BuildContext context, BoardHead at) => const [];
 
   @override
-  BoardAction? discussion(BuildContext context) => null;
+  BoardAction? assistant(BuildContext context) => null;
 
   @override
   List<BoardLine> lines(Story story) => const [];

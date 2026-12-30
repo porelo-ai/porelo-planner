@@ -58,8 +58,7 @@ class PlanFactsTest {
     }
 
     private static PlanSchedule.Facts facts(final Plan plan, final Board board) {
-        return PlanFacts.facts(
-                plan, new Snapshot(1, Map.of(), Map.of(), Map.of()), board, "host-1", Map.of());
+        return PlanFacts.facts(plan, new Snapshot(1, Map.of()), board, "host-1", Map.of());
     }
 
     private static PlanSchedule.Item item(final PlanSchedule.Facts facts, final String issue) {
@@ -235,7 +234,7 @@ class PlanFactsTest {
         final PlanSchedule.Facts facts =
                 PlanFacts.facts(
                         plan,
-                        new Snapshot(1, Map.of("ST1@plan-1", run), Map.of(), Map.of()),
+                        new Snapshot(1, Map.of("ST1@plan-1", run)),
                         board,
                         "host-1",
                         Map.of());
@@ -262,7 +261,7 @@ class PlanFactsTest {
         final Plan plan = plan(Map.of("ST1", List.of("DD1"), "ST2", List.of("RR1")));
         final org.fuin.porelo.planner.core.work.Run waiting =
                 waiting(Map.of("RR1", List.of("DD1")));
-        final Snapshot work = new Snapshot(1, Map.of("ST2@plan-1", waiting), Map.of(), Map.of());
+        final Snapshot work = new Snapshot(1, Map.of("ST2@plan-1", waiting));
 
         assertThat(
                         item(
@@ -301,8 +300,7 @@ class PlanFactsTest {
         final PlanSchedule.Facts facts =
                 PlanFacts.facts(
                         plan(Map.of("ST1", List.of("DD1"), "ST2", List.of("RR1"))),
-                        new Snapshot(
-                                1, Map.of("ST2@plan-1", waiting(Map.of())), Map.of(), Map.of()),
+                        new Snapshot(1, Map.of("ST2@plan-1", waiting(Map.of()))),
                         board(issue("DD1", "Backlog", null), issue("RR1", "Backlog", null)),
                         "host-1",
                         Map.of());

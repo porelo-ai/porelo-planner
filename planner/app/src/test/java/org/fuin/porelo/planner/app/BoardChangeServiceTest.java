@@ -406,7 +406,7 @@ class BoardChangeServiceTest {
         assertThat(refusal.title()).as("the reading item's refusal").isEqualTo("PersonOnly");
         assertThat(refusal.status()).as("forbidden").isEqualTo(403);
         assertThat(refusal.parameters().item()).as("the item named").isEqualTo("AB1");
-        assertThat(refusal.parameters().from()).as("the reading it stands in").isEqualTo("Reading");
+        assertThat(refusal.parameters().to()).as("the state refused").isEqualTo("Review");
         assertThat(saved.results().get(1).outcome())
                 .as("the other item")
                 .isEqualTo(ItemResult.OutcomeWords.SAVED);

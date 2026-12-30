@@ -39,7 +39,7 @@ class AccessFilterTest {
 
     private static final String JSON_TYPE = "application/json; charset=utf-8";
 
-    private static final String BODY = "{\"idea\":\"a private idea\"}";
+    private static final String BODY = "{\"words\":\"a private idea\"}";
 
     private static final String BOARD = "{\"board\":1}";
 
@@ -239,7 +239,7 @@ class AccessFilterTest {
                 "POST /projects/p/tasks/analyze/events",
                 "POST /projects/p/issues/I1/comments",
                 "PUT /projects/p/issues/I1/text",
-                "POST /projects/p/ideas/discussion",
+                "POST /projects/p/assistant",
                 "POST /projects/p/ideas",
                 "POST /projects/p/ideas/",
                 "POST /projects/p/tasks/a/b/result",

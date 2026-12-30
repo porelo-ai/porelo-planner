@@ -26,29 +26,33 @@ Future<void> openLog(WidgetTester tester) async {
 }
 
 void main() {
-  // Harm: a discussion that skips the window's form, or that the window starts beside the planner, leaves the
-  // screen's order of asking untried.
-  testWidgets('a discussion asks the window\'s form first and the window starts nothing', (tester) async {
+  // Harm: an assistant that the window starts beside the planner leaves the screen's order of asking untried.
+  testWidgets('an assistant goes through its steps and the window starts nothing', (tester) async {
     final window = await showApp(tester);
-    await tester.tap(find.byKey(const Key('planning-discuss-idea')), warnIfMissed: false);
+    // The agent the stand-in planner's work rules offer.
+    window.agents = const ['claude'];
+    await tester.tap(find.byKey(const Key('planning-start-assistant')));
     await settle(tester);
-    await tester.enterText(find.byKey(const Key('planning-idea-words')), 'A board that remembers.');
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('planning-idea-discuss')));
+    await tester.enterText(find.byKey(const Key('assistant-words')), 'A board that remembers.');
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('mock-wizard-next')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('assistant-model')), 'a-model');
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('mock-wizard-next')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('mock-wizard-start')));
     await settle(tester);
 
-    final forms = window.log.calls.where((HookCall call) => call.hook == 'chooseDiscussion').toList();
-    expect(forms, hasLength(1), reason: 'the screen asked the window\'s form once');
-    expect(forms.single.arguments['project'], 'demo');
-    expect(window.fake.ideas, [('demo', 'A board that remembers.')], reason: 'the planner was asked after the form');
+    expect(window.fake.assistants, [('demo', 'A board that remembers.')]);
     expect(
       window.log.calls.where((HookCall call) => call.hook == 'press'),
       isEmpty,
-      reason: 'the planner started the discussion itself',
+      reason: 'the planner started the assistant itself',
     );
     expect(find.byKey(const Key('planning-action-error')), findsNothing);
     await openLog(tester);
-    expect(find.textContaining('"turnedAway":false'), findsOneWidget, reason: 'the log shows the call');
+    expect(find.textContaining('agents.assistantOn'), findsOneWidget, reason: 'the log shows the call');
   });
 
   // Harm: an end Porelo reports to the planner that does not reach the board leaves the screen's handling of a
@@ -61,11 +65,11 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const Key('planning-start ST15')), warnIfMissed: false);
     await settle(tester);
-    for (var step = 0; step < 5 && find.byKey(const Key('story-work-start')).evaluate().isEmpty; step++) {
-      await tester.tap(find.byKey(const Key('story-work-next')));
+    for (var step = 0; step < 5 && find.byKey(const Key('mock-wizard-start')).evaluate().isEmpty; step++) {
+      await tester.tap(find.byKey(const Key('mock-wizard-next')));
       await settle(tester);
     }
-    await tester.tap(find.byKey(const Key('story-work-start')));
+    await tester.tap(find.byKey(const Key('mock-wizard-start')));
     await settle(tester);
     expect(window.started, isNotEmpty, reason: 'the planner started the tasks itself');
     expect(

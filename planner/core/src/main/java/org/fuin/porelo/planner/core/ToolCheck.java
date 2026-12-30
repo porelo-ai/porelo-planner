@@ -82,6 +82,16 @@ public final class ToolCheck {
     }
 
     /**
+     * What Porelo says of the tools of the person's assistant.
+     *
+     * @param project the project's name
+     * @return whether the project releases them all
+     */
+    public ToolReleases.Answer assistant(final String project) {
+        return releases.judged(project, BoardAssistant.TOOLS);
+    }
+
+    /**
      * Judges roles, each different one once.
      *
      * @param project the project's name

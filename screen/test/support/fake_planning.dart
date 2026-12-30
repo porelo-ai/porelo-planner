@@ -3,13 +3,14 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show
+        AssistantStart,
+        AssistantStarted,
         AttachmentRemoved,
         AttachmentSaved,
         CorrectionPreview,
         CorrectionRequest,
         CorrectionSaved,
         HeldSave,
-        IdeaDiscussionStarted,
         Issue,
         IssueAdded,
         IssueList,
@@ -556,13 +557,16 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   Future<String?> refreshProject(String project) async => board['revision'] as String;
 
   @override
-  Future<IdeaDiscussionStarted> discussIdea(
+  Future<AssistantStart> getAssistantStart(String project) async => _notServed('GetAssistantStart');
+
+  @override
+  Future<AssistantStarted> startAssistant(
     String project,
-    String idea, {
+    String words, {
     String? agent,
     String? model,
     String? requestKey,
-  }) async => _notServed('DiscussIdea');
+  }) async => _notServed('StartAssistant');
 
   @override
   Future<StoryWorkReply> getStoryWork(String project, String story) async => _notServed('GetStoryWork');

@@ -345,7 +345,7 @@ final class StartAcceptance {
                                         WorkProposal.heldForItself(board, issue).isEmpty()
                                                 && again.elsewhere(story, issue.id()).isEmpty())
                         .toList();
-        final Map<String, List<String>> starts = SharedTask.of(board, of, judged, again);
+        final Map<String, List<String>> starts = SharedTask.of(board, judged, again);
         final Map<String, List<String>> after = new LinkedHashMap<>(starts);
         after.values().removeIf(List::isEmpty);
         final List<String> waiting =
@@ -468,9 +468,9 @@ final class StartAcceptance {
     }
 
     /**
-     * The person's choices without the issues held back: each repository's issues and helpers
-     * without them, a repository left with none dropped, no reading limit for them, and the issues
-     * named without them.
+     * The person's choices without the issues held back: each repository's issues without them, a
+     * repository left with none dropped, no reading limit for them, and the issues named without
+     * them.
      */
     static WorkOrder.Decision without(final WorkOrder.Decision decision, final Set<String> held) {
         if (held.isEmpty()) {
@@ -492,13 +492,7 @@ final class StartAcceptance {
                                                         r.issues().stream()
                                                                 .filter(id -> !held.contains(id))
                                                                 .toList(),
-                                                        r.main(),
-                                                        r.subAgents().stream()
-                                                                .filter(
-                                                                        a ->
-                                                                                !held.contains(
-                                                                                        a.issue()))
-                                                                .toList()))
+                                                        r.main()))
                                 .filter(r -> !r.issues().isEmpty())
                                 .toList(),
                 decision.comment(),

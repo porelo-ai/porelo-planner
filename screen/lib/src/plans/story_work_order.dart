@@ -3,12 +3,11 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show
+        AssistantStart,
+        AssistantStarted,
         GatePush,
         GivenFile,
         HeldGroup,
-        IdeaDiscussionStarted,
-        PlanAssignment,
-        PlanAssignmentChoice,
         PlanRepositoryWork,
         PlanningStartParameters,
         PlanningStartTask,
@@ -88,28 +87,12 @@ void _repository(PlanRepositoryWork repo) {
   _names(repo.issues, pattern: PlanningJson.itemId);
   final main = repo.main;
   main.role.check();
-  if (main.role.readsWork && repo.subAgents.isNotEmpty) _invalid('A reading has no helpers.');
   _text('agent', main.agent);
   _text('model', main.model);
   _text('brief', main.brief, blank: true, most: 4000);
   _effort(main.effort);
   _chosenBy(main.chosenBy);
-  final seen = <String>{};
-  for (final sub in repo.subAgents) {
-    _text('id', sub.id);
-    if (!seen.add(sub.id) || !repo.issues.contains(sub.issue)) _invalid('The helper identity is invalid.');
-    _text('brief', sub.brief, blank: true, most: 4000);
-    if (!_choices.contains(sub.choice)) _invalid('The helper choice is invalid.');
-    _effort(sub.effort);
-    _chosenBy(sub.chosenBy);
-    if (sub.isHelper) {
-      _text('agent', sub.agent);
-      _text('model', sub.model);
-    }
-  }
 }
-
-const _choices = {PlanAssignmentChoice.keep, PlanAssignmentChoice.change, PlanAssignmentChoice.drop};
 
 /// What the screen asks of an order the planner took: it records the run and starts each task itself, and answers in
 /// `starts` what became of each start.
@@ -141,7 +124,6 @@ extension StoryWorkOrderView on StoryWorkOrder {
       if (main.name != original.main.name || main.brief != original.main.brief) {
         _invalid('The request changes the main identity or brief.');
       }
-      if (repo.subAgents.length != original.subAgents.length) _invalid('The request omits a proposed helper.');
       // The role offered is the proposal's, and one sent back is that role in every member.
       final role = original.main.role;
       if (!role.same(main.role)) _invalid('The request changes the offered role.');
@@ -155,21 +137,6 @@ extension StoryWorkOrderView on StoryWorkOrder {
         continue;
       }
       expected.add(task(repo.issues));
-      for (final sub in repo.subAgents) {
-        final source = original.subAgents.where((item) => item.id == sub.id).firstOrNull;
-        if (source == null || !_sameHelper(source, sub)) _invalid('The request changes a helper identity or brief.');
-        final keep = sub.choice == PlanAssignmentChoice.keep;
-        if (keep && (sub.agent != source.agent || sub.model != source.model)) {
-          _invalid('A kept helper changes its proposed agent or model.');
-        }
-        if (keep && sub.effort != null && sub.effort != source.effort) {
-          _invalid('A kept helper changes its proposed effort.');
-        }
-        if (sub.choice == PlanAssignmentChoice.drop) continue;
-        if (!sub.isHelper) _invalid('Only a builder may be kept or changed at start.');
-        // A helper has no role of its own: its task is started with a role that pushes work.
-        expected.add(_Expected(name, [sub.issue], null, sub.agent, sub.model, request.mode, sub.effort));
-      }
     }
     if (names.length != proposal.repositories.length) _invalid('The request omits a proposed repository.');
     for (final task in tasks) {
@@ -197,13 +164,6 @@ extension StoryWorkOrderView on StoryWorkOrder {
     }
   }
 }
-
-bool _sameHelper(PlanAssignment source, PlanAssignment sub) =>
-    source.issue == sub.issue &&
-    source.name == sub.name &&
-    source.kind == sub.kind &&
-    source.workingState == sub.workingState &&
-    source.brief == sub.brief;
 
 /// The checks of a proposal before the person chooses from it.
 extension StoryWorkProposalCheck on StoryWorkProposal {
@@ -355,37 +315,47 @@ void _label(String name, String? value) {
   if (_unsound.hasMatch(value)) _invalid('The work answer has an unprintable $name.');
 }
 
-/// The checks of a discussion the planner offered and what became of its start.
-extension IdeaDiscussionStartedCheck on IdeaDiscussionStarted {
-  /// Refuses an answer that is no discussion or whose start is of another offer.
+/// The check of what the project's file still lacks for an assistant.
+extension AssistantStartCheck on AssistantStart {
+  /// Refuses a line the person could not copy as it is shown.
+  void check() {
+    if (!projectFileLines.every(planningCopyable)) _invalid('A line of the project file is not one line.');
+  }
+}
+
+/// The checks of an assistant the planner offered and what became of its start.
+extension AssistantStartedCheck on AssistantStarted {
+  /// Refuses an answer that is no assistant or whose start is of another offer.
   void check() {
     task.check();
-    if (!task.discussion) _invalid('The planner answered a task that is no discussion.');
+    if (!task.assistant) _invalid('The planner answered a task that is no assistant.');
     start.check();
-    if (start.offer != task.offer) _invalid('The discussion says the start of another offer.');
+    if (start.offer != task.offer) _invalid('The assistant says the start of another offer.');
   }
 }
 
 /// What the screen asks of the planner's exact arguments for one future Start.
 extension PlanningStartTaskView on PlanningStartTask {
-  /// Whether the task discusses an idea with the person rather than work a rule offers.
-  bool get discussion => kind == PlanningStartTaskKind.discussion;
+  /// Whether the task is the person's assistant rather than work a rule offers.
+  bool get assistant => kind == PlanningStartTaskKind.assistant;
 
   /// Refuses an order whose parts contradict each other or its role.
   void check() {
-    if (kind != PlanningStartTaskKind.work && !discussion) _invalid('The task kind is invalid.');
+    if (kind != PlanningStartTaskKind.work && !assistant) _invalid('The task kind is invalid.');
     final role = this.role;
-    if (discussion != (role == null)) _invalid('Work names its role and a discussion none.');
+    if (assistant != (role == null)) _invalid('Work names its role and an assistant none.');
     role?.check();
     _names(issues, pattern: PlanningJson.itemId);
     if (!_modes.contains(mode)) _invalid('The task mode is invalid.');
     final result = this.result;
-    if (discussion) {
-      // A discussion reads every repository of the project; one named here would narrow or redirect its Start.
-      if (repository != null) _invalid('A discussion names no repository.');
-      if (mode != 'AGENT' || issues.isNotEmpty) _invalid('A discussion is an agent task over no issue.');
-      // A discussion reports its idea back through Porelo's Report; a file it handed back would be read by nobody.
-      if (result != null) _invalid('A discussion hands back no result file.');
+    if (assistant) {
+      // An assistant reads every repository of the project; one named here would narrow or redirect its Start.
+      if (repository != null) _invalid('An assistant names no repository.');
+      if (mode != 'AGENT' || issues.isNotEmpty) _invalid('An assistant is an agent task over no issue.');
+      // It writes to the board through the planner's tools; a file it handed back would be read by nobody.
+      if (result != null) _invalid('An assistant hands back no result file.');
+      // What it may do is the planner's to grant, never a right of Porelo's gate.
+      if (rights.isNotEmpty) _invalid('An assistant holds no right.');
     } else {
       if (!_repositoryName.hasMatch(repository ?? '')) _invalid('The task repository is invalid.');
       // A stage that hands back its result writes one of the planner's three files, never an idea.
@@ -396,7 +366,7 @@ extension PlanningStartTaskView on PlanningStartTask {
     }
     if (given case final given?) {
       _given(given, issues);
-      if (given.isNotEmpty && (discussion || result == null)) _invalid('Only a stage with a result is given files.');
+      if (given.isNotEmpty && (assistant || result == null)) _invalid('Only a stage with a result is given files.');
     }
     if (utf8.encode(prompt).length > 65536) _invalid('The task prompt exceeds 64 KiB.');
     _names(readLanded);
@@ -405,8 +375,8 @@ extension PlanningStartTaskView on PlanningStartTask {
     // task's work reads that work through its place.
     if (readLanded.isNotEmpty && role?.readLanded != true) _invalid('Only a role that reads landed work names it.');
     if (parameters case final parameters?) {
-      // Only a planned stage names a tracker's issues; a discussion works over none.
-      if (discussion) _invalid('A discussion names no tracker issue.');
+      // Only a planned stage names a tracker's issues; an assistant works over none.
+      if (assistant) _invalid('An assistant names no tracker issue.');
       _parameters(parameters, issues);
     }
     if (!_uuid.hasMatch(offer)) _invalid('The task offer is not a UUID.');
@@ -418,8 +388,8 @@ extension PlanningStartTaskView on PlanningStartTask {
     if (role != null && projectServices != role.projectServices) {
       _invalid('The task has the project services other than its role.');
     }
-    // Start's workspace members are the role's workspace in Start's words, one at most, since Start refuses two; a
-    // discussion reads every repository.
+    // Start's workspace members are the role's workspace in Start's words, one at most, since Start refuses two; an
+    // assistant reads every repository.
     final workspace = role?.workspace ?? TaskWorkspace.allRepositories;
     if ((readOnly == true) != (workspace == TaskWorkspace.readOnly) ||
         (allRepositories == true) != (workspace == TaskWorkspace.allRepositories) ||
@@ -445,7 +415,7 @@ extension PlanningStartTaskView on PlanningStartTask {
     if (task != null) {
       if (!validTaskLabel(task)) _invalid('The task to run again has an invalid name.');
       // Only a task's own work is run again; at another task's work Start would hand it that task's workspace.
-      if (discussion || role!.workspace == TaskWorkspace.foreign) {
+      if (assistant || role!.workspace == TaskWorkspace.foreign) {
         _invalid('Only work at its own place runs a task again.');
       }
       // A task is run again only where it left its work: its gate push, which names it, or its own pull request.
@@ -504,22 +474,22 @@ void _given(List<GivenFile> files, List<String> issues) {
   if (files.length > 16 || all > 1048576) _invalid('The given files exceed 16 files or 1 MiB.');
 }
 
-/// A task the person's choices ask the order for: its scope, agent, model, effort and mode, and either the role
-/// offered, in every member, or, for a helper that builds, null, which any role that pushes work answers.
+/// A task the person's choices ask the order for: its scope, agent, model, effort and mode, and the role offered, in
+/// every member.
 class _Expected {
   const _Expected(this.repository, this.issues, this.role, this.agent, this.model, this.mode, this.effort);
 
   final String repository;
   final List<String> issues;
-  final TaskRole? role;
+  final TaskRole role;
   final String agent, model, mode;
   final String? effort;
 
   bool matches(PlanningStartTask order) =>
-      !order.discussion &&
+      !order.assistant &&
       repository == order.repository &&
       listEquals(issues, order.issues) &&
-      (role == null ? order.role!.pushesWork : role!.same(order.role)) &&
+      role.same(order.role) &&
       agent == order.agent &&
       model == order.model &&
       // The effort the person confirmed, none included, is the one the planner may start.

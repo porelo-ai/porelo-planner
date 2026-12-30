@@ -899,27 +899,7 @@ final class StartOrders {
                     }
                     for (final WorkOrder.Task task :
                             rule.blocked() == null ? order.tasks() : List.<WorkOrder.Task>of()) {
-                        final List<String> all =
-                                task.issues().stream()
-                                        .filter(
-                                                id ->
-                                                        task.repository()
-                                                                .equals(
-                                                                        board.issue(id)
-                                                                                .orElseThrow()
-                                                                                .repository()))
-                                        .filter(
-                                                id ->
-                                                        !task.lead()
-                                                                || order.tasks().stream()
-                                                                        .noneMatch(
-                                                                                other ->
-                                                                                        !other
-                                                                                                        .lead()
-                                                                                                && other.issues()
-                                                                                                        .contains(
-                                                                                                                id)))
-                                        .toList();
+                        final List<String> all = WorkOrder.owned(board, task);
                         if (all.isEmpty() && !task.issues().isEmpty()) {
                             continue;
                         }
@@ -950,28 +930,6 @@ final class StartOrders {
                                                         "NONE",
                                                         previous.answer()));
                             }
-                            final String helpers =
-                                    String.join(
-                                            "\n",
-                                            order.tasks().stream()
-                                                    .filter(
-                                                            t ->
-                                                                    !t.lead()
-                                                                            && t.repository()
-                                                                                    .equals(
-                                                                                            task
-                                                                                                    .repository()))
-                                                    .flatMap(
-                                                            t ->
-                                                                    t.issues().stream()
-                                                                            .map(
-                                                                                    id ->
-                                                                                            t
-                                                                                                            .repository()
-                                                                                                    + "/"
-                                                                                                    + id
-                                                                                                    + "/helper"))
-                                                    .toList());
                             final String prompt =
                                     WorkOrder.prompt(
                                                     rule,
@@ -984,9 +942,7 @@ final class StartOrders {
                                                                     owned)
                                                             + SharedTask.told(
                                                                     owned, accepted.after()),
-                                                    task.lead() && owned == parts.getFirst()
-                                                            ? helpers
-                                                            : "",
+                                                    "",
                                                     NextStep.fence(
                                                             decision.comment() == null
                                                                     ? ""

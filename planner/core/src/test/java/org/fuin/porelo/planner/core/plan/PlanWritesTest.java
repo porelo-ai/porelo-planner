@@ -257,7 +257,7 @@ class PlanWritesTest {
     private Map<String, List<PlanEvent>> events(final Map<String, Plan> plans, final Run run) {
         return writes.events(
                 plans,
-                new Snapshot(1, Map.of(), Map.of(), Map.of()),
+                new Snapshot(1, Map.of()),
                 new Snapshot(2, Map.of(run.story(), run)),
                 Maker.PERSON,
                 id -> T0,

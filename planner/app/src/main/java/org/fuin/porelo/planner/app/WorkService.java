@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
-import org.fuin.porelo.contracts.planner.IdeaDiscussionStarted;
+import org.fuin.porelo.contracts.planner.AssistantStarted;
 import org.fuin.porelo.contracts.planner.MovesOverWork;
 import org.fuin.porelo.contracts.planner.PlanStock;
 import org.fuin.porelo.contracts.planner.ProjectWorkReply;
@@ -19,8 +19,8 @@ import org.fuin.porelo.contracts.planner.StoryWorkProposal;
 import org.fuin.porelo.contracts.planner.StoryWorkProposalRequest;
 import org.fuin.porelo.contracts.planner.StoryWorkReply;
 import org.fuin.porelo.contracts.planner.TaskEventReply;
+import org.fuin.porelo.planner.core.BoardAssistant;
 import org.fuin.porelo.planner.core.HandedResults;
-import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.ReadingCycle;
@@ -41,6 +41,7 @@ import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
+import org.fuin.porelo.planner.core.porelo.ToolReleases;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -68,7 +69,6 @@ public class WorkService {
     private static final Logger LOG = LoggerFactory.getLogger(WorkService.class);
     private final WorkProjects projects;
     private final ChangesRegistry changes;
-    private final ReportReading reading;
     private final TaskHelds helds;
     private final RunStops stops;
     private final KeyStocks stocks;
@@ -86,26 +86,22 @@ public class WorkService {
 
     /** Makes the use cases over the supplied projects and announcements. */
     public WorkService(final WorkProjects projects, final ChangesRegistry changes) {
-        this(projects, changes, ReportReading.idle(), new TaskHelds());
+        this(projects, changes, new TaskHelds());
     }
 
-    /** Makes the use cases with task report reading and held task counts, stopping no task. */
+    /** Makes the use cases with held task counts, stopping no task. */
     public WorkService(
-            final WorkProjects projects,
-            final ChangesRegistry changes,
-            final ReportReading reading,
-            final TaskHelds helds) {
-        this(projects, changes, reading, helds, RunStops.unavailable());
+            final WorkProjects projects, final ChangesRegistry changes, final TaskHelds helds) {
+        this(projects, changes, helds, RunStops.unavailable());
     }
 
     /** Makes the use cases with the stop of the tasks a run started. */
     public WorkService(
             final WorkProjects projects,
             final ChangesRegistry changes,
-            final ReportReading reading,
             final TaskHelds helds,
             final RunStops stops) {
-        this(projects, changes, reading, helds, stops, KeyStocks.unavailable());
+        this(projects, changes, helds, stops, KeyStocks.unavailable());
     }
 
     /** Makes the use cases with the key stocks the person certified ahead, read for each run. */
@@ -113,7 +109,6 @@ public class WorkService {
     public WorkService(
             final WorkProjects projects,
             final ChangesRegistry changes,
-            final ReportReading reading,
             final TaskHelds helds,
             final RunStops stops,
             final KeyStocks stocks) {
@@ -129,7 +124,6 @@ public class WorkService {
                                         LogText.of(reason)));
         this.projects = projects;
         this.changes = changes;
-        this.reading = reading;
         this.helds = helds;
         this.stops = stops;
     }
@@ -144,7 +138,7 @@ public class WorkService {
     }
 
     /**
-     * Gives the planner's own start the offers of each order and discussion.
+     * Gives the planner's own start the offers of each order and assistant.
      *
      * @param starter hands the offers on and tells what became of their starts
      */
@@ -179,12 +173,10 @@ public class WorkService {
             String agent,
             String model,
             String brief,
-            @Nullable String effort,
-            List<WorkProposal.Assignment> helpers) {
+            @Nullable String effort) {
         /** Copies the choices so they remain stable while the start is checked. */
         public RepositoryChoice {
             issues = List.copyOf(issues);
-            helpers = List.copyOf(helpers);
         }
 
         /** Resolves the role from the board, never from role rights supplied by a caller. */
@@ -196,8 +188,7 @@ public class WorkService {
             return new WorkProposal.Repository(
                     repository,
                     issues,
-                    new WorkProposal.Main(name, defined, agent, model, brief, effort, ""),
-                    helpers);
+                    new WorkProposal.Main(name, defined, agent, model, brief, effort, ""));
         }
     }
 
@@ -411,41 +402,91 @@ public class WorkService {
     }
 
     /**
-     * Records an idea discussion offer and starts it, without saving or announcing a board; the
-     * idea's words are judged as a text written to the board before anything is recorded.
+     * Reads what the project's file lacks for the person's assistant, by Porelo's own answer.
      *
      * @param project the project's checked name
-     * @param idea the person's first words of the idea
+     * @return the lines, none when Porelo releases every tool
+     * @throws Refusal {@code ViewUnavailable} when Porelo or the file cannot say it, never an empty
+     *     answer
+     */
+    public List<String> assistantLines(final String project) {
+        final BoardProjects.Given given = projects.given(project).board();
+        return switch (projects.tools().assistant(project)) {
+            case ToolReleases.Answer.Released released -> List.of();
+            case ToolReleases.Answer.NotJudged(String reason) -> throw assistantUnavailable(reason);
+            case ToolReleases.Answer.NotReleased(String server, String entry) -> {
+                final List<String> lines = lacking(given);
+                if (lines.isEmpty()) {
+                    throw assistantUnavailable(
+                            "The project's file names every tool, but Porelo does not release "
+                                    + (entry == null ? server : entry)
+                                    + " yet; check that it took the file's last change");
+                }
+                yield lines;
+            }
+        };
+    }
+
+    private static List<String> lacking(final BoardProjects.Given given) {
+        try {
+            return given.projectFile().lines(BoardAssistant.SERVICE, BoardAssistant.OPERATIONS);
+        } catch (final IllegalArgumentException
+                | IllegalStateException
+                | org.fuin.porelo.planner.store.StoreException unread) {
+            throw assistantUnavailable(
+                    "The project's file cannot be read: " + LogText.of(unread.getMessage()));
+        }
+    }
+
+    private static Refusal assistantUnavailable(final String reason) {
+        final String words =
+                reason.endsWith(".") ? reason.substring(0, reason.length() - 1) : reason;
+        return Refusal.query(
+                org.fuin.porelo.planner.core.query.QueryRefusal.viewUnavailable(
+                        "assistant", words));
+    }
+
+    /**
+     * Records the offer of the person's assistant and starts it, without saving or announcing a
+     * board; the person's words are judged as a text written to the board, and the project's file
+     * as Porelo reads it, before anything is recorded.
+     *
+     * @param project the project's checked name
+     * @param words the person's first words
      * @param confirm whether the caller confirmed the lines that name who asked for them
      * @param agent the agent the person chose, or null for the rules' first
      * @param model the model the person chose, or null for the rules' first
      * @return the one task and what became of its start
      */
-    public IdeaDiscussionStarted discussIdea(
+    public AssistantStarted startAssistant(
             final String project,
-            final String idea,
+            final String words,
             final boolean confirm,
             final @Nullable String agent,
             final @Nullable String model) {
         final WorkProjects.Given given = projects.given(project);
-        final IdeaDiscussion discussion =
-                IdeaDiscussion.offer(
-                        given.store().board(), given.work().rules().current(), idea, agent, model);
-        BoardTextChecks.judge(BoardTextChecks.discussion(idea), confirm);
+        final BoardAssistant assistant =
+                BoardAssistant.offer(
+                        given.store().board(), given.work().rules().current(), words, agent, model);
+        BoardTextChecks.judge(BoardTextChecks.assistant(words), confirm);
+        final List<String> lines = assistantLines(project);
+        if (!lines.isEmpty()) {
+            throw WorkRefusal.projectFileLacks(lines);
+        }
         final String offer = java.util.UUID.randomUUID().toString();
         try {
-            given.work().discussed(offer);
+            given.work().boardAssistant(offer);
         } catch (final UnsupportedOperationException unavailable) {
             throw WorkRefusal.notOffered(project, "This store does not save work.");
         }
-        return new IdeaDiscussionStarted(
-                WorkAnswers.discussion(offer, discussion),
+        return new AssistantStarted(
+                WorkAnswers.assistant(offer, assistant),
                 WorkAnswers.startedTask(
                         offer,
-                        handover.discussion(
+                        handover.assistant(
                                 project,
                                 new org.fuin.porelo.planner.core.work.Offered(
-                                        offer, discussion.task()))));
+                                        offer, assistant.task()))));
     }
 
     /** Proposes work without recording or starting it. */
@@ -482,8 +523,6 @@ public class WorkService {
                     report.ended() == null
                             ? ""
                             : report.ended().finished() ? ", finished" : ", not finished");
-            // A task's event may follow a report of its own, so its reports are read soon.
-            reading.soon(project);
             return answer;
         } catch (final UnsupportedOperationException unavailable) {
             throw WorkRefusal.notOffered(project, "This store does not save work.");
@@ -1199,11 +1238,6 @@ public class WorkService {
             // The board never waits for or fails on its plan; the plan's own read says why.
             return null;
         }
-    }
-
-    /** Makes a service for a stream adapter from its existing dependencies. */
-    WorkService(final WorkProjects projects, final ChangesRegistry changes, final TaskHelds helds) {
-        this(projects, changes, ReportReading.idle(), helds);
     }
 
     /** Captures the project's store identity before a stream subscribes asynchronously. */

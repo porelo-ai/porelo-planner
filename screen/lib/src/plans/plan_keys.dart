@@ -498,8 +498,8 @@ class PlanKeys extends ChangeNotifier {
   }
 
   /// Certifies one key for the start the person pressed for [offer], valid for [runLength] from now, released for
-  /// the offer's [repository] by its key in project.yml, or for the whole project where it names none, as a
-  /// discussion; a refusal is the window's words in a [PlanningRefusal] named `NotCertified`, so the start is shown as
+  /// the offer's [repository] by its key in project.yml, or for the whole project where it names none, as an
+  /// assistant; a refusal is the window's words in a [PlanningRefusal] named `NotCertified`, so the start is shown as
   /// not certified.
   Future<void> certifyPress({
     required PlannerSource source,
@@ -529,9 +529,9 @@ class PlanKeys extends ChangeNotifier {
     }
   }
 
-  /// Certifies the key of each start a person pressed, once the planner's answer names its offer: a discussion, which
-  /// belongs to no story, and a task worked With you. The tasks of a plan's order are not pressed one by one: their
-  /// plan holds their keys.
+  /// Certifies the key of each start a person pressed, once the planner's answer names its offer: the person's
+  /// assistant, which belongs to no story, and a task worked With you. The tasks of a plan's order are not pressed one
+  /// by one: their plan holds their keys.
   PlanningPress pressing({required Duration Function(PlanningStartTask) runLength}) =>
       (source, project, story, order) async {
         final offer = order.offer;

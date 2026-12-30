@@ -113,8 +113,12 @@ public final class GitProjects {
      * @param store the project's store
      * @param file answers the file as it was last read, at the store's last look at the project's
      *     files; null when none was asked for
+     * @param projectFile reads the text of the project's {@code project.yml} anew
      */
-    public record Beside(PlanningStore store, Supplier<@Nullable DefaultFile> file) {}
+    public record Beside(
+            PlanningStore store,
+            Supplier<@Nullable DefaultFile> file,
+            Supplier<String> projectFile) {}
 
     /**
      * Opens a project as {@link #open} does and reads one more file of its own repository's default
@@ -179,7 +183,10 @@ public final class GitProjects {
                             path,
                             trackedProject,
                             opened.beside());
-            return new Beside(tracked.open(project, trackedProject, again), again::beside);
+            return new Beside(
+                    tracked.open(project, trackedProject, again),
+                    again::beside,
+                    again::projectFile);
         }
         throw new StoreException.Unreadable(
                 ProjectFile.checkedName(own),

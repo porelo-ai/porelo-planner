@@ -17,7 +17,6 @@ What holds and why: one row per decision, and its full text below.
 | Access | [Only its account reaches the planner](#only-its-account-reaches-the-planner) |
 | Access | [A lent login is Porelo's alone](#a-lent-login-is-porelos-alone) |
 | Access | [A save takes a token held for one poll interval](#a-save-takes-a-token-held-for-one-poll-interval) |
-| Work | [A reported idea is saved once per task and report number, not per read](#a-reported-idea-is-saved-once-per-task-and-report-number-not-per-read) |
 | Work | [A story is the sum of its issues](#a-story-is-the-sum-of-its-issues) |
 | Build | [The planner is built for Linux alone](#the-planner-is-built-for-linux-alone) |
 | Work | [Plans need the Matrix homeserver itself, not a kind of installation](#plans-need-the-matrix-homeserver-itself-not-a-kind-of-installation) |
@@ -100,7 +99,7 @@ it stays an idea until that is decided.
 The planner reads a project's own repository - `project.yml`, `planner.yml`, the workflow and the work rules - through
 a clone of its own, not through the read-only checkout a task gets. That checkout is assembled only when a task
 starts, on the machine the task runs on; a project read through the window would need a running window and a
-reachable machine, and on Windows or a Mac there is no such machine at all. Only a discussion task reads the
+reachable machine, and on Windows or a Mac there is no such machine at all. Only the person's assistant reads the
 project's repositories as one tree, since an agent needs one.
 
 ## The store owns the checks and records of its stories and issues
@@ -187,7 +186,7 @@ since no value of the vault crosses the socket.
 ## Porelo holds unattended starts, the planner holds attended ones too
 
 While Porelo lists a hold on the account's starts, such as the one after a restart of the host, the planner starts no
-offer: unattended ones, which Porelo's own refusal would stop, and those the person pressed (With you, a discussion),
+offer: unattended ones, which Porelo's own refusal would stop, and those the person pressed (With you, the assistant),
 which Porelo's hold does not cover. It reads the holds before its first start and at each pass; an answer that names
 none, cannot be read or holds a kind it does not know counts as a hold, and only an empty list says none. A kept offer
 moves no issue, asks nobody and shows no refusal; the answer of its order says the start waits on the hold, so the
@@ -197,15 +196,10 @@ neither drifts from the other.
 
 ## A press lasts as long as the planner runs
 
-A start the person pressed for (With you, a discussion) is kept in the planner's memory only, so that a restart never
+A start the person pressed for (With you, the assistant) is kept in the planner's memory only, so that a restart never
 starts a task ordered hours before, with nobody there. A press that waits when the planner ends is given up: the planner
 gives back the keys its stock holds and tells in the order's answer that a waiting press ends with the restart and is
 pressed for again. Offers the planner starts by itself, unattended ones, are kept in the run's record and go on.
-
-## A reported idea is saved once per task and report number, not per read
-
-The planner takes a discussion's idea from the reports its task makes, and saves one story per task name and report
-number, so a read made again or after a restart makes nothing twice.
 
 ## A story is the sum of its issues
 

@@ -3,6 +3,7 @@ import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask, StartedTask;
 
 import '../board/planning_board.dart';
+import '../shared/client.dart' show PlanningRefusal;
 import 'planner_source.dart';
 
 /// What the window does for a start the person pressed, once the planner's answer names its offer: it certifies the
@@ -14,11 +15,11 @@ typedef PlanningPress = Future<void> Function(
   PlanningStartTask task,
 );
 
-/// The agent and model a person chose for a discussion of an idea; a model of null is the planner's work rule's.
-typedef PlanningDiscussionChoice = ({String agent, String? model});
-
-/// Asks the person which agent and model discuss an idea in [project] of [source]; null where they turned it away.
-typedef PlanningChooseDiscussion = Future<PlanningDiscussionChoice?> Function(PlannerSource source, String project);
+/// How a person reads an agent of the window outside a list of choices.
+extension BlockAgentWords on BlockAgent {
+  /// The label the window gives it, else its name.
+  String get words => label ?? name;
+}
 
 /// A task the planner started, named by its container; never inferred from a prepared order.
 class PlanningTaskStarted {
@@ -75,6 +76,21 @@ abstract interface class PlanningWizards {
 abstract interface class PlanningAgents {
   /// The agents [source]'s provider offers a start.
   Future<BlockAgents> on(PlannerSource source);
+
+  /// The machine an assistant for [project] of [source] runs on. Throws a [PlanningRefusal] where the window knows none.
+  AssistantMachine assistantOn(PlannerSource source, String project);
+}
+
+/// The machine an assistant runs on, as the window knows it.
+abstract interface class AssistantMachine {
+  /// The name the person knows it by.
+  String get name;
+
+  /// The agents it offers a start.
+  Future<BlockAgents> agents();
+
+  /// Why it cannot start an assistant, in words, or null where it can.
+  Future<String?> whyNot();
 }
 
 /// What a start from a Needs you row asks of the window, held by the row's board before the screen was ever shown.
@@ -83,7 +99,6 @@ class PlanningStartHooks {
   /// window has one, the wizard that shows its steps.
   const PlanningStartHooks({
     this.press,
-    this.chooseDiscussion,
     required this.agents,
     required this.machines,
     required this.unavailableMachines,
@@ -92,9 +107,6 @@ class PlanningStartHooks {
 
   /// What the window does for a start the person pressed; null where it does nothing.
   final PlanningPress? press;
-
-  /// Asks the person which agent and model discuss an idea; null where the planner's work rule chooses.
-  final PlanningChooseDiscussion? chooseDiscussion;
 
   /// The agents a start may choose.
   final PlanningAgents agents;
@@ -105,6 +117,7 @@ class PlanningStartHooks {
   /// The machines that have not supplied a board's project, by name.
   final List<String> Function(ProjectBoard board) unavailableMachines;
 
-  /// The window's wizard that shows Start work's steps, or null for the screen's own frame.
+  /// The window's wizard that shows a start's steps; null where it has none: Start work then stands in the screen's own
+  /// frame, and no assistant is started.
   final PlanningWizards? wizards;
 }

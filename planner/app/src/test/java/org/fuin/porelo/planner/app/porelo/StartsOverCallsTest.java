@@ -825,13 +825,13 @@ class StartsOverCallsTest {
                 .isEqualTo("SignInNeeded");
     }
 
-    // Harm: a discussion started with an empty repository name or with readOnly beside every
+    // Harm: an assistant started with an empty repository name or with readOnly beside every
     // repository, each of which Start refuses, or without its workspace over every repository.
     @Test
-    void aDiscussionIsStartedWithNoRepositoryAndEveryRepositoryReadOnly() {
-        final Role discussing =
+    void theAssistantIsStartedWithNoRepositoryAndEveryRepositoryReadOnly() {
+        final Role assisting =
                 new Role(
-                        "discussion",
+                        "assistant",
                         Role.End.REPORTS_FINDINGS,
                         Role.Workspace.ALL_REPOSITORIES,
                         false,
@@ -847,23 +847,9 @@ class StartsOverCallsTest {
                                 new Offered(
                                         "6b1c9c5e-6d2f-4a52-9a3e-0d1f4f7a1b12",
                                         new WorkOrder.Task(
-                                                "",
-                                                List.of(),
-                                                discussing,
-                                                "claude",
-                                                "opus",
-                                                null,
-                                                "AGENT",
-                                                "talk",
-                                                List.of(),
-                                                "",
-                                                null,
-                                                null,
-                                                List.of(),
-                                                Map.of(),
-                                                false,
-                                                false,
-                                                null)),
+                                                "", List.of(), assisting, "claude", "opus", null,
+                                                "AGENT", "talk", List.of(), "", null, null,
+                                                List.of(), Map.of(), false, false, null)),
                                 null,
                                 240,
                                 true,

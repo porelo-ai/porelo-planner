@@ -68,7 +68,7 @@ final class KeyedSaves implements Filter {
             List.of(
                     Pattern.compile(
                             "POST /(stories|issues|items|moves|states|changes|corrections)"),
-                    Pattern.compile("POST /ideas/discussion"),
+                    Pattern.compile("POST /assistant"),
                     Pattern.compile("POST /issues/[^/]+/comments"),
                     Pattern.compile("PUT /fields"),
                     Pattern.compile("PUT /stories/[^/]+/(issues|text|priority)"),

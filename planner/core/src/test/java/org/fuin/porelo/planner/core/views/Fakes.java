@@ -230,11 +230,7 @@ final class Fakes {
                         "own#100",
                         run(RUN_ME, "my words", "2026-11-01T10:00:00Z"),
                         "own#200",
-                        run(RUN_YOU, "your words", "2026-11-02T10:00:00Z")),
-                Map.of(),
-                Map.of(),
-                Map.of(),
-                Map.of());
+                        run(RUN_YOU, "your words", "2026-11-02T10:00:00Z")));
     }
 
     /**

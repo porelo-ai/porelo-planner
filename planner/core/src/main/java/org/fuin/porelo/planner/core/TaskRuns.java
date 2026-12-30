@@ -3,8 +3,6 @@ package org.fuin.porelo.planner.core;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -54,36 +52,6 @@ public final class TaskRuns implements TaskRecords {
      */
     public static List<TaskRecord> last(final Snapshot snapshot, final List<TaskRecord> records) {
         return records.stream().map(record -> last(snapshot, record)).toList();
-    }
-
-    /**
-     * The records by the offers they were made for, and once more by each other offer their task
-     * ran for.
-     *
-     * @param snapshot the work record, read after the records
-     * @param records Porelo's records
-     * @return the records given, then each again for every other offer that ran in its task
-     */
-    public static List<TaskRecord> all(final Snapshot snapshot, final List<TaskRecord> records) {
-        final List<TaskRecord> all = new ArrayList<>(records);
-        for (final TaskRecord record : records) {
-            final String made = record.callerKey();
-            if (record.name().isEmpty() || made == null) {
-                continue;
-            }
-            final Set<String> ran = new LinkedHashSet<>();
-            for (final Run run : snapshot.runs().values()) {
-                for (final Offer offer : run.offers()) {
-                    if (record.name().equals(offer.task())) {
-                        ran.add(offer.id());
-                    }
-                }
-            }
-            ran.add(Objects.requireNonNull(last(snapshot, record).callerKey()));
-            ran.remove(made);
-            ran.forEach(key -> all.add(record.withCallerKey(key)));
-        }
-        return all;
     }
 
     private static TaskRecord last(final Snapshot snapshot, final TaskRecord record) {

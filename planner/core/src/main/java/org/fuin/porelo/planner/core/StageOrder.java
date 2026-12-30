@@ -190,14 +190,14 @@ public final class StageOrder {
     /**
      * The parameters a task names to Start: every issue it owns by the name a commit uses, and the
      * phase its working state stands in, the state itself where no phase names it; empty for a
-     * project no tracker keeps, for a discussion and for a task that owns no issue.
+     * project no tracker keeps, for a task without a role and for one that owns no issue.
      */
     private static Map<String, List<String>> parameters(
             final Board board,
             final String to,
             final WorkOrder.Task task,
             final List<String> owned) {
-        if (!board.tracked() || task.discussion() || owned.isEmpty()) {
+        if (!board.tracked() || task.withoutRole() || owned.isEmpty()) {
             return Map.of();
         }
         // Never cut: a task naming fewer issues than it owns would work some unnamed.

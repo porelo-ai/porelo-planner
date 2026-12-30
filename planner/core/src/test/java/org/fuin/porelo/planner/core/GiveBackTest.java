@@ -234,7 +234,7 @@ class GiveBackTest extends WorkRunSupport {
         final Offered build = taken(f, false);
         final Board gone = withoutStories(f.store.current);
 
-        f.record.value = RunSaves.withoutGoneRuns(f.record.value, gone);
+        f.record.value = RunSaves.without(f.record.value, RunSaves.goneRuns(f.record.value, gone));
         f.store.current = gone;
 
         final Run kept = f.run.work("ST1");
@@ -245,7 +245,7 @@ class GiveBackTest extends WorkRunSupport {
         f.run.giveBack();
 
         assertThat(state(f, "AA1")).as("given back").isEqualTo("Backlog");
-        assertThat(RunSaves.withoutGoneRuns(f.record.value, gone).runs())
+        assertThat(RunSaves.without(f.record.value, RunSaves.goneRuns(f.record.value, gone)).runs())
                 .as("dropped once nothing is owed")
                 .doesNotContainKey("ST1");
     }

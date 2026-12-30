@@ -82,8 +82,7 @@ public class EditsController {
         } catch (final StoreException.NotSavable e) {
             throw WorkRefusal.ideaRefused(
                     "The store cannot write the idea.",
-                    List.of(BoardController.bounded(String.valueOf(e.getMessage()))),
-                    null);
+                    List.of(BoardController.bounded(String.valueOf(e.getMessage()))));
         }
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(
@@ -277,8 +276,7 @@ public class EditsController {
             final String fault = BoardController.bounded(String.valueOf(e.getMessage()));
             throw WorkRefusal.ideaRefused(
                     "The store cannot write the idea.",
-                    List.of(index < 0 ? fault : "existing[" + index + "]: " + fault),
-                    null);
+                    List.of(index < 0 ? fault : "existing[" + index + "]: " + fault));
         }
     }
 

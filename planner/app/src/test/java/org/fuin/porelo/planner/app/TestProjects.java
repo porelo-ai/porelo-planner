@@ -16,6 +16,12 @@ import org.jspecify.annotations.Nullable;
  */
 final class TestProjects {
 
+    /** Porelo releases every tool asked for. */
+    static final org.fuin.porelo.planner.core.ToolCheck RELEASED =
+            new org.fuin.porelo.planner.core.ToolCheck(
+                    (project, tools) ->
+                            new org.fuin.porelo.planner.core.porelo.ToolReleases.Answer.Released());
+
     /** Opens a project's store from its own repository. */
     @FunctionalInterface
     interface Opener {
@@ -93,8 +99,17 @@ final class TestProjects {
      *
      * @param store the project's store
      * @param rules the project's work rules
+     * @param projectFile the text of its {@code project.yml}
      */
-    record Opened(PlanningStore store, ProjectRules rules) {}
+    record Opened(
+            PlanningStore store,
+            ProjectRules rules,
+            java.util.function.Supplier<String> projectFile) {
+
+        Opened(final PlanningStore store, final ProjectRules rules) {
+            this(store, rules, () -> "");
+        }
+    }
 
     private TestProjects() {}
 
@@ -158,7 +173,15 @@ final class TestProjects {
                         (project, repository, branch) -> {
                             final Opened given = opener.opened(project, repository, branch);
                             rules.put(project, given.rules());
-                            return new TrackerProjects.Opened(given.store());
+                            return new TrackerProjects.Opened(
+                                    given.store(),
+                                    () -> null,
+                                    (service, tools) ->
+                                            org.fuin.porelo.planner.store.git.ProjectFileLines
+                                                    .missing(
+                                                            given.projectFile().get(),
+                                                            service,
+                                                            tools));
                         },
                         records.files(),
                         queues,

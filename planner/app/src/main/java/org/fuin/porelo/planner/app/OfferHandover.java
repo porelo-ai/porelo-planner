@@ -24,7 +24,7 @@ interface OfferHandover {
                 }
 
                 @Override
-                public StartResult discussion(final String project, final Offered offer) {
+                public StartResult assistant(final String project, final Offered offer) {
                     return new StartResult.Starting();
                 }
 
@@ -44,14 +44,14 @@ interface OfferHandover {
     Map<String, StartResult> order(String project, List<Offered> offers);
 
     /**
-     * Starts the task that discusses an idea, once its offer is followed, and waits for the first
-     * pass over it. The person pressed for it by asking for the discussion.
+     * Starts the person's assistant, once its offer is recorded, and waits for the first pass over
+     * it. The person pressed for it by asking for it.
      *
      * @param project the project's name
-     * @param offer the discussion's offer
+     * @param offer the assistant's offer
      * @return what became of its start
      */
-    StartResult discussion(String project, Offered offer);
+    StartResult assistant(String project, Offered offer);
 
     /**
      * Tells that the project's runs changed in a way no report tells, such as a stop, so a pass

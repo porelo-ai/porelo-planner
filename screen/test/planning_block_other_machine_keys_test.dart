@@ -26,21 +26,21 @@ BlockMachine _machine(String id, String name, {bool here = false}) => BlockMachi
 
 const _offer = '00000000-0000-4000-8000-000000000001';
 
-Map<String, Object?> _discussion() => {
+Map<String, Object?> _assistant() => {
   'task': {
     'offer': _offer,
-    'kind': 'discussion',
+    'kind': 'assistant',
     'opensTerminal': true,
     'issues': <String>[],
     'agent': 'claude',
     'model': 'm',
     'mode': 'AGENT',
     'allRepositories': true,
-    'rights': ['report'],
+    'rights': <String>[],
     'readLanded': <String>[],
     'projectServices': true,
     'screenGiven': true,
-    'prompt': 'Discuss.',
+    'prompt': 'Work.',
   },
   'start': {'offer': _offer, 'key': _offer, 'state': 'waiting', 'waitsOn': 'noCertifiedKey'},
 };
@@ -68,7 +68,7 @@ void main() {
           ]),
         );
       }
-      if (path.endsWith('/ideas/discussion')) return (HttpStatus.ok, jsonEncode(_discussion()));
+      if (path.endsWith('/assistant')) return (HttpStatus.ok, jsonEncode(_assistant()));
       if (path == '/projects/demo/events') {
         final board = jsonEncode(jsonDecode(File('test/served/mock/board-event.json').readAsStringSync()));
         return (
@@ -152,28 +152,23 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
-  // Harm: a discussion on another machine's board is refused as no machine, or asks the form of this computer, or
-  // certifies its key on this computer, so the planner of that machine waits for it for ever.
-  testWidgets('a discussion on another machine\'s board asks the form and certifies the key on that machine', (
+  // Harm: an assistant on another machine's board is refused as no machine, or certifies its key on this computer, so
+  // the planner of that machine waits for it for ever.
+  testWidgets('an assistant on another machine\'s board names that machine and certifies the key there', (
     tester,
   ) async {
     final (block, board) = await opened(tester);
 
     final hooks = board.runs.startHooks!;
-    final started = board.runs.discussIdea('An idea', choose: hooks.chooseDiscussion, press: hooks.press);
-    for (var turn = 0; turn < 5; turn++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(find.textContaining('On Build box'), findsOneWidget, reason: 'the form names the machine of this board');
-    await tester.tap(find.byKey(const Key('discussion-start')));
+    expect(hooks.agents.assistantOn(board.runs.planner, 'demo').name, 'Build box');
+    final started = board.runs.startAssistant('Words', press: hooks.press);
     for (var turn = 0; turn < 5; turn++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump(const Duration(milliseconds: 100));
     }
     final answer = await tester.runAsync(() => started.timeout(const Duration(seconds: 10)));
 
-    expect(answer?.state, StartedTaskState.waiting, reason: 'the planner of that machine took the discussion');
+    expect(answer?.state, StartedTaskState.waiting, reason: 'the planner of that machine took the assistant');
     expect(board.actionProblem, isNull, reason: 'nothing was refused');
     expect(stock.held('b-id', 'demo', 'planner/press/$_offer'), 1, reason: 'the key is certified on that machine');
     expect(stock.held('a-id', 'demo', 'planner/press/$_offer'), 0, reason: 'and not on this computer');

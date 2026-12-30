@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 class WorkProposalTest {
 
     @Test
-    void eachRepositoryGetsItsOwnMainAndOnlyItsOpenSubIssues() {
+    void eachRepositoryGetsItsOwnMainWithItsOpenSubIssues() {
         // Tasks in the wrong repository or for closed work can change unrelated code.
         final WorkProposal proposal =
                 WorkProposal.propose(board(), rules(WorkRule.Per.REPOSITORY), "ST1", "Building");
@@ -33,18 +33,6 @@ class WorkProposalTest {
         assertThat(proposal.repositories().getFirst().issues())
                 .as("parent and open child named once")
                 .containsExactly("AA1", "AA1.1");
-        assertThat(proposal.repositories().getFirst().subAgents())
-                .as("one builder, with no reader or closed child")
-                .extracting(WorkProposal.Assignment::issue)
-                .containsExactly("AA1.1");
-        final WorkProposal.Assignment sub =
-                proposal.repositories().getFirst().subAgents().getFirst();
-        assertThat(sub.kind()).as("only implementation starts now").isEqualTo(WorkProposal.HELPER);
-        assertThat(sub.choice()).as("known participants default to retention").isEqualTo("KEEP");
-        assertThat(sub.brief())
-                .as("only identity, title and acceptance paragraph enter the brief")
-                .contains("AA1.1", "Open child", "Keep the data.")
-                .doesNotContain("Private notes", "SECRET DESCRIPTION");
         assertThat(proposal.modes())
                 .as("mode preference stays ordered")
                 .containsExactly("AGENT", "SHELL");
@@ -99,10 +87,6 @@ class WorkProposalTest {
         assertThat(repository.issues())
                 .as("only the open child remains in scope")
                 .containsExactly("AA1.1");
-        assertThat(repository.subAgents())
-                .as("the child still has its own builder")
-                .extracting(WorkProposal.Assignment::issue)
-                .containsExactly("AA1.1");
     }
 
     @Test
@@ -131,7 +115,7 @@ class WorkProposalTest {
                         Roles.forRule(null, null));
         final Work oversized = new Work(Map.of("Building", large), List.of());
         assertThatThrownBy(() -> WorkProposal.propose(board, oversized, "ST1", "Building"))
-                .as("the main's brief has the same bound as helpers")
+                .as("the main's brief has the bound of an issue's")
                 .isInstanceOf(WorkRefusal.class);
     }
 
@@ -398,7 +382,7 @@ class WorkProposalTest {
 
     @Test
     void aSubIssueIsLeftOutWithItsParentWhenAPersonWorksIt() {
-        // A builder for a sub-issue of a person's issue would be an agent working that issue.
+        // A task for a sub-issue of a person's issue would be an agent working that issue.
         final Board board = ManualIssues.of(board(), "AA1");
 
         final WorkProposal proposal =
@@ -408,10 +392,6 @@ class WorkProposalTest {
                 .as("only the other repository's agent issue gets a task")
                 .flatExtracting(WorkProposal.Repository::issues)
                 .containsExactly("BB1");
-        assertThat(proposal.repositories())
-                .as("no builder for the sub-issue")
-                .flatExtracting(WorkProposal.Repository::subAgents)
-                .isEmpty();
         assertThat(proposal.manual())
                 .as("parent and sub-issue named")
                 .containsExactly("AA1", "AA1.1");
@@ -463,7 +443,7 @@ class WorkProposalTest {
     }
 
     @Test
-    void aRepositoryOfASmallAndAHarmIssueIsProposedHarmsChoiceAndEachHelperItsOwn() {
+    void aRepositoryOfASmallAndAHarmIssueIsProposedHarmsChoice() {
         // A main proposed the light choice of the small issue beside one that can do harm would
         // build the harmful change carelessly.
         final Board board =
@@ -477,11 +457,6 @@ class WorkProposalTest {
                 .containsExactly("omega", "huge");
         assertThat(alpha.effort()).as("and harm's effort").isEqualTo("max");
         assertThat(alpha.basis()).as("named as harm's").isEqualTo("Building, risk harm");
-        final WorkProposal.Assignment builder =
-                proposal.repositories().getFirst().subAgents().getFirst();
-        assertThat(List.of(builder.issue(), builder.model(), builder.basis()))
-                .as("the harm sub-issue's builder takes harm's choice")
-                .containsExactly("AA1.1", "huge", "Building, risk harm");
         final WorkProposal.Main beta = proposal.repositories().get(1).main();
         assertThat(List.of(beta.agent(), beta.model(), beta.basis()))
                 .as("the repository of only a small issue takes small's choice")
@@ -947,9 +922,6 @@ class WorkProposalTest {
         assertThat(proposal.repositories().getFirst().main().role().reads())
                 .as("the task reads; it does not build")
                 .isTrue();
-        assertThat(proposal.repositories().getFirst().subAgents())
-                .as("a reading has no helpers")
-                .isEmpty();
     }
 
     /** The board with the given issues warned, those in {@code states} moved there too. */
@@ -1953,7 +1925,7 @@ class WorkProposalTest {
                         null,
                         per,
                         List.of("AGENT", "SHELL"),
-                        "Build {story}; issues {issues}; helpers {tasks}.",
+                        "Build {story}; issues {issues}; tasks {tasks}.",
                         models,
                         Map.of(),
                         null,

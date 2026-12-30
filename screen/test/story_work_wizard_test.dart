@@ -59,8 +59,6 @@ Map<String, dynamic> _board() => {
   'repositories': ['repo'],
 };
 
-const _sub = 'repo/AA1/helper';
-
 /// The board of [_board] with a second agent's issue in a second repository.
 Map<String, dynamic> _twoRepositories() {
   final board = _board();
@@ -206,10 +204,9 @@ Future<(MockPlanningSource, ProjectBoard)> _open(
 }
 
 /// The agents a machine offers, listed only once [held] completes, as a window that is still asking.
-class _HeldAgents implements PlanningAgents {
-  _HeldAgents(this.agents);
+class _HeldAgents extends FakeAgents {
+  _HeldAgents(super.agents);
 
-  final List<BlockAgent> agents;
   final held = Completer<void>();
 
   @override
@@ -296,6 +293,33 @@ String _problem(WidgetTester tester) => tester.widget<Text>(find.byKey(const Key
 bool _canGoOn(WidgetTester tester) =>
     tester.widget<FilledButton>(find.byKey(const Key('story-work-next'))).onPressed != null;
 
+/// The step Who of a story with a task in `repo` and one in `repo2`.
+Future<StoryWork> _whoOfTwo(WidgetTester tester) async {
+  final source = MockPlanningSource()..boards['demo'] = _twoRepositories();
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
+  await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  addTearDown(() async {
+    board.dispose();
+    await tester.runAsync(source.end);
+  });
+  final work = _work(board, const [
+    BlockAgent('codex', choice: Text('codex'), efforts: ['low', 'high']),
+  ]);
+  await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
+  await _answered(tester);
+  await _next(tester);
+  expect(_title(tester), 'Start work — Who', reason: 'the Who step shows');
+  return work;
+}
+
+/// Opens the block of [repository] on the step Who.
+Future<void> _openRepository(WidgetTester tester, String repository) async {
+  final open = find.byKey(Key('story-work-open $repository'));
+  await tester.ensureVisible(open);
+  await tester.tap(open);
+  await settle(tester);
+}
+
 void main() {
   // Prevents work started from a story card with no keys certified for it, so its agents stop at their first key.
   testWidgets('Start work from a story card asks for the latest end where the window certifies keys', (tester) async {
@@ -346,7 +370,6 @@ void main() {
             ...one,
             'repository': 'repo$i',
             'main': {...one['main'] as Map<String, dynamic>, 'model': 'model-$i'},
-            'subAgents': const <Object>[],
           },
       ],
     };
@@ -783,7 +806,6 @@ void main() {
       BlockAgent('third-agent', choice: Text('third-agent')),
     ]);
     await tester.runAsync(work.load);
-    final sub = work.proposal!.repositories.single.subAgents.single;
     expect(work.repositories['repo']!.effort, 'high', reason: 'the proposed agent lists the proposed effort');
 
     work.chooseMain('repo', model: 'typed-model', effort: 'low');
@@ -795,13 +817,6 @@ void main() {
     work.chooseMain('repo', agent: 'codex');
     expect(work.repositories['repo']!.model, 'proposed-model', reason: 'the proposed agent gets the proposed model');
     expect(work.repositories['repo']!.effort, 'high', reason: 'and the proposed effort');
-
-    work.choose('repo', sub, 'CHANGE', model: 'typed-model', effort: 'low');
-    work.choose('repo', sub, 'CHANGE', agent: 'other-agent');
-    expect(work.choices[('repo', _sub)]!.model, '', reason: 'a changed sub-agent drops the other agent\'s model');
-    expect(work.choices[('repo', _sub)]!.effort, isNull, reason: 'and takes the proposal\'s effort, none here');
-    work.choose('repo', sub, 'CHANGE', agent: 'codex');
-    expect(work.choices[('repo', _sub)]!.model, sub.model, reason: 'the proposed agent gets the proposed model');
   });
 
   // Prevents a task started with an agent that cannot work on that machine, preselected for the person.
@@ -826,9 +841,6 @@ void main() {
       reason: 'codex is named as passed over, with the window\'s reason',
     );
     work.chooseMode('AGENT');
-    // The helper is proposed on codex too; only the main is preselected, so the helper is dropped here.
-    work.choose('repo', work.proposal!.repositories.single.subAgents.single, 'DROP');
-    work.setComment('The main builds it alone.');
     expect(await tester.runAsync(work.start), isTrue, reason: 'the preselection starts as it stands');
     final request = source.work.calls.where((call) => call.$1 == 'StartStoryWork').single.$2;
     final sent = ((request['repositories'] as List).single as Map<String, dynamic>)['main'] as Map<String, dynamic>;
@@ -886,28 +898,6 @@ void main() {
     );
   });
 
-  // Prevents a kept helper's task from starting on an agent the window does not list on that machine.
-  testWidgets('a kept helper on an agent the window does not list there is refused', (tester) async {
-    final (source, board) = await _open(tester);
-    _offer(source, const [
-      {'agent': 'codex', 'model': 'proposed-model'},
-      {'agent': 'claude', 'model': 'claude-model'},
-    ]);
-    final work = _work(board, const [BlockAgent('claude', choice: Text('claude'))]);
-    await tester.runAsync(work.load);
-    work.chooseMode('AGENT');
-    expect(work.repositories['repo']!.agent, 'claude', reason: 'the main passes over the agent the window lacks');
-    expect(work.choices[('repo', _sub)]!.choice, 'KEEP', reason: 'the helper is kept on codex as proposed');
-    expect(work.whoProblem, contains('codex'), reason: 'the Who step names the agent that cannot work there');
-    expect(work.canStart, isFalse, reason: 'nor can it start');
-    expect(await tester.runAsync(work.start), isFalse, reason: 'a start is refused');
-    expect(
-      source.work.calls.where((call) => call.$1 == 'StartStoryWork'),
-      isEmpty,
-      reason: 'nothing reached the planner',
-    );
-  });
-
   // Prevents the person from seeing, and going on with, an agent that cannot work there as the one preselected.
   testWidgets('the agent picker shows the preselected agent once the window has listed its agents', (tester) async {
     final (source, board) = await _open(tester, modes: ['UNATTENDED']);
@@ -960,6 +950,7 @@ void main() {
     agents.held.complete();
     await _answered(tester);
     expect(work.repositories['repo']!.agent, 'claude', reason: 'claude is preselected');
+    await _openRepository(tester, 'repo');
     final picker = tester.widget<DropdownButton<String>>(
       find.descendant(
         of: find.byKey(const Key('story-work-main-agent repo')),
@@ -981,26 +972,6 @@ void main() {
     expect(work.problem, isNull, reason: 'the proposal is read');
     expect(work.repositories['repo']!.agent, 'codex', reason: 'the proposal\'s agent stays preselected');
     expect(work.passedOver, isEmpty, reason: 'nothing is said to be passed over');
-  });
-
-  // Prevents a kept sub-agent's task from starting on an agent that cannot work on that machine.
-  testWidgets('a kept sub-agent on an agent that cannot work there is refused', (tester) async {
-    final (source, board) = await _open(tester);
-    final work = _work(board, const [
-      BlockAgent('codex', choice: Text('codex'), unready: 'Not signed in.'),
-      BlockAgent('ok-agent', choice: Text('ok-agent')),
-    ]);
-    await tester.runAsync(work.load);
-    work.chooseMain('repo', agent: 'ok-agent', model: 'a-model');
-    expect(work.choices[('repo', _sub)]!.choice, 'KEEP', reason: 'the sub-agent is kept on the proposed agent');
-    expect(work.whoProblem, contains('Not signed in.'), reason: 'the Who step says why in the window\'s words');
-    expect(work.canStart, isFalse, reason: 'nor can it start');
-    expect(await tester.runAsync(work.start), isFalse, reason: 'a start is refused');
-    expect(
-      source.work.calls.where((call) => call.$1 == 'StartStoryWork'),
-      isEmpty,
-      reason: 'nothing reached the planner',
-    );
   });
 
   // Harm: a person starts a story's building and is not told which issues stay behind, or why, so a blocked issue
@@ -1068,6 +1039,38 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  // Harm: a person sees that the step cannot go on, but not which of many repositories is the reason, since its block is
+  // closed.
+  testWidgets('a closed block says the problem of its repository alone', (tester) async {
+    final work = await _whoOfTwo(tester);
+    work.chooseMain('repo2', model: '');
+    await settle(tester);
+    expect(find.byKey(const Key('story-work-main-model repo2')), findsNothing, reason: 'the block is closed');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('story-work-problem repo2')),
+        matching: find.text('Choose a model for repo2.'),
+      ),
+      findsOneWidget,
+      reason: 'its problem stands in its block',
+    );
+    expect(find.byKey(const Key('story-work-problem repo')), findsNothing, reason: 'the other block has none');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // Harm: a person who goes back to the step has to find and open again the repository they were working on.
+  testWidgets('a block opened stays open when the person goes on and comes back', (tester) async {
+    await _whoOfTwo(tester);
+    await _openRepository(tester, 'repo2');
+    expect(find.byKey(const Key('story-work-main-agent repo2')), findsOneWidget, reason: 'its fields show');
+    expect(find.byKey(const Key('story-work-main-agent repo')), findsNothing, reason: 'the other stays closed');
+    await _next(tester);
+    await tester.tap(find.byKey(const Key('story-work-back')));
+    await settle(tester);
+    expect(find.byKey(const Key('story-work-main-agent repo2')), findsOneWidget, reason: 'still open');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   // Prevents a task from starting with another model than the one the person chose or typed.
   testWidgets('a model chosen from the agent\'s list or typed reaches the start', (tester) async {
     final (source, board) = await _open(tester);
@@ -1086,6 +1089,7 @@ void main() {
     expect(_title(tester), 'Start work — How', reason: 'the first step had nothing to choose');
     await _next(tester);
 
+    await _openRepository(tester, 'repo');
     await tester.tap(find.byKey(const Key('story-work-main-models repo')));
     await settle(tester);
     expect(find.text('proposed-model (proposed)'), findsOneWidget, reason: 'the proposed model is marked');
@@ -1131,6 +1135,7 @@ void main() {
     await _answered(tester);
     await _next(tester);
     expect(_title(tester), 'Start work — Who');
+    await _openRepository(tester, 'repo');
     expect(find.text('codex takes no model.'), findsWidgets, reason: 'the step says it takes none');
     expect(
       find.descendant(of: find.byKey(const Key('story-work-main-model repo')), matching: find.byType(EditableText)),
@@ -1151,11 +1156,6 @@ void main() {
       'proposed-model',
       reason: 'the rule\'s model is sent, so the planner\'s check of the order holds; its Start drops it',
     );
-    expect(
-      ((repo['subAgents'] as List).single as Map)['model'],
-      'proposed-model',
-      reason: 'a kept helper keeps the model proposed, or the planner refuses it as changed',
-    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -1172,6 +1172,7 @@ void main() {
     expect(_title(tester), 'Start work — Who');
     expect(_canGoOn(tester), isTrue, reason: 'the proposal goes on');
 
+    await _openRepository(tester, 'repo');
     await tester.enterText(find.byKey(const Key('story-work-main-model repo')), '  ');
     await settle(tester);
     expect(_canGoOn(tester), isFalse, reason: 'an empty model does not go on');
@@ -1190,10 +1191,8 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  // Prevents a start the person did not see in full, or one that skips the comment a later change requires.
-  testWidgets('the review lists every choice and a change that needs a comment stops at the Reading step', (
-    tester,
-  ) async {
+  // Prevents a start the person did not see in full.
+  testWidgets('the review lists every choice, and a comment written later is in it', (tester) async {
     final (source, board) = await _open(tester);
     final work = _work(board, const [BlockAgent('codex', choice: Text('codex'))]);
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
@@ -1215,25 +1214,22 @@ void main() {
       findsOneWidget,
       reason: 'Where always names the machine, also when there is only one',
     );
-    expect(find.textContaining('Helpers: keep codex'), findsOneWidget, reason: 'the review names the helpers once');
     expect(find.byKey(const Key('story-work-change 0')), findsNothing, reason: 'nothing to change where');
 
     await tester.tap(find.byKey(const Key('story-work-change 2')));
     await settle(tester);
     expect(_title(tester), 'Start work — Who');
-    await tester.ensureVisible(find.byKey(const Key('story-work-choice repo $_sub DROP')));
-    await settle(tester);
-    await tester.tap(find.byKey(const Key('story-work-choice repo $_sub DROP')));
-    await settle(tester);
     await _next(tester);
     expect(_title(tester), 'Start work — Reading', reason: 'the change goes through the later steps again');
-    expect(_canGoOn(tester), isFalse, reason: 'a dropped sub-agent needs a comment');
-    expect(_problem(tester), contains('comment'), reason: 'the step says why');
+    expect(_canGoOn(tester), isTrue, reason: 'a comment is the person\'s to give');
     await tester.enterText(find.byKey(const Key('story-work-comment')), 'Built by hand.');
     await settle(tester);
     await _next(tester);
-    expect(find.text('Helpers: drop helper'), findsOneWidget, reason: 'the review names the drop');
-    expect(find.text('At most 2 rounds · comment: Built by hand.'), findsOneWidget, reason: 'and the comment');
+    expect(
+      find.text('At most 2 rounds · comment: Built by hand.'),
+      findsOneWidget,
+      reason: 'the review names the comment',
+    );
     expect(source.work.calls.where((call) => call.$1 == 'StartStoryWork'), isEmpty, reason: 'nothing started yet');
     await tester.pumpWidget(const SizedBox.shrink());
   });

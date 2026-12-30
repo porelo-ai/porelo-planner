@@ -536,7 +536,7 @@ class ReadingPlacesTest extends WorkRunSupport {
         // step once its child ends, as if its place had not changed.
         final Fixture f = new Fixture();
         f.store.current = NextStepTest.board("Backlog", "Backlog");
-        final var tasks = f.order().tasks();
+        final var tasks = f.orderApart().tasks();
         final var main =
                 tasks.stream()
                         .filter(o -> Roles.duty(o.task()).equals("MAIN"))

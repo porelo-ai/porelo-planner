@@ -45,9 +45,12 @@ tracker, such as its GitHub project, so the tracker always shows the same.
 
 The column's name and its boxes stay at the top while its cards scroll. A card let go anywhere else stays where it was.
 
-## You want to discuss an idea
+## You want an agent to work on the board with you
 
-Press **Start discussion** at the top of Ideas and write the idea. An agent talks it through with you in Porelo.
+Press **Start assistant** and write what to do, such as making stories of an idea or tidying the backlog. The agent
+talks with you in Porelo, writes on the board as you decide, and asks you before it closes, moves or comments on
+anything. It starts no work. Where the project's `project.yml` does not release the planner's tools yet, the window
+shows the lines to add.
 
 ## You want a reviewed story reworked
 

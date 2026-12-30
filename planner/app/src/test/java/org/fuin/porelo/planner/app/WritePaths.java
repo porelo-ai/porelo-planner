@@ -1,19 +1,12 @@
 package org.fuin.porelo.planner.app;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.planner.core.NewIdeas;
 import org.fuin.porelo.planner.core.PlaceRead;
-import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.RunPlace;
-import org.fuin.porelo.planner.core.TaskRecord;
-import org.fuin.porelo.planner.core.TaskRecords;
-import org.fuin.porelo.planner.core.TaskReport;
-import org.fuin.porelo.planner.core.TaskReports;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.Scope;
@@ -1055,17 +1048,17 @@ final class WritePaths {
                                                 "{\"to\":\"Building\"}")));
         all.add(
                 each(
-                        "discussIdea",
-                        "discussIdea",
-                        "IdeaReports.discussed",
+                        "startAssistant",
+                        "startAssistant",
+                        "BoardAssistants.note",
                         (rig, n) ->
                                 () -> {
                                     for (int at = 0; at < n; at++) {
                                         rig.call(
                                                 "POST",
-                                                "/ideas/discussion",
+                                                "/assistant",
                                                 List.of(),
-                                                "{\"idea\":\"Tag stories\"}");
+                                                "{\"words\":\"Tag stories\"}");
                                     }
                                 }));
         all.add(
@@ -1310,33 +1303,6 @@ final class WritePaths {
                                     }
                                 }
                             };
-                        }));
-        all.add(
-                path(
-                        "the report reader, an idea",
-                        "",
-                        "ReportTaking.take ReportTaking.mark HandedIdeas.save HandedIdeas.ended",
-                        (rig, n) -> {
-                            final Reports reports = new Reports();
-                            for (int at = 0; at < n; at++) {
-                                reports.add(
-                                        "porelo-planner_idea" + at,
-                                        rig.call(
-                                                        "POST",
-                                                        "/ideas/discussion",
-                                                        List.of(),
-                                                        "{\"idea\":\"Tag stories\"}")
-                                                .path("task")
-                                                .path("offer")
-                                                .asString());
-                            }
-                            return () ->
-                                    rig.work()
-                                            .takeReports(
-                                                    WritePathRig.PROJECT,
-                                                    reports,
-                                                    reports,
-                                                    text -> idea());
                         }));
         all.add(
                 each(
@@ -1681,59 +1647,6 @@ final class WritePaths {
     /** The planner stopped, which nothing on the way catches. */
     private static final class Stopped extends Error {
         private static final long serialVersionUID = 1L;
-    }
-
-    /** Porelo's records and reports: each task reported one idea. */
-    private static final class Reports implements TaskRecords, TaskReports {
-
-        private final Map<String, String> offers = new LinkedHashMap<>();
-
-        private void add(final String task, final String offer) {
-            offers.put(task, offer);
-        }
-
-        @Override
-        public List<TaskRecord> since(final String project, final Instant from) {
-            return offers.entrySet().stream()
-                    .map(
-                            each ->
-                                    new TaskRecord(
-                                            each.getKey(),
-                                            each.getKey(),
-                                            project,
-                                            null,
-                                            List.of(),
-                                            Instant.now(),
-                                            null,
-                                            null,
-                                            List.of(),
-                                            each.getValue()))
-                    .toList();
-        }
-
-        @Override
-        public Page after(final String container, final long after) {
-            return new Page(
-                    after > 0
-                            ? List.of()
-                            : List.of(new TaskReport(1, "idea", "An idea", "2026-01-05T08:00:00Z")),
-                    1,
-                    false);
-        }
-    }
-
-    private static ReportTaking.Read idea() {
-        return new ReportTaking.Read(
-                new NewIdeas.Idea(
-                        new NewIdeas.Story("Tag stories", "People find them.", "Tag one.", "High"),
-                        List.of(
-                                new NewIdeas.Issue(
-                                        "example-app",
-                                        "Tags",
-                                        "It can be tagged.",
-                                        "S",
-                                        "Manual"))),
-                List.of());
     }
 
     // ---- entries ----

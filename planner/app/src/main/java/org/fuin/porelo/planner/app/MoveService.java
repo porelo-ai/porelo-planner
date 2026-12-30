@@ -346,11 +346,11 @@ public class MoveService {
      * Takes many issues' moves into the project's queue in one call: each move is judged by the
      * rules at once, those the rules refuse are answered with their refusal, and the rest are
      * queued as one save, which the project's worker writes later; nothing waits for the tracker. A
-     * task's move into a closed state is refused as PersonOnly before it is judged, and the batch's
-     * other moves go on. A batch that passes an issue through states on its way is written step by
-     * step on the call, as each step is judged on the board the steps before it leave, and its
-     * moves that stand are answered queued with the save that getSave reads, written or stopped,
-     * when anything of it was written.
+     * task's move that names a state only the person sets is refused as PersonOnly before it is
+     * judged, and the batch's other moves go on. A batch that passes an issue through states on its
+     * way is written step by step on the call, as each step is judged on the board the steps before
+     * it leave, and its moves that stand are answered queued with the save that getSave reads,
+     * written or stopped, when anything of it was written.
      *
      * @param name the project's checked name
      * @param asks the moves

@@ -42,8 +42,8 @@ public record WorkOrder(
      *
      * @param repository the repository the task works in
      * @param issues the issues it owns
-     * @param role the role its rule offers, whose parts Start is handed; the discussion of an idea
-     *     has the one of {@link IdeaDiscussion#task()}
+     * @param role the role its rule offers, whose parts Start is handed; the person's assistant has
+     *     the one of {@link BoardAssistant#task()}
      * @param agent its agent
      * @param model the agent's model
      * @param effort the effort Start is handed: the person's choice for a task started by hand, the
@@ -60,7 +60,7 @@ public record WorkOrder(
      * @param parameters the values Start is handed by name, ISSUE with every issue the task owns
      *     and PHASE with the stage's phase, for a planned stage's task of a project a tracker
      *     keeps; empty for any other
-     * @param lead whether it leads its repository's work and may carry helpers
+     * @param lead whether it leads its repository's work
      * @param again whether the planner offers it by itself after the run's start: an author sent
      *     back to its work, or the building work of an issue the start held back
      * @param place where the run works, or null for the task's own gate push, Start's default
@@ -235,11 +235,11 @@ public record WorkOrder(
         }
 
         /**
-         * Whether the task discusses an idea with the person, which names no role.
+         * Whether the task names no role of the project.
          *
-         * @return whether it is a discussion's task
+         * @return whether it works without a role
          */
-        public boolean discussion() {
+        public boolean withoutRole() {
             return role == null;
         }
 
@@ -653,8 +653,7 @@ public record WorkOrder(
             if (choice == null) {
                 throw refused(story, to, "The repository was not proposed.");
             }
-            final List<WorkProposal.Assignment> helpers =
-                    validate(board, story, to, rule, source, choice, comment);
+            validate(board, story, to, rule, source, choice);
             final String mainEffort = effort(story, to, choice.main().effort());
             accepted.add(
                     new WorkProposal.Repository(
@@ -667,24 +666,8 @@ public record WorkOrder(
                                     choice.main().model(),
                                     source.main().brief(),
                                     mainEffort,
-                                    source.main().basis()),
-                            helpers));
-            final List<WorkProposal.Assignment> kept =
-                    helpers.stream().filter(helper -> !helper.choice().equals("DROP")).toList();
-            final List<String> dropped =
-                    helpers.stream()
-                            .filter(helper -> helper.choice().equals("DROP"))
-                            .map(WorkProposal.Assignment::issue)
-                            .toList();
+                                    source.main().basis())));
             final String issues = issueText(board, story, to, source.issues());
-            final String names =
-                    String.join("\n", kept.stream().map(WorkProposal.Assignment::id).toList());
-            String mainPrompt = prompt(rule, story, issues, names, comment, null);
-            if (!dropped.isEmpty()) {
-                mainPrompt +=
-                        "\n\nOwn work from dropped participants:\n"
-                                + issueText(board, story, to, dropped);
-            }
             tasks.add(
                     task(
                                     story,
@@ -696,74 +679,37 @@ public record WorkOrder(
                                     choice.main().model(),
                                     mainEffort,
                                     decision.mode(),
-                                    mainPrompt,
+                                    prompt(rule, story, issues, "", comment, null),
                                     source.main().basis())
                             .standing(!rule.role().reads(), false, null));
-            for (final WorkProposal.Assignment helper : kept) {
-                final Issue issue = board.issue(helper.issue()).orElseThrow();
-                tasks.add(
-                        task(
-                                story,
-                                to,
-                                issue.repository(),
-                                List.of(helper.issue()),
-                                rule.role(),
-                                helper.agent(),
-                                helper.model(),
-                                helper.effort(),
-                                decision.mode(),
-                                prompt(
-                                        rule,
-                                        story,
-                                        issueText(board, story, to, List.of(helper.issue())),
-                                        "",
-                                        comment,
-                                        null),
-                                helper.basis()));
-            }
         }
         return new WorkOrder(
                 board.revision(),
                 tasks.stream()
-                        .map(
-                                task ->
-                                        StageOrder.staged(
-                                                board, rule, to, task, owned(board, task, tasks)))
+                        .map(task -> StageOrder.staged(board, rule, to, task, owned(board, task)))
                         .toList(),
                 accepted);
     }
 
-    /**
-     * The issues a task owns: those of its repository, and for a main none a kept builder works on,
-     * as the run binds them.
-     */
-    static List<String> owned(final Board board, final Task task, final List<Task> tasks) {
+    /** The issues a task owns: those of its repository, as the run binds them. */
+    static List<String> owned(final Board board, final Task task) {
         return task.issues().stream()
                 .filter(
                         id ->
                                 Objects.equals(
                                         task.repository(),
                                         board.issue(id).orElseThrow().repository()))
-                .filter(
-                        id ->
-                                !task.lead()
-                                        || tasks.stream()
-                                                .noneMatch(
-                                                        other ->
-                                                                !other.lead()
-                                                                        && other.issues()
-                                                                                .contains(id)))
                 .toList();
     }
 
-    private static List<WorkProposal.Assignment> validate(
+    /** Refuses a choice that changes more than the task's agent, model and effort. */
+    private static void validate(
             final Board board,
             final Story story,
             final String to,
             final WorkRule rule,
             final WorkProposal.Repository source,
-            final WorkProposal.Repository choice,
-            final String comment) {
+            final WorkProposal.Repository choice) {
         if (!source.issues().equals(choice.issues())
                 || !source.main().name().equals(choice.main().name())
                 || !source.main().brief().equals(choice.main().brief())
@@ -780,79 +726,6 @@ public record WorkOrder(
                         source.issues().stream().map(id -> board.issue(id).orElseThrow()).toList()),
                 choice.main().agent(),
                 choice.main().model());
-        final Map<String, WorkProposal.Assignment> selected = new LinkedHashMap<>();
-        for (final WorkProposal.Assignment helper : choice.subAgents()) {
-            if (selected.put(helper.id(), helper) != null) {
-                throw refused(story, to, "Choose every proposed helper exactly once.");
-            }
-        }
-        final Set<String> ids =
-                new HashSet<>(
-                        source.subAgents().stream().map(WorkProposal.Assignment::id).toList());
-        if (!ids.containsAll(selected.keySet())) {
-            throw refused(story, to, "A helper identity or brief was changed.");
-        }
-        if (!selected.keySet().equals(ids)) {
-            throw refused(story, to, "Choose every proposed helper exactly once.");
-        }
-        final List<WorkProposal.Assignment> checked = new ArrayList<>();
-        for (final WorkProposal.Assignment original : source.subAgents()) {
-            final WorkProposal.Assignment helper = selected.get(original.id());
-            if (helper == null
-                    || !original.issue().equals(helper.issue())
-                    || !original.name().equals(helper.name())
-                    || !original.kind().equals(helper.kind())
-                    || !original.workingState().equals(helper.workingState())
-                    || !original.brief().equals(helper.brief())) {
-                throw refused(story, to, "A helper identity or brief was changed.");
-            }
-            if (!Set.of("KEEP", "CHANGE", "DROP").contains(helper.choice())
-                    || helper.kind().equals("OTHER") && !helper.choice().equals("DROP")) {
-                throw refused(story, to, "Unknown helpers cannot start.");
-            }
-            if (!helper.choice().equals("KEEP") && comment.isBlank()) {
-                throw refused(story, to, "A changed or dropped participant needs a comment.");
-            }
-            if (helper.choice().equals("KEEP")
-                    && (!original.agent().equals(helper.agent())
-                            || !original.model().equals(helper.model()))) {
-                throw refused(story, to, "A kept participant's agent or model was changed.");
-            }
-            // A kept helper starts with the offer's effort, whether the caller sent it back or not.
-            if (helper.choice().equals("KEEP")
-                    && helper.effort() != null
-                    && !helper.effort().equals(original.effort())) {
-                throw refused(story, to, "A kept participant's effort was changed.");
-            }
-            if (helper.choice().equals("CHANGE")) {
-                offered(
-                        story,
-                        to,
-                        Choice.of(
-                                to,
-                                rule,
-                                board,
-                                List.of(board.issue(original.issue()).orElseThrow())),
-                        helper.agent(),
-                        helper.model());
-            }
-            checked.add(
-                    new WorkProposal.Assignment(
-                            original.id(),
-                            original.issue(),
-                            original.name(),
-                            original.kind(),
-                            helper.choice().equals("CHANGE") ? helper.agent() : original.agent(),
-                            helper.choice().equals("CHANGE") ? helper.model() : original.model(),
-                            original.workingState(),
-                            original.brief(),
-                            helper.choice(),
-                            helper.choice().equals("CHANGE")
-                                    ? effort(story, to, helper.effort())
-                                    : original.effort(),
-                            original.basis()));
-        }
-        return checked;
     }
 
     /** An effort is a plain name or none, since it reaches the planner's Start. */

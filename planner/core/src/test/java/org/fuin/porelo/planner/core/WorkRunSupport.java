@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Order;
@@ -672,7 +673,7 @@ abstract class WorkRunSupport {
                                                 run.stopped(),
                                                 run.halted(),
                                                 run.pending())));
-        return new Snapshot(snapshot.generation(), runs, snapshot.ideas());
+        return new Snapshot(snapshot.generation(), runs);
     }
 
     /** The record as one written before offers named the tasks a reader reads. */
@@ -701,7 +702,7 @@ abstract class WorkRunSupport {
                                                 run.stopped(),
                                                 run.halted(),
                                                 run.pending())));
-        return new Snapshot(snapshot.generation(), runs, snapshot.ideas());
+        return new Snapshot(snapshot.generation(), runs);
     }
 
     static Offer withoutReads(final Offer o) {
@@ -954,13 +955,7 @@ abstract class WorkRunSupport {
         } else {
             results.put(offer, result);
         }
-        return new Snapshot(
-                record.generation() + 1,
-                record.runs(),
-                record.ideas(),
-                results,
-                record.followed(),
-                record.reports());
+        return new Snapshot(record.generation() + 1, record.runs(), results);
     }
 
     static HandedResults.Handed pendingResult(final String issue, final String save) {
@@ -974,7 +969,7 @@ abstract class WorkRunSupport {
         // The same run given another plan stands under its new key alone.
         runs.values().removeIf(stood -> stood.id().equals(run.id()));
         runs.put(org.fuin.porelo.planner.core.work.RunKeys.of(run), run);
-        return new Snapshot(record.generation() + 1, runs, record.ideas(), record.results())
+        return new Snapshot(record.generation() + 1, runs, record.results())
                 .withMoves(record.moves());
     }
 
@@ -2083,13 +2078,32 @@ abstract class WorkRunSupport {
                             null));
         }
 
+        /**
+         * Orders the story's issue and its sub-issue in a task each, as where only the sub-issue
+         * was built before, since its rework goes to the task that built it.
+         */
+        Order orderApart() {
+            record.value =
+                    record.value.withBuilds(
+                            Map.of(
+                                    "AA1.1",
+                                    new IssueBuild(
+                                            "00000000-0000-4000-8000-000000000001",
+                                            "earlier",
+                                            "alpha",
+                                            List.of(),
+                                            null,
+                                            false)));
+            return order();
+        }
+
         void start(final Offered offer) {
             run.report(
                     "task", new Report(offer.offer(), Event.STARTED, "box", "workstation", null));
         }
 
         List<Offered> readers() {
-            final var tasks = order().tasks();
+            final var tasks = orderApart().tasks();
             final var main =
                     tasks.stream()
                             .filter(o -> Roles.duty(o.task()).equals("MAIN"))

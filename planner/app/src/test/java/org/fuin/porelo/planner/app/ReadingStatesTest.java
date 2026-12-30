@@ -43,15 +43,17 @@ class ReadingStatesTest {
     }
 
     @Test
-    void anUnreadableRulesFileKeepsTheStatesToldBefore() {
-        // Harm: a rules file that fails to read lets every task's move pass, or stops all for good.
+    void anUnreadableRulesFileLeavesNoStateKnownUntilItCanBeRead() {
+        // Harm: a reading the changed file names is passed, since the older file lacked it.
         final DefaultFile failed = new DefaultFile(List.of("alpha"), null, "unreadable", true);
         readings.opened("alpha", part);
         readings.set("alpha", part, FIRST, Set.of("Reading"));
 
         readings.set("alpha", part, failed, null);
 
-        assertThat(readings.of("alpha", failed)).as("the last states").containsExactly("Reading");
+        assertThat(readings.of("alpha", failed)).as("not known").isNull();
+        readings.set("alpha", part, CHANGED, Set.of("Reading"));
+        assertThat(readings.of("alpha", CHANGED)).as("read again").containsExactly("Reading");
     }
 
     @Test

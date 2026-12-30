@@ -107,7 +107,6 @@ Map<String, dynamic> wholeRunTask(Map<String, dynamic> named) {
 Map<String, dynamic> wholeRepository(Map<String, dynamic> named) => _whole({
   'issues': <Object>[],
   'main': {'name': 'main', 'role': mockRole('author'), 'agent': '', 'model': '', 'brief': ''},
-  'subAgents': <Object>[],
 }, named);
 
 /// The step [named] of one issue in a run.

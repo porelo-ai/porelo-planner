@@ -198,9 +198,15 @@ final _saves = <_Save>[
     made: (source) => source.listCalls.length,
   ),
   (
-    method: 'discussIdea',
-    press: (board) => board.runs.discussIdea('A board that remembers.'),
-    made: (source) => source.ideas.length,
+    method: 'startAssistant',
+    press: (board) async {
+      try {
+        await board.runs.startAssistant('A board that remembers.');
+      } on PlanningRefusal {
+        // The form says it; the board's own words are what these tests read.
+      }
+    },
+    made: (source) => source.assistants.length,
   ),
 ];
 

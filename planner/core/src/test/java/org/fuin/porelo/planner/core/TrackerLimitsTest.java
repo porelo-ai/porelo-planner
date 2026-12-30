@@ -359,41 +359,4 @@ class TrackerLimitsTest {
                 .as("chosen for an issue")
                 .isEqualTo("Elsewhere has no priorities.");
     }
-
-    @Test
-    void aDiscussionIsGivenTheTrackersOwnBoundsAndPriorities() {
-        // Harm: a format wider than the check lets a discussion write an idea the planner refuses.
-        final String prompt =
-                IdeaDiscussion.offer(
-                                WorkProposalTest.board(),
-                                WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
-                                "Let people tag stories")
-                        .prompt();
-        assertThat(prompt).as("without a tracker's limits").contains("\"maxLength\": 1000,");
-
-        final Board held = WorkProposalTest.board();
-        final String elsewhere =
-                IdeaDiscussion.offer(
-                                new Board(
-                                        held.revision(),
-                                        held.workflow(),
-                                        held.stories(),
-                                        held.issues(),
-                                        held.repositories(),
-                                        held.faults(),
-                                        held.tracked(),
-                                        held.unlisted(),
-                                        held.repositoryWarnings(),
-                                        ELSEWHERE),
-                                WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
-                                "Let people tag stories")
-                        .prompt();
-        assertThat(elsewhere)
-                .as("the tracker's title, text and priorities")
-                .contains(
-                        "\"maxLength\": 10,",
-                        "\"maxLength\": 20,",
-                        "[\"Highest\", \"High\", \"Medium\", \"Low\"]")
-                .doesNotContain("Lowest", "\"maxLength\": 256");
-    }
 }

@@ -30,6 +30,7 @@ import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.git.CloneUrl;
 import org.fuin.porelo.planner.store.git.ForgeTokens;
 import org.fuin.porelo.planner.store.git.GitProjects;
+import org.fuin.porelo.planner.store.git.ProjectFileLines;
 import org.fuin.porelo.planner.store.local.ItemsDirectories;
 import org.fuin.porelo.planner.store.local.LocalDirectoryStores;
 import org.fuin.porelo.planner.store.tracker.IssuesStoreOpener;
@@ -509,36 +510,6 @@ public class StoreConfiguration {
     }
 
     /**
-     * Reads the reports of the planner's own tasks from porelod; none in the mock mode, which
-     * reaches no Porelo.
-     *
-     * @param mode present only in the mock mode
-     * @param projects the projects the planner plans
-     * @param changes names the followed projects and is told of a save
-     * @param calls the calls to porelod
-     * @param limits the factors from the command line; the read's interval follows {@code polling}
-     * @return the reading, idle when none is done
-     */
-    @Bean(destroyMethod = "close")
-    public ReportReading reportReading(
-            final ObjectProvider<MockMode> mode,
-            final Projects projects,
-            final ChangesRegistry changes,
-            final PoreloCalls calls,
-            final ObjectProvider<LimitFactors> limits) {
-        if (mode.getIfAvailable() != null) {
-            return ReportReading.idle();
-        }
-        final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
-        return new ReportReading(
-                projects,
-                changes,
-                new PoreloTaskRecords(calls, factors),
-                new PoreloTaskReports(calls),
-                factors.polling(ReportReading.EVERY));
-    }
-
-    /**
      * Reads from Porelo where each issue's work waits, on each task event and every minute while a
      * window follows the project; in the mock mode, which reaches no Porelo, nothing. While porelod
      * does not answer, every place where work waits reads as unreadable.
@@ -971,7 +942,12 @@ public class StoreConfiguration {
             try {
                 final GitProjects.Beside opened =
                         git.openBeside(project, url, branch, WorkReader.FILE);
-                return new TrackerProjects.Opened(opened.store(), opened.file());
+                return new TrackerProjects.Opened(
+                        opened.store(),
+                        opened.file(),
+                        (service, tools) ->
+                                ProjectFileLines.missing(
+                                        opened.projectFile().get(), service, tools));
             } catch (final IllegalArgumentException e) {
                 throw notACloneUrl(project, String.valueOf(e.getMessage()));
             }

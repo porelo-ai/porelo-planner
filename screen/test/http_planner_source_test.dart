@@ -26,6 +26,34 @@ import 'support/http_planner.dart';
 import 'support/whole_answers.dart';
 import 'support/whole_work.dart';
 
+/// An assistant with what became of its start, as served.
+Map<String, dynamic> _assistant({String state = 'starting'}) {
+  final offer = servedOffer(9);
+  return {
+    'task': {
+      'offer': offer,
+      'kind': 'assistant',
+      'opensTerminal': true,
+      'issues': <String>[],
+      'agent': 'codex',
+      'model': 'a-model',
+      'mode': 'AGENT',
+      'prompt': 'Work on the board.\n',
+      'allRepositories': true,
+      'rights': <String>[],
+      'readLanded': <String>[],
+      'projectServices': true,
+      'screenGiven': true,
+    },
+    'start': {
+      'offer': offer,
+      'key': offer,
+      'state': state,
+      if (state == 'started') ...{'container': 'c', 'machine': 'here'},
+    },
+  };
+}
+
 void main() {
   test(
     'the plan\'s events are read page by page from a revision, and a revision no longer kept is its refusal',
@@ -506,21 +534,13 @@ void main() {
         to: 'Building',
         mode: 'AGENT',
         seen: const {'ST1': servedVersion},
-        subAgents: const [],
         issues: const ['PR1'],
       ),
     );
     expect((jsonDecode(planner.calls.last.body) as Map)['issues'], ['PR1'], reason: 'the order names the chosen issue');
     final before = planner.calls.length;
     await source.planner.startStoryWork(
-      chosenRequest(
-        project: 'demo',
-        story: 'ST1',
-        to: 'Building',
-        mode: 'AGENT',
-        seen: const {'ST1': servedVersion},
-        subAgents: const [],
-      ),
+      chosenRequest(project: 'demo', story: 'ST1', to: 'Building', mode: 'AGENT', seen: const {'ST1': servedVersion}),
     );
     expect(
       planner.calls.sublist(before).map((call) => call.target),
@@ -537,7 +557,7 @@ void main() {
     final proposal = await source.planner.proposeStoryWork('demo', 'ST1', 'Building');
     expect(planner.targets, ['POST /projects/demo/stories/ST1/proposal']);
     expect(jsonDecode(planner.calls.last.body), {'to': 'Building'});
-    expect(proposal.repositories.single.subAgents.single.isHelper, isTrue);
+    expect(proposal.repositories.map((each) => each.repository), ['repo', 'tools']);
     for (final bad in [
       servedProposal()..remove('readingRounds'),
       servedProposal()..['repositories'] = [false],
@@ -832,83 +852,49 @@ void main() {
     expect((await refusalOf(source.planner.readVariants('demo', 'p1'))).name, 'BadAnswer');
   });
 
-  // Harm: a story's task answered for an idea reaches Start, or a refused idea is taken for an offer.
-  test('a discussion posts the idea and accepts only a discussion answered without a revision', () async {
+  // Harm: a story's task answered for an assistant reaches Start, or a refused assistant is taken for an offer.
+  test('an assistant posts the words and accepts only an assistant', () async {
     final (planner, source) = await startedSources();
-    final served = {
-      'offer': servedOffer(9),
-      'kind': 'discussion',
-      'opensTerminal': true,
-      'issues': <String>[],
-      'agent': 'codex',
-      'model': 'idea-model',
-      'mode': 'AGENT',
-      'prompt': 'Discuss the idea.\n',
-      'allRepositories': true,
-      'rights': ['report'],
-      'readLanded': <String>[],
-      'projectServices': true,
-      'screenGiven': true,
-    };
-    Map<String, dynamic> started(Map<String, dynamic> task) => {
-      'task': task,
-      'start': {'offer': task['offer'], 'key': task['offer'], 'state': 'started', 'container': 'c', 'machine': 'here'},
-    };
-    planner.routes['POST /projects/demo/ideas/discussion'] = () => HttpReply(200, started(served));
-    final discussion = await source.planner.discussIdea('demo', 'A board that\nremembers.');
-    final task = discussion.task;
-    expect(discussion.start.container, 'c', reason: 'the planner names the container it started');
-    expect(planner.targets.last, 'POST /projects/demo/ideas/discussion', reason: 'the contract names this call');
-    expect(jsonDecode(planner.calls.last.body), {'idea': 'A board that\nremembers.'}, reason: 'the idea goes as typed');
-    expect([task.kind, task.role, task.repository, task.result], ['discussion', null, null, null], reason: 'as served');
-    planner.routes['POST /projects/demo/ideas/discussion'] = () =>
-        HttpReply(200, started(servedFollowUp(1, role: 'author')));
+    const target = 'POST /projects/demo/assistant';
+    planner.routes[target] = () => HttpReply(200, _assistant(state: 'started'));
+    final started = await source.planner.startAssistant('demo', 'Close what is\ndone.');
+    expect(started.start.container, 'c', reason: 'the planner names the container it started');
+    expect(planner.targets.last, target, reason: 'the contract names this call');
+    expect(jsonDecode(planner.calls.last.body), {'words': 'Close what is\ndone.'}, reason: 'the words go as typed');
+    expect([started.task.kind, started.task.role, started.task.repository], ['assistant', null, null]);
+    planner.routes[target] = () =>
+        HttpReply(200, {'task': servedFollowUp(9, role: 'author'), 'start': servedStarted(servedOffer(9))});
     expect(
-      (await refusalOf(source.planner.discussIdea('demo', 'An idea'))).name,
+      (await refusalOf(source.planner.startAssistant('demo', 'Words'))).name,
       'BadAnswer',
-      reason: 'a story task is no discussion',
+      reason: 'a story task is no assistant',
     );
-    planner.routes['POST /projects/demo/ideas/discussion'] = () =>
-        HttpReply.problem('NoDiscussion', {}, 'The project has no sound work rule.', 400);
-    final refusal = await refusalOf(source.planner.discussIdea('demo', 'An idea'));
-    expect([refusal.name, refusal.description], ['NoDiscussion', 'The project has no sound work rule.']);
   });
 
-  // Harm: the agent the person chose for a discussion is not sent, or a blank one is, so the planner refuses the
-  // request or discusses with an agent nobody chose.
-  test('a discussion sends the agent and model the person chose, trimmed, and leaves a blank one out', () async {
+  // Harm: the agent the person chose is not sent, so the planner starts one nobody chose.
+  test('an assistant sends the agent and model the person chose', () async {
     final (planner, source) = await startedSources();
-    final offer = servedOffer(9);
-    planner.routes['POST /projects/demo/ideas/discussion'] = () => HttpReply(200, {
-      'task': {
-        'offer': offer,
-        'kind': 'discussion',
-        'opensTerminal': true,
-        'issues': <String>[],
-        'agent': 'codex',
-        'model': 'idea-model',
-        'mode': 'AGENT',
-        'prompt': 'Discuss the idea.\n',
-        'allRepositories': true,
-        'rights': ['report'],
-        'readLanded': <String>[],
-        'projectServices': true,
-        'screenGiven': true,
-      },
-      'start': {'offer': offer, 'key': offer, 'state': 'starting'},
-    });
-    for (final (agent, model, sent) in <(String?, String?, Map<String, Object>)>[
-      (null, null, {'idea': 'An idea'}),
-      ('claude', null, {'idea': 'An idea', 'agent': 'claude'}),
-      ('claude', 'a-model', {'idea': 'An idea', 'agent': 'claude', 'model': 'a-model'}),
-      (' claude ', ' a-model ', {'idea': 'An idea', 'agent': 'claude', 'model': 'a-model'}),
-      ('claude', '', {'idea': 'An idea', 'agent': 'claude'}),
-      ('claude', '  ', {'idea': 'An idea', 'agent': 'claude'}),
-      ('  ', null, {'idea': 'An idea'}),
-    ]) {
-      await source.planner.discussIdea('demo', 'An idea', agent: agent, model: model);
-      expect(jsonDecode(planner.calls.last.body), sent, reason: 'agent $agent, model $model');
-    }
+    planner.routes['POST /projects/demo/assistant'] = () => HttpReply(200, _assistant());
+    await source.planner.startAssistant('demo', 'Words', agent: 'claude', model: 'a-model');
+    expect(jsonDecode(planner.calls.last.body), {'words': 'Words', 'agent': 'claude', 'model': 'a-model'});
+  });
+
+  // Harm: the person copies a line of the project file that is not the line the planner named.
+  test('the lines a project file lacks are read whole, and one that is no line is refused', () async {
+    final (planner, source) = await startedSources();
+    var lines = ['mcp:', '  - "${'x' * 1200}"'];
+    planner.routes['GET /projects/demo/assistant'] = () => HttpReply(200, {'projectFileLines': lines});
+    expect((await source.planner.getAssistantStart('demo')).projectFileLines, lines);
+    planner.routes['POST /projects/demo/assistant'] = () => HttpReply.problem(
+      'ProjectFileLacks',
+      {'project': 'demo', 'projectFileLines': lines},
+      'The file does not let an assistant write.',
+      409,
+    );
+    final refusal = await refusalOf(source.planner.startAssistant('demo', 'Words'));
+    expect([refusal.name, refusal.parameters['projectFileLines']], ['ProjectFileLacks', lines]);
+    lines = ['a\nb'];
+    expect((await refusalOf(source.planner.getAssistantStart('demo'))).name, 'BadAnswer');
   });
 
   // Harm: default choices accept tasks that differ from the proposal the person reviewed.
@@ -997,7 +983,6 @@ void main() {
         to: 'Building',
         mode: 'AGENT',
         seen: const {'ST1': servedVersion},
-        subAgents: const [],
         replaces: run,
         passOver: const PassOver(issue: 'PR1', reason: 'STOPPED', run: run),
       ),

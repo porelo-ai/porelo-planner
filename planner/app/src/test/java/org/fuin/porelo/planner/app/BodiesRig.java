@@ -130,6 +130,7 @@ final class BodiesRig {
                         FeatureHolder.none(),
                         null,
                         Projects.WAIT);
+        projects.tools(TestProjects.RELEASED);
     }
 
     /** Makes a folder only the account can write, whatever its umask, as the planner demands. */

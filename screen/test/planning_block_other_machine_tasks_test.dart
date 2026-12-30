@@ -27,21 +27,21 @@ BlockMachine _machine(String id, String name, {bool here = false}) => BlockMachi
 
 const _offer = '00000000-0000-4000-8000-000000000001';
 
-Map<String, Object?> _discussion() => {
+Map<String, Object?> _assistant() => {
   'task': {
     'offer': _offer,
-    'kind': 'discussion',
+    'kind': 'assistant',
     'opensTerminal': true,
     'issues': <String>[],
     'agent': 'claude',
     'model': 'm',
     'mode': 'AGENT',
     'allRepositories': true,
-    'rights': ['report'],
+    'rights': <String>[],
     'readLanded': <String>[],
     'projectServices': true,
     'screenGiven': true,
-    'prompt': 'Discuss.',
+    'prompt': 'Work.',
   },
   'start': {'offer': _offer, 'key': _offer, 'state': 'waiting', 'waitsOn': 'noCertifiedKey'},
 };
@@ -69,7 +69,7 @@ void main() {
           ]),
         );
       }
-      if (path.endsWith('/ideas/discussion')) return (HttpStatus.ok, jsonEncode(_discussion()));
+      if (path.endsWith('/assistant')) return (HttpStatus.ok, jsonEncode(_assistant()));
       return (
         HttpStatus.ok,
         jsonEncode(
@@ -173,17 +173,18 @@ void main() {
     await closed(tester, block);
   });
 
-  // Harm: the agent of a discussion waits for the person's words in a terminal nothing shows.
-  testWidgets('a discussion opens its terminal once its container stands, on the machine of its board', (tester) async {
+  // Harm: the agent of an assistant waits for the person's words in a terminal nothing shows.
+  testWidgets('an assistant opens its terminal once its container stands, on the machine of its board', (tester) async {
     final (block, board) = await opened(tester);
     final started = await tester.runAsync(
-      () => board.runs.discussIdea('An idea', press: board.runs.startHooks!.press).timeout(const Duration(seconds: 10)),
+      () =>
+          board.runs.startAssistant('Words', press: board.runs.startHooks!.press).timeout(const Duration(seconds: 10)),
     );
     expect(started?.waitsForKey, isTrue, reason: 'the start waited for the key the window certified');
     expect(host.openedTerminals, isEmpty, reason: 'no container stands yet');
 
-    const task = BlockTask(machine: 'Build box', project: 'demo', name: 'porelo-demo-idea');
-    const row = BlockTaskRow(task: task, name: 'idea', running: true, callerKey: _offer);
+    const task = BlockTask(machine: 'Build box', project: 'demo', name: 'porelo-demo-assistant');
+    const row = BlockTaskRow(task: task, name: 'assistant', running: true, callerKey: _offer);
     host.tasks('a-id').value = [row];
     expect(host.openedTerminals, isEmpty, reason: 'this computer\'s tasks are not those of the board\'s machine');
     host.tasks('b-id').value = [row];

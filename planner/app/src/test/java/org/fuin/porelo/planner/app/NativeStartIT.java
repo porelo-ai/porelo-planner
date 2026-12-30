@@ -255,16 +255,16 @@ class NativeStartIT {
             try {
                 final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
                 assertThat(planned(address, "alpha")).as("the test's own planning store").isTrue();
-                // The idea format is a resource; an image without it cannot build the brief.
+                // No Porelo answers here, so its tools are not judged and nothing is started.
                 assertThat(
                                 call(
                                         address,
                                         "POST",
-                                        "/projects/alpha/ideas/discussion",
-                                        "{\"idea\":\"An idea\"}"))
-                        .as("a discussion's brief carries the idea format from the image")
-                        .startsWith("200 ")
-                        .contains("\"kind\":\"discussion\"", "idea-1.json");
+                                        "/projects/alpha/assistant",
+                                        "{\"words\":\"An idea\"}"))
+                        .as("the assistant's request read in the image, its tools not judged")
+                        .startsWith("503 ")
+                        .contains("ViewUnavailable");
                 final String stories = call(address, "GET", "/projects/alpha/stories", null);
                 final String revision =
                         json.readTree(stories.substring(4)).path("revision").asString();

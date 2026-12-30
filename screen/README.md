@@ -19,5 +19,5 @@ that machine. A test gives the blocks a client and no process is run.
 The screen starts no task and reports none: the planner starts the tasks of an order it took and follows them in
 Porelo, and its answer names each start. Where a start waits for the person's key, the screen has the window's
 `certify` make that start's key, on the machine that carries the project, and once the planner took a plan's release it
-has `certify` make the plan's keys the same way; a discussion asks the window's form `chooseDiscussion` for its agent and model
-before the planner is asked. `PlanningTaskChanges` opens a task the window lists and says why one cannot be opened.
+has `certify` make the plan's keys the same way. The steps of Start work and Start
+assistant show in the window's wizard (`BlockHost.wizard`). `PlanningTaskChanges` opens a task the window lists and says why one cannot be opened.

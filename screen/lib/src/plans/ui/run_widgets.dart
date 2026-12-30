@@ -90,19 +90,12 @@ String _cut(String text, {int most = planningMostPlaceText, bool multiline = fal
   return runes.length <= most ? shown : '${String.fromCharCodes(runes.take(most))}…';
 }
 
-/// The most characters of a helper's kind the screen shows.
-const planningMostKindText = 64;
+/// The most characters of an unknown word of the planner's the screen shows.
+const planningMostWordText = 64;
 
 /// A state, kind or standing the planner names and this screen does not know, shown as named but on one line, cleaned
-/// of what reorders or hides it and cut as a helper's kind is.
-String planningUnknownWord(String word) => _cut(word, most: planningMostKindText);
-
-/// A helper's kind as served, on one line, cleaned of what reorders or hides it and cut to the code points a kind
-/// may have, since the planner may name any word; empty, it is not reported.
-String planningKindText(String kind) {
-  final shown = _cut(kind, most: planningMostKindText);
-  return shown.trim().isEmpty ? 'not reported' : shown;
-}
+/// of what reorders or hides it and cut to the most characters of such a word.
+String planningUnknownWord(String word) => _cut(word, most: planningMostWordText);
 
 /// What a served place says, as plain text: a pull request's address is cut to a bounded length and never a link.
 String planningPlaceText(RunPlace? place) {

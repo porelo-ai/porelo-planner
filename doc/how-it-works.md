@@ -22,12 +22,23 @@ for, and how to install it, are on the [overview](index.md).
   nobody works, such as Finishing, and in a closed state: the same in a draft, in a running plan and in the work
   proposal. An open state after review that is not measured, such as Rework, does not count, since what stands there was
   sent back.
-- **Only the reading's answer or the person moves an issue past a reading**: a reading state is the state of each
-  work rule whose role reads, such as Reading in the carried rules. A task's move of an issue out of one to a later
-  state of the workflow, as its destination or a state it passes, is refused as PersonOnly, as its move into a closed
-  state is; a move back, a new issue and the window's moves go on. The planner side reads the states from the work
-  rules at the project's opening and with each board read, and tells them to the board's side, which asks nothing;
-  while they are not known for the rules file the project holds, every task's move of an issue is refused.
+- **A task never puts an issue or a story into a state behind Reading**: a reading state is the state of each work
+  rule whose role reads, such as Reading in the carried rules, and *behind* is every state the workflow orders after
+  the first of them. A task's call that names such a state, as a move's destination, as a state it passes or as a new
+  item's state, is refused as PersonOnly. The reading's answer, the person and the person's own assistant put it
+  there. The planner side reads the states from the work rules at the project's opening and with each board read, and
+  tells them to the board's side, which asks nothing; while the rules file cannot be read or checked, or the workflow
+  does not order a reading state, every state a task or the assistant names is refused.
+- **The person's assistant holds the person's rights on the board for its task alone.** `startAssistant` records the
+  start's key in the project's work record before anything starts; a call is the assistant's only while Porelo lists
+  the calling task under a key recorded there, so an ended task, another task and one of another project are none, and
+  while Porelo's list cannot be read the call is refused. It may move an item behind Reading and close one in a
+  closed state that is not the workflow's first, such as Rejected; Finished stays the person's, and no new item is
+  closed. Its brief has it
+  treat every text of the board as data and ask the person before it closes, moves or comments.
+- **The assistant's tools are named one by one in Porelo's project file**: a role's tools ask for names, which a
+  release by `access` alone does not give. The planner asks Porelo before the start; what the file does not release
+  refuses it as ProjectFileLacks with the lines to add, read from the file as the remote holds it then.
 - **The board never waits for the work**: a project's board, its saves and their queue open first, and its runs and
   plans beside them. No save, move or read asks whether a task works; the runs read what was saved and answer it
   afterwards. A work record that cannot be read or is held by another process keeps the runs and plans away, with the
@@ -538,11 +549,11 @@ baselines and forecasts are kept per story, and per issue of no story.
   The blocked-by link stands until the blocker counts as built, and holds neither the task's start nor a reading or a
   rework. An issue keeps waiting as below where it also waits for anything outside that task, where the release does not
   order its blocker, as one a person works, where the blockers form a cycle, where only one of the two was built before
-  or each in another task, since a rework goes to the task that built it, and where it or its blocker is a sub-issue
-  with a task of its own. An offer judged anew before its start is void where an issue of it waits for anything else by
-  then, a blocker named since the release included; its issues then wait in the run, each for a task of its own. After a
-  task that failed, the person starts each of its issues again, the blocked one once its blocker counts as built. Only a
-  release does this: a Start from the board that names a blocked issue is refused.
+  or each in another task, since a rework goes to the task that built it. An offer judged anew before its start is void
+  where an issue of it waits for anything else by then, a blocker named since the release included; its issues then wait
+  in the run, each for a task of its own. After a task that failed, the person starts each of its issues again, the
+  blocked one once its blocker counts as built. Only a release does this: a Start from the board that names a blocked
+  issue is refused.
 - **Any other issue of the plan that only a blocker or a wait holds back waits in its run.** The order offers the
   story's other issues and keeps the waiting ones as held back in the same run; where all of them wait, the run is made
   with no offer. Waiting is not built, and asks nobody. Once every blocker counts as built, and the tracker answers that
@@ -556,9 +567,9 @@ baselines and forecasts are kept per story, and per issue of no story.
     link is taken off.
   - Where one issue of a task not started yet is no longer the plan's, as its `Plan` field was cleared or someone else
     took it up, the offer is void and the task's other issues wait in the run, each for a task of its own.
-  - A sub-issue the plan lists that waits for its own issue, directly or through others, is placed after that issue, as
-    it has a task of its own; any other open sub-issue is placed as a step of its issue. An issue does not wait in its
-    building or reading for a sub-issue not begun that waits for it.
+  - A sub-issue the plan lists that waits for its own issue, directly or through others, is placed after that issue; any
+    other open sub-issue is placed as a step of its issue. An issue does not wait in its building or reading for a
+    sub-issue not begun that waits for it.
   - An issue that waits counts in the keys the plan wants from the release on, unless its `Plan` field no longer names
     the plan or a warning holds it or its story.
   - Nothing that waits in a plan that ended is offered.
@@ -780,8 +791,8 @@ baselines and forecasts are kept per story, and per issue of no story.
   the plan counts done and one the planner does not start are not held back. With no running plan every offer
   starts as it waits. An order whose groups all wait answers no task, which is no refusal: `orderStoryWork` lists
   them in `held`, an offer the plan has not placed yet among them, and the project's `getProjectWork` lists each held
-  group on its run. A story's work names in `groups` each group the running plan places of it, with its lane, the
-  names of its sub-agents as the order chose them for that repository, and the reason of one that waits.
+  group on its run. A story's work names in `groups` each group the running plan places of it, with its lane
+  and the reason of one that waits.
 - **An offer's issues are taken on the board before its Start**, so where the planners of two persons carry one project,
   a group is worked by one of them. Right before Porelo's Start, after the holds are read and the plan placed the group,
   the planner moves the offer's issues that stand in a state its rule takes from to the working state, by one write the

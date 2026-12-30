@@ -177,7 +177,7 @@ class ViewsTest {
     }
 
     private static Snapshot noRuns() {
-        return new Snapshot(1, Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+        return new Snapshot(1, Map.of());
     }
 
     // A sub-issue named directly by a later story is that story's, not its ancestor's story's.
@@ -362,8 +362,7 @@ class ViewsTest {
                         places,
                         List.of(),
                         List.of());
-        final Snapshot snapshot =
-                new Snapshot(1, Map.of("own#100", run), Map.of(), Map.of(), Map.of(), Map.of());
+        final Snapshot snapshot = new Snapshot(1, Map.of("own#100", run));
 
         final var rows =
                 Query.answer(
@@ -419,11 +418,7 @@ class ViewsTest {
                                 "own#100",
                                 Fakes.run(Fakes.RUN_ME, "a", "2026-11-01T10:00:00+02:00"),
                                 "own#200",
-                                Fakes.run(Fakes.RUN_YOU, "b", "2026-11-01T09:00:00Z")),
-                        Map.of(),
-                        Map.of(),
-                        Map.of(),
-                        Map.of());
+                                Fakes.run(Fakes.RUN_YOU, "b", "2026-11-01T09:00:00Z")));
 
         final var rows =
                 Query.answer(

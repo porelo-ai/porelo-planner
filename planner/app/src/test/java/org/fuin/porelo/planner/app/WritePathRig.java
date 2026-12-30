@@ -270,6 +270,7 @@ final class WritePathRig implements AutoCloseable {
                                                 sideBySide
                                                         ? turns.readLock()
                                                         : turns.writeLock())));
+        projects.tools(TestProjects.RELEASED);
         changes =
                 new ChangesRegistry(
                         projects.tracker(),
@@ -673,7 +674,7 @@ final class WritePathRig implements AutoCloseable {
 
     /** Takes the result a task handed back, as the planner does at the task's end. */
     void takeResult(final String task, final String offer, final byte[] bytes) {
-        new WorkService(projects, changes, ReportReading.idle(), new TaskHelds(), HOLDING)
+        new WorkService(projects, changes, new TaskHelds(), HOLDING)
                 .takeStageResult(PROJECT, task, offer, AgentTexts.resultFromBytes(bytes));
     }
 

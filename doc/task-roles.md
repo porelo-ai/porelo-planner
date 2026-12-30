@@ -104,8 +104,8 @@ what the role's tasks get of it, with the keys of a release in the project's fil
   `read` or `write`, takes every tool the service gives that access.
 - **`resources`** and **`prompts`** each take `names` and `patterns`; **`sampling: true`** lets the server ask the
   task's model for an answer.
-- **A role without `tools` gives its tasks no tool**, never all the project releases. The discussion of an idea gets
-  none either.
+- **A role without `tools` gives its tasks no tool**, never all the project releases. The person's
+  assistant is no role: it names its eleven operations itself.
 - **A role at another task's work names no tools**: a call could lead that work out, as the project's services could.
 - **The project has to release what a role names**, by name or by pattern where the role names a tool so. Under a
   release by `access` alone a tool named is refused, so a project that gives a plan's deputy or its assistant their operations lists

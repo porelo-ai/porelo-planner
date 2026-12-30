@@ -255,4 +255,26 @@ class AssistantCallsTest {
                 .as("the read")
                 .doesNotThrowAnyException();
     }
+
+    @Test
+    void thePersonsAssistantIsToldFromAnotherTaskForAMoveAlone() {
+        // Harm: the person's assistant is refused what it was started for, or every task may it.
+        final AgentOperation move = new AgentOperation("moveIssues", ToolAccess.WRITE);
+        record = new Snapshot(1, Map.of()).withBoardAssistants(2, Map.of(KEY, Instant.EPOCH));
+
+        assertThat(calls.judge(CALLER, move, "/projects/one/states"))
+                .as("under the key recorded")
+                .isEqualTo(Caller.Assistant.YES);
+        assertThat(calls.judge(CALLER, EVENTS, "/projects/one/outline"))
+                .as("a call that names no state")
+                .isEqualTo(Caller.Assistant.NO);
+        listed.clear();
+        assertThat(calls.judge(CALLER, move, "/projects/one/states"))
+                .as("once it ended")
+                .isEqualTo(Caller.Assistant.NO);
+        unread = true;
+        assertThat(calls.judge(CALLER, move, "/projects/one/states"))
+                .as("while the list is not read")
+                .isEqualTo(Caller.Assistant.UNREAD);
+    }
 }

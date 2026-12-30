@@ -133,9 +133,6 @@ class WindowStandIn extends ChangeNotifier {
   /// The words of a refused press.
   String pressRefusal = 'The key could not be certified.';
 
-  /// Whether the window's discussion form is turned away.
-  bool discussionTurnedAway = false;
-
   /// Why a task cannot be opened, or null when it can.
   String? openUnavailable;
 
@@ -168,13 +165,6 @@ class WindowStandIn extends ChangeNotifier {
       case PressAnswer.certified:
         return;
     }
-  }
-
-  /// The window's discussion form: logs it and answers the first agent with the rules' model, or turns it away.
-  Future<PlanningDiscussionChoice?> chooseDiscussion(PlannerSource source, String project) async {
-    log.add('chooseDiscussion', {'source': source.label, 'project': project, 'turnedAway': discussionTurnedAway});
-    if (discussionTurnedAway || agents.isEmpty) return null;
-    return (agent: agents.first, model: null);
   }
 
   /// Fires a task's event on the mock's planner, as Porelo reports it to the planner.
@@ -305,6 +295,30 @@ class RecordingAgents implements PlanningAgents {
   @override
   Future<BlockAgents> on(PlannerSource source) async {
     window.log.add('agents.on', {'source': source.label});
-    return BlockAgents([for (final agent in window.agents) BlockAgent(agent, choice: Text(agent))]);
+    return _listed;
   }
+
+  BlockAgents get _listed => BlockAgents([for (final agent in window.agents) BlockAgent(agent, choice: Text(agent))]);
+
+  @override
+  AssistantMachine assistantOn(PlannerSource source, String project) {
+    window.log.add('agents.assistantOn', {'source': source.label, 'project': project});
+    return _StandInMachine(this);
+  }
+}
+
+/// The machine an assistant runs on, with the agents of the form.
+class _StandInMachine implements AssistantMachine {
+  const _StandInMachine(this.agentsOf);
+
+  final RecordingAgents agentsOf;
+
+  @override
+  String get name => 'stand-in machine';
+
+  @override
+  Future<BlockAgents> agents() async => agentsOf._listed;
+
+  @override
+  Future<String?> whyNot() async => null;
 }

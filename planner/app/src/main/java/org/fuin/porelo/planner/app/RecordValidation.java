@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import org.fuin.porelo.planner.core.HandedIdeas;
+import org.fuin.porelo.planner.core.BoardAssistants;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.NextStep;
@@ -36,7 +36,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The checks of a work record read from its file: every run, offer, place, kept refusal and handed
- * idea or result must be one this planner could have written. It reads no file and writes nothing.
+ * result must be one this planner could have written. It reads no file and writes nothing.
  */
 final class RecordValidation {
 
@@ -54,18 +54,15 @@ final class RecordValidation {
         }
     }
 
+    private static void boardAssistant(final String offer, final java.time.Instant started) {
+        present(started);
+        if (!BoardAssistants.offerKey(offer)) {
+            throw new IllegalArgumentException("an assistant's offer fails its check");
+        }
+    }
+
     static void validate(final WorkRecord.Document doc) {
-        doc.ideas().forEach(HandedIdeas::validate);
-        doc.followed()
-                .keySet()
-                .forEach(
-                        offer -> {
-                            if (!HandedIdeas.offerKey(offer)) {
-                                throw new IllegalArgumentException(
-                                        "a followed offer fails its check");
-                            }
-                        });
-        doc.reports().keySet().forEach(Ids::task);
+        doc.boardAssistants().forEach(RecordValidation::boardAssistant);
         doc.results().forEach(HandedResults::validate);
         doc.planEvents().keySet().forEach(RecordValidation::planId);
         doc.markings().forEach(RecordValidation::checkedMarking);
@@ -193,7 +190,7 @@ final class RecordValidation {
                                         || offer.arguments().basis().length() > 4000
                                         || !givenFits(offer.arguments())
                                         || !offer.arguments().parameters().isEmpty()
-                                                && offer.arguments().discussion()) {
+                                                && offer.arguments().withoutRole()) {
                                     throw new IllegalArgumentException("an offer fails its check");
                                 }
                                 final SaveFailure refusal = offer.refusal();
@@ -527,9 +524,9 @@ final class RecordValidation {
     }
 
     /**
-     * Whether an offer's result and given files are what its role is served: none for a discussion,
-     * which reports its idea back, a stage's file for its main or builder, then each owned issue at
-     * most once by its id within the bounds a task is given, and no file for work that pushes.
+     * Whether an offer's result and given files are what its role is served: none for a task
+     * without a role, a stage's file for its main or builder, then each owned issue at most once by
+     * its id within the bounds a task is given, and no file for work that pushes.
      */
     private static boolean givenFits(final WorkOrder.Task task) {
         final String result = task.result();
@@ -537,7 +534,7 @@ final class RecordValidation {
                 result != null
                         && java.util.Arrays.stream(StageResult.Kind.values())
                                 .anyMatch(kind -> kind.file().equals(result));
-        if (result != null && (task.discussion() || !stage || task.reading())) {
+        if (result != null && (task.withoutRole() || !stage || task.reading())) {
             return false;
         }
         // An ended stage's offer is kept compacted, its result named and its files dropped.

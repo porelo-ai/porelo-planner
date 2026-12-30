@@ -10,13 +10,11 @@ import '../plans/plan_keys.dart';
 import '../plans/planner_source.dart';
 import '../plans/planning_client.dart';
 import '../plans/start_hooks.dart';
-import '../shared/client.dart';
 import '../shared/hooks.dart';
 import '../shared/planning_machines.dart';
 import 'block_key_certifier.dart';
 import 'block_window.dart';
 import 'block_work.dart';
-import 'discussion_start_dialog.dart';
 import 'kept_preferences.dart';
 import 'local_planner.dart';
 import 'machine_planner.dart';
@@ -410,7 +408,7 @@ class PlanTools {
   /// What the person marked seen in Needs you.
   late final seen = SeenMarks(host.store, onProblem: _core.logged);
 
-  /// Shows Start work's steps in the window.
+  /// Shows a start's steps in the window.
   late final wizards = BlockPlanningWizards(host);
 
   /// The keys of the plans and presses, certified through the window.
@@ -427,27 +425,6 @@ class PlanTools {
 
   /// Certifies the key of a start the person pressed once the planner's answer names it; the planner starts it.
   late final PlanningPress press = keys.pressing(runLength: (_) => pressRunLength);
-
-  /// The form for a discussion, shown over the page it was asked for on before the planner is asked; without a page or
-  /// a machine the person is not asked, so nothing is ordered.
-  Future<PlanningDiscussionChoice?> chooseDiscussion(PlannerSource source, String project) async {
-    final page = _core.page;
-    final machine = _core.machineOf(source, project);
-    // Said on the board, never a silent turn-away, which only the person's own cancel of the form is.
-    if (machine == null) {
-      throw PlanningRefusal('NoMachine', const {}, 'This window knows no machine that carries $project.');
-    }
-    if (page == null || !page.mounted) return null;
-    return showDialog<PlanningDiscussionChoice>(
-      context: page,
-      builder: (_) => DiscussionStartDialog(
-        machine: machine.name,
-        project: project,
-        agents: () => host.agents(machine.id),
-        whyNot: () => host.whyNotStart(machine.id, discussion: true),
-      ),
-    );
-  }
 
   void _dispose() {
     keys.dispose();
@@ -468,7 +445,6 @@ class PlanningMachine {
         this.client,
         watching: false,
         press: tools.press,
-        chooseDiscussion: tools.chooseDiscussion,
         keys: tools.keys,
         agents: BlockPlanningAgents(
           tools.host,

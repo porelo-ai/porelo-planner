@@ -480,7 +480,7 @@ class ProjectFileTest {
     @Test
     void aTrackedProjectWhoseKeyIsNoFolderIsRefusedAtOpeningAndAtEveryReadNamingTheKey()
             throws Exception {
-        // Harm: a tracked project opened with a folder Porelo never makes, so its discussions read
+        // Harm: a tracked project opened with a folder Porelo never makes, so its assistant reads
         // nothing; the planner refuses the project and names the key to set right.
         final String broken = TRACKED.replace("frontend:", "Core:");
         assertThatThrownBy(() -> ProjectFile.read(tracked(broken), HTTPS_OWN, null, 10))
@@ -555,6 +555,31 @@ class ProjectFileTest {
         final var phases = org.fuin.porelo.planner.store.CallPhases.open(System::nanoTime);
         new ProjectFile.Again(remote, lock, HTTPS_OWN, null, 10, null, first, null).current();
         return phases.end();
+    }
+
+    @Test
+    void theProjectFilesTextIsTheOneTheRemoteHoldsNow() throws Exception {
+        // Harm: the person adds the lines named and is told again that they are missing.
+        final Files remote = tracked(TRACKED);
+        final ProjectFile.Again again =
+                new ProjectFile.Again(
+                        remote,
+                        () -> () -> {},
+                        HTTPS_OWN,
+                        null,
+                        10,
+                        null,
+                        java.util.Objects.requireNonNull(
+                                ProjectFile.read(remote, HTTPS_OWN, null, 10).tracked()),
+                        null);
+        remote.commit = "c2";
+        put(remote, "c2", "signed: [planner]\n" + TRACKED);
+
+        assertThat(again.projectFile()).as("the text as pushed").contains("signed: [planner]");
+        remote.commit = "c3";
+        assertThatThrownBy(again::projectFile)
+                .as("a commit without the file")
+                .isInstanceOf(StoreException.Unreadable.class);
     }
 
     @Test

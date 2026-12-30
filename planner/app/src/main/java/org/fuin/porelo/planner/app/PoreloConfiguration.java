@@ -124,7 +124,6 @@ public class PoreloConfiguration {
      * @param calls the calls to porelod
      * @param projects the projects the planner plans
      * @param changes the projects windows follow
-     * @param reports read after a change
      * @param places read after a change
      * @param features told which tasks are there, which tells whether a plan's task is gone
      * @param signs takes what each list says of the tasks, for the plans' watch
@@ -140,7 +139,6 @@ public class PoreloConfiguration {
             final PoreloCalls calls,
             final Projects projects,
             final ChangesRegistry changes,
-            final ReportReading reports,
             final PlaceWatch places,
             final TaskFollower follower,
             final OfferStarter starter,
@@ -158,7 +156,6 @@ public class PoreloConfiguration {
                 changes::followedNames,
                 projects::known,
                 project -> {
-                    reports.soon(project);
                     places.reported(project);
                     follower.changed(project);
                     starter.changed(project);
@@ -648,7 +645,6 @@ public class PoreloConfiguration {
      *
      * @param starter the starter of offers, whose pass is never cut off
      * @param follower the follower of tasks, whose pass is never cut off
-     * @param reports the reading of reports, whose read is never cut off
      * @param places the reading of places, whose read is never cut off
      * @param files the platform's private files
      * @param base a state directory given instead of the account's
@@ -660,7 +656,6 @@ public class PoreloConfiguration {
     ApplicationListener<ApplicationReadyEvent> restartWatchStart(
             final OfferStarter starter,
             final TaskFollower follower,
-            final ReportReading reports,
             final PlaceWatch places,
             final PrivateFiles files,
             @Value("${planner.state.base:}") final String base,
@@ -679,11 +674,7 @@ public class PoreloConfiguration {
                         // The starter, which calls Start, is closed last and in the step of its
                         // own check; a step another begins after its check ends in the shutdown
                         // the exit asks for, as at a stop.
-                        () ->
-                                follower.idle()
-                                        && reports.quiet()
-                                        && places.quiet()
-                                        && starter.closeIfIdle(),
+                        () -> follower.idle() && places.quiet() && starter.closeIfIdle(),
                         () ->
                                 endForRestart(
                                         () ->

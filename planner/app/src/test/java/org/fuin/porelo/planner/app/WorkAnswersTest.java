@@ -1251,8 +1251,7 @@ class WorkAnswersTest {
                                         "alpha",
                                         List.of("AA1"),
                                         new org.fuin.porelo.planner.core.WorkProposal.Main(
-                                                "main", Roles.TESTER, "codex", "model", "Test."),
-                                        List.of())),
+                                                "main", Roles.TESTER, "codex", "model", "Test."))),
                         "START",
                         "",
                         1,
@@ -1449,8 +1448,8 @@ class WorkAnswersTest {
                 .hasMessageContaining("o-0");
     }
 
-    // Harm: the window opens its terminal on a reading or a helper, on two tasks, or on one the
-    // person does not work with.
+    // Harm: the window opens its terminal on a reading, on two tasks, or on one the person does
+    // not work with.
     @Test
     void theTerminalOpensOnTheFirstAgentTaskThatPushesWorkAlone() throws Exception {
         final List<tools.jackson.databind.JsonNode> orders =
@@ -1475,12 +1474,12 @@ class WorkAnswersTest {
                 .as("none where none qualifies")
                 .isZero();
         assertThat(
-                        WorkAnswers.discussion(
+                        WorkAnswers.assistant(
                                         "o-1",
-                                        new org.fuin.porelo.planner.core.IdeaDiscussion(
-                                                "codex", "model", null, "AGENT", "Discuss.", ""))
+                                        new org.fuin.porelo.planner.core.BoardAssistant(
+                                                "codex", "model", null, "Help.", ""))
                                 .opensTerminal())
-                .as("a discussion's own task")
+                .as("the assistant's task")
                 .isTrue();
     }
 

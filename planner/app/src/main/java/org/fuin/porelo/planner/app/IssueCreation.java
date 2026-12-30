@@ -70,7 +70,8 @@ public class IssueCreation {
     /**
      * Adds an issue with its requested placement, as {@link #addIssue(String,
      * TrackerRequests.IssueRequest)} does, and tells the project's windows of it. A task's new
-     * issue in a closed state is refused as PersonOnly before anything else is judged.
+     * issue in a state only the person sets is refused as PersonOnly before anything else is
+     * judged.
      *
      * @param name the project's checked name
      * @param body the new issue
@@ -85,7 +86,7 @@ public class IssueCreation {
                         PersonOnly.of(
                                 caller,
                                 projects.given(name).store().board(),
-                                java.util.Set.of(),
+                                projects.readingStates(name),
                                 "",
                                 body.state(),
                                 List.of());

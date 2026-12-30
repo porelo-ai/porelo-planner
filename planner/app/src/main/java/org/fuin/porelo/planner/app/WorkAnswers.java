@@ -11,7 +11,6 @@ import org.fuin.porelo.contracts.planner.GivenFile;
 import org.fuin.porelo.contracts.planner.HeldGroup;
 import org.fuin.porelo.contracts.planner.IssueReadingRounds;
 import org.fuin.porelo.contracts.planner.Landing;
-import org.fuin.porelo.contracts.planner.PlanAssignment;
 import org.fuin.porelo.contracts.planner.PlanHeldReason;
 import org.fuin.porelo.contracts.planner.PlanOffer;
 import org.fuin.porelo.contracts.planner.PlanRepositoryWork;
@@ -28,7 +27,7 @@ import org.fuin.porelo.contracts.planner.StoryWorkOrder;
 import org.fuin.porelo.contracts.planner.StoryWorkProposal;
 import org.fuin.porelo.contracts.planner.TaskEnded;
 import org.fuin.porelo.contracts.planner.TaskRole;
-import org.fuin.porelo.planner.core.IdeaDiscussion;
+import org.fuin.porelo.planner.core.BoardAssistant;
 import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.Role;
@@ -63,27 +62,26 @@ public final class WorkAnswers {
     private WorkAnswers() {}
 
     /**
-     * Answers the task that discusses an idea with the person: no role, every repository of the
-     * project read only, the project's services, and only its report to hand back; its own task
-     * opens the window's terminal.
+     * Answers the person's assistant's task: no role and no right, every repository of the project
+     * read only, and the project's services; the window opens its terminal.
      */
-    static PlanningStartTask discussion(final String offer, final IdeaDiscussion discussion) {
+    static PlanningStartTask assistant(final String offer, final BoardAssistant assistant) {
         return new PlanningStartTask(
                 offer,
                 null,
                 null,
                 List.of(),
-                PlanningStartTask.KindWords.DISCUSSION,
+                PlanningStartTask.KindWords.ASSISTANT,
                 null,
                 null,
                 null,
                 true,
-                discussion.agent(),
-                discussion.model(),
-                discussion.effort(),
-                said(discussion.basis()),
-                discussion.mode(),
-                discussion.prompt(),
+                assistant.agent(),
+                assistant.model(),
+                assistant.effort(),
+                said(assistant.basis()),
+                BoardAssistant.MODE,
+                assistant.prompt(),
                 null,
                 null,
                 StageOrder.SCREEN_GIVEN,
@@ -91,7 +89,7 @@ public final class WorkAnswers {
                 null,
                 true,
                 null,
-                words(List.of(Role.Right.REPORT)),
+                List.of(),
                 List.of(),
                 true,
                 null,
@@ -375,7 +373,7 @@ public final class WorkAnswers {
 
     /**
      * Whether the window opens its terminal on a task: an agent's task whose role pushes work, or a
-     * discussion's own.
+     * assistant's own.
      */
     private static boolean opensTerminal(final WorkOrder.Task task) {
         final Role role = task.role();
@@ -426,7 +424,7 @@ public final class WorkAnswers {
                                 .map(given -> new GivenFile(given.name(), given.text()))
                                 .toList(),
                 task.screenGiven(),
-                // Never beside allRepositories, as for a discussion.
+                // Never beside allRepositories, as for the assistant.
                 workspace == Role.Workspace.READ_ONLY ? true : null,
                 workspace == Role.Workspace.ALL_REPOSITORIES ? true : null,
                 workspace == Role.Workspace.NONE ? true : null,
@@ -472,8 +470,8 @@ public final class WorkAnswers {
     }
 
     /**
-     * The run's work with each group the running plan places of the run's story: its lane, the
-     * names of its sub-agents as the order kept them, and why it waits where it does.
+     * The run's work with each group the running plan places of the run's story: its lane and why
+     * it waits where it does.
      *
      * @param work the run's work as answered, or null where the story has no run
      * @param run the run, or null where the story has none
@@ -495,20 +493,10 @@ public final class WorkAnswers {
                             placement.kind())) {
                 continue;
             }
-            // A group's sub-agents are those the order chose for its repository.
-            final String of =
-                    placement.repository() == null ? placement.lane() : placement.repository();
-            final List<String> subAgents =
-                    run.repositories().stream()
-                            .filter(repository -> repository.repository().equals(of))
-                            .flatMap(repository -> repository.subAgents().stream())
-                            .map(WorkProposal.Assignment::name)
-                            .toList();
             groups.add(
                     new PlanWorkGroup(
                             placement.group(),
                             placement.lane(),
-                            subAgents,
                             placement.startsNow() ? null : placement.reason().code(),
                             placement.startsNow() ? null : placement.reason().text()));
         }
@@ -809,26 +797,7 @@ public final class WorkAnswers {
                                 ? null
                                 : main.offered().stream()
                                         .map(o -> new PlanOffer(o.agent(), o.model()))
-                                        .toList()),
-                repository.subAgents().stream()
-                        .map(
-                                sub ->
-                                        new PlanAssignment(
-                                                sub.id(),
-                                                sub.issue(),
-                                                sub.name(),
-                                                sub.kind(),
-                                                sub.agent(),
-                                                sub.model(),
-                                                sub.workingState(),
-                                                sub.brief(),
-                                                java.util.Objects.requireNonNull(
-                                                        org.fuin.porelo.contracts.planner
-                                                                .PlanAssignmentChoice.of(
-                                                                sub.choice())),
-                                                sub.effort(),
-                                                said(sub.basis())))
-                        .toList());
+                                        .toList()));
     }
 
     /** Where a choice came from, or null when the rule said nothing. */

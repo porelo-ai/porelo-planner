@@ -572,7 +572,7 @@ public final class Projects implements WorkProjects, TrackerListener {
     /**
      * A project's work rules that tell the tracker side the reading states each time they are read:
      * the state of each rule whose role reads. The tracker side asks nothing; a rules file that
-     * could not be read or checked tells no states, so the ones told before stand.
+     * could not be read or checked tells none, and they are not known until it can.
      */
     private static final class ToldRules implements ProjectRules {
 
@@ -603,7 +603,7 @@ public final class Projects implements WorkProjects, TrackerListener {
         /**
          * Whether rules read beside the file may be trusted: those of a file read and checked whose
          * rules all could be read, or rules that come from no file at all. A rule dropped for a
-         * fault may be a reading one, so a file with any fault keeps the states told before.
+         * fault may be a reading one, so a file with any fault tells no states.
          */
         private boolean sound(final @Nullable DefaultFile read, final Work work) {
             if (!(rules instanceof FileRules)) {

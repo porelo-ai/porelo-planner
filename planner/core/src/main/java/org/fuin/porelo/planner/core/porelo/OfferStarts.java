@@ -61,8 +61,8 @@ public final class OfferStarts {
      * @param offered the offer
      * @param rerun the task an author's rework runs again, or null for a new task
      * @param run the planner's id of the run the offer belongs to
-     * @param pressed whether the person pressed the start of this one offer (With you, a
-     *     discussion), which draws from a stock of its own
+     * @param pressed whether the person pressed the start of this one offer (With you, the
+     *     assistant), which draws from a stock of its own
      * @param barred why the planner starts no task of the offer, or null where nothing bars it
      * @param plan the plan whose stock the offer draws a key from, or null for the stock of its run
      * @param goesOnIn the address of the open pull request it goes on in as a new task, or null

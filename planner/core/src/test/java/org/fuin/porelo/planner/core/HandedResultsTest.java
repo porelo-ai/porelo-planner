@@ -234,8 +234,7 @@ class HandedResultsTest {
         final Offered offer = f.started();
         f.handIn(offer, valid());
         final Snapshot record = f.record.value;
-        f.record.value =
-                new Snapshot(record.generation(), Map.of(), record.ideas(), record.results());
+        f.record.value = new Snapshot(record.generation(), Map.of(), record.results());
 
         final HandedResults.Answer again = f.handIn(offer, valid());
 

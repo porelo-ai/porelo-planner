@@ -282,6 +282,7 @@ class WriteBlockingTest {
                         "/stories/{story}/issues",
                         "/work",
                         "/work/rules",
+                        "/assistant",
                         "/stories/{story}/work",
                         "/issues/{issue}",
                         "/issues/{issue}/work",
@@ -400,14 +401,13 @@ class WriteBlockingTest {
                     "the moves of a draft's accepted analysis",
                     "the place watch, a take given back",
                     "the place watch, an issue freed",
-                    "the report reader, an idea",
                     "the take of an offer's issues before its Start");
             all(
                     PATHS,
                     GOES_ON,
                     "answerNeedsYou",
                     "changePlanInputs (four: 4 calls)",
-                    "discussIdea (four: 4 calls)",
+                    "startAssistant (four: 4 calls)",
                     "dropSave",
                     "movesOverWork",
                     "previewCorrection, a priority (four: 4 calls)",

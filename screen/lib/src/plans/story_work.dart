@@ -12,7 +12,6 @@ import 'package:porelo_contracts_planner/planner.dart'
         FindingSeverity,
         IssueWorkReply,
         PassOver,
-        PlanAssignment,
         PlanOffer,
         PlanRepositoryWork,
         PlanWorkTask,
@@ -145,7 +144,7 @@ class StoryWork extends ChangeNotifier {
   /// The explicitly selected involvement mode.
   String? mode;
 
-  /// The explanation for any changed or dropped participant.
+  /// The person's comment for the tasks, as typed; empty for none.
   String comment = '';
 
   /// What the person found, as typed, for a rework from outside its reading.
@@ -199,9 +198,6 @@ class StoryWork extends ChangeNotifier {
 
   /// The main agent and model selected per repository.
   final Map<String, StoryWorkMainAgent> repositories = {};
-
-  /// The explicit choice for every proposed sub-agent.
-  final Map<(String, String), StoryWorkChoice> choices = {};
 
   /// Installed agents reported by the chosen machine.
   List<BlockAgent> agents = [];
@@ -341,9 +337,6 @@ class StoryWork extends ChangeNotifier {
     _changed();
   }
 
-  /// Whether a sub-agent was dropped or selected for a change.
-  bool get needsComment => choices.values.any((each) => each.choice != 'KEEP');
-
   /// The agent the window listed by [name], or null when it listed none by that name.
   BlockAgent? _listed(String name) => agents.where((each) => each.name == name).firstOrNull;
 
@@ -430,44 +423,21 @@ class StoryWork extends ChangeNotifier {
   String? get whoProblem {
     final proposal = this.proposal;
     if (proposal == null) return 'The planner has not proposed the work yet.';
-    for (final repo in proposal.repositories) {
-      final name = planningShown(repo.repository);
-      final role = repo.main.role;
-      // A reading has no helpers; any role the rule offers is one the planner's work rules define.
-      if (!role.readable || role.readsWork && repo.subAgents.isNotEmpty) {
-        return 'The planner proposed no main agent for $name.';
-      }
-      final main = repositories[repo.repository];
-      if (main == null) return 'Choose the agent for $name.';
-      if (_assignmentProblem(name, main.agent, main.model, main.effort) case final problem?) return problem;
-      for (final sub in repo.subAgents) {
-        final chosen = choices[(repo.repository, sub.id)];
-        final what = '${planningShown(sub.name)} in $name';
-        switch (chosen?.choice) {
-          case 'KEEP':
-            if (!sub.isHelper || sub.agent.isEmpty || sub.model.isEmpty) return 'Change or drop $what.';
-            if (_assignmentProblem(what, sub.agent, sub.model, sub.effort) case final problem?) return problem;
-          case 'DROP':
-            break;
-          case 'CHANGE':
-            if (!sub.isHelper) return 'Drop $what.';
-            if (_assignmentProblem(what, chosen!.agent, chosen.model, chosen.effort) case final problem?) {
-              return problem;
-            }
-            if (chosen.agent == sub.agent && chosen.model == sub.model && chosen.effort == sub.effort) {
-              return 'Change the agent, model or effort of $what, or keep it.';
-            }
-          default:
-            return 'Keep, change or drop $what.';
-        }
-      }
-    }
-    return null;
+    return proposal.repositories.map(repositoryProblem).nonNulls.firstOrNull;
   }
 
-  /// Why the comment or the reading rounds cannot start, in words, or null when they can.
+  /// Why [repo]'s chosen agent, model and effort cannot start, in words, or null when they can.
+  String? repositoryProblem(PlanRepositoryWork repo) {
+    final name = planningShown(repo.repository);
+    // Any role the rule offers is one the planner's work rules define.
+    if (!repo.main.role.readable) return 'The planner proposed no main agent for $name.';
+    final main = repositories[repo.repository];
+    if (main == null) return 'Choose the agent for $name.';
+    return _assignmentProblem(name, main.agent, main.model, main.effort);
+  }
+
+  /// Why the reading rounds cannot start, in words, or null when they can.
   String? get readingProblem {
-    if (needsComment && comment.trim().isEmpty) return 'Say in the comment why a sub-agent is changed or dropped.';
     if (_rounds(rounds) == null) return 'The most reading rounds must be a whole number from 1 to 10.';
     for (final each in issueRounds.entries) {
       if (each.value.isNotEmpty && _rounds(each.value) == null) {
@@ -540,7 +510,6 @@ class StoryWork extends ChangeNotifier {
     proposal = null;
     repositories.clear();
     passedOver.clear();
-    choices.clear();
     issueRounds.clear();
     agents = [];
     _changed();
@@ -565,13 +534,6 @@ class StoryWork extends ChangeNotifier {
           model: repo.model.trim(),
           effort: repo.main.effort,
         );
-        for (final sub in repo.subAgents) {
-          choices[(repo.repository, sub.id)] = StoryWorkChoice(
-            repository: repo.repository,
-            name: sub.id,
-            choice: !sub.isHelper ? 'DROP' : sub.choice,
-          );
-        }
       }
       final listed = await agentChoices.on(source);
       if (!valid()) return;
@@ -629,7 +591,6 @@ class StoryWork extends ChangeNotifier {
     proposal = null;
     repositories.clear();
     passedOver.clear();
-    choices.clear();
     issueRounds.clear();
     agents = [];
     mode = null;
@@ -754,7 +715,7 @@ class StoryWork extends ChangeNotifier {
     }
   }
 
-  /// Retains the person's explanation as typed.
+  /// Retains the person's comment as typed.
   void setComment(String value) {
     if (current && !busy) {
       comment = value;
@@ -770,34 +731,6 @@ class StoryWork extends ChangeNotifier {
     } else {
       issueRounds[issue] = value;
     }
-    _changed();
-  }
-
-  /// Selects Keep, Change or Drop; Change requires an explicitly chosen model.
-  void choose(String repository, PlanAssignment sub, String choice, {String? agent, String? model, String? effort}) {
-    if (busy || !current || !sub.isHelper) return;
-    final previous = choices[(repository, sub.id)];
-    final before = previous?.choice == 'CHANGE' ? previous : null;
-    final next = agent ?? previous?.agent ?? sub.agent;
-    // Another agent's model and effort were proposed for the one before, so they start again from the proposal.
-    final changed = next != (before?.agent ?? sub.agent);
-    choices[(repository, sub.id)] = StoryWorkChoice(
-      repository: repository,
-      name: sub.id,
-      choice: choice,
-      agent: choice == 'CHANGE' ? next : null,
-      model: choice != 'CHANGE'
-          ? null
-          : model?.trim() ??
-                (!changed ? before?.model ?? sub.model.trim() : (next == sub.agent ? sub.model.trim() : '')),
-      effort: choice != 'CHANGE'
-          ? null
-          : effort != null
-          ? _chosenEffort(effort)
-          : before != null && !changed
-          ? before.effort
-          : _effortFor(next, sub.effort),
-    );
     _changed();
   }
 
@@ -822,19 +755,6 @@ class StoryWork extends ChangeNotifier {
       // An agent that takes no model is sent the one its rule offers, which the order's checks hold to and Start drops.
       repositories: chosenWork(
         proposal!.repositories,
-        helpers: [
-          for (final each in choices.values)
-            each.choice == 'CHANGE' && takesNoModel(each.agent)
-                ? StoryWorkChoice(
-                    repository: each.repository,
-                    name: each.name,
-                    choice: each.choice,
-                    agent: each.agent,
-                    model: _offeredModel(_proposed(each.repository), each.agent!),
-                    effort: each.effort,
-                  )
-                : each,
-        ],
         mains: [
           for (final each in repositories.values)
             takesNoModel(each.agent)

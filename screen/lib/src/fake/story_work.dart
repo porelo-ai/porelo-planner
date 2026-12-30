@@ -4,7 +4,7 @@ import 'dart:convert';
 
 import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask;
 
-import '../plans/run_models.dart' show planReasonNeedsAttention, planningHelper;
+import '../plans/run_models.dart' show planReasonNeedsAttention;
 import 'planning_moves.dart';
 import 'refusal.dart';
 import 'roles.dart';
@@ -519,20 +519,6 @@ class MockStoryWork {
                 'role': mockRole('author'),
                 'brief': 'Read the story and complete its work in $repo.',
               },
-              'subAgents': [
-                for (final issue in issues.where((issue) => issue['repository'] == repo))
-                  {
-                    'id': '$repo/${issue['id']}/${planningHelper.toLowerCase()}',
-                    'issue': issue['id'],
-                    'name': planningHelper.toLowerCase(),
-                    'agent': 'codex',
-                    'model': 'proposed-model',
-                    'kind': planningHelper,
-                    'workingState': parameters['to'],
-                    'brief': 'Build the issue.',
-                    'choice': 'KEEP',
-                  },
-              ],
             },
         ],
       };
@@ -626,26 +612,6 @@ class MockStoryWork {
           (main['model'] as String).isEmpty) {
         invalid('Choose a main agent and model.');
       }
-      final assignments = (repo['subAgents'] as List).cast<Map<String, dynamic>>();
-      final originals = (original['subAgents'] as List).cast<Map<String, dynamic>>();
-      if (assignments.length != originals.length ||
-          assignments.map((sub) => sub['id']).toSet().length != originals.length) {
-        invalid('Choose every proposed helper exactly once.');
-      }
-      for (final sub in assignments) {
-        final source = originals.where((item) => item['id'] == sub['id']).firstOrNull;
-        if (source == null ||
-            ['issue', 'name', 'kind', 'workingState', 'brief'].any((key) => source[key] != sub[key])) {
-          invalid('A helper identity or brief was changed.');
-        }
-        if (!['KEEP', 'CHANGE', 'DROP'].contains(sub['choice']) ||
-            sub['kind'] != planningHelper && sub['choice'] != 'DROP') {
-          invalid('Unknown helpers cannot start.');
-        }
-        if (sub['choice'] != 'KEEP' && (parameters['comment'] as String? ?? '').trim().isEmpty) {
-          invalid('A changed or dropped participant needs a comment.');
-        }
-      }
     }
     final rounds = parameters['readingRounds'] ?? proposal['readingRounds'];
     if (rounds is! int || rounds < 1 || rounds > 10) invalid('Initial reading rounds must be between 1 and 10.');
@@ -704,7 +670,7 @@ class MockStoryWork {
       'screenGiven': true,
     };
     final tasks = [
-      for (final repo in repos) ...[
+      for (final repo in repos)
         authorTask({
           'repository': repo['repository'],
           'issues': repo['issues'],
@@ -713,17 +679,6 @@ class MockStoryWork {
           'effort': ?(repo['main'] as Map)['effort'],
           'prompt': (repo['main'] as Map)['brief'],
         }),
-        for (final sub in (repo['subAgents'] as List).cast<Map<String, dynamic>>())
-          if (sub['kind'] == planningHelper && sub['choice'] != 'DROP')
-            authorTask({
-              'repository': repo['repository'],
-              'issues': [sub['issue']],
-              'agent': sub['agent'],
-              'model': sub['model'],
-              'effort': ?sub['effort'],
-              'prompt': sub['brief'],
-            }),
-      ],
     ];
     if (parameters['mode'] == 'AGENT' && tasks.isNotEmpty) tasks.first['opensTerminal'] = true;
     _offersOf[_orders[(project, story['id'] as String)]!['run'] as String] = [
@@ -742,11 +697,11 @@ class MockStoryWork {
     return {'revision': board['revision'], 'tasks': tasks};
   }
 
-  /// What the mock answers of the start of a discussion [offer]: what [startAnswers] holds for it, else started in a
+  /// What the mock answers of the start of an assistant [offer]: what [startAnswers] holds for it, else started in a
   /// container of its own on the machine `mock`.
   Map<String, dynamic> startOf(String offer) =>
       startAnswers[offer] ??
-      {'offer': offer, 'key': offer, 'state': 'started', 'container': 'mock-discussion-$offer', 'machine': 'mock'};
+      {'offer': offer, 'key': offer, 'state': 'started', 'container': 'mock-assistant-$offer', 'machine': 'mock'};
 
   /// The starts the mock answers instead of a started one, by offer.
   final Map<String, Map<String, dynamic>> startAnswers = {};
@@ -794,7 +749,7 @@ class MockStoryWork {
     }
     final rounds = parameters['readingRounds'] as int;
     final overrides = (parameters['issueReadingRounds'] as List).cast<Map<String, dynamic>>();
-    // The offer's own number tells apart a main task and its helper of one role over the same single issue.
+    // The offer's own number tells apart two tasks of one role over the same single issue.
     final number = int.parse(task.offer.split('-').last, radix: 16);
     final name =
         '${id.toLowerCase()}-${task.repository}-${task.role!.name.toLowerCase()}-'

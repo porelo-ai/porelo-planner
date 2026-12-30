@@ -36,6 +36,8 @@ final class AssistantCalls implements CertifiedCalls {
 
     private final Listed listed;
 
+    private final BoardAssistantTasks persons;
+
     private final BiFunction<String, String, @Nullable String> lastKeys;
 
     private final BiConsumer<String, String> called;
@@ -71,13 +73,16 @@ final class AssistantCalls implements CertifiedCalls {
             final BiFunction<String, String, @Nullable String> lastKeys,
             final BiConsumer<String, String> called) {
         this.records = records;
+        this.persons =
+                new BoardAssistantTasks(
+                        project -> records.apply(project).boardAssistants().keySet(), listed);
         this.listed = listed;
         this.lastKeys = lastKeys;
         this.called = called;
     }
 
     @Override
-    public void judge(
+    public Caller.Assistant judge(
             final TaskPrincipal caller, final AgentOperation operation, final String path) {
         alive(caller, path);
         if (operation.access() == ToolAccess.WRITE
@@ -93,6 +98,7 @@ final class AssistantCalls implements CertifiedCalls {
                             + " this change in the window.",
                     Map.of("operation", name));
         }
+        return persons.judge(caller, operation);
     }
 
     /** Keeps the call as the assistant's life; what keeps that from being kept fails no call. */

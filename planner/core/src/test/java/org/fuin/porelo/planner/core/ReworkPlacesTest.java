@@ -657,10 +657,6 @@ class ReworkPlacesTest extends WorkRunSupport {
         assertThat(worksFor(p, standing)).as("the end the build had").isEqualTo(build);
         assertThat(worksFor(p, running)).as("a run that goes on").isEqualTo(rework);
         assertThat(worksFor(p, again)).as("a run that ended since").isEqualTo(rework);
-        assertThat(TaskRuns.all(p.snapshot(), List.of(again)))
-                .extracting(TaskRecord::callerKey)
-                .as("the build keeps its record beside")
-                .containsExactly(build, rework);
 
         p.started("task", offerOf(p.work(), rework));
         assertThat(worksFor(p, running)).as("once it is bound").isEqualTo(rework);
@@ -2197,13 +2193,6 @@ class ReworkPlacesTest extends WorkRunSupport {
         assertThat(worksFor(p, recorded(build, null)))
                 .as("the one that was sent")
                 .isEqualTo(reworks.getFirst().id());
-        p.started("task", reworks.getFirst());
-        p.ended("task", reworks.getFirst(), "feature/cart", "Reworked");
-        p.later();
-        assertThat(TaskRuns.all(p.snapshot(), List.of(recorded(build, null))))
-                .extracting(TaskRecord::callerKey)
-                .as("each that ran in the task has its record, whose reports are read by it")
-                .containsExactly(build, reworks.getFirst().id(), reworks.getLast().id());
     }
 
     @Test
@@ -2424,8 +2413,8 @@ class ReworkPlacesTest extends WorkRunSupport {
     }
 
     @Test
-    void onlyTheOfferThatLeadsTheHelpersNamesThem() {
-        // Harm: two tasks each take the same helpers for their own and have one issue worked twice.
+    void ofTheOffersApartByTheTaskThatBuiltEachOneLeads() {
+        // Harm: one issue is worked by two tasks, or several tasks count as the repository's own.
         final Fixture f = new Fixture();
         final Board whole = NextStepTest.board("Backlog", "Backlog");
         final Board sibling = withSiblingIssue(whole);
@@ -2455,16 +2444,10 @@ class ReworkPlacesTest extends WorkRunSupport {
 
         p.order();
 
-        assertThat(
-                        p.offers().stream()
-                                .filter(
-                                        offer ->
-                                                offer.arguments()
-                                                        .prompt()
-                                                        .contains("alpha/AA1.1/helper"))
-                                .map(offer -> offer.binding().issues()))
-                .as("the offers told of the helper, of %s", p.offers().size())
-                .containsExactly(List.of("AA1"));
+        assertThat(p.offers())
+                .as("each issue in one offer, the sub-issue never built in one of its own")
+                .extracting(offer -> offer.binding().issues())
+                .containsExactlyInAnyOrder(List.of("AA1"), List.of("AA1.1"), List.of("AA2"));
         assertThat(p.offers())
                 .filteredOn(offer -> offer.arguments().lead())
                 .as("the offers that lead")

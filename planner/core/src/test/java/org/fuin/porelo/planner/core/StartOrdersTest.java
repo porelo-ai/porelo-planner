@@ -322,9 +322,29 @@ class StartOrdersTest extends WorkRunSupport {
         final Run gone = otherStory(f.run.work("ST1"), "ST9", pendingMark());
         final Snapshot record = withRun(f.record.value, gone);
 
-        assertThat(RunSaves.withoutGoneRuns(record, f.store.board()).runs())
+        assertThat(RunSaves.without(record, RunSaves.goneRuns(record, f.store.board())).runs())
                 .as("the run of a story no longer shown, its save in flight")
                 .containsEntry("ST9", gone);
+    }
+
+    @Test
+    void aStoryWithASubIssueStartsOneTaskThatOwnsBoth() {
+        // Harm: two tasks work one issue and its sub-issue beside each other in one repository.
+        final Fixture f = new Fixture();
+        f.store.current = NextStepTest.board("Backlog", "Backlog");
+
+        f.order();
+
+        assertThat(f.run.work("ST1").offers())
+                .as("one offer, the leading one")
+                .singleElement()
+                .satisfies(
+                        offer -> {
+                            assertThat(offer.binding().issues())
+                                    .as("it owns the issue and its sub-issue")
+                                    .containsExactly("AA1", "AA1.1");
+                            assertThat(offer.binding().lead()).as("it leads").isTrue();
+                        });
     }
 
     @Test
@@ -347,8 +367,7 @@ class StartOrdersTest extends WorkRunSupport {
                                                     main.model(),
                                                     main.brief(),
                                                     "low",
-                                                    main.basis()),
-                                            repository.subAgents());
+                                                    main.basis()));
                                 })
                         .toList();
         final var order =

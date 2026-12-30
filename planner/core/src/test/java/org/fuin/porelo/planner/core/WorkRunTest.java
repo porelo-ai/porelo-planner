@@ -1726,8 +1726,7 @@ class WorkRunTest extends WorkRunSupport {
                                         run.issues(),
                                         run.stopped(),
                                         run.halted(),
-                                        run.pending())),
-                        older.ideas());
+                                        run.pending())));
         f.run.repair();
         final Run read = f.run.work("ST1");
         assertThat(
@@ -2543,7 +2542,7 @@ class WorkRunTest extends WorkRunSupport {
         // Prevents halted runs from losing active ends or writing again.
         final Fixture f = new Fixture();
         f.store.current = NextStepTest.board("Backlog", "Backlog");
-        final var tasks = f.order().tasks();
+        final var tasks = f.orderApart().tasks();
         final var main =
                 tasks.stream()
                         .filter(o -> Roles.duty(o.task()).equals("MAIN"))
@@ -2682,7 +2681,7 @@ class WorkRunTest extends WorkRunSupport {
                 List.of(ReadingCycle.Choice.REVIEW_ANYWAY, ReadingCycle.Choice.REWORK)) {
             final Fixture f = new Fixture();
             f.store.current = NextStepTest.board("Backlog", "Backlog");
-            final Order order = f.order();
+            final Order order = f.orderApart();
             final var main =
                     order.tasks().stream()
                             .filter(t -> Roles.duty(t.task()).equals("MAIN"))

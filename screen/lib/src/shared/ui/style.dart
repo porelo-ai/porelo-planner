@@ -66,6 +66,9 @@ abstract final class PlanningStyle {
   /// Below this window width the start's ways of working stand one under the other.
   static const double compactWidth = 600;
 
+  /// Below this room the fields of one choice stand one under the other.
+  static const double fieldsBeside = 520;
+
   /// Light surfaces follow the board design; dark surfaces follow the window.
   static Color phase(ColorScheme scheme) =>
       scheme.brightness == Brightness.light ? const Color(0xFFECEEF1) : scheme.surfaceContainer;
@@ -74,8 +77,8 @@ abstract final class PlanningStyle {
   static Color working(ColorScheme scheme) =>
       scheme.brightness == Brightness.light ? const Color(0xFFFBF6EA) : scheme.tertiaryContainer;
 
-  /// The Start discussion button's own color, apart from the working tint of the boxes beside it.
-  static Color discussion(ColorScheme scheme) =>
+  /// The Start assistant button's own color, apart from the working tint of the boxes beside it.
+  static Color assistant(ColorScheme scheme) =>
       scheme.brightness == Brightness.light ? const Color(0xFFE3ECFA) : scheme.secondaryContainer;
 
   /// Background and foreground for priority chips, including an unknown priority.

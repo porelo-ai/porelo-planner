@@ -103,12 +103,12 @@ final class Roles {
 
     /**
      * Answers what a task does in one word, for an assertion to read: MAIN for the task that leads
-     * its repository's work, READER for one that reads, DISCUSSION for the one without a role and
+     * its repository's work, READER for one that reads, NO_ROLE for the one without a role and
      * BUILDER for any other that builds.
      */
     static String duty(final WorkOrder.Task task) {
-        if (task.discussion()) {
-            return "DISCUSSION";
+        if (task.withoutRole()) {
+            return "NO_ROLE";
         }
         if (task.reading()) {
             return "READER";

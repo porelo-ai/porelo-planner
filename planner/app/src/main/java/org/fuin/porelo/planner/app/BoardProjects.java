@@ -29,6 +29,9 @@ public interface BoardProjects extends ChangedItems {
 
         /** The ways its board is written beside its runs. */
         ItemSaves saves();
+
+        /** Says what its {@code project.yml} lacks, read anew. */
+        ProjectFileLacks projectFile();
     }
 
     /**

@@ -369,7 +369,7 @@ class MoveReactionsTest extends WorkRunSupport {
         // open.
         final Fixture f = new Fixture();
         f.store.current = NextStepTest.board("Backlog", "Backlog");
-        final var tasks = f.order().tasks();
+        final var tasks = f.orderApart().tasks();
         f.start(role(tasks, "MAIN"));
         final RunOverMoves shown = shown(f);
         startChild(f, role(tasks, "BUILDER"));
@@ -391,7 +391,7 @@ class MoveReactionsTest extends WorkRunSupport {
         // Harm: the person is asked again and again while a run's tasks end one after another.
         final Fixture f = new Fixture();
         f.store.current = NextStepTest.board("Backlog", "Backlog");
-        final var tasks = f.order().tasks();
+        final var tasks = f.orderApart().tasks();
         f.start(role(tasks, "MAIN"));
         startChild(f, role(tasks, "BUILDER"));
         final RunOverMoves shown = shown(f);

@@ -373,9 +373,7 @@ class QueryEndpointTest {
                                 "own#900",
                                 run("00000000-0000-4000-8000-000000000001", "own#900"),
                                 "own#1",
-                                run("00000000-0000-4000-8000-000000000002", "own#1")),
-                        Map.of(),
-                        Map.of()));
+                                run("00000000-0000-4000-8000-000000000002", "own#1"))));
     }
 
     // A cursor of the plans' side is the board's revision and the work's generation: a new
@@ -420,11 +418,7 @@ class QueryEndpointTest {
                                 .andReturn()
                                 .getResponse()
                                 .getContentAsString());
-        assertThat(
-                        work.plant(
-                                "alpha",
-                                new org.fuin.porelo.planner.core.work.Snapshot(
-                                        1, Map.of(), Map.of(), Map.of())))
+        assertThat(work.plant("alpha", new org.fuin.porelo.planner.core.work.Snapshot(1, Map.of())))
                 .as("the record of the project is replaced by one of the next generation")
                 .isTrue();
 

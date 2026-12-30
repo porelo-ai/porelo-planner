@@ -24,14 +24,9 @@ class IdFormGuardTest {
     /** What code that knows one tracker's ids looks like, by what it does. */
     private static final Map<String, Pattern> FORMS = forms();
 
-    /** The files that make their ids themselves, and two whose # is a report's or a heading's. */
+    /** The files that make their ids themselves, and one whose # is a heading's. */
     private static final List<String> OWN_IDS =
-            List.of(
-                    "LocalItem.java",
-                    "LocalReader.java",
-                    "HandedIdeas.java",
-                    "MockStore.java",
-                    "TextEdit.java");
+            List.of("LocalItem.java", "LocalReader.java", "MockStore.java", "TextEdit.java");
 
     private static final Path PLANNER = Path.of("").toAbsolutePath().getParent();
 

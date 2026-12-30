@@ -711,8 +711,7 @@ final class ReadingPlaces {
                     issues.add(id);
                     draft.repositories.set(
                             at,
-                            new WorkProposal.Repository(
-                                    entry.repository(), issues, entry.main(), entry.subAgents()));
+                            new WorkProposal.Repository(entry.repository(), issues, entry.main()));
                 }
                 return;
             }
@@ -728,8 +727,7 @@ final class ReadingPlaces {
                                 task.model(),
                                 rule.order(),
                                 task.effort(),
-                                task.basis()),
-                        List.of()));
+                                task.basis())));
     }
 
     /**

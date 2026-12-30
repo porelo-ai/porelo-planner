@@ -38,15 +38,11 @@ class _PlanningTestAppState extends State<PlanningTestApp> {
     currentProvider: () => window.currentProvider,
     chosenProject: () => window.chosenProject,
   );
-  late final MachinePlans plans = MachinePlans(
-    client,
-    press: window.press,
-    chooseDiscussion: window.chooseDiscussion,
-    agents: agents,
-  );
+  late final MachinePlans plans = MachinePlans(client, press: window.press, agents: agents);
   late final RecordingHost host = RecordingHost(window.log);
   late final RecordingTasks tasks = RecordingTasks(window);
   late final RecordingAgents agents = RecordingAgents(window);
+  final MockWizards wizards = MockWizards();
 
   @override
   void dispose() {
@@ -95,9 +91,9 @@ class _PlanningTestAppState extends State<PlanningTestApp> {
               plans: plans,
               host: host,
               press: window.press,
-              chooseDiscussion: window.chooseDiscussion,
               taskChanges: tasks,
               agents: agents,
+              wizards: wizards,
             ),
           ),
         ],
@@ -270,16 +266,6 @@ class _WindowFormState extends State<_WindowForm> {
           },
         ),
         _field('app-press-refusal', 'Words of a refused press', refusal),
-        CheckboxListTile(
-          key: const Key('app-discussion-turned-away'),
-          title: const Text('Turn the discussion form away'),
-          value: window.discussionTurnedAway,
-          onChanged: (value) {
-            window
-              ..discussionTurnedAway = value ?? false
-              ..changed();
-          },
-        ),
         _field('app-open-unavailable', 'Why a task cannot be opened (empty: it can)', unavailable),
         FilledButton(key: const Key('app-window-apply'), onPressed: _apply, child: const Text('Apply')),
         _heading('Place'),

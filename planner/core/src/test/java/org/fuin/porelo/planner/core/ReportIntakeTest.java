@@ -303,7 +303,7 @@ class ReportIntakeTest extends WorkRunSupport {
                             board.issues(),
                             board.repositories());
             final var offer =
-                    f.order().tasks().stream()
+                    f.orderApart().tasks().stream()
                             .filter(o -> Roles.duty(o.task()).equals(role))
                             .findFirst()
                             .orElseThrow();
@@ -746,7 +746,7 @@ class ReportIntakeTest extends WorkRunSupport {
         // so its review points can never send it back.
         final Fixture f = new Fixture();
         f.store.current = NextStepTest.board("Backlog", "Backlog");
-        final var tasks = f.order().tasks();
+        final var tasks = f.orderApart().tasks();
         final var main =
                 tasks.stream()
                         .filter(o -> Roles.duty(o.task()).equals("MAIN"))
@@ -3137,7 +3137,7 @@ class ReportIntakeTest extends WorkRunSupport {
         // so its parent advances over the open child.
         final Fixture alone = new Fixture();
         itemsChecked(alone, apart("AA1.1", "AA1"));
-        final Offered first = alone.order().tasks().getFirst();
+        final Offered first = alone.orderApart().tasks().getFirst();
         alone.start(first);
         alone.run.report(
                 "task",

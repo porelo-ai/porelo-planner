@@ -286,7 +286,7 @@ Every other item a person edited into something the board cannot hold is shown, 
 
 - **Calls checked:** A new issue, a new story, an issue's or a story's text, a board change's new and changed issues, a
   stage's result (its plan, findings and, for an analysis, what is to be checked), an analysis's answer that is written
-  into an issue and the words of an idea's discussion are checked before anything is written or recorded. A title is
+  into an issue and the words for the assistant are checked before anything is written or recorded. A title is
   checked as one line.
 - **Only new lines:** Each part is compared with the part the item holds; a line the part held already is never
   checked, wherever it now stands. A line inside a code span or a fenced code block is not checked.

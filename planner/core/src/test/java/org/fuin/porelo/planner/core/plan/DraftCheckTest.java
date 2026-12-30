@@ -398,8 +398,7 @@ class DraftCheckTest {
                         null);
         return PlanFacts.facts(
                         plan,
-                        new org.fuin.porelo.planner.core.work.Snapshot(
-                                1, Map.of(), Map.of(), Map.of()),
+                        new org.fuin.porelo.planner.core.work.Snapshot(1, Map.of()),
                         board(
                                 issue("AA1", "Backlog", 30.0, null, "BL1"),
                                 issue("BL1", blocker, null, null)),

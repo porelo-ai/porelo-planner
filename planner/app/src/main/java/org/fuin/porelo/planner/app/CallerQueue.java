@@ -13,10 +13,10 @@ import org.slf4j.LoggerFactory;
 /**
  * A project's queue that names the caller of the request a group is submitted for, so the store
  * names a task on what its save changed. It wraps both queues a call's save reaches: the one the
- * services hand their saves to, and the one the project's work run writes corrections, run saves
- * and handed ideas through. The caller is read on the thread that submits the group; a call's
- * services submit on the thread serving the call. A group submitted on a thread that serves no
- * call, such as a run going on alone, is the window's.
+ * services hand their saves to, and the one the project's work run writes corrections and run saves
+ * through. The caller is read on the thread that submits the group; a call's services submit on the
+ * thread serving the call. A group submitted on a thread that serves no call, such as a run going
+ * on alone, is the window's.
  *
  * <p>The save's log line names the task: the command runner of a tracker's project writes it for
  * every run of the group, so a group resumed or sent again names it too; over any other queue this

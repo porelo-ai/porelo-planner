@@ -200,8 +200,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "FC03",
@@ -223,8 +222,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "MANUAL",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "FC09",
@@ -245,8 +243,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "FC10",
@@ -267,8 +264,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "FC11",
@@ -289,8 +285,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "FC13",
@@ -311,8 +306,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "work": {
@@ -452,8 +446,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -505,8 +498,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -559,8 +551,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B541",
@@ -579,7 +570,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
               "text": "Keep the explanation beside the result."
             }
           ],
-          "subAgents": [],
           "repository": "porelo",
           "state": "Implementing",
           "title": "The host tool reads the organization and a task by its signature",
@@ -618,8 +608,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B543",
@@ -640,8 +629,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B544",
@@ -662,8 +650,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B545",
@@ -684,8 +671,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B546",
@@ -706,8 +692,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B547",
@@ -728,8 +713,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B548",
@@ -750,8 +734,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B549",
@@ -772,8 +755,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B550",
@@ -794,8 +776,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B551",
@@ -816,8 +797,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B552",
@@ -838,8 +818,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "HO156",
@@ -860,8 +839,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "HO157",
@@ -882,8 +860,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B540.1",
@@ -903,8 +880,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "readingStopped": false,
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "# The host tool\n\nThe host runs through a packaged native program.\n\nThe host is run by porelo-host, a native program packaged like porelo, instead of scripts copied onto it.\n\nRent a host, bring it up with porelo-host and run a move on it; every verb answers as the old scripts did.",
@@ -944,8 +920,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B554",
@@ -966,8 +941,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "F444",
@@ -988,8 +962,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "F445",
@@ -1012,8 +985,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "HO158",
@@ -1034,8 +1006,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "MX89",
@@ -1056,8 +1027,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "MX90",
@@ -1080,8 +1050,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "MX91",
@@ -1104,8 +1073,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "The agents rehearse a whole move on a rented server before the operator’s own test, so most problems are found earlier.\n\nRent a server and let the agents run the rehearsal; the report names every scenario OK, and the window and the room agree with the host.",
@@ -1147,8 +1115,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "MX36",
@@ -1169,8 +1136,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "MX39",
@@ -1191,8 +1157,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "HO07",
@@ -1213,8 +1178,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "MANUAL",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B231",
@@ -1235,8 +1199,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -1279,8 +1242,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "work": {
@@ -1372,8 +1334,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT36",
@@ -1394,8 +1355,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT38",
@@ -1416,8 +1376,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT43",
@@ -1438,8 +1397,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT44",
@@ -1460,8 +1418,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT45",
@@ -1482,8 +1439,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT46",
@@ -1504,8 +1460,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "work": {
@@ -1597,8 +1552,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "OM44",
@@ -1619,8 +1573,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "CC45",
@@ -1641,8 +1594,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "PI39",
@@ -1663,8 +1615,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "OM36",
@@ -1685,8 +1636,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "CC39",
@@ -1707,8 +1657,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "work": {
@@ -1800,8 +1749,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "work": {
@@ -1963,8 +1911,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT39",
@@ -1985,8 +1932,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "HO52",
@@ -2007,8 +1953,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "SL36",
@@ -2029,8 +1974,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT40",
@@ -2051,8 +1995,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT41",
@@ -2073,8 +2016,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "HO53",
@@ -2095,8 +2037,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -2128,8 +2069,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "MANUAL",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -2161,8 +2101,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -2194,8 +2133,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT24",
@@ -2216,8 +2154,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT25",
@@ -2238,8 +2175,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -2271,8 +2207,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "SL38",
@@ -2293,8 +2228,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -2346,8 +2280,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "GH18",
@@ -2368,8 +2301,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -2402,7 +2334,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "StateOutsideWorkflow",
@@ -2435,7 +2366,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "UnknownPriority",
@@ -2465,7 +2395,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "IdTwice",
@@ -2495,7 +2424,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "IdTwice",
@@ -2525,7 +2453,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "ParentOutsideProject",
@@ -2555,7 +2482,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "BlockerOutsideProject",
@@ -2585,7 +2511,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "WrongParent",
@@ -2615,7 +2540,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "BodyNotSectioned",
@@ -2645,7 +2569,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "StoryOutsideOwnRepository",
@@ -2673,7 +2596,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "ParentInOtherRepository",
@@ -2701,7 +2623,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "BlockedByStory",
@@ -2729,7 +2650,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "ParentCircle",
@@ -2757,7 +2677,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "SubIssueOfSubIssue",
@@ -2785,7 +2704,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "PastOnePage",
@@ -2813,7 +2731,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "DependsOnUnplaced",
@@ -2840,7 +2757,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "subAgents": [],
           "warnings": [
             {
               "kind": "BodyTooLong",
@@ -2868,7 +2784,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "UnknownSize",
@@ -2896,7 +2811,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "UnreadableNumber",
@@ -2923,8 +2837,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the issue description."
         },
         {
           "id": "B888",
@@ -2945,8 +2858,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the issue description."
         },
         {
           "id": "B889",
@@ -2968,7 +2880,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "UnknownWorker",
@@ -2996,7 +2907,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "UnknownRisk",
@@ -3025,7 +2935,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": []
         },
         {
@@ -3048,7 +2957,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "ClosedUnderOpenState",
@@ -3079,7 +2987,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "OpenUnderClosedState",
@@ -3110,7 +3017,6 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "ParentArchived",
@@ -3490,7 +3396,6 @@ Map<String, dynamic> _planningIssueSummary(Map<String, dynamic> issue) => Map<St
   ..remove('text')
   ..remove('textFormat')
   ..remove('whatMustBeTrue')
-  ..remove('subAgents')
   ..remove('subIssues');
 
 /// Compact summaries omit fields belonging only to the issue's own page.

@@ -58,8 +58,8 @@ extension BoardCommands on ProjectBoard {
         ('HELD', _) => 'The planner holds the change for you; see the held saves.',
         ('SAVED', _) => 'The planner saved the change, but no longer knows its answer. $read',
         (_, 'createIssue') => 'The planner cannot tell whether the issue was written. $read',
-        (_, 'discussIdea') =>
-          'The planner cannot tell whether the discussion was started. Look in Porelo whether it runs before you '
+        (_, 'startAssistant') =>
+          'The planner cannot tell whether the assistant was started. Look in Porelo whether it runs before you '
               'start it again.',
         _ => 'The planner cannot tell whether the change was saved. $read',
       });

@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:porelo_contracts_planner/planner.dart' show Issue, PlanWorkIssue, StartedTaskWaitsOn, Story;
+import 'package:porelo_contracts_planner/planner.dart'
+    show Issue, PlanWorkIssue, StartedTask, StartedTaskWaitsOn, Story;
 import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
 import '../board/board_models.dart';
@@ -18,6 +19,7 @@ import '../shared/reading.dart';
 import '../shared/ui/style.dart';
 import 'analysis_entry.dart';
 import 'analysis_source.dart';
+import 'assistant_form.dart';
 import 'board_runs.dart';
 import 'plan_held_line.dart';
 import 'planner_source.dart';
@@ -27,7 +29,7 @@ import 'run_models.dart';
 import 'start_hooks.dart';
 import 'story_work.dart';
 import 'story_work_order.dart';
-import 'ui/idea_dialog.dart';
+import 'ui/assistant_wizard.dart';
 import 'ui/plan_keys_notice.dart';
 import 'ui/planning_start.dart';
 import 'ui/run_widgets.dart';
@@ -66,8 +68,8 @@ class RunPlaces implements BoardPlaces {
   /// The running work of the board's project, or null where none is read.
   final ValueListenable<ProjectWorkState>? work;
 
-  /// Why the last discussion waits for something the person does in Porelo, shown until the next one.
-  String? _discussionWaits;
+  /// Why the last assistant's start waits for something the person does in Porelo, shown until the next one.
+  String? _assistantWaits;
 
   BoardRuns get _runs => board.runs;
 
@@ -77,7 +79,7 @@ class RunPlaces implements BoardPlaces {
   @override
   List<Widget> head(BuildContext context, BoardHead at) => switch (at) {
     BoardHead.asked => [
-      if (_discussionWaits case final waits?) Text(waits, key: const Key('planning-discussion-waits')),
+      if (_assistantWaits case final waits?) Text(waits, key: const Key('planning-assistant-waits')),
       for (final MapEntry(:key, :value) in _runs.startWaits.entries) Text(value, key: Key('planning-start-waits $key')),
     ],
     BoardHead.problems => [
@@ -98,39 +100,66 @@ class RunPlaces implements BoardPlaces {
   };
 
   @override
-  BoardAction? discussion(BuildContext context) => BoardAction(
-    id: 'planning-discuss-idea',
-    label: 'Start discussion',
-    unavailable: board.unavailableActions['DiscussIdea'] ?? (_runs.discussing ? board.waitingWords : null),
-    run: () => unawaited(_discuss(context)),
+  BoardAction? assistant(BuildContext context) => BoardAction(
+    id: 'planning-start-assistant',
+    label: 'Start assistant',
+    unavailable:
+        board.unavailableActions['StartAssistant'] ??
+        (hooks?.wizards == null
+            ? 'This window cannot show the steps of an assistant\'s start.'
+            : _runs.assistantPending
+            ? board.waitingWords
+            : null),
+    run: () => unawaited(_startAssistant(context)),
   );
 
-  Future<void> _discuss(BuildContext context) async {
+  /// Reads what the project's file lacks, then shows the wizard, which starts the assistant.
+  Future<void> _startAssistant(BuildContext context) async {
+    final hooks = this.hooks;
+    final wizards = hooks?.wizards;
+    if (hooks == null || wizards == null) return;
+    // The button may be gone once the lines are read, as a board drawn anew replaces it; the page below it is not.
+    final page = Navigator.of(context).context;
     final project = board.project;
-    final idea = await showDialog<String>(context: context, builder: (_) => const IdeaDialog());
-    // The button may be gone by now, as a board drawn anew replaces it; only another project drops the idea.
-    if (idea == null || board.project != project) return;
-    _discussionWaits = null;
-    board.placesChanged();
-    final started = await _runs.discussIdea(idea, choose: hooks?.chooseDiscussion, press: hooks?.press);
-    if (board.project != project) return;
-    // A wait for the person's key is pressed by the window; the others are said here.
-    final words = switch (started?.waiting) {
-      StartedTaskWaitsOn.vaultLocked =>
-        'The discussion is offered and waits: the Porelo-Vault is locked. Unlock it in Porelo.',
-      StartedTaskWaitsOn.startsHeld =>
-        'The discussion is offered and waits: Porelo holds the starts on this machine. Lift the hold in Porelo.',
-      StartedTaskWaitsOn.functionNotOffered =>
-        'The discussion is offered and waits: this machine\'s Porelo does not offer ${started!.missingFunctions}.',
-      StartedTaskWaitsOn.memoryShort =>
-        'The discussion is offered and waits: too little of your memory on the host is free. The planner tries again '
-            'by itself.',
-      _ => null,
-    };
-    if (words == null) return;
-    _discussionWaits = words;
+    final lines = await _runs.readAssistantStart();
+    final under = context.mounted ? context : page;
+    if (lines == null || !under.mounted) return;
+    final AssistantMachine machine;
+    try {
+      machine = hooks.agents.assistantOn(_runs.planner, project);
+    } catch (error) {
+      board.reportActionProblem(error);
+      return;
+    }
+    final form = AssistantForm(board, machine: machine, press: hooks.press, projectFileLines: lines);
+    try {
+      await showAssistant(under, form, wizards: wizards);
+      if (form.started case final started? when board.project == project) _sayAssistantWaits(_waitWords(started));
+    } finally {
+      form.dispose();
+    }
+  }
+
+  void _sayAssistantWaits(String? words) {
+    if (_assistantWaits == words) return;
+    _assistantWaits = words;
     board.placesChanged();
   }
+
+  /// What [start] waits for, where the person has to know it; null otherwise. The key a start waits for is certified by
+  /// the window, so nothing is said of it.
+  static String? _waitWords(StartedTask start) => switch (start.waiting) {
+    StartedTaskWaitsOn.vaultLocked =>
+      'The assistant is offered and waits: the Porelo-Vault is locked. Unlock it in Porelo.',
+    StartedTaskWaitsOn.startsHeld =>
+      'The assistant is offered and waits: Porelo holds the starts on this machine. Lift the hold in Porelo.',
+    StartedTaskWaitsOn.functionNotOffered =>
+      'The assistant is offered and waits: this machine\'s Porelo does not offer ${start.missingFunctions}.',
+    StartedTaskWaitsOn.memoryShort =>
+      'The assistant is offered and waits: too little of your memory on the host is free. The planner tries again by '
+          'itself.',
+    _ => null,
+  };
 
   @override
   List<BoardLine> lines(Story story) {

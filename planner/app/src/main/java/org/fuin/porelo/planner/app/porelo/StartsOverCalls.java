@@ -371,7 +371,7 @@ public final class StartsOverCalls implements PoreloStarts {
     }
 
     /**
-     * The repository Start is asked for: none for a discussion, which works over every repository,
+     * The repository Start is asked for: none for the assistant, which works over every repository,
      * and none for a task that reads them all, whose repository is the one its run is ordered for.
      */
     static @Nullable String repository(final WorkOrder.Task task) {

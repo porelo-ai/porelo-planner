@@ -46,7 +46,6 @@ Map<String, dynamic> _proposal(String model) => {
       'repository': 'repo',
       'issues': <String>[],
       'main': {'name': 'main', 'role': mockRole('author'), 'agent': 'agent', 'model': model, 'brief': 'Work'},
-      'subAgents': <Map<String, dynamic>>[],
     },
   ],
 };
@@ -176,7 +175,6 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(work.repositories['repo']!.model, 'second-model');
     work.chooseMain('repo', agent: 'changed-agent', model: 'chosen-model');
-    expect(work.needsComment, isFalse);
     expect(work.canStart, isTrue);
     expect(await work.start(), isTrue, reason: '${work.problem}');
     expect(first.work.calls.where((call) => call.$1 == 'StartStoryWork'), isEmpty);
@@ -193,7 +191,6 @@ void main() {
           'model': 'chosen-model',
           'brief': 'Work',
         },
-        'subAgents': <Map<String, dynamic>>[],
       },
     ]);
     work.dispose();
@@ -301,38 +298,12 @@ void main() {
     final work = planningStoryWork(board, board.stories.single, 'Building');
     await work.load();
     expect(await work.start(), isFalse);
-    backend.work.proposals['story'] = {
-      ..._proposal('model'),
-      'repositories': [
-        {
-          'repository': 'repo',
-          'issues': <String>[],
-          'main': {'name': 'main', 'role': mockRole('author'), 'agent': 'agent', 'model': 'model', 'brief': 'Work'},
-          'subAgents': [
-            {
-              'id': 'reader',
-              'issue': 'item',
-              'kind': planningHelper,
-              'workingState': 'Reading',
-              'brief': 'Read',
-              'choice': 'KEEP',
-              'name': 'reader',
-              'agent': 'agent',
-              'model': 'proposal-model',
-            },
-          ],
-        },
-      ],
-    };
+    backend.work.proposals['story'] = _proposal('proposal-model');
     await work.load();
-    work.choose('repo', work.proposal!.repositories.single.subAgents.single, 'CHANGE');
-    work.setComment('Use a chosen reader.');
-    expect(work.choices[('repo', 'reader')]!.model, 'proposal-model');
+    work.chooseMain('repo', agent: 'other-agent');
+    expect(work.repositories['repo']!.model, '', reason: 'another agent starts without the proposed model');
     expect(await work.start(), isFalse);
-    work.choose('repo', work.proposal!.repositories.single.subAgents.single, 'CHANGE', agent: 'other-agent');
-    expect(work.choices[('repo', 'reader')]!.model, '', reason: 'another agent starts without the proposed model');
-    expect(work.canStart, isFalse);
-    work.choose('repo', work.proposal!.repositories.single.subAgents.single, 'CHANGE', model: 'proposal-model');
+    work.chooseMain('repo', model: 'proposal-model');
     expect(work.canStart, isTrue);
     work.dispose();
     board.dispose();
@@ -372,53 +343,5 @@ void main() {
     await first.end();
     await next.end();
     await missing.end();
-  });
-
-  // Harm: an invalid replacement prevents dropping the builder and starting only the main task.
-  test('a dropped builder needs no replacement agent or model', () async {
-    final backend = _Source()..boards['demo'] = _board('revision');
-    backend.work.proposals['story'] = {
-      ..._proposal('model'),
-      'repositories': [
-        {
-          'repository': 'repo',
-          'issues': ['PR1'],
-          'main': {'name': 'main', 'role': mockRole('author'), 'agent': 'agent', 'model': 'model', 'brief': 'Work'},
-          'subAgents': [
-            {
-              'id': 'reader',
-              'issue': 'PR1',
-              'kind': planningHelper,
-              'workingState': 'Reading',
-              'brief': 'Read',
-              'choice': 'KEEP',
-              'name': 'reader',
-              'agent': 'reader-agent',
-              'model': 'builder-model',
-            },
-          ],
-        },
-      ],
-    };
-    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
-    await Future<void>.delayed(Duration.zero);
-    final work = planningStoryWork(board, board.stories.single, 'Building');
-    await work.load();
-    work.choose('repo', work.proposal!.repositories.single.subAgents.single, 'CHANGE', model: '');
-    expect(await work.start(), isFalse);
-    expect(backend.work.calls.where((call) => call.$1 == 'StartStoryWork'), isEmpty);
-    work.choose('repo', work.proposal!.repositories.single.subAgents.single, 'DROP');
-    work.setComment('The main agent handles the reading.');
-    expect(await work.start(), isTrue, reason: '${work.problem}');
-    expect(
-      (((backend.work.calls.where((call) => call.$1 == 'StartStoryWork').single.$2['repositories'] as List).single
-                  as Map)['subAgents']
-              as List)
-          .single['choice'],
-      'DROP',
-    );
-    work.dispose();
-    board.dispose();
-    await backend.end();
   });
 }

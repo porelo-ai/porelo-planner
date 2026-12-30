@@ -461,6 +461,25 @@ public final class ProjectFile {
             this.keptBeside = besideFirst;
         }
 
+        /**
+         * The text of the project's {@code project.yml} as the remote holds it now.
+         *
+         * @return the text
+         * @throws StoreException when it cannot be read
+         */
+        synchronized String projectFile() {
+            final String name = checkedName(own);
+            try (ProjectLock.Held held = lock.acquireTimed()) {
+                return remote.read(name, remote.fetchToOpen(name, own, branch), FILE)
+                        .orElseThrow(
+                                () -> new StoreException.Unreadable(name, FILE + " is missing"));
+            } catch (final GitFailure | IllegalArgumentException e) {
+                throw refusal(name, e);
+            } catch (final UncheckedIOException | IllegalStateException e) {
+                throw new StoreException.Unreadable(name, ScrubbedText.of(e.getMessage()));
+            }
+        }
+
         /** The file read beside the project's own as it was last read, or null when none is. */
         @Nullable DefaultFile beside() {
             return keptBeside;

@@ -38,8 +38,8 @@ public final class ReadingStates {
 
     /**
      * Takes the states read from a rules file; a part that is no longer the project's is not heard.
-     * States not given, as of a file that could not be read or checked, keep the ones told before,
-     * now for that file.
+     * States not given, as of a file that could not be read or checked, are not known from then on:
+     * the ones of an older file may lack a reading the new one names.
      *
      * @param project the project's name
      * @param part the part that read them
@@ -57,9 +57,7 @@ public final class ReadingStates {
                         was.part() != part
                                 ? was
                                 : new Known(
-                                        part,
-                                        file,
-                                        states == null ? was.states() : Set.copyOf(states)));
+                                        part, file, states == null ? null : Set.copyOf(states)));
     }
 
     /**

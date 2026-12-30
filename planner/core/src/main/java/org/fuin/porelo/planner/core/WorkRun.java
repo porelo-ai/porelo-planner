@@ -46,7 +46,7 @@ public final class WorkRun implements RefusedEventResave {
 
     private final RunParts parts;
     private final ItemSaves itemSaves;
-    private final IdeaReports ideas;
+    private final BoardAssistants boardAssistants;
     private final MoveReactions reactions;
     private final StageResults results;
     private final ReadingChoices choices;
@@ -264,7 +264,7 @@ public final class WorkRun implements RefusedEventResave {
         this.choices = new ReadingChoices(store, rules, parts.saves);
         this.deputy = new DeputyAnswers(store, rules, parts.saves, clock, recording);
         this.itemSaves = new ItemSaves(store, queue);
-        this.ideas = new IdeaReports(store, record, clock, queue);
+        this.boardAssistants = new BoardAssistants(record, clock);
         this.giveBacks = new GiveBacks(parts, store, record, told);
         this.takes =
                 new StartTakes(
@@ -1700,34 +1700,14 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * Follows a discussion's offer, so the reports of the task started with it are read and its
-     * idea saved once Porelo records that task.
+     * Notes the offer an assistant of the person is started under, and when.
      *
-     * @param offer the discussion's offer, a canonical lowercase UUID
+     * @param offer the assistant's offer, a canonical lowercase UUID
+     * @throws IllegalArgumentException when the offer is none
      * @throws WorkRefusal {@code WorkRecordUnavailable} when the record cannot be written
      */
-    public void discussed(final String offer) {
-        ideas.discussed(offer);
-    }
-
-    /**
-     * Reads and takes the reports of every task the planner started that it still follows: a report
-     * of kind {@value TaskReport#IDEA} becomes a story with its issues once per task name and
-     * number, an idea its check refuses is taken and said, any other report is left to the window.
-     *
-     * @param project the project's name
-     * @param records Porelo's task records
-     * @param reports Porelo's reports
-     * @param ideas reads an idea from a report's text
-     * @return what was taken, in fixed words
-     * @throws TaskRecords.Unanswered when Porelo cannot answer its task records
-     */
-    public ReportTaking.Outcome takeReports(
-            final String project,
-            final TaskRecords records,
-            final TaskReports reports,
-            final ReportTaking.IdeaText ideas) {
-        return this.ideas.takeReports(project, records, reports, ideas);
+    public void boardAssistant(final String offer) {
+        boardAssistants.note(offer);
     }
 
     /**

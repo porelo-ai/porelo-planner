@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show
+        AssistantStarted,
         Issue,
         IssueWork,
         Move,
@@ -70,8 +71,8 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   /// the person starts anew.
   final Map<String, String> startWaits = {};
 
-  /// Whether a discussion of an idea is being asked for or handed to the planner.
-  bool discussing = false;
+  /// Whether the planner is being asked what an assistant lacks, or handed one to start.
+  bool assistantPending = false;
 
   /// What the window does with this board's tasks: opens them.
   PlanningTaskChanges? taskChanges;
@@ -190,7 +191,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     _ruled = planner.watchRules(project)..addListener(_changed);
     _answered.clear();
     startWaits.clear();
-    discussing = false;
+    assistantPending = false;
     _observe();
   }
 
@@ -475,69 +476,98 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     again: again,
   );
 
-  /// Asks the person through [choose] which agent and model discuss [idea], then the planner for the discussion, which
-  /// it starts itself; [press] then does the window's part for a start the person pressed. Answers the planner's
-  /// start, or null where the person turned the form away or the planner did not take it.
+  /// Reads the lines the project's file still lacks for an assistant; null where they could not be read, which the board
+  /// then says, where one is asked for already, or where the board shows another project by now.
+  Future<List<String>?> readAssistantStart() => _assistant(starts: false, (source, name) async {
+    try {
+      final lacks = await source.getAssistantStart(name);
+      return _sameRuns(source, name) ? lacks.projectFileLines : null;
+    } catch (error) {
+      if (_sameRuns(source, name)) _reportAssistant(error);
+      return null;
+    }
+  });
+
+  /// Hands [words] to the planner as the first words to an assistant, with [agent] and [model]; the planner starts it
+  /// itself, and [press] does the window's part for a start the person pressed. Answers the planner's start, or null
+  /// where one is asked for already. Throws what the planner or Porelo refused.
   ///
   /// The task belongs to no story: no run is started or told of it.
-  Future<StartedTask?> discussIdea(String idea, {PlanningChooseDiscussion? choose, PlanningPress? press}) async {
-    if (_disposed || discussing) return null;
+  Future<StartedTask?> startAssistant(String words, {String? agent, String? model, PlanningPress? press}) =>
+      _assistant((source, name) async {
+        final tracker = board.tracker;
+        final assistant = await _untoldOnBoard(
+          source,
+          name,
+          () => board.sendSave(
+            source: tracker,
+            name: name,
+            method: 'startAssistant',
+            content: [words, agent, model],
+            stands: () => _sameRuns(source, name) && identical(board.tracker, tracker),
+            call: (key) => source.startAssistant(name, words, agent: agent, model: model, requestKey: key),
+          ),
+        );
+        // Before a key is asked for, which may take the person long, and though the board moved on: the task starts.
+        taskChanges?.follow(board, source, name, assistant.task, assistant.start);
+        if (assistant.start.refusal case final refusal?) {
+          throw PlanningRefusal(refusal.name, refusal.parameters, refusal.detail);
+        }
+        await _pressAssistant(source, name, assistant, press);
+        return assistant.start;
+      });
+
+  /// Runs [send] and says on the board too that nobody can tell whether it was made, for a person who leaves the form.
+  Future<T> _untoldOnBoard<T>(PlannerSource source, String name, Future<T> Function() send) async {
+    try {
+      return await send();
+    } on PlanningRefusal catch (refusal) {
+      if (refusal.name == 'SaveUntold' && _sameRuns(source, name)) board.reportActionProblem(refusal);
+      rethrow;
+    }
+  }
+
+  /// Has [press] certify the key [assistant]'s start waits for; one the window refused is said on the board, which
+  /// offers it again. A board that moved to another project asks nothing more of the person.
+  Future<void> _pressAssistant(
+    PlannerSource source,
+    String name,
+    AssistantStarted assistant,
+    PlanningPress? press,
+  ) async {
+    if (press == null || !assistant.start.waitsForKey || !_sameRuns(source, name)) return;
+    try {
+      await press(source, name, '', assistant.task);
+    } catch (error) {
+      if (!_sameRuns(source, name)) return;
+      board.reportActionProblem(error, again: () => _pressAssistant(source, name, assistant, press));
+    }
+  }
+
+  /// Runs [call] of the planner for an assistant, one at a time; null where one runs already. A call that
+  /// [starts] nothing leaves the board's Certify again, and why it is offered, as they stand.
+  Future<T?> _assistant<T>(Future<T?> Function(PlannerSource source, String name) call, {bool starts = true}) async {
+    if (_disposed || assistantPending) return null;
     final source = planner;
     final name = project;
-    discussing = true;
-    board.beginAction();
+    assistantPending = true;
+    if (starts || board.certifyAgain == null) board.beginAction();
     _changed();
     try {
-      final PlanningDiscussionChoice? chosen;
-      if (choose != null) {
-        chosen = await choose(source, name);
-        // The person turned the form away: their own choice, and nothing is asked of the planner.
-        if (chosen == null || !_sameRuns(source, name)) return null;
-      } else {
-        chosen = null;
-      }
-      final tracker = board.tracker;
-      final discussion = await board.sendSave(
-        source: tracker,
-        name: name,
-        method: 'discussIdea',
-        content: [idea, chosen?.agent, chosen?.model],
-        stands: () => _sameRuns(source, name) && identical(board.tracker, tracker),
-        call: (key) => source.discussIdea(name, idea, agent: chosen?.agent, model: chosen?.model, requestKey: key),
-      );
-      // Before a key is asked for, which may take the person long, and though the board moved on: the task starts.
-      taskChanges?.follow(board, source, name, discussion.task, discussion.start);
-      // A board that moved to another project meanwhile asks nothing more of the person for this discussion.
-      if (!_sameRuns(source, name)) return discussion.start;
-      if (discussion.start.refusal case final refusal?) {
-        throw PlanningRefusal(refusal.name, refusal.parameters, refusal.detail);
-      }
-      if (press != null && discussion.start.waitsForKey) {
-        Future<void> certify() async {
-          try {
-            await press(source, name, '', discussion.task);
-          } catch (error) {
-            if (_sameRuns(source, name)) board.reportActionProblem(error, again: certify);
-          }
-        }
-
-        await certify();
-      }
-      return discussion.start;
-    } catch (error) {
-      if (_sameRuns(source, name)) {
-        board.reportActionProblem(error);
-        if (planningUnsupported(error) || planningRefused(error, 'NotYetBuilt')) {
-          board.unavailableActions['DiscussIdea'] = planningFailureWords(error);
-        }
-      }
-      return null;
+      return await call(source, name);
     } finally {
-      // A watch that failed or opened anew meanwhile leaves the board the discussion was asked on.
+      // A watch that failed or opened anew meanwhile leaves the board the assistant was asked on.
       if (_sameRuns(source, name)) {
-        discussing = false;
+        assistantPending = false;
         _changed();
       }
+    }
+  }
+
+  void _reportAssistant(Object error) {
+    board.reportActionProblem(error);
+    if (planningUnsupported(error) || planningRefused(error, 'NotYetBuilt')) {
+      board.unavailableActions['StartAssistant'] = planningFailureWords(error);
     }
   }
 

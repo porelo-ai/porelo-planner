@@ -43,7 +43,6 @@ class MachinePlans extends ChangeNotifier {
   MachinePlans(
     this.client, {
     PlanningPress? press,
-    PlanningChooseDiscussion? chooseDiscussion,
     PlanningAgents? agents,
     PlanningWizards? wizards,
     this.keys,
@@ -55,7 +54,6 @@ class MachinePlans extends ChangeNotifier {
     if (agents != null) {
       startHooks = PlanningStartHooks(
         press: press,
-        chooseDiscussion: chooseDiscussion,
         agents: agents,
         machines: (board) => boards.machinesOf(board),
         unavailableMachines: (board) => boards.unavailableMachinesOf(board),

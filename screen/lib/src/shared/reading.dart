@@ -22,3 +22,7 @@ String planEndWords(DateTime time) {
   final year = time.year.toString().padLeft(4, '0');
   return '$year-${two(time.month)}-${two(time.day)} ${two(time.hour)}:${two(time.minute)}';
 }
+
+/// Whether [text] is one plain line, with no control character and no line separator, so it can be copied as it is
+/// shown.
+bool planningCopyable(String text) => !RegExp(r'[\u0000-\u001F\u007F-\u009F\u2028\u2029]').hasMatch(text);

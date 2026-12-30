@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart'
-    show IdeaDiscussionStarted, Move, PlanDraftIssue, ProjectRow, ProjectRowState, SaveQueued, StartedTaskState;
+    show AssistantStarted, Move, PlanDraftIssue, ProjectRow, ProjectRowState, SaveQueued, StartedTaskState;
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/planning_fake.dart';
@@ -79,19 +79,19 @@ class _HeldSource extends FakePlanningSource {
   }
 }
 
-/// A planner whose discussions are offered with a start that waits for the person's key.
-class _WaitingDiscussion extends MockPlanningSource {
+/// A planner whose assistants are offered with a start that waits for the person's key.
+class _WaitingAssistant extends MockPlanningSource {
   @override
-  Future<IdeaDiscussionStarted> discussIdea(
+  Future<AssistantStarted> startAssistant(
     String project,
-    String idea, {
+    String words, {
     String? agent,
     String? model,
     String? requestKey,
   }) async {
-    final offered = await super.discussIdea(project, idea, agent: agent, model: model, requestKey: requestKey);
+    final offered = await super.startAssistant(project, words, agent: agent, model: model, requestKey: requestKey);
     final offer = offered.task.offer;
-    return IdeaDiscussionStarted(
+    return AssistantStarted(
       task: offered.task,
       start: readStart({'offer': offer, 'key': offer, ...waitsForKey(offer, 0)}),
     );
@@ -609,28 +609,28 @@ void main() {
     );
   }
 
-  // Harm: a discussion waiting for the person's key is certified on a machine the window does not know.
-  test('a discussion that waits for a key is certified on the machine that carries the project', () async {
+  // Harm: an assistant waiting for the person's key is certified on a machine the window does not know.
+  test('an assistant that waits for a key is certified on the machine that carries the project', () async {
     final stock = FakeKeyStock();
     final planned = PlannedWindow()..certifying = stock.certify;
     addTearDown(planned.dispose);
-    final source = _WaitingDiscussion();
+    final source = _WaitingAssistant();
     addTearDown(source.end);
     final block = _block(planned, FakePlanningClient([provider('planner on the path', source)]));
     addTearDown(block.dispose);
     await pumpEventQueue();
     final board = block.boards.sources.single;
 
-    final started = await board.runs.discussIdea('An idea', press: board.runs.startHooks?.press);
+    final started = await board.runs.startAssistant('Words', press: board.runs.startHooks?.press);
 
     expect(started?.state, StartedTaskState.waiting, reason: 'the planner waits for the key');
     expect(stock.held(PlannedWindow.laptop, 'demo', 'planner/press/${started?.offer}'), 1, reason: 'on laptop');
     expect(board.actionProblem, isNull, reason: 'nothing was refused');
   });
 
-  // Harm: the person presses Discuss an idea where no machine carries the project, and nothing happens, nothing is
+  // Harm: the person presses Start assistant where no machine carries the project, and nothing happens, nothing is
   // said.
-  test('a discussion for a project no machine carries is refused on the board', () async {
+  test('an assistant for a project no machine carries is refused', () async {
     final planned = PlannedWindow();
     addTearDown(planned.dispose);
     final source = MockPlanningSource();
@@ -638,39 +638,13 @@ void main() {
     final block = _block(planned, FakePlanningClient([provider('planner on the path', source)]));
     addTearDown(block.dispose);
     await pumpEventQueue();
+    final agents = block.boards.sources.single.runs.startHooks!.agents;
+    expect(agents.assistantOn(source, 'demo').name, 'laptop', reason: 'the machine that carries the project');
     planned.machines.value = const [];
-    final board = block.boards.sources.single;
-
-    final started = await board.runs.discussIdea('An idea', choose: board.runs.startHooks?.chooseDiscussion);
-
-    expect(started, isNull, reason: 'nothing was ordered');
-    expect(source.ideas, isEmpty, reason: 'the planner was asked nothing');
-    expect(board.actionProblem, contains('no machine'), reason: 'the board says why');
-  });
-
-  // Harm: the form for a discussion names another machine than the one the discussion runs on, or loses the choice.
-  testWidgets('the form for a discussion names the machine of the project and answers the person\'s choice', (
-    tester,
-  ) async {
-    final planned = PlannedWindow()
-      ..listing = (machine) async => const BlockAgents([BlockAgent('claude', choice: Text('claude'))]);
-    addTearDown(planned.dispose);
-    final source = MockPlanningSource();
-    addTearDown(source.end);
-    final block = _block(planned, FakePlanningClient([provider('planner on the path', source)]));
-    addTearDown(block.dispose);
-    await tester.pumpWidget(_Window(block, planned));
-    await tester.pump(const Duration(seconds: 1));
-
-    final chosen = block.boards.sources.single.runs.startHooks!.chooseDiscussion!(source, 'demo');
-    await settle(tester);
-    expect(find.textContaining('On laptop'), findsOneWidget, reason: 'the machine that carries the project');
-    expect(find.textContaining('Discuss an idea in demo'), findsOneWidget, reason: 'the project');
-    await tester.tap(find.byKey(const Key('discussion-start')));
-    await settle(tester);
-
-    expect(await chosen, (agent: 'claude', model: null), reason: 'the first agent, and the work rule\'s model');
-    await tester.pumpWidget(const SizedBox.shrink());
+    expect(
+      () => agents.assistantOn(source, 'demo'),
+      throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'NoMachine')),
+    );
   });
 
   group('the machine a planned task runs on', () {

@@ -338,10 +338,7 @@ final class SerializationCheck {
                 filled.branch(),
                 filled.generation(),
                 runs,
-                filled.ideas(),
                 filled.results(),
-                filled.followed(),
-                filled.reports(),
                 // A sample line of the generic fill is not an event the record could carry.
                 Map.of(
                         "plan-1",
@@ -418,7 +415,8 @@ final class SerializationCheck {
                                 java.time.Instant.parse("2026-07-25T10:00:00Z"),
                                 org.fuin.porelo.planner.core.work.ReportedTask.Stage.STOPPED,
                                 2)),
-                Map.of("00000000-0000-0000-0000-000000000007", split()));
+                Map.of("00000000-0000-0000-0000-000000000007", split()),
+                Map.of("00000000-0000-0000-0000-000000000011", WHEN));
     }
 
     /** A split of a story of which one issue was made and one was refused. */

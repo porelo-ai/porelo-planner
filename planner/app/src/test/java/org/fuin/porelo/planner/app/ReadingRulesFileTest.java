@@ -142,7 +142,7 @@ class ReadingRulesFileTest {
     }
 
     @Test
-    void aRulesFileThatCannotBeReadAnyMoreKeepsTheStatesLastRead() {
+    void aRulesFileThatCannotBeReadAnyMoreLeavesTheStatesUnknown() {
         // Harm: a broken rules file empties the reading states, so a task passes its reading.
         open();
 
@@ -150,8 +150,8 @@ class ReadingRulesFileTest {
         read();
 
         assertThat(projects.tracker().readingStates("alpha"))
-                .as("the states of the last good file")
-                .containsExactly("Reading");
+                .as("not known, whatever the file before said")
+                .isNull();
         assertThat(taskMovesOutOfReading()).as("refused").isNotNull();
     }
 

@@ -10,7 +10,9 @@ import org.jspecify.annotations.Nullable;
  */
 public interface OfferTakes {
 
-    /** Takes nothing: every offer starts as it waits, as for a discussion that stands in no run. */
+    /**
+     * Takes nothing: every offer starts as it waits, as for the assistant, which stands in no run.
+     */
     OfferTakes NONE =
             new OfferTakes() {
                 @Override

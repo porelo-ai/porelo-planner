@@ -20,7 +20,6 @@ class PlanningScreen extends StatelessWidget {
     required this.plans,
     required this.host,
     required this.press,
-    this.chooseDiscussion,
     required this.taskChanges,
     required this.agents,
     this.wizards,
@@ -59,21 +58,17 @@ class PlanningScreen extends StatelessWidget {
   /// What the window does for a start the person pressed; null for nothing.
   final PlanningPress? press;
 
-  /// Asks the person which agent and model discuss an idea; null where the planner's work rule chooses.
-  final PlanningChooseDiscussion? chooseDiscussion;
-
   /// What the screen shows of a run, and what the window does with it.
   final PlanningTaskChanges taskChanges;
 
   /// The agents a start may choose.
   final PlanningAgents agents;
 
-  /// The window's wizard that shows Start work's steps, or null for the screen's own frame.
+  /// The window's wizard that shows a start's steps, or null where it has none.
   final PlanningWizards? wizards;
 
   PlanningStartHooks get _hooks => PlanningStartHooks(
     press: press,
-    chooseDiscussion: chooseDiscussion,
     agents: agents,
     wizards: wizards,
     machines: plans.boards.machinesOf,

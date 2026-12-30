@@ -6,7 +6,6 @@ import java.util.Map;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
-import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Wait;
 import org.jspecify.annotations.Nullable;
 
@@ -26,16 +25,12 @@ final class SharedTask {
      * left out. The order given stands wherever no blocker changes it.
      *
      * @param board the board
-     * @param story the story the issues are worked for
      * @param issues the story's issues that may start but for what blocks them
      * @param again tells the task that built an issue last, where its rework goes
      * @return each issue that starts, with the open blockers worked before it in its task
      */
     static Map<String, List<String>> of(
-            final Board board,
-            final Story story,
-            final List<Issue> issues,
-            final WorkProposal.RunningWork again) {
+            final Board board, final List<Issue> issues, final WorkProposal.RunningWork again) {
         final Map<String, Issue> starts = new LinkedHashMap<>();
         final Map<String, List<String>> after = new LinkedHashMap<>();
         boolean found = true;
@@ -45,8 +40,7 @@ final class SharedTask {
                 final List<String> open = Blockers.openBlockers(board, issue);
                 if (!starts.containsKey(issue.id())
                         && issue.waitsOn().stream().noneMatch(Wait::holds)
-                        && open.stream()
-                                .allMatch(by -> together(story, issue, starts.get(by), again))) {
+                        && open.stream().allMatch(by -> together(issue, starts.get(by), again))) {
                     starts.put(issue.id(), issue);
                     after.put(issue.id(), open);
                     found = true;
@@ -63,20 +57,12 @@ final class SharedTask {
      * it.
      */
     private static boolean together(
-            final Story story,
             final Issue issue,
             final @Nullable Issue blocker,
             final WorkProposal.RunningWork again) {
         return blocker != null
                 && blocker.repository().equals(issue.repository())
-                && again.builtIn(issue.id()).equals(again.builtIn(blocker.id()))
-                && !helped(story, issue)
-                && !helped(story, blocker);
-    }
-
-    /** Whether an issue is a sub-issue of the story's, which a helper's own task works. */
-    private static boolean helped(final Story story, final Issue issue) {
-        return issue.parent() != null && story.issues().contains(issue.parent());
+                && again.builtIn(issue.id()).equals(again.builtIn(blocker.id()));
     }
 
     /**

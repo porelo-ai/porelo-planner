@@ -58,8 +58,22 @@ public final class TrackerProjects implements BoardProjects, AutoCloseable {
      * @param store the project's store
      * @param beside answers the file read with the project's own files that the tracker itself does
      *     not read, or null for none
+     * @param projectFile says what the project's {@code project.yml} lacks, read anew
      */
-    public record Opened(PlanningStore store, Supplier<@Nullable DefaultFile> beside) {
+    public record Opened(
+            PlanningStore store,
+            Supplier<@Nullable DefaultFile> beside,
+            ProjectFileLacks projectFile) {
+
+        /** A store whose project file nobody reads. */
+        public Opened(final PlanningStore store, final Supplier<@Nullable DefaultFile> beside) {
+            this(
+                    store,
+                    beside,
+                    (service, tools) -> {
+                        throw new IllegalStateException("This store reads no project file.");
+                    });
+        }
 
         /** A store with no file beside it. */
         public Opened(final PlanningStore store) {
@@ -81,6 +95,7 @@ public final class TrackerProjects implements BoardProjects, AutoCloseable {
      * @param left the groups a stop left whose maker settles them
      * @param beside answers the file read with the project's own files that the tracker does not
      *     read, or null for none
+     * @param projectFile says what the project's {@code project.yml} lacks, read anew
      */
     record Given(
             String repository,
@@ -89,7 +104,8 @@ public final class TrackerProjects implements BoardProjects, AutoCloseable {
             ItemSaves saves,
             CommandQueue queue,
             LeftGroups left,
-            Supplier<@Nullable DefaultFile> beside)
+            Supplier<@Nullable DefaultFile> beside,
+            ProjectFileLacks projectFile)
             implements BoardProjects.Given {}
 
     /** A given project and the queue that keeps its saves in an outbox, or null for none. */
@@ -341,7 +357,8 @@ public final class TrackerProjects implements BoardProjects, AutoCloseable {
                             new ItemSaves(store, new CallerQueue(project, queue)),
                             queue,
                             kept == null ? LeftGroups.NONE : kept,
-                            given.beside()),
+                            given.beside(),
+                            given.projectFile()),
                     kept);
         } catch (final RuntimeException | Error failed) {
             try {

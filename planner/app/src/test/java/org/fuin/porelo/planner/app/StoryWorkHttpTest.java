@@ -12,6 +12,7 @@ import java.util.Map;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRule;
+import org.fuin.porelo.planner.core.porelo.ToolReleases;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -62,15 +63,13 @@ class StoryWorkHttpTest {
             {"project":"project","story":"ST1","to":"Building","mode":"AGENT","seen":"SEEN",
              "repositories":[{"repository":"alpha","issues":["AA1","AA1.1"],
               "main":{"name":"main","role":{"name":"author"},"agent":"codex","model":"model-a",
-                      "brief":"Build {story}: {issues}; {tasks}"},
-              "subAgents":[{"id":"alpha/AA1.1/helper","issue":"AA1.1","name":"builder","kind":"HELPER",
-                            "agent":"codex","model":"model-a","workingState":"Building",
-                            "brief":"AA1.1 — Child\\nKeep the data.","choice":"KEEP"}]}],
+                      "brief":"Build {story}: {issues}; {tasks}"}}],
              "comment":"Keep the proposal.","readingRounds":2,"issueReadingRounds":[{"issue":"AA1.1","rounds":3}]}
             """;
     private @Nullable RuntimeException failure;
     private MockMvc mvc;
     private Projects projects;
+    private String projectFile = "";
     private Board board;
 
     @BeforeEach
@@ -123,7 +122,8 @@ class StoryWorkHttpTest {
                         return board();
                     }
                 };
-        projects = TestProjects.of(Openers.ruled(() -> store, () -> work));
+        projects = TestProjects.of(Openers.ruled(() -> store, () -> work, () -> projectFile));
+        projects.tools(TestProjects.RELEASED);
         projects.put("project", "https://example.org/p/project.git", null);
         final ChangesRegistry changes =
                 new ChangesRegistry(
@@ -188,7 +188,7 @@ class StoryWorkHttpTest {
     }
 
     @Test
-    void theWindowsExactBodiesProduceAProposalAndSeparateStartArguments() throws Exception {
+    void theWindowsExactBodiesProduceAProposalAndStartArguments() throws Exception {
         // Misreading the window's body can launch the wrong participant or lose its work.
         final JsonNode proposal = json(call(BASE + "/proposal", "{\"to\":\"Building\"}"), 200);
         assertThat(proposal.propertyNames())
@@ -206,20 +206,15 @@ class StoryWorkHttpTest {
                         "noModel",
                         "releaseRepositories",
                         "wholeProject");
-        assertThat(
-                        proposal.get("repositories")
-                                .get(0)
-                                .get("subAgents")
-                                .get(0)
-                                .get("kind")
-                                .asString())
-                .as("reading does not start with implementation")
-                .isEqualTo("HELPER");
+        assertThat(proposal.at("/repositories/0/issues"))
+                .as("the repository names the issue and its sub-issue")
+                .extracting(JsonNode::asString)
+                .containsExactly("AA1", "AA1.1");
         final JsonNode order = json(call(BASE + "/work", SELECTED), 200);
         assertThat(order.propertyNames())
                 .as("the response is an order, not a fabricated running record")
                 .containsExactlyInAnyOrder("revision", "tasks", "starts");
-        assertThat(order.get("tasks").size()).as("one main and one builder").isEqualTo(2);
+        assertThat(order.get("tasks").size()).as("one task for the repository").isEqualTo(1);
         assertThat(order.get("tasks").get(0).propertyNames())
                 .as("each entry is the complete Start argument record")
                 .containsExactlyInAnyOrder(
@@ -239,8 +234,8 @@ class StoryWorkHttpTest {
                         "rights",
                         "readLanded",
                         "projectServices");
-        assertThat(order.get("tasks").get(1).get("prompt").asString())
-                .as("the selected operator comment reaches helpers")
+        assertThat(order.get("tasks").get(0).get("prompt").asString())
+                .as("the operator's comment and the sub-issue's text reach the task")
                 .contains("Keep the proposal.", "Keep the data.")
                 .doesNotContain("Notes");
         assertThat(order.get("revision").asString())
@@ -249,7 +244,7 @@ class StoryWorkHttpTest {
         assertThat(board.stories().getFirst().state()).as("no story moves").isEqualTo("Backlog");
         assertThat(json(call(BASE + "/work", replacing(MINIMAL)), 200).get("tasks").size())
                 .as("omitted repositories and limits use the recomputed proposal")
-                .isEqualTo(2);
+                .isEqualTo(1);
     }
 
     @Test
@@ -305,14 +300,13 @@ class StoryWorkHttpTest {
     }
 
     @Test
-    void aDiscussionIsOneTaskOverEveryRepositoryThatNamesNoneAndReportsTheIdeaBack()
-            throws Exception {
-        // A discussion that named a repository would start in one checkout and miss the others.
+    void theAssistantIsOneTaskOverEveryRepositoryThatHoldsNoRight() throws Exception {
+        // An assistant that named a repository would start in one checkout and miss the others.
         final JsonNode started =
                 json(
                         call(
-                                "/projects/project/ideas/discussion",
-                                "{\"idea\":\"Let people tag stories\"}"),
+                                "/projects/project/assistant",
+                                "{\"words\":\"Let people tag stories\"}"),
                         200);
         final JsonNode task = started.get("task");
         assertThat(started.get("start").get("offer").asString())
@@ -345,58 +339,77 @@ class StoryWorkHttpTest {
                                 task.get("agent").asString(),
                                 task.get("model").asString()))
                 .as("a conversation with the rule's agent")
-                .containsExactly("discussion", "AGENT", "codex", "model-a");
+                .containsExactly("assistant", "AGENT", "codex", "model-a");
         assertThat(
                         List.of(
                                 task.get("rights").toString(),
                                 task.get("readLanded").toString(),
                                 task.get("projectServices").asBoolean(),
                                 task.get("allRepositories").asBoolean()))
-                .as("every repository read only, with the project's services, and its report")
-                .containsExactly("[\"report\"]", "[]", true, true);
-        assertThat(task.get("issues").size()).as("no issue is the discussion's").isZero();
+                .as("every repository read only, with the project's services, and no right")
+                .containsExactly("[]", "[]", true, true);
+        assertThat(task.get("issues").size()).as("no issue is the assistant's").isZero();
         assertThat(task.get("prompt").asString())
                 .as("the brief names both repositories and the person's words")
                 .contains("/workspace/project/", "/workspace/alpha/", "Let people tag stories");
         assertThat(board.stories()).as("nothing on the board changes").hasSize(1);
-        // Harm: a discussion whose offer is not followed never has its reported idea read.
-        final List<String> asked = new java.util.ArrayList<>();
-        projects.work("project")
-                .takeReports(
-                        "project",
-                        (name, since) ->
-                                List.of(
-                                        new org.fuin.porelo.planner.core.TaskRecord(
-                                                "porelo-project_talk",
-                                                "porelo-project_talk",
-                                                "project",
-                                                null,
-                                                List.of(),
-                                                java.time.Instant.now(),
-                                                null,
-                                                null,
-                                                List.of(),
-                                                task.get("offer").asString())),
-                        (container, after) -> {
-                            asked.add(container);
-                            return new org.fuin.porelo.planner.core.TaskReports.Page(
-                                    List.of(), 0, false);
-                        },
-                        AgentTexts::ideaText);
-        assertThat(asked)
-                .as("the reports of the task started with the offer answered are read")
-                .containsExactly("porelo-project_talk");
+        // Harm: an assistant whose offer is not noted is no assistant of the person to its calls.
+        assertThat(projects.work("project").snapshot().boardAssistants())
+                .as("the offer answered is noted")
+                .containsOnlyKeys(task.get("offer").asString());
     }
 
     @Test
-    void aDiscussionTakesTheAgentAndModelThePersonChoseAndRefusesAnAgentNoRuleOffers()
+    void aFileThatDoesNotReleaseTheToolsRefusesTheStartWithTheLinesItLacks() throws Exception {
+        // Harm: the person starts an assistant that can change nothing, or is not told why.
+        projects.tools(released(new ToolReleases.Answer.NotReleased("planner", "getOutline")));
+        projectFile = "tools:\n  other: {tools: [x]}\n";
+
+        final JsonNode lines = json(lines(), 200);
+        final JsonNode refused =
+                json(call("/projects/project/assistant", "{\"words\":\"An idea\"}"), 400);
+
+        assertThat(lines.get("projectFileLines").get(0).asString())
+                .as("the first line lacking")
+                .isEqualTo("signed: [planner]");
+        assertThat(refused.get("title").asString()).isEqualTo("ProjectFileLacks");
+        assertThat(refused.at("/parameters/projectFileLines"))
+                .as("the same lines")
+                .isEqualTo(lines.get("projectFileLines"));
+        assertThat(projects.work("project").snapshot().boardAssistants())
+                .as("nothing recorded")
+                .isEmpty();
+    }
+
+    @Test
+    void whatCannotBeReadIsNeverAnsweredAsNothingLacking() throws Exception {
+        // Harm: the window says all is there, and the start then fails, or the file is unread.
+        projects.tools(released(new ToolReleases.Answer.NotJudged("Porelo did not answer.")));
+        assertThat(json(lines(), 503).at("/parameters/view").asString())
+                .as("Porelo silent")
+                .isEqualTo("assistant");
+
+        projects.tools(released(new ToolReleases.Answer.NotReleased("planner", null)));
+        projectFile = "tools: [";
+        assertThat(json(lines(), 503).get("title").asString())
+                .as("a file that is no YAML")
+                .isEqualTo("ViewUnavailable");
+    }
+
+    private static org.fuin.porelo.planner.core.ToolCheck released(
+            final ToolReleases.Answer answer) {
+        return new org.fuin.porelo.planner.core.ToolCheck((project, tools) -> answer);
+    }
+
+    @Test
+    void theAssistantTakesTheAgentAndModelThePersonChoseAndRefusesAnAgentNoRuleOffers()
             throws Exception {
         // Harm: the form's choice is dropped, or an agent the project never allowed is started.
         final JsonNode chosen =
                 json(
                         call(
-                                "/projects/project/ideas/discussion",
-                                "{\"idea\":\"An idea\",\"agent\":\"codex\",\"model\":\"mine\"}"),
+                                "/projects/project/assistant",
+                                "{\"words\":\"An idea\",\"agent\":\"codex\",\"model\":\"mine\"}"),
                         200);
         assertThat(
                         List.of(
@@ -408,8 +421,8 @@ class StoryWorkHttpTest {
         assertThat(
                         json(
                                         call(
-                                                "/projects/project/ideas/discussion",
-                                                "{\"idea\":\"An idea\",\"agent\":\"rogue\",\"model\":\"x\"}"),
+                                                "/projects/project/assistant",
+                                                "{\"words\":\"An idea\",\"agent\":\"rogue\",\"model\":\"x\"}"),
                                         400)
                                 .get("type")
                                 .asString())
@@ -418,56 +431,46 @@ class StoryWorkHttpTest {
     }
 
     @Test
-    void aDiscussionsWordsAreCheckedAndAnUnknownProjectIsNotFound() throws Exception {
+    void theAssistantsWordsAreCheckedAndAnUnknownProjectIsNotFound() throws Exception {
         // Unchecked words would start an agent with no topic, or a body of any size.
         for (final String body :
                 List.of(
-                        "{\"idea\":\"\"}",
-                        "{\"idea\":\" \\n \"}",
-                        "{\"idea\":\"" + "x".repeat(4001) + "\"}",
-                        "{\"idea\":1}",
-                        "{\"idea\":\"An idea\",\"agent\":\"\"}",
-                        "{\"idea\":\"An idea\",\"model\":\" \"}",
-                        "{\"idea\":\"An idea\",\"agent\":1}",
-                        "{\"idea\":\"An idea\",\"agent\":\"" + "a".repeat(129) + "\"}",
-                        "{\"idea\":\"An idea\",\"model\":\"a\\u0007b\"}",
-                        "{\"idea\":\"An idea\",\"repository\":\"alpha\"}",
+                        "{\"words\":\"\"}",
+                        "{\"words\":\" \\n \"}",
+                        "{\"words\":\"" + "x".repeat(4001) + "\"}",
+                        "{\"words\":1}",
+                        "{\"words\":\"An idea\",\"agent\":\"\"}",
+                        "{\"words\":\"An idea\",\"model\":\" \"}",
+                        "{\"words\":\"An idea\",\"agent\":1}",
+                        "{\"words\":\"An idea\",\"agent\":\"" + "a".repeat(129) + "\"}",
+                        "{\"words\":\"An idea\",\"model\":\"a\\u0007b\"}",
+                        "{\"words\":\"An idea\",\"repository\":\"alpha\"}",
                         "[]",
-                        "{\"idea\":\"" + "x".repeat(70000) + "\"}")) {
-            assertThat(
-                            json(call("/projects/project/ideas/discussion", body), 400)
-                                    .get("type")
-                                    .asString())
+                        "{\"words\":\"" + "x".repeat(70000) + "\"}")) {
+            assertThat(json(call("/projects/project/assistant", body), 400).get("type").asString())
                     .as("the refusal of %s", body.length() > 80 ? body.length() + " chars" : body)
                     .isEqualTo("urn:porelo-planner:InvalidSettings");
         }
         assertThat(
-                        json(
-                                        call(
-                                                "/projects/other/ideas/discussion",
-                                                "{\"idea\":\"An idea\"}"),
-                                        404)
+                        json(call("/projects/other/assistant", "{\"words\":\"An idea\"}"), 404)
                                 .get("type")
                                 .asString())
                 .as("a project the planner does not hold")
                 .isEqualTo("urn:porelo-planner:NoSuchProject");
-        assertThat(
-                        json(call("/projects/BAD%20name/ideas/discussion", "{"), 400)
-                                .get("type")
-                                .asString())
+        assertThat(json(call("/projects/BAD%20name/assistant", "{"), 400).get("type").asString())
                 .as("the path is checked before the body, as every work call does")
                 .isEqualTo("urn:porelo-planner:InvalidName");
     }
 
     @Test
-    void aDiscussionOfADatedIdeaIsRefusedAndOneNamingWhoAskedIsOfferedOnlyConfirmed()
+    void aDatedWordForTheAssistantIsRefusedAndOneNamingWhoAskedIsOfferedOnlyConfirmed()
             throws Exception {
-        // Harm: a discussion seeds the board with history or who asked, unseen by the person.
+        // Harm: an assistant seeds the board with history or who asked, unseen by the person.
         final JsonNode dated =
                 json(
                         call(
-                                "/projects/project/ideas/discussion",
-                                "{\"idea\":\"Tag stories\\nAs discussed on November 26.\"}"),
+                                "/projects/project/assistant",
+                                "{\"words\":\"Tag stories\\nAs discussed on November 26.\"}"),
                         422);
         assertThat(
                         List.of(
@@ -476,25 +479,21 @@ class StoryWorkHttpTest {
                                 dated.at("/parameters/part").asString(),
                                 dated.at("/parameters/line").asString()))
                 .as("the dated line named")
-                .containsExactly("TextDated", "new", "idea", "2");
-        final String asked = "{\"idea\":\"Tag stories, at the request of a reviewer.\"";
+                .containsExactly("TextDated", "new", "words", "2");
+        final String asked = "{\"words\":\"Tag stories, at the request of a reviewer.\"";
         assertThat(
-                        json(call("/projects/project/ideas/discussion", asked + "}"), 409)
+                        json(call("/projects/project/assistant", asked + "}"), 409)
                                 .at("/parameters/warnings/0")
                                 .asString())
                 .as("the line naming who asked")
-                .isEqualTo("idea line 1: Tag stories, at the request of a reviewer.");
+                .isEqualTo("words line 1: Tag stories, at the request of a reviewer.");
         assertThat(
-                        json(
-                                        call(
-                                                "/projects/project/ideas/discussion",
-                                                asked + ",\"confirm\":true}"),
-                                        200)
+                        json(call("/projects/project/assistant", asked + ",\"confirm\":true}"), 200)
                                 .path("task")
                                 .path("kind")
                                 .asString())
-                .as("the confirmed discussion offered")
-                .isEqualTo("discussion");
+                .as("the confirmed words taken")
+                .isEqualTo("assistant");
     }
 
     @Test
@@ -509,9 +508,6 @@ class StoryWorkHttpTest {
         assertThat(proposal.at("/repositories/0/main/chosenBy").asString())
                 .as("with where the choice came from")
                 .isEqualTo("Building, risk harm");
-        assertThat(proposal.at("/repositories/0/subAgents/0/effort").asString())
-                .as("and for the helper")
-                .isEqualTo("max");
         final JsonNode kept = json(call(BASE + "/work", withMain(",\"effort\":\"max\"")), 200);
         assertThat(kept.at("/tasks/0/effort").asString())
                 .as("the effort sent back is the one Start gets")
@@ -692,8 +688,7 @@ class StoryWorkHttpTest {
         // A refused decision must not turn into successful or unreviewed work over HTTP.
         for (final String body :
                 List.of(
-                        SELECTED.replace("Keep the data.", "Forged criteria."),
-                        SELECTED.replace("\"choice\":\"KEEP\"", "\"choice\":\"UNKNOWN\""),
+                        SELECTED.replace("Build {story}", "Forged {story}"),
                         SELECTED.replace("\"readingRounds\":2", "\"readingRounds\":1.5"),
                         SELECTED.replace("\"readingRounds\":2", "\"readingRounds\":11"),
                         SELECTED.replace("\"rounds\":3", "\"rounds\":0"),
@@ -903,6 +898,16 @@ class StoryWorkHttpTest {
                                                 .replace(
                                                         "\"seen\":\"STALE\"",
                                                         "\"seen\":" + Seens.stale(board)))
+                                .with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse();
+    }
+
+    /** The lines the project file lacks for the assistant. */
+    private MockHttpServletResponse lines() throws Exception {
+        return mvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                                        "/projects/project/assistant")
                                 .with(PersonCalls.mvc()))
                 .andReturn()
                 .getResponse();

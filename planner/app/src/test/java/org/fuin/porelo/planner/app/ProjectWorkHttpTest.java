@@ -78,7 +78,6 @@ class ProjectWorkHttpTest {
                 new WorkService(
                         projects,
                         changes,
-                        ReportReading.idle(),
                         new TaskHelds(),
                         org.fuin.porelo.planner.core.RunStops.unavailable(),
                         new KeyStocks() {
@@ -441,11 +440,11 @@ class ProjectWorkHttpTest {
     }
 
     // Harm: the window shows a story's work without the plan's groups, so the person cannot see
-    // which lane a group runs in or who works in it. Each story is released into a plan of its
+    // which lane a group runs in. Each story is released into a plan of its
     // own, so the second story's group waits for no lane of the first story's plan; why a group
     // waits within its own plan is checked by the core's PlanStartsTest and PlanScheduleTest.
     @Test
-    void aStorysWorkNamesEachGroupItsPlanPlacesWithItsLaneAndSubAgents() throws Exception {
+    void aStorysWorkNamesEachGroupItsPlanPlacesWithItsLane() throws Exception {
         final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
         try (OfferStarter starter =
                 starter(
@@ -478,18 +477,6 @@ class ProjectWorkHttpTest {
             service.taskEvent("project", "build-1", started(running));
             release(starter, "ST2");
 
-            final List<String> chosen =
-                    projects
-                            .work("project")
-                            .snapshot()
-                            .runs()
-                            .get("ST2@plan-st2")
-                            .repositories()
-                            .stream()
-                            .filter(repository -> repository.repository().equals("alpha"))
-                            .flatMap(repository -> repository.subAgents().stream())
-                            .map(org.fuin.porelo.planner.core.WorkProposal.Assignment::name)
-                            .toList();
             final JsonNode told = got("/projects/project/work").path("stories").get(1);
             assertThat(told.path("story").asString()).as("the second run's story").isEqualTo("ST2");
             for (final JsonNode work :
@@ -503,9 +490,6 @@ class ProjectWorkHttpTest {
                         .as("the plan's group")
                         .isEqualTo("ST2:BB1");
                 assertThat(group.path("lane").asString()).as("its lane").isEqualTo("alpha");
-                assertThat(JSON.convertValue(group.path("subAgents"), List.class))
-                        .as("the sub-agents the order chose for it, in its order")
-                        .isEqualTo(chosen);
                 assertThat(group.path("reason").asString())
                         .as("no wait for the lane of another plan")
                         .isNotEqualTo("LANE_BUSY");

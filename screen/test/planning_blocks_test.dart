@@ -21,7 +21,7 @@ class _Counted extends MockPlanningSource {
   }
 }
 
-final _discuss = find.byKey(const Key('planning-discuss-idea'));
+final _assistant = find.byKey(const Key('planning-start-assistant'));
 
 const _frame = BlockPageFrame(note: SizedBox(), help: SizedBox());
 
@@ -82,7 +82,7 @@ void main() {
     final blocks = planningBlocks(hostOf, client: MockPlanningClient.of(source));
     await tester.pumpWidget(_page(blocks.first, BlockPlace(place: const BoardPlace().written)));
     await tester.pump(const Duration(seconds: 1));
-    expect(_discuss, findsOneWidget, reason: 'the plans fill the places of the board');
+    expect(_assistant, findsOneWidget, reason: 'the plans fill the places of the board');
     await tester.pumpWidget(_page(blocks.last, BlockPlace(place: const PlansPlace().written)));
     await tester.pump(const Duration(seconds: 1));
     expect(source.followed, 1, reason: 'one stream for both');
@@ -104,7 +104,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(source.followed, 1);
     expect(block.core.here.boards.sources.single.work, isA<NoBoardWork>(), reason: 'nothing works its stories');
-    expect(_discuss, findsNothing);
+    expect(_assistant, findsNothing);
     expect(block.core.here.boards.sources.single.stories, isNotEmpty, reason: 'the board is read');
     await end(tester, [block]);
   });
@@ -136,7 +136,7 @@ void main() {
       expect(left.entries(hostOf(left.id).machines.value.first.id).value.first.id, left.id, reason: 'its row stands');
       if (left is BoardBlock) {
         expect(left.core.here.boards.sources.single.live, isTrue, reason: 'its board is still followed');
-        expect(_discuss, findsNothing, reason: 'nothing of a run stands on it any more');
+        expect(_assistant, findsNothing, reason: 'nothing of a run stands on it any more');
       }
       await end(tester, [left]);
     });

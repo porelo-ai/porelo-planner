@@ -463,7 +463,7 @@ class TrackerItemsEndpointTest {
                             "{\"project\": \"alpha\", \"story\": \"plans#1\", \"to\": \"Backlog\","
                                     + " \"mode\": \"UNATTENDED\", \"seen\": {}}"),
                     List.of("POST", "/stories/plans%231/work/stop", "{}"),
-                    List.of("POST", "/ideas/discussion", "{\"idea\": \"An idea\"}"),
+                    List.of("POST", "/assistant", "{\"words\": \"An idea\"}"),
                     List.of("GET", "/issues?story=none", ""),
                     List.of(
                             "POST",

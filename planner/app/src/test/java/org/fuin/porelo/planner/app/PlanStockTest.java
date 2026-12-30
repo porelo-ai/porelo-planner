@@ -100,13 +100,7 @@ class PlanStockTest {
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         service =
-                new WorkService(
-                        projects,
-                        changes,
-                        ReportReading.idle(),
-                        new TaskHelds(),
-                        RunStops.unavailable(),
-                        porelo);
+                new WorkService(projects, changes, new TaskHelds(), RunStops.unavailable(), porelo);
         starter = starts();
     }
 

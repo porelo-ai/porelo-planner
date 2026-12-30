@@ -267,15 +267,13 @@ class SerializationCheckTest {
     }
 
     @Test
-    void theWorkRecordWrittenHoldsAFollowedOfferAndAMark() {
-        // Harm: a native image that cannot read back the reports taken, so a planner after a
-        // restart reads every report again and saves its idea twice.
+    void theWorkRecordWrittenHoldsAnAssistantOfThePerson() {
+        // Harm: a native image that cannot read back the assistants started, so a planner after a
+        // restart cannot open its record.
         final WorkRecord.Document sample =
                 (WorkRecord.Document) SerializationCheck.sample(WorkRecord.Document.class);
 
-        assertThat(sample.followed()).as("a followed offer").isNotEmpty();
-        assertThat(sample.reports()).as("a mark").isNotEmpty();
-        assertThat(sample.ideas()).as("a report's idea").isNotEmpty();
+        assertThat(sample.boardAssistants()).as("an assistant").isNotEmpty();
     }
 
     @Test

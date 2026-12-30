@@ -99,13 +99,7 @@ class BlockedPlanTest {
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         service =
-                new WorkService(
-                        projects,
-                        changes,
-                        ReportReading.idle(),
-                        new TaskHelds(),
-                        RunStops.unavailable(),
-                        porelo);
+                new WorkService(projects, changes, new TaskHelds(), RunStops.unavailable(), porelo);
         starter =
                 new OfferStarter(
                         projects,
@@ -471,21 +465,16 @@ class BlockedPlanTest {
     // Harm: an issue and its own sub-issue that waits for it hold each other in the plan, so
     // neither ever starts and nobody is told.
     @Test
-    void aSubIssueThatWaitsForItsOwnIssueStartsAfterIt() {
+    void aSubIssueThatWaitsForItsOwnIssueIsWorkedInTheIssuesTask() {
         store.under("AA1", "AA1.1", "alpha");
         store.blocked("AA1.1", "AA1");
         final String plan = released("AA1", "AA1.1");
         porelo.keys.put("planner/" + plan, 9);
 
         look();
-        assertThat(porelo.started).as("the issue first").containsExactly("AA1");
-        assertThat(run("ST1").heldBack()).containsExactly("AA1.1");
-
-        builds("ST1");
-        look();
-        reads("ST1");
-        look();
-        assertThat(porelo.started).containsExactly("AA1", "AA1", "AA1.1");
+        assertThat(run("ST1").offers()).as("one task").hasSize(1);
+        assertThat(porelo.started).as("the issue first").containsExactly("AA1", "AA1.1");
+        assertThat(run("ST1").heldBack()).as("none waits").isEmpty();
     }
 
     // Harm: an issue stays in its building state for a sub-issue that waits for an issue that waits

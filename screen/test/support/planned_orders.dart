@@ -27,7 +27,7 @@ Map<String, dynamic> plannedRole(
 /// A role that builds on its own work and pushes it.
 final authorRole = plannedRole('author', 'PUSHES_WORK', 'own', ['push', 'reply']);
 
-/// A second role that builds, named as a project might name a helper.
+/// A second role that builds, named as a project might name one.
 final builderRole = plannedRole('builder', 'PUSHES_WORK', 'own', ['push', 'reply']);
 
 /// A role of a planned stage: one repository read only, a result file handed back.
@@ -63,10 +63,10 @@ Map<String, dynamic> workOrder(Map<String, dynamic> role, Map<String, dynamic> m
   ...members,
 };
 
-/// A discussion's order: no role, every repository read only, its idea reported back, with [members] beside them.
-Map<String, dynamic> discussionOrderOf(Map<String, dynamic> members) => <String, dynamic>{
-  'kind': 'discussion',
-  'rights': <String>['report'],
+/// An assistant's order: no role, no right, every repository, with [members] beside them.
+Map<String, dynamic> assistantOrderOf(Map<String, dynamic> members) => <String, dynamic>{
+  'kind': 'assistant',
+  'rights': <String>[],
   'readLanded': <String>[],
   'projectServices': true,
   'screenGiven': true,
@@ -74,15 +74,15 @@ Map<String, dynamic> discussionOrderOf(Map<String, dynamic> members) => <String,
   ...members,
 };
 
-/// A planner's order to discuss an idea: no repository, no issue, the person driving it, a result file to hand back.
-PlanningStartTask discussionOrder({String offer = '00000000-0000-4000-8000-00000000d15c'}) => readTask(
-  discussionOrderOf({
+/// A planner's order of the person's assistant: no repository, no issue, the person driving it.
+PlanningStartTask assistantOrder({String offer = '00000000-0000-4000-8000-00000000d15c'}) => readTask(
+  assistantOrderOf({
     'offer': offer,
     'issues': <String>[],
     'agent': 'codex',
     'model': 'mock-model',
     'mode': 'AGENT',
-    'prompt': 'Discuss this idea with the person, change nothing, and once they agree report it as an idea.',
+    'prompt': 'Work with the person on the board.',
   }),
 );
 
@@ -97,10 +97,6 @@ Future<List<PlanningStartTask>> plannedOrders() async {
     to: 'In analysis',
     mode: proposal.modes.first,
     seen: board.versionsOf({'ST291'}),
-    subAgents: [
-      for (final repo in proposal.repositories)
-        for (final sub in repo.subAgents) StoryWorkChoice(repository: repo.repository, name: sub.id, choice: 'DROP'),
-    ],
     repositories: [
       for (final repo in proposal.repositories)
         StoryWorkMainAgent(repository: repo.repository, agent: repo.agent, model: repo.model),

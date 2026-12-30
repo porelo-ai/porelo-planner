@@ -21,9 +21,6 @@ public record TaskReport(long seq, String kind, String text, String at) {
     /** The most code points of a text. */
     public static final int MOST_TEXT = 65_536;
 
-    /** The kind of a report that holds an idea in the planner's idea format. */
-    public static final String IDEA = "idea";
-
     /**
      * Refuses a report Porelo would not have kept, naming the field and never its value.
      *

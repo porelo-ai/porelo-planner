@@ -310,6 +310,33 @@ class BlockPlanningAgents implements PlanningAgents {
       throw planningRefusalOf(refused);
     }
   }
+
+  @override
+  AssistantMachine assistantOn(PlannerSource source, String project) {
+    final machine = machineOf(source, project);
+    if (machine == null) {
+      throw PlanningRefusal('NoMachine', const {}, 'This window knows no machine that carries $project.');
+    }
+    return _BlockAssistantMachine(window, machine);
+  }
+}
+
+/// One machine of the window an assistant runs on.
+class _BlockAssistantMachine implements AssistantMachine {
+  const _BlockAssistantMachine(this.window, this.machine);
+
+  final BlockHost window;
+  final BlockMachine machine;
+
+  @override
+  String get name => machine.name;
+
+  @override
+  Future<BlockAgents> agents() => window.agents(machine.id);
+
+  // An assistant runs in no repository of its own, which the window's contract calls a discussion.
+  @override
+  Future<String?> whyNot() => window.whyNotStart(machine.id, discussion: true);
 }
 
 /// The window's wizard for the screen's steps.

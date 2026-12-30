@@ -30,6 +30,30 @@ class FakeAgents implements PlanningAgents {
     asked.add(source);
     return BlockAgents(agents, failures);
   }
+
+  /// Why the machine cannot start an assistant, or null where it can.
+  Future<String?> Function() whyNot = () async => null;
+
+  /// Lists the agents for an assistant.
+  late Future<BlockAgents> Function() listing = () async => BlockAgents(agents, failures);
+
+  @override
+  AssistantMachine assistantOn(PlannerSource source, String project) => _FakeMachine(this);
+}
+
+class _FakeMachine implements AssistantMachine {
+  const _FakeMachine(this.of);
+
+  final FakeAgents of;
+
+  @override
+  String get name => 'laptop';
+
+  @override
+  Future<BlockAgents> agents() => of.listing();
+
+  @override
+  Future<String?> whyNot() => of.whyNot();
 }
 
 /// A start form whose start is the stand-in's own and whose agents are [agents], two by default.
@@ -126,6 +150,7 @@ PlanningScreen planningView({
   required MachinePlans plans,
   PlanningHost? host,
   PlanningAgents? agents,
+  PlanningWizards? wizards,
   Widget? pageButton,
   Widget? pageNote,
 }) => PlanningScreen(
@@ -134,6 +159,7 @@ PlanningScreen planningView({
   press: null,
   taskChanges: const NoTasks(),
   agents: agents ?? FakeAgents(),
+  wizards: wizards,
   pageButton: pageButton,
   pageNote: pageNote,
 );

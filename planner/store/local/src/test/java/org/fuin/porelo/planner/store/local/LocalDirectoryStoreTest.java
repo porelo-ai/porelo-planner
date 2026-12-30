@@ -119,8 +119,8 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
-    void theFoldersTheProjectFileNamesReachADiscussionsBriefThroughTheBoard() {
-        // Harm: a discussion over a local project sends its agent to folders Porelo never made.
+    void theFoldersTheProjectFileNamesReachTheAssistantsBriefThroughTheBoard() {
+        // Harm: an assistant of a local project is sent to folders Porelo never made.
         final TrackedProject project =
                 new TrackedProject(
                         null,
@@ -136,8 +136,8 @@ class LocalDirectoryStoreTest {
                         states -> states.isEmpty() ? "Idea" : states.getFirst());
 
         assertThat(
-                        org.fuin.porelo.planner.core.IdeaDiscussion.offer(
-                                        store(project).board(), agents(), "An idea")
+                        org.fuin.porelo.planner.core.BoardAssistant.offer(
+                                        store(project).board(), agents(), "An idea", null, null)
                                 .prompt())
                 .as("each repository beside the folder the project file names")
                 .contains(
@@ -145,7 +145,7 @@ class LocalDirectoryStoreTest {
                         "`engine`, read at `/workspace/lib/`");
     }
 
-    /** Work rules that name one agent, which an idea is talked over with. */
+    /** Work rules that name one agent, which the assistant runs with. */
     private static org.fuin.porelo.planner.core.Work agents() {
         return new org.fuin.porelo.planner.core.Work(
                 java.util.Map.of(

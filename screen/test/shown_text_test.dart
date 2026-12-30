@@ -52,7 +52,7 @@ void _expectClean(WidgetTester tester, String where) {
   expect(shown.where(_unsafe.hasMatch), isEmpty, reason: '$where shows no control or bidirectional character');
 }
 
-/// A proposal whose helper names, agents, models and briefs carry [_bad]; repositories, issues and the role are
+/// A proposal whose names, agents, models and briefs carry [_bad]; repositories, issues and the role are
 /// refused otherwise, so they stay as the planner must send them.
 Map<String, dynamic> _proposal() =>
     _hostile(servedProposal(), keep: {'repository', 'issues', 'issue', 'id', 'role'}) as Map<String, dynamic>;
@@ -110,7 +110,7 @@ class _Source extends MockPlanningSource {
     }
     // The planner names each task it started by its container, here with what a hostile machine could put in it.
     for (final start in (order['starts'] as List).cast<Map<String, dynamic>>()) {
-      start['container'] = 'task-${start['offer'] == servedOffer(1) ? 'PR1-PR1.1' : 'PR1.1'}$_badName';
+      start['container'] = 'task-${start['offer'] == servedOffer(1) ? 'PR1-PR1.1' : 'TO1'}$_badName';
     }
     return readOrder(order, request: request, proposal: readProposal(_proposal()));
   }
@@ -186,16 +186,20 @@ void main() {
     await settle(tester);
     expect(work.proposal, isNotNull, reason: 'the proposal was read: ${work.problem}');
     await nextUntil(tester, find.byKey(const Key('story-work-coordinator')));
+    for (final repository in ['repo', 'tools']) {
+      await tester.tap(find.byKey(Key('story-work-open $repository')));
+      await settle(tester);
+    }
     for (final tile in find.byType(ExpansionTile).evaluate().toList()) {
       await tester.tap(find.byWidget(tile.widget));
       await settle(tester);
     }
-    expect(_shown(tester).where((text) => text.contains('Build the sub-issue.')), isNotEmpty, reason: 'the brief');
+    expect(_shown(tester).where((text) => text.contains('Build the tools.')), isNotEmpty, reason: 'the brief');
     _expectClean(tester, 'the Who step');
     work.chooseMode('AGENT');
     await tester.runAsync(work.start);
     await settle(tester);
-    expect(work.tasks.map((task) => task.started?.task), ['task-PR1-PR1.1$_badName', 'task-PR1.1$_badName']);
+    expect(work.tasks.map((task) => task.started?.task), ['task-PR1-PR1.1$_badName', 'task-TO1$_badName']);
     for (final tile in find.byType(ExpansionTile).evaluate().toList()) {
       await tester.tap(find.byWidget(tile.widget));
       await settle(tester);

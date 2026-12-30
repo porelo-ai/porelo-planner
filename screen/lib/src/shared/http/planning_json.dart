@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../client.dart';
 import '../directory_path.dart';
 import '../planning_load.dart';
+import '../reading.dart';
 
 /// Reading and checking what travels between the screen and the planner: the forms of its names and a refusal's
 /// body. Everything here is pure, and a failure is a
@@ -102,6 +103,11 @@ abstract final class PlanningJson {
         if (entry.key == 'directory') {
           // A directory is kept whole or not at all: a shortened path would name another one.
           if (value is String && planningDirectory(value)) parameters['directory'] = value;
+        } else if (entry.key == 'projectFileLines' && value is List<Object?>) {
+          // Lines the person copies are kept whole or not at all: a shortened one would break the project's file.
+          if (value.length <= 200 && value.every((line) => line is String && planningCopyable(line))) {
+            parameters['projectFileLines'] = List<String>.unmodifiable(value.cast<String>());
+          }
         } else if (entry.key == 'checks' && value is List<Object?>) {
           // A draft not ready names each open check, as getDraft names it; only the members a check has are kept.
           parameters['checks'] = List<Map<String, dynamic>>.unmodifiable([

@@ -84,11 +84,7 @@ class OfferRowsTest {
                                 "own#100",
                                 placed(base.runs().get("own#100")),
                                 "own#200",
-                                placed(base.runs().get("own#200"))),
-                        Map.of(),
-                        Map.of(),
-                        Map.of(),
-                        Map.of()),
+                                placed(base.runs().get("own#200")))),
                 caller,
                 run -> run.id().equals(Fakes.RUN_ME) ? "me" : "you",
                 task -> 1,
@@ -228,12 +224,7 @@ class OfferRowsTest {
                 PlanViews.of(
                         Fakes.board(),
                         new Snapshot(
-                                base.generation(),
-                                Map.of("own#100", discussing, "own#200", empty),
-                                Map.of(),
-                                Map.of(),
-                                Map.of(),
-                                Map.of()),
+                                base.generation(), Map.of("own#100", discussing, "own#200", empty)),
                         new Caller("me", true),
                         r -> "me",
                         t -> 1,
@@ -314,13 +305,7 @@ class OfferRowsTest {
         final Catalog catalog =
                 PlanViews.of(
                         Fakes.board(),
-                        new Snapshot(
-                                base.generation(),
-                                Map.of("own#100", ended),
-                                Map.of(),
-                                Map.of(),
-                                Map.of(),
-                                Map.of()),
+                        new Snapshot(base.generation(), Map.of("own#100", ended)),
                         new Caller("me", true),
                         r -> "me",
                         t -> 1,

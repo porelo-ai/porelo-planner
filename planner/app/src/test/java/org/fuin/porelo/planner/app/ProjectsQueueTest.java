@@ -1051,7 +1051,6 @@ class ProjectsQueueTest {
                         new Snapshot(
                                 1,
                                 Map.of(),
-                                Map.of(),
                                 Map.of(
                                         "offer-1",
                                         saving(GROUP_NONE),

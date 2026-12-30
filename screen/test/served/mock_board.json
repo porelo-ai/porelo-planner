@@ -196,8 +196,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "FC03",
@@ -219,8 +218,7 @@
           "attention": "NONE",
           "worker": "MANUAL",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "FC09",
@@ -241,8 +239,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "FC10",
@@ -263,8 +260,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "FC11",
@@ -285,8 +281,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "FC13",
@@ -307,8 +302,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "work": {
@@ -448,8 +442,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -501,8 +494,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -555,8 +547,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B541",
@@ -575,7 +566,6 @@
               "text": "Keep the explanation beside the result."
             }
           ],
-          "subAgents": [],
           "repository": "porelo",
           "state": "Implementing",
           "title": "The host tool reads the organization and a task by its signature",
@@ -614,8 +604,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B543",
@@ -636,8 +625,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B544",
@@ -658,8 +646,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B545",
@@ -680,8 +667,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B546",
@@ -702,8 +688,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B547",
@@ -724,8 +709,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B548",
@@ -746,8 +730,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B549",
@@ -768,8 +751,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B550",
@@ -790,8 +772,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B551",
@@ -812,8 +793,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B552",
@@ -834,8 +814,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "HO156",
@@ -856,8 +835,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "HO157",
@@ -878,8 +856,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B540.1",
@@ -899,8 +876,7 @@
           "readingStopped": false,
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "# The host tool\n\nThe host runs through a packaged native program.\n\nThe host is run by porelo-host, a native program packaged like porelo, instead of scripts copied onto it.\n\nRent a host, bring it up with porelo-host and run a move on it; every verb answers as the old scripts did.",
@@ -940,8 +916,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B554",
@@ -962,8 +937,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "F444",
@@ -984,8 +958,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "F445",
@@ -1008,8 +981,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "HO158",
@@ -1030,8 +1002,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "MX89",
@@ -1052,8 +1023,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "MX90",
@@ -1076,8 +1046,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "MX91",
@@ -1100,8 +1069,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "The agents rehearse a whole move on a rented server before the operator’s own test, so most problems are found earlier.\n\nRent a server and let the agents run the rehearsal; the report names every scenario OK, and the window and the room agree with the host.",
@@ -1143,8 +1111,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "MX36",
@@ -1165,8 +1132,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "MX39",
@@ -1187,8 +1153,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "HO07",
@@ -1209,8 +1174,7 @@
           "attention": "NONE",
           "worker": "MANUAL",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "B231",
@@ -1231,8 +1195,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -1275,8 +1238,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "work": {
@@ -1368,8 +1330,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT36",
@@ -1390,8 +1351,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT38",
@@ -1412,8 +1372,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT43",
@@ -1434,8 +1393,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT44",
@@ -1456,8 +1414,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT45",
@@ -1478,8 +1435,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT46",
@@ -1500,8 +1456,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "work": {
@@ -1593,8 +1548,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "OM44",
@@ -1615,8 +1569,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "CC45",
@@ -1637,8 +1590,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "PI39",
@@ -1659,8 +1611,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "OM36",
@@ -1681,8 +1632,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "CC39",
@@ -1703,8 +1653,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "work": {
@@ -1796,8 +1745,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "work": {
@@ -1959,8 +1907,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT39",
@@ -1981,8 +1928,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "HO52",
@@ -2003,8 +1949,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "SL36",
@@ -2025,8 +1970,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT40",
@@ -2047,8 +1991,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT41",
@@ -2069,8 +2012,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "HO53",
@@ -2091,8 +2033,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -2124,8 +2065,7 @@
           "attention": "NONE",
           "worker": "MANUAL",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -2157,8 +2097,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -2190,8 +2129,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT24",
@@ -2212,8 +2150,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "BT25",
@@ -2234,8 +2171,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -2267,8 +2203,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "SL38",
@@ -2289,8 +2224,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -2342,8 +2276,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         },
         {
           "id": "GH18",
@@ -2364,8 +2297,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the story description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the story description."
         }
       ],
       "description": "",
@@ -2398,7 +2330,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "StateOutsideWorkflow",
@@ -2431,7 +2362,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "UnknownPriority",
@@ -2461,7 +2391,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "IdTwice",
@@ -2491,7 +2420,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "IdTwice",
@@ -2521,7 +2449,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "ParentOutsideProject",
@@ -2551,7 +2478,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "BlockerOutsideProject",
@@ -2581,7 +2507,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "WrongParent",
@@ -2611,7 +2536,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "BodyNotSectioned",
@@ -2641,7 +2565,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "StoryOutsideOwnRepository",
@@ -2669,7 +2592,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "ParentInOtherRepository",
@@ -2697,7 +2619,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "BlockedByStory",
@@ -2725,7 +2646,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "ParentCircle",
@@ -2753,7 +2673,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "SubIssueOfSubIssue",
@@ -2781,7 +2700,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "PastOnePage",
@@ -2809,7 +2727,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "DependsOnUnplaced",
@@ -2836,7 +2753,6 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "subAgents": [],
           "warnings": [
             {
               "kind": "BodyTooLong",
@@ -2864,7 +2780,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "UnknownSize",
@@ -2892,7 +2807,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "UnreadableNumber",
@@ -2919,8 +2833,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the issue description."
         },
         {
           "id": "B888",
@@ -2941,8 +2854,7 @@
           "attention": "NONE",
           "worker": "AGENT",
           "findings": [],
-          "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": []
+          "whatMustBeTrue": "The work meets the issue description."
         },
         {
           "id": "B889",
@@ -2964,7 +2876,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "UnknownWorker",
@@ -2992,7 +2903,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "UnknownRisk",
@@ -3021,7 +2931,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": []
         },
         {
@@ -3044,7 +2953,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "ClosedUnderOpenState",
@@ -3075,7 +2983,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "OpenUnderClosedState",
@@ -3106,7 +3013,6 @@
           "worker": "AGENT",
           "findings": [],
           "whatMustBeTrue": "The work meets the issue description.",
-          "subAgents": [],
           "warnings": [
             {
               "kind": "ParentArchived",

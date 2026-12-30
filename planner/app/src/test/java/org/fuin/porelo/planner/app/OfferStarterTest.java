@@ -467,17 +467,18 @@ class OfferStarterTest {
     }
 
     @Test
-    void aDiscussionIsStartedByThePlannerWithNoRepositoryAndTheAnswerHoldsItsTask() {
-        // Harm: a discussion handed to nobody, the window no longer starting it.
+    void theAssistantIsStartedByThePlannerWithNoRepositoryAndTheAnswerHoldsItsTask() {
+        // Harm: an assistant handed to nobody, the window no longer starting it.
+        projects.tools(TestProjects.RELEASED);
         starts.then(new PoreloStarts.Outcome.Started("talk-1"));
 
-        final var answer = service.discussIdea("project", "Keep the data.", false, null, null);
+        final var answer = service.startAssistant("project", "Keep the data.", false, null, null);
 
         assertThat(answer.start().state()).as("started").isEqualTo(StartedTask.StateWords.STARTED);
         assertThat(answer.start().container()).as("its task").isEqualTo("talk-1");
         assertThat(answer.start().offer()).as("the offer").isEqualTo(answer.task().offer());
         assertThat(starts.asked())
-                .as("from the press's own stock, by the discussion's id, over no repository")
+                .as("from the press's own stock, by the offer's id, over no repository")
                 .singleElement()
                 .satisfies(
                         call -> {
@@ -575,10 +576,10 @@ class OfferStarterTest {
                     }
 
                     @Override
-                    public org.fuin.porelo.planner.core.porelo.StartResult discussion(
+                    public org.fuin.porelo.planner.core.porelo.StartResult assistant(
                             final String project,
                             final org.fuin.porelo.planner.core.work.Offered offer) {
-                        return OfferHandover.NONE.discussion(project, offer);
+                        return OfferHandover.NONE.assistant(project, offer);
                     }
 
                     @Override
@@ -1010,7 +1011,6 @@ class OfferStarterTest {
                 new WorkService(
                         projects,
                         changes,
-                        ReportReading.idle(),
                         new TaskHelds(),
                         org.fuin.porelo.planner.core.RunStops.unavailable(),
                         stocks);

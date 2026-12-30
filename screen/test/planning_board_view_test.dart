@@ -23,6 +23,7 @@ Future<(MockPlanningSource, MachinePlans)> _showBoard(
   MockPlanningSource? source,
   double above = 0,
   ScrollController? primary,
+  PlanningWizards? wizards,
 }) async {
   tester.view
     ..physicalSize = const Size(1280, 800)
@@ -87,7 +88,7 @@ Future<(MockPlanningSource, MachinePlans)> _showBoard(
             SizedBox(height: above),
             Expanded(
               child: primary == null
-                  ? planningView(plans: plans, host: host)
+                  ? planningView(wizards: wizards, plans: plans, host: host)
                   : PrimaryScrollController(
                       controller: primary,
                       child: planningView(plans: plans, host: host),
@@ -1083,13 +1084,11 @@ void main() {
     expect(plans.boards.selected!.moveProblem, isNull);
   });
 
-  // Harm: the idea discussion lost with its menu entry, or offered as a place a card is dropped on.
-  testWidgets('Start discussion stands in the first state\'s column apart from the boxes, not in the menu', (
-    tester,
-  ) async {
-    final (backend, plans) = await _showBoard(tester);
-    final button = find.byKey(const Key('planning-discuss-idea'));
-    expect(find.descendant(of: button, matching: find.text('Start discussion')), findsOneWidget);
+  // Harm: the assistant's button lost, or offered as a place a card is dropped on.
+  testWidgets('Start assistant stands in the first state\'s column apart from the boxes', (tester) async {
+    final (backend, plans) = await _showBoard(tester, wizards: MockWizards());
+    final button = find.byKey(const Key('planning-start-assistant'));
+    expect(find.descendant(of: button, matching: find.text('Start assistant')), findsOneWidget);
     expect(
       find.ancestor(of: button, matching: find.byWidgetPredicate((widget) => widget is DragTarget)),
       findsNothing,
@@ -1102,19 +1101,15 @@ void main() {
       reason: 'not the boxes\' working color',
     );
     expect(tester.widget<FilledButton>(button).onPressed, isNotNull, reason: 'offered while nothing holds it');
-    plans.boards.selected!.unavailableActions['DiscussIdea'] = 'The planner refused the discussion.';
+    plans.boards.selected!.unavailableActions['StartAssistant'] = 'The planner refused the assistant.';
     backend.push('checkout', {...backend.boards['checkout']!, 'revision': 'refused'});
     await settle(tester);
-    expect(tester.widget<FilledButton>(button).onPressed, isNull, reason: 'disabled as the menu entry was');
+    expect(tester.widget<FilledButton>(button).onPressed, isNull, reason: 'not offered then');
     expect(
-      find.byWidgetPredicate((widget) => widget is Tooltip && widget.message == 'The planner refused the discussion.'),
+      find.byWidgetPredicate((widget) => widget is Tooltip && widget.message == 'The planner refused the assistant.'),
       findsOneWidget,
       reason: 'and says why',
     );
-    plans.boards.selected!.unavailableActions.remove('DiscussIdea');
-    await tester.tap(find.byKey(const Key('planning-board-menu')));
-    await settle(tester);
-    expect(find.text('Discuss an idea…'), findsNothing, reason: 'the menu no longer offers it');
   });
 
   // Harm: a column scrolled down hides a box, so a card that stands low in it cannot be dropped where its work starts,

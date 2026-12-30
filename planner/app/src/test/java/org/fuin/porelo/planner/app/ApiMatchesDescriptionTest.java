@@ -289,17 +289,17 @@ class ApiMatchesDescriptionTest {
                     Map.entry(
                             "PlanWorkGroup", org.fuin.porelo.contracts.planner.PlanWorkGroup.class),
                     Map.entry(
-                            "IdeaDiscussionStarted",
-                            org.fuin.porelo.contracts.planner.IdeaDiscussionStarted.class),
+                            "AssistantStarted",
+                            org.fuin.porelo.contracts.planner.AssistantStarted.class),
+                    Map.entry(
+                            "AssistantStart",
+                            org.fuin.porelo.contracts.planner.AssistantStart.class),
                     Map.entry(
                             "PlanRepositoryWork",
                             org.fuin.porelo.contracts.planner.PlanRepositoryWork.class),
                     Map.entry("PlanWorker", org.fuin.porelo.contracts.planner.PlanWorker.class),
                     Map.entry("TaskRole", org.fuin.porelo.contracts.planner.TaskRole.class),
                     Map.entry("PlanOffer", org.fuin.porelo.contracts.planner.PlanOffer.class),
-                    Map.entry(
-                            "PlanAssignment",
-                            org.fuin.porelo.contracts.planner.PlanAssignment.class),
                     Map.entry(
                             "IssueReadingRounds",
                             org.fuin.porelo.contracts.planner.IssueReadingRounds.class),

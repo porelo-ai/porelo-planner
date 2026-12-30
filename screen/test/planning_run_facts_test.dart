@@ -121,14 +121,6 @@ void main() {
     expect(planningRunFacts(task), isNot(contains('\u202E')));
   });
 
-  // Harm: a helper's kind from outside the screen turns or hides the line around it, or runs on without end.
-  test("a helper's kind is shown cleaned and bounded, and an empty one as not reported", () {
-    expect(planningKindText(planningHelper), planningHelper);
-    expect(planningKindText('HEL\u202EPER\u200B\uFEFF'), 'HELPER');
-    expect(planningKindText('K' * 80), '${'K' * planningMostKindText}…');
-    expect(planningKindText('\u2066\u200B'), 'not reported');
-  });
-
   // Harm: a place the planner refuses is started, or one it takes is refused, so the review never runs there.
   test('a pull request address is taken only as the planner takes it', () {
     expect(

@@ -916,6 +916,6 @@ final class EditRequests {
     }
 
     private static WorkRefusal noStory(final String fault) {
-        return WorkRefusal.ideaRefused(NO_STORY, List.of(fault), null);
+        return WorkRefusal.ideaRefused(NO_STORY, List.of(fault));
     }
 }

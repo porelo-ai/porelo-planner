@@ -198,13 +198,13 @@ final class BoardTextChecks {
     }
 
     /**
-     * The findings of the words a discussion of an idea starts from.
+     * The findings of the first words the person's assistant starts from.
      *
-     * @param idea the words
+     * @param words the words
      * @return the findings
      */
-    static List<BoardTextCheck.Finding> discussion(final String idea) {
-        return BoardTextCheck.check(NEW, "idea", null, idea);
+    static List<BoardTextCheck.Finding> assistant(final String words) {
+        return BoardTextCheck.check(NEW, "words", null, words);
     }
 
     /**

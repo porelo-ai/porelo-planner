@@ -145,10 +145,7 @@ void main() {
     final listed = (await source.watchStories('demo').first).noStory.single;
     expect(listed.id, 'B900');
     final raw = mockPlanningNoStoryIssues(source.board('demo')).single;
-    expect(
-      raw.keys.where((key) => ['text', 'textFormat', 'whatMustBeTrue', 'subAgents', 'subIssues'].contains(key)),
-      isEmpty,
-    );
+    expect(raw.keys.where((key) => ['text', 'textFormat', 'whatMustBeTrue', 'subIssues'].contains(key)), isEmpty);
   });
 
   // Harm: creating an issue reuses a standalone issue's reference or loses the new issue from the board.
@@ -190,7 +187,6 @@ void main() {
         to: 'Implementing',
         mode: 'AGENT',
         seen: seenOn(source.board('demo')),
-        subAgents: const [],
         proposedRepositories: proposal.repositories,
       ),
     );
@@ -438,7 +434,6 @@ void main() {
         to: working['name'] as String,
         mode: 'AGENT',
         seen: seenOn(board),
-        subAgents: const [],
       ),
     );
 
@@ -488,7 +483,6 @@ void main() {
         to: working['name'] as String,
         mode: 'AGENT',
         seen: seenOn(board),
-        subAgents: const [],
       ),
     );
     final first = await order(board);
@@ -774,7 +768,6 @@ void main() {
         to: working['name'] as String,
         mode: 'AGENT',
         seen: seenOn(board),
-        subAgents: const [],
       ),
     );
     final offer = order.tasks.first;

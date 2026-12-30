@@ -136,48 +136,11 @@ public record WorkProposal(
         }
     }
 
-    /**
-     * A stable sub-issue identity with an explicit participant choice. The effort and where the
-     * choice came from are the proposal's; a decision does not choose them.
-     */
-    public record Assignment(
-            String id,
-            String issue,
-            String name,
-            String kind,
-            String agent,
-            String model,
-            String workingState,
-            String brief,
-            String choice,
-            @Nullable String effort,
-            String basis) {
-
-        /** An assignment as a decision names it, without the proposal's effort and basis. */
-        public Assignment(
-                final String id,
-                final String issue,
-                final String name,
-                final String kind,
-                final String agent,
-                final String model,
-                final String workingState,
-                final String brief,
-                final String choice) {
-            this(id, issue, name, kind, agent, model, workingState, brief, choice, null, "");
-        }
-    }
-
-    /** The kind of a helper inside its main task; a helper is no task of its own role. */
-    public static final String HELPER = "HELPER";
-
-    /** The issues, main and helpers of one proposed repository group. */
-    public record Repository(
-            String repository, List<String> issues, Main main, List<Assignment> subAgents) {
-        /** Copies both lists to preserve proposal identity. */
+    /** The issues of one proposed repository, sub-issues included, and the task that works them. */
+    public record Repository(String repository, List<String> issues, Main main) {
+        /** Copies the issues to preserve proposal identity. */
         public Repository {
             issues = List.copyOf(issues);
-            subAgents = List.copyOf(subAgents);
         }
     }
 
@@ -284,7 +247,6 @@ public record WorkProposal(
                                 .map(Issue::id)
                                 .toList()
                         : List.of();
-        final boolean reading = rule.role().reads();
         if (rule.role().readsAnothersWork()) {
             // Another task's work is read only where it waits, offered by the read of that place.
             throw WorkRefusal.notAllowed(
@@ -337,26 +299,8 @@ public record WorkProposal(
         }
         final List<Repository> repositories = new ArrayList<>();
         for (final Map.Entry<String, List<Issue>> group : groups.entrySet()) {
-            final List<Assignment> helpers = new ArrayList<>();
-            for (final Issue issue : group.getValue()) {
-                final String brief = brief(issue, story, to);
-                if (!reading && issue.parent() != null && story.issues().contains(issue.parent())) {
-                    final Choice own = Choice.of(to, rule, board, List.of(issue));
-                    helpers.add(
-                            new Assignment(
-                                    group.getKey() + "/" + issue.id() + "/helper",
-                                    issue.id(),
-                                    "builder",
-                                    HELPER,
-                                    own.agent(),
-                                    own.model(),
-                                    to,
-                                    brief,
-                                    "KEEP",
-                                    own.effort(),
-                                    own.basis()));
-                }
-            }
+            // The bound of each brief is checked here, before the person chooses.
+            group.getValue().forEach(issue -> brief(issue, story, to));
             // A careful choice for one issue of the repository is never lost to a lighter beside
             // it.
             final Choice chosen = Choice.of(to, rule, board, group.getValue());
@@ -374,8 +318,7 @@ public record WorkProposal(
                     new Repository(
                             group.getKey(),
                             group.getValue().stream().map(Issue::id).toList(),
-                            main,
-                            helpers));
+                            main));
         }
         return new WorkProposal(
                 rule.modes(),

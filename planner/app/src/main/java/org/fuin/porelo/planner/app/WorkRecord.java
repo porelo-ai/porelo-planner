@@ -14,9 +14,7 @@ import java.util.function.LongSupplier;
 import org.fuin.porelo.contracts.planner.ReadingReply;
 import org.fuin.porelo.contracts.planner.TaskEventReply;
 import org.fuin.porelo.planner.core.BoardHolds;
-import org.fuin.porelo.planner.core.HandedIdeas;
 import org.fuin.porelo.planner.core.HandedResults;
-import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.PlanJournal;
@@ -275,10 +273,7 @@ public final class WorkRecord implements AutoCloseable {
             @Nullable String branch,
             long generation,
             Map<String, Run> runs,
-            Map<String, HandedIdeas.Handed> ideas,
             Map<String, HandedResults.Handed> results,
-            Map<String, ReportTaking.Followed> followed,
-            Map<String, ReportTaking.Mark> reports,
             Map<String, List<PlanStore.Line>> planEvents,
             Map<String, Marking> markings,
             MovesRead moves,
@@ -288,7 +283,8 @@ public final class WorkRecord implements AutoCloseable {
             Map<String, PlanDeputy> deputies,
             Map<String, PlanDeputy> assistants,
             Map<String, ReportedTask> reported,
-            Map<String, StorySplit> splits) {}
+            Map<String, StorySplit> splits,
+            Map<String, java.time.Instant> boardAssistants) {}
 
     /** The folder of the plans, one folder each, beside the work record. */
     private static final String PLANS = "plans";
@@ -1303,7 +1299,7 @@ public final class WorkRecord implements AutoCloseable {
          * under the mutex. When a step changed the record since this caller of {@link #locked}
          * entered or last wrote, the caller's own changes are laid onto the record as it now
          * stands; refused with {@code RunChanged} only when the step changed a story's run, or an
-         * offer's idea or result, that the caller's write changes too.
+         * offer's result, that the caller's write changes too.
          */
         @Override
         public void write(final Snapshot snapshot) {
@@ -1374,10 +1370,7 @@ public final class WorkRecord implements AutoCloseable {
             return new Snapshot(
                     Math.max(written.generation(), Math.addExact(now.generation(), 1)),
                     laid(seen.runs(), now.runs(), written.runs(), true),
-                    laid(seen.ideas(), now.ideas(), written.ideas(), false),
                     laid(seen.results(), now.results(), written.results(), false),
-                    laid(seen.followed(), now.followed(), written.followed(), false),
-                    laid(seen.reports(), now.reports(), written.reports(), false),
                     written.planEvents(),
                     laid(seen.markings(), now.markings(), written.markings(), false),
                     MovesRead.merged(now.moves(), seen.moves(), written.moves()),
@@ -1387,7 +1380,12 @@ public final class WorkRecord implements AutoCloseable {
                     laidPlanTasks(seen.deputies(), now.deputies(), written.deputies()),
                     laidPlanTasks(seen.assistants(), now.assistants(), written.assistants()),
                     laid(seen.reported(), now.reported(), written.reported(), false),
-                    laid(seen.splits(), now.splits(), written.splits(), false));
+                    laid(seen.splits(), now.splits(), written.splits(), false),
+                    laid(
+                            seen.boardAssistants(),
+                            now.boardAssistants(),
+                            written.boardAssistants(),
+                            false));
         }
 
         /**

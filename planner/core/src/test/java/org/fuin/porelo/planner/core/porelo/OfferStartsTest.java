@@ -1083,11 +1083,7 @@ class OfferStartsTest {
                         java.util.Map.of(
                                 "a", run("a", true, false),
                                 "b", run("b", false, true),
-                                "c", run("c", false, false)),
-                        java.util.Map.of(),
-                        java.util.Map.of(),
-                        java.util.Map.of(),
-                        java.util.Map.of());
+                                "c", run("c", false, false)));
 
         final org.fuin.porelo.planner.store.Board board =
                 new org.fuin.porelo.planner.store.Board(

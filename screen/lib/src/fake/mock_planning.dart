@@ -5,13 +5,14 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show
+        AssistantStart,
+        AssistantStarted,
         AttachmentRemoved,
         AttachmentSaved,
         CorrectionPreview,
         CorrectionRequest,
         CorrectionSaved,
         HeldSave,
-        IdeaDiscussionStarted,
         IssueAdded,
         IssueList,
         IssueReply,
@@ -1807,44 +1808,58 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     return current['revision'] as String? ?? '';
   }
 
-  /// The ideas offered a discussion, each with its project, in order.
-  final List<(String, String)> ideas = [];
+  /// The lines a project's file lacks for an assistant, by project; none for one not named.
+  final Map<String, List<String>> projectFileLacks = {};
+
+  /// The first words each assistant was started with, each with its project, in order.
+  final List<(String, String)> assistants = [];
 
   @override
-  Future<IdeaDiscussionStarted> discussIdea(
+  Future<AssistantStart> getAssistantStart(String project) async {
+    board(project);
+    return AssistantStart(projectFileLines: projectFileLacks[project] ?? const []);
+  }
+
+  @override
+  Future<AssistantStarted> startAssistant(
     String project,
-    String idea, {
+    String words, {
     String? agent,
     String? model,
     String? requestKey,
-  }) => _saved(project, 'discussIdea', requestKey, [idea, agent, model], () async {
+  }) => _saved(project, 'startAssistant', requestKey, [words, agent, model], () async {
     board(project);
-    ideas.add((project, idea));
+    if (projectFileLacks[project] case final lines? when lines.isNotEmpty) {
+      throw PlanningRefusal('ProjectFileLacks', {
+        'project': project,
+        'projectFileLines': lines,
+      }, 'The project file does not let an assistant write to its board yet.');
+    }
+    assistants.add((project, words));
     final offer = work.nextOffer();
-    return IdeaDiscussionStarted(
-      task: _discussion(offer, idea, agent ?? 'codex', model ?? 'mock-model'),
+    return AssistantStarted(
+      task: _assistant(offer, words, agent ?? 'codex', model ?? 'mock-model'),
       start: StartedTask.fromJson(work.startOf(offer)),
     );
   });
 
-  PlanningStartTask _discussion(String offer, String idea, String agent, String model) {
-    return PlanningStartTask.fromJson({
-      'offer': offer,
-      'kind': 'discussion',
-      'opensTerminal': true,
-      'issues': <String>[],
-      'agent': agent,
-      'model': model,
-      'mode': 'AGENT',
-      // It reads every repository of the project and reports the idea back, with no workspace of its own.
-      'allRepositories': true,
-      'rights': ['report'],
-      'readLanded': <String>[],
-      'projectServices': true,
-      'screenGiven': true,
-      'prompt': 'Discuss this idea with the person, change nothing, and once they agree report it back.\n\n$idea',
-    });
-  }
+  static PlanningStartTask _assistant(String offer, String words, String agent, String model) =>
+      PlanningStartTask.fromJson({
+        'offer': offer,
+        'kind': 'assistant',
+        'opensTerminal': true,
+        'issues': <String>[],
+        'agent': agent,
+        'model': model,
+        'mode': 'AGENT',
+        // It reads every repository of the project, with no workspace of its own.
+        'allRepositories': true,
+        'rights': <String>[],
+        'readLanded': <String>[],
+        'projectServices': true,
+        'screenGiven': true,
+        'prompt': 'Work with the person on the board.\n\n$words',
+      });
 
   /// Previews asked of it, each with its project and moves.
   final List<Map<String, dynamic>> previewCalls = [];

@@ -311,29 +311,6 @@ class NewIdeasTest {
                 .doesNotContainKey("pushed");
     }
 
-    @Test
-    void theIdeaFormatTheDiscussionIsGivenHoldsTheBoundsThePlannerChecks() {
-        // A format wider than the check lets a discussion write an idea the planner then refuses.
-        final java.util.regex.Matcher bounds =
-                java.util.regex.Pattern.compile("\"maxLength\": ([0-9]+)")
-                        .matcher(IdeaDiscussion.format(List.of("porelo-project"), Takes.ALL));
-        final List<Integer> found = new ArrayList<>();
-        while (bounds.find()) {
-            found.add(Integer.valueOf(bounds.group(1)));
-        }
-        assertThat(found)
-                .as("the bounds of story title, gain, test, issue title and mustBeTrue in order")
-                .containsExactly(
-                        Takes.TITLE,
-                        NewIdeas.MOST_LINE,
-                        NewIdeas.MOST_LINE,
-                        Takes.TITLE,
-                        Takes.TEXT);
-        assertThat(IdeaDiscussion.format(List.of("porelo-project"), Takes.ALL))
-                .as("titles, gain and test are one line without C1 controls or separators")
-                .contains("\\\\u007F-\\\\u009F\\\\u2028\\\\u2029");
-    }
-
     private static NewIdeas.Idea story(final NewIdeas.@Nullable Story story) {
         return new NewIdeas.Idea(story, List.of(issue("porelo-other")));
     }

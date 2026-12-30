@@ -13,8 +13,6 @@ import 'package:porelo_contracts_planner/planner.dart'
         IssueWork,
         IssueWorkReply,
         PassOverReason,
-        PlanAssignment,
-        PlanAssignmentChoice,
         PlanRepositoryWork,
         PlanWork,
         PlanWorkIssue,
@@ -97,17 +95,7 @@ extension TaskEndedView on TaskEnded {
   String get reason => [why, answer].where((text) => text.isNotEmpty).join('\n');
 }
 
-/// The planner's word for a helper, the one kind of helper a start keeps or changes; a helper is no task and has no
-/// role.
-const planningHelper = 'HELPER';
-
-/// What the screen asks of one proposed helper inside its repository's main task.
-extension PlanAssignmentView on PlanAssignment {
-  /// Whether it is of the planner's helper kind, the one a start may keep or change.
-  bool get isHelper => kind == planningHelper;
-}
-
-/// What the screen asks of a repository's task and its proposed participants.
+/// What the screen asks of a repository's task.
 extension PlanRepositoryWorkView on PlanRepositoryWork {
   /// The agent of its main worker.
   String get agent => main.agent;
@@ -168,56 +156,17 @@ class StoryWorkMainAgent {
   final String? effort;
 }
 
-/// The explicit choice for one proposed sub-agent.
-class StoryWorkChoice {
-  /// Keeps the source facts and choices for this view or decision.
-  const StoryWorkChoice({
-    required this.repository,
-    required this.name,
-    required this.choice,
-    this.agent,
-    this.model,
-    this.effort,
-  });
-
-  /// The repository name supplied by the machine.
-  final String repository;
-
-  /// The proposed participant’s name within its repository.
-  final String name;
-
-  /// The explicit KEEP, CHANGE or DROP choice.
-  final String choice;
-
-  /// The agent identifier named by the machine or selected for a replacement.
-  final String? agent;
-
-  /// The model identifier, including an explicitly empty default.
-  final String? model;
-
-  /// The effort chosen for a replacement, null for none.
-  final String? effort;
-}
-
-/// The work [proposed], with the main agents and the helpers' choices a person made, as a start sends it back. Where a
-/// choice came from and what else the rule offers stay the planner's.
+/// The work [proposed], with the main agents a person chose, as a start sends it back. Where a choice came from and what
+/// else the rule offers stay the planner's.
 List<PlanRepositoryWork> chosenWork(
   List<PlanRepositoryWork> proposed, {
   Iterable<StoryWorkMainAgent> mains = const [],
-  Iterable<StoryWorkChoice> helpers = const [],
 }) => [
   for (final repo in proposed)
     PlanRepositoryWork(
       repository: repo.repository,
       issues: repo.issues,
       main: _chosenMain(repo.main, mains.where((each) => each.repository == repo.repository).firstOrNull),
-      subAgents: [
-        for (final sub in repo.subAgents)
-          _chosenHelper(
-            sub,
-            helpers.where((each) => each.repository == repo.repository && each.name == sub.id).firstOrNull,
-          ),
-      ],
     ),
 ];
 
@@ -230,22 +179,6 @@ PlanWorker _chosenMain(PlanWorker main, StoryWorkMainAgent? chosen) => PlanWorke
   brief: main.brief,
   effort: chosen == null ? main.effort : chosen.effort,
 );
-
-PlanAssignment _chosenHelper(PlanAssignment sub, StoryWorkChoice? chosen) {
-  final change = chosen?.choice == PlanAssignmentChoice.change ? chosen : null;
-  return PlanAssignment(
-    id: sub.id,
-    issue: sub.issue,
-    name: sub.name,
-    kind: sub.kind,
-    agent: change == null ? sub.agent : change.agent ?? '',
-    model: change == null ? sub.model : change.model ?? '',
-    workingState: sub.workingState,
-    brief: sub.brief,
-    choice: !sub.isHelper ? PlanAssignmentChoice.drop : chosen?.choice ?? sub.choice,
-    effort: change == null ? sub.effort : change.effort,
-  );
-}
 
 /// The reading limits [limits] names by their issue, as a start sends them; null for none.
 List<IssueReadingRounds>? readingLimits(Map<String, int> limits) => limits.isEmpty

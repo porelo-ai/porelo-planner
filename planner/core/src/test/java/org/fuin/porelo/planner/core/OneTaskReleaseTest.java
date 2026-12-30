@@ -138,14 +138,17 @@ class OneTaskReleaseTest {
     }
 
     @Test
-    void aSubIssueWithATaskOfItsOwnKeepsWaitingForItsIssue() {
-        // Harm: a sub-issue's own task starts beside the work it builds on.
+    void aSubIssueThatWaitsForItsIssueGoesToItsTaskAfterIt() {
+        // Harm: a sub-issue waits for a review of the issue whose task owns it.
         board(issue("AA1"), under("AA1", issue("AA1.1", "AA1")));
 
         released("AA1", "AA1.1");
 
-        assertThat(offered()).containsExactly(List.of("AA1"));
-        assertThat(standing().heldBack()).containsExactly("AA1.1");
+        assertThat(offered()).containsExactly(List.of("AA1", "AA1.1"));
+        assertThat(standing().heldBack()).as("none waits").isEmpty();
+        assertThat(standing().offers().getFirst().arguments().prompt())
+                .as("the task is told which comes after which")
+                .contains("AA1.1 comes after AA1");
     }
 
     @Test

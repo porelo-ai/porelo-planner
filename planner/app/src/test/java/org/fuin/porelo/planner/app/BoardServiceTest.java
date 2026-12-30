@@ -610,6 +610,8 @@ class BoardServiceTest {
     void aTasksMoveIntoAClosedStateIsPersonOnlyWhileTheBatchsOtherMoveIsSaved() {
         // Harm: a task could finish or reject an issue, which is the person's to decide, or one
         // such move would stop the task's other, allowed moves.
+        inReading();
+
         final org.fuin.porelo.contracts.planner.MovesQueued saved =
                 edits.moveIssues(
                         "alpha",
@@ -695,7 +697,7 @@ class BoardServiceTest {
                             assertThat(problem.title()).isEqualTo("PersonOnly");
                             assertThat(problem.status()).isEqualTo(403);
                             assertThat(problem.parameters().item()).isEqualTo("AB1");
-                            assertThat(problem.parameters().from()).isEqualTo("Reading");
+                            assertThat(problem.parameters().to()).isEqualTo("Review");
                         });
         assertThat(saved.items().get(1).refusal()).as("the allowed move").isNull();
         assertThat(written).as("only the allowed move written").containsExactly("save [AB4]");
@@ -722,6 +724,81 @@ class BoardServiceTest {
                                         "AB1", "Review", null)),
                         Caller.WINDOW);
         assertThat(window.items().getFirst().refusal()).as("the window's move").isNull();
+    }
+
+    @Test
+    void aTasksStoryMoveThatCarriesAnIssueOutOfTheCodeReadingIsPersonOnly() {
+        // Harm: an agent moves the story instead of its issue, so unread code reaches review.
+        inReading();
+        withReviewBox();
+
+        final org.fuin.porelo.contracts.planner.MovesQueued saved =
+                edits.moveIssues(
+                        "alpha",
+                        List.of(
+                                new org.fuin.porelo.planner.core.MoveIssues.Ask(
+                                        "ST1", "Review", null)),
+                        TASK);
+
+        assertThat(written).as("nothing written").isEmpty();
+        assertThat(saved.items().getFirst().refusal())
+                .as("the story's move")
+                .satisfies(problem -> assertThat(problem.title()).isEqualTo("PersonOnly"));
+    }
+
+    @Test
+    void aTasksMoveThroughTheCodeReadingToALaterStateIsPersonOnly() {
+        // Harm: an agent names the reading as a state passed, so its code is never read.
+        inReading();
+
+        final org.fuin.porelo.contracts.planner.MovesQueued saved =
+                edits.moveIssues(
+                        "alpha",
+                        List.of(
+                                new org.fuin.porelo.planner.core.MoveIssues.Ask(
+                                        "AB4", "Review", null, List.of("Reading"))),
+                        TASK);
+
+        assertThat(written).as("nothing written").isEmpty();
+        assertThat(saved.items().getFirst().refusal())
+                .as("the move through the reading")
+                .satisfies(problem -> assertThat(problem.title()).isEqualTo("PersonOnly"));
+    }
+
+    @Test
+    void aTasksMoveStraightBehindTheCodeReadingIsPersonOnly() {
+        // Harm: an agent leaves the reading out, so its code reaches review unread.
+        inReading();
+
+        final org.fuin.porelo.contracts.planner.MovesQueued saved =
+                edits.moveIssues(
+                        "alpha",
+                        List.of(
+                                new org.fuin.porelo.planner.core.MoveIssues.Ask(
+                                        "AB4", "Review", null)),
+                        TASK);
+
+        assertThat(written).as("nothing written").isEmpty();
+        assertThat(saved.items().getFirst().refusal())
+                .as("the move past the reading")
+                .satisfies(problem -> assertThat(problem.title()).isEqualTo("PersonOnly"));
+    }
+
+    /** The board in reading, whose state Review takes a story dropped on its box. */
+    private void withReviewBox() {
+        final Workflow was = current.workflow();
+        current =
+                new Board(
+                        current.revision(),
+                        new Workflow(
+                                was.states(),
+                                was.phases(),
+                                was.closed(),
+                                List.of(),
+                                Map.of("Review", "To review")),
+                        current.stories(),
+                        current.issues(),
+                        current.repositories());
     }
 
     @Test

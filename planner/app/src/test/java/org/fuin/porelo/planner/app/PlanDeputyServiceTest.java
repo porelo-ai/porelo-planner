@@ -433,16 +433,7 @@ class PlanDeputyServiceTest {
                                             "certifiedUntil",
                                             "2026-12-24T06:00:00Z"));
                     final PoreloConfiguration wiring = new PoreloConfiguration();
-                    try (ReportReading reports =
-                                    new ReportReading(
-                                            project -> {
-                                                throw new TaskRecords.Unanswered("echo marker");
-                                            },
-                                            Set::of,
-                                            project -> {},
-                                            Executors.newVirtualThreadPerTaskExecutor(),
-                                            null);
-                            PlaceWatch places =
+                    try (PlaceWatch places =
                                     new PlaceWatch(
                                             project -> null,
                                             null,
@@ -462,7 +453,6 @@ class PlanDeputyServiceTest {
                                             porelo,
                                             projects,
                                             beans.changes(),
-                                            reports,
                                             places,
                                             follower,
                                             beans.starter(),

@@ -130,9 +130,22 @@ public final class WorkRefusal extends RuntimeException {
         return new WorkRefusal("RunChanged", reason, Map.of("story", story, "reason", reason));
     }
 
-    /** Refuses a discussion of an idea the project's rules offer no agent for. */
-    public static WorkRefusal noDiscussion(final String reason) {
-        return new WorkRefusal("NoDiscussion", reason, Map.of("reason", reason));
+    /**
+     * Refuses an assistant the project's file does not release the tools for.
+     *
+     * @param lines the lines the file lacks
+     * @return the refusal
+     */
+    public static WorkRefusal projectFileLacks(final java.util.List<String> lines) {
+        return new WorkRefusal(
+                "ProjectFileLacks",
+                "The project's file lacks lines the assistant needs.",
+                Map.of("projectFileLines", java.util.List.copyOf(lines)));
+    }
+
+    /** Refuses an assistant the project's rules offer no agent for. */
+    public static WorkRefusal noAssistant(final String reason) {
+        return new WorkRefusal("NoAssistant", reason, Map.of("reason", reason));
     }
 
     /**
@@ -356,25 +369,14 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
-     * Refuses an idea, listing its faults in fixed words and, for an offer saved before, the
-     * repositories already pushed.
+     * Refuses an idea, listing its faults in fixed words.
      *
      * @param detail the refusal's words
      * @param faults the faults, each by its field
-     * @param pushed the repositories already pushed, or null when no save of the offer began
      * @return the refusal
      */
-    public static WorkRefusal ideaRefused(
-            final String detail,
-            final List<String> faults,
-            final @org.jspecify.annotations.Nullable List<String> pushed) {
-        return new WorkRefusal(
-                NewIdeas.REFUSED,
-                detail,
-                pushed == null
-                        ? Map.of("faults", List.copyOf(faults))
-                        : Map.of(
-                                "faults", List.copyOf(faults), "pushed", String.join(",", pushed)));
+    public static WorkRefusal ideaRefused(final String detail, final List<String> faults) {
+        return new WorkRefusal(NewIdeas.REFUSED, detail, Map.of("faults", List.copyOf(faults)));
     }
 
     /**

@@ -15,10 +15,10 @@ import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Checks an idea a discussion wrote against the idea format and the board, before the store writes
- * anything from it; a refusal lists every fault by its field in fixed words and never repeats what
- * was sent beyond an issue's id, which the reader checked as one, and a repository's name that has
- * the form of one; a refused repository is told with the names the project allows.
+ * Checks a new idea against the idea format and the board, before the store writes anything from
+ * it; a refusal lists every fault by its field in fixed words and never repeats what was sent
+ * beyond an issue's id, which the reader checked as one, and a repository's name that has the form
+ * of one; a refused repository is told with the names the project allows.
  */
 public final class NewIdeas {
 
@@ -181,7 +181,7 @@ public final class NewIdeas {
         }
         if (!faults.list.isEmpty()) {
             throw WorkRefusal.ideaRefused(
-                    "The story cannot be made from these issues.", faults.list, null);
+                    "The story cannot be made from these issues.", faults.list);
         }
         return new StoryFromIssues(
                 head.title(), head.gain(), head.test(), head.priority(), existing);
@@ -382,7 +382,7 @@ public final class NewIdeas {
      * @return the refusal
      */
     public static WorkRefusal refused(final List<String> faults) {
-        return WorkRefusal.ideaRefused("The idea does not follow the idea format.", faults, null);
+        return WorkRefusal.ideaRefused("The idea does not follow the idea format.", faults);
     }
 
     /** At most {@value #MOST_FAULTS} faults, the first ones found. */

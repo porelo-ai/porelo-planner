@@ -121,8 +121,11 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     private final Set<List<String>> refusalKept =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    /** The offers of discussions, which no run holds, by project and id, until they are settled. */
-    private final Map<String, Map<String, Offered>> discussions = new HashMap<>();
+    /**
+     * The offers of the person's assistants, which no run holds, by project and id, until they are
+     * settled.
+     */
+    private final Map<String, Map<String, Offered>> boardAssistants = new HashMap<>();
 
     /** Orders' answers that wait for the next pass of a project to end. */
     private final Map<String, List<CompletableFuture<Void>>> waiters = new HashMap<>();
@@ -369,10 +372,12 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     }
 
     @Override
-    public StartResult discussion(final String project, final Offered offer) {
+    public StartResult assistant(final String project, final Offered offer) {
         synchronized (this) {
             pressed.add(offer.offer());
-            discussions.computeIfAbsent(project, name -> new HashMap<>()).put(offer.offer(), offer);
+            boardAssistants
+                    .computeIfAbsent(project, name -> new HashMap<>())
+                    .put(offer.offer(), offer);
         }
         rule(project).forget(project, offer.offer());
         awaitPass(project);
@@ -558,7 +563,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         // Taken for a start that its plan's end kept from being sent: nobody works on the issues.
         waiting.left().forEach(work::oweTake);
         final List<OfferStarts.Candidate> candidates = new ArrayList<>();
-        final Map<String, Offered> talks;
+        final Map<String, Offered> assistants;
         synchronized (this) {
             waiting.candidates()
                     .forEach(
@@ -573,13 +578,15 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                                             candidate.barred(),
                                                             candidate.plan())
                                                     : candidate));
-            talks = new LinkedHashMap<>(discussions.getOrDefault(project, Map.of()));
+            assistants = new LinkedHashMap<>(boardAssistants.getOrDefault(project, Map.of()));
         }
-        talks.values()
+        assistants
+                .values()
                 .forEach(
-                        talk ->
+                        assistant ->
                                 candidates.add(
-                                        new OfferStarts.Candidate(talk, null, talk.offer(), true)));
+                                        new OfferStarts.Candidate(
+                                                assistant, null, assistant.offer(), true)));
         final @Nullable PlanStarts plan;
         synchronized (this) {
             plan = placings.get(project);
@@ -629,16 +636,17 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                         LogText.of(project),
                                         LogText.of(line)));
         synchronized (this) {
-            talks.keySet()
+            assistants
+                    .keySet()
                     .removeIf(
                             offer -> {
                                 final StartResult result = rule.result(project, offer);
                                 return result instanceof StartResult.Started
                                         || result instanceof StartResult.Refused;
                             });
-            final Map<String, Offered> kept = discussions.get(project);
+            final Map<String, Offered> kept = boardAssistants.get(project);
             if (kept != null) {
-                kept.keySet().removeIf(offer -> !talks.containsKey(offer));
+                kept.keySet().removeIf(offer -> !assistants.containsKey(offer));
             }
         }
         return until == null && !ordersWait && !splitsWait ? next : OfferStarts.Next.AGAIN;
@@ -686,7 +694,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     }
 
     /**
-     * Whether the offer still waits when its turn comes: a discussion not given up, or an offer its
+     * Whether the offer still waits when its turn comes: an assistant not given up, or an offer its
      * run, neither stopped nor halted, still holds offered with no refusal. The record is read
      * afresh, since a person may stop the run or replace its offers while a pass is under way.
      */
@@ -695,7 +703,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             if (closed) {
                 return false;
             }
-            if (discussions.getOrDefault(project, Map.of()).containsKey(key(candidate))) {
+            if (boardAssistants.getOrDefault(project, Map.of()).containsKey(key(candidate))) {
                 return true;
             }
         }
@@ -770,8 +778,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             @Override
             public Take take(final String name, final String offer) {
                 synchronized (OfferStarter.this) {
-                    // A discussion's offer stands in no run, so it takes nothing on the board.
-                    if (discussions.getOrDefault(project, Map.of()).containsKey(offer)) {
+                    // An assistant's offer stands in no run, so it takes nothing on the board.
+                    if (boardAssistants.getOrDefault(project, Map.of()).containsKey(offer)) {
                         return new Take.Free();
                     }
                 }
@@ -912,8 +920,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
 
     private void refused(final String project, final Report report) {
         synchronized (this) {
-            // A discussion's offer stands in no run; its refusal is the answer to its request.
-            if (discussions.getOrDefault(project, Map.of()).containsKey(report.offer())) {
+            // An assistant's offer stands in no run; its refusal is the answer to its request.
+            if (boardAssistants.getOrDefault(project, Map.of()).containsKey(report.offer())) {
                 return;
             }
         }

@@ -1,2 +1,2 @@
-title: A task can no longer move an issue past a plan or code reading; only the reading's answer or the person moves it on.
+title: A task can no longer put an issue or a story into a state behind Reading, neither as the destination nor on the way nor as a new item; only the reading's answer, the person or the person's assistant does.
 type: changed

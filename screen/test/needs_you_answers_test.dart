@@ -238,8 +238,7 @@ void main() {
 
     final sent = backend.work.calls.where((call) => call.$1 == 'StartStoryWork').map((call) => call.$2).toList();
     expect(sent.map((call) => call['mode']), ['AGENT'], reason: 'the person works with the task');
-    expect(pressed, hasLength(2), reason: 'each task worked With you, whose start waits for its key, is pressed');
-    expect(pressed.map((task) => task.mode).toSet(), {'AGENT'}, reason: 'the person works with them');
+    expect(pressed.map((task) => task.mode), ['AGENT'], reason: 'the task worked With you waits for its key: pressed');
   });
 
   // Harm: a new builder starts beside commits only the failed task can push, and they are lost.

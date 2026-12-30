@@ -2,6 +2,7 @@
 /// A window takes `porelo_planning.dart`.
 library;
 
+export 'plans/assistant_form.dart';
 export 'plans/board_runs.dart';
 export 'plans/machine_plans.dart';
 export 'plans/plan_keys.dart';

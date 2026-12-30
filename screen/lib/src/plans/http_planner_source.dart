@@ -4,9 +4,10 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:porelo_contracts_planner/planner.dart'
     show
+        AssistantRequest,
+        AssistantStart,
+        AssistantStarted,
         BrokenAnswer,
-        IdeaDiscussionRequest,
-        IdeaDiscussionStarted,
         IssueWorkReply,
         Move,
         Moves,
@@ -530,20 +531,25 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
   );
 
   @override
-  Future<IdeaDiscussionStarted> discussIdea(
+  Future<AssistantStart> getAssistantStart(String project) async {
+    final answer = await _wire.ofProject(project, (client) => client.getAssistantStart(project));
+    _accepted(answer.check);
+    return answer;
+  }
+
+  @override
+  Future<AssistantStarted> startAssistant(
     String project,
-    String idea, {
+    String words, {
     String? agent,
     String? model,
     String? requestKey,
   }) async {
-    // A blank agent or model is left out, so the planner's work rule chooses, as for one never given.
-    String? named(String? value) => value == null || value.trim().isEmpty ? null : value.trim();
     final answer = await _wire.ofProject(
       project,
-      (client) => client.discussIdea(
+      (client) => client.startAssistant(
         project,
-        IdeaDiscussionRequest(requestKey: requestKey, idea: idea, agent: named(agent), model: named(model)),
+        AssistantRequest(requestKey: requestKey, words: words, agent: agent, model: model),
       ),
     );
     _accepted(answer.check);

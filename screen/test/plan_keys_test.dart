@@ -566,7 +566,7 @@ void main() {
     });
   });
 
-  testWidgets('a press of With you or a discussion certifies one key for the start the planner draws', (tester) async {
+  testWidgets('a press of With you or an assistant certifies one key for the start the planner draws', (tester) async {
     final (source, board) = await _open(tester);
     final certifier = FakeKeyCertifier();
     final keys = _keys(certifier);
@@ -579,7 +579,7 @@ void main() {
     await tester.runAsync(work.start);
     final task = work.tasks.first.order;
     await tester.runAsync(() => press(source, 'demo', '', task));
-    expect(certifier.calls, hasLength(1), reason: 'a discussion belongs to no run and draws its own key');
+    expect(certifier.calls, hasLength(1), reason: 'an assistant belongs to no run and draws its own key');
     expect(certifier.calls.single.purpose, 'planner/press/${task.offer}', reason: 'the stock is the offer\'s alone');
     expect(certifier.calls.single.count, 1, reason: 'one key for one start');
     expect(certifier.calls.single.until, _now.add(const Duration(hours: 2)), reason: 'now plus the run length');

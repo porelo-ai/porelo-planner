@@ -8,14 +8,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.fuin.porelo.contracts.base.Fault;
-import org.fuin.porelo.contracts.planner.IdeaDiscussionRequest;
+import org.fuin.porelo.contracts.planner.AssistantRequest;
 import org.fuin.porelo.contracts.planner.IssueReadingRounds;
 import org.fuin.porelo.contracts.planner.Landing;
 import org.fuin.porelo.contracts.planner.Moves;
 import org.fuin.porelo.contracts.planner.NeedAnswerRequest;
 import org.fuin.porelo.contracts.planner.NeedVersions;
-import org.fuin.porelo.contracts.planner.PlanAssignment;
-import org.fuin.porelo.contracts.planner.PlanAssignmentChoice;
 import org.fuin.porelo.contracts.planner.PlanRepositoryWork;
 import org.fuin.porelo.contracts.planner.PlanWorker;
 import org.fuin.porelo.contracts.planner.ResaveRequest;
@@ -32,7 +30,6 @@ import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ShownRun;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
-import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -263,19 +260,19 @@ public final class PlanRequests {
     }
 
     /**
-     * Reads the words a discussion of an idea starts from, whether the caller confirmed its lines
-     * that name who asked for them, and the agent and model chosen, if any.
+     * Reads the first words the person's assistant starts from, whether the caller confirmed its
+     * lines that name who asked for them, and the agent and model chosen, if any.
      *
      * @param body the request's body
-     * @return the request, its words checked further by the discussion
+     * @return the request, its words checked further by the offer
      * @throws WorkRefusal {@code InvalidSettings} for a member unknown or of another kind
      */
-    static IdeaDiscussionRequest idea(final SentBody body) {
-        final IdeaDiscussionRequest.Draft read = whole(body.as(IdeaDiscussionRequest::readDraft));
+    static AssistantRequest assistant(final SentBody body) {
+        final AssistantRequest.Draft read = whole(body.as(AssistantRequest::readDraft));
         sound(read.agent());
         sound(read.model());
-        return new IdeaDiscussionRequest(
-                null, given(read.idea()), read.confirm(), read.agent(), read.model());
+        return new AssistantRequest(
+                null, given(read.words()), read.confirm(), read.agent(), read.model());
     }
 
     /** Refuses a name a person chose that is not absent or a sound name. */
@@ -429,19 +426,13 @@ public final class PlanRequests {
     private static final Pattern OWN_OBJECT =
             Pattern.compile("repositories\\[\\d+]\\.main\\.(role(\\..+)?|offered\\[.+)");
 
-    /** A participant's members that null leaves out. */
+    /** A main's members that null leaves out. */
     private static final Pattern LEFT_OUT =
-            Pattern.compile(
-                    "repositories\\[\\d+]\\.(main|subAgents\\[\\d+])\\.(effort|chosenBy)"
-                            + "|repositories\\[\\d+]\\.main\\.offered");
+            Pattern.compile("repositories\\[\\d+]\\.main\\.(effort|chosenBy|offered)");
 
     /** The limits the core judges after the versions seen, so a changed item is told first. */
     private static final Pattern LIMIT =
             Pattern.compile("readingRounds|issueReadingRounds\\[\\d+]\\.rounds");
-
-    /** The choices the core judges after the versions seen too. */
-    private static final Pattern CHOICE =
-            Pattern.compile("repositories\\[\\d+]\\.subAgents\\[\\d+]\\.choice");
 
     /**
      * Refuses a start of another shape than described, but for what is passed over or judged later.
@@ -459,8 +450,6 @@ public final class PlanRequests {
                                 .allMatch(
                                         place ->
                                                 OWN.matcher(place).matches()
-                                                        || CHOICE.matcher(place).matches()
-                                                                && body.noSuchWord(place)
                                                         || LIMIT.matcher(place).matches()
                                                                 && body.sent(place)
                                                                         instanceof Number);
@@ -537,26 +526,6 @@ public final class PlanRequests {
             final PlanRepositoryWork.Draft sent) {
         final PlanWorker.Draft main = given(sent.main());
         sound(main.effort());
-        final List<WorkProposal.Assignment> helpers = new ArrayList<>();
-        for (final PlanAssignment.Draft helper : all(sent.subAgents())) {
-            sound(helper.effort());
-            final PlanAssignmentChoice choice = helper.choice();
-            helpers.add(
-                    new WorkProposal.Assignment(
-                            given(helper.id()),
-                            given(helper.issue()),
-                            given(helper.name()),
-                            given(helper.kind()),
-                            given(helper.agent()),
-                            given(helper.model()),
-                            given(helper.workingState()),
-                            given(helper.brief()),
-                            // A word that is no choice is one the core refuses.
-                            choice == null ? "" : choice.text(),
-                            helper.effort(),
-                            // Where a choice came from is the core's to say, never the caller's.
-                            ""));
-        }
         return new WorkService.RepositoryChoice(
                 given(sent.repository()),
                 all(sent.issues()),
@@ -565,7 +534,6 @@ public final class PlanRequests {
                 given(main.agent()),
                 given(main.model()),
                 given(main.brief()),
-                main.effort(),
-                helpers);
+                main.effort());
     }
 }
