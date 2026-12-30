@@ -60,6 +60,10 @@ class BoardViewModel {
   /// The search field's text.
   late final TextEditingController search;
 
+  /// The search field's focus. Opening the search asks for it outright: a field's autofocus takes no focus from another
+  /// node, and the window's frame around the page holds it.
+  final FocusNode searchFocus = FocusNode(debugLabel: 'board search');
+
   /// Whether the search field is open; it opens on its button, and stands open while a search is kept.
   late bool searchOpen;
 
@@ -138,6 +142,12 @@ class BoardViewModel {
   void pick(PlanningFilter? filter) {
     final host = settings.host;
     if (host.place case final BoardPlace place when place.filter != filter) host.go(place.filtered(filter));
+  }
+
+  /// Opens the search field with the cursor in it.
+  void openSearch() {
+    rebuild(() => searchOpen = true);
+    searchFocus.requestFocus();
   }
 
   /// Ends the search: the field closes and the board shows every story again.
@@ -265,5 +275,6 @@ class BoardViewModel {
     scrolls.dispose();
     hovered.dispose();
     search.dispose();
+    searchFocus.dispose();
   }
 }

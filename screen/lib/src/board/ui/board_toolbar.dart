@@ -101,6 +101,7 @@ class BoardToolbar extends StatelessWidget {
             child: TextField(
               key: const Key('planning-search'),
               controller: model.search,
+              focusNode: model.searchFocus,
               autofocus: true,
               onChanged: model.scrolls.searchFor,
               decoration: dense.copyWith(
@@ -125,7 +126,7 @@ class BoardToolbar extends StatelessWidget {
           key: const Key('planning-search-open'),
           tooltip: 'Search stories',
           icon: const Icon(Icons.search),
-          onPressed: () => model.rebuild(() => model.searchOpen = true),
+          onPressed: model.openSearch,
         ),
       if (board.snapshot != null || board.problem != null)
         IconButton(

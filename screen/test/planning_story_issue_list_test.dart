@@ -58,28 +58,25 @@ Map<String, dynamic> _board() => {
   'repositories': ['repo'],
 };
 
-Future<void> _show(WidgetTester tester, ProjectBoard board, {double width = 1280}) async {
+Future<void> _show(WidgetTester tester, ProjectBoard board, {double width = 1280, FocusNode? frame}) async {
   tester.view
     ..physicalSize = Size(width, 2000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final detail = ItemDetail(board, 'ST1', null);
   addTearDown(detail.dispose);
+  final page = Scaffold(
+    body: SingleChildScrollView(
+      child: ListenableBuilder(
+        listenable: detail,
+        builder: (_, _) =>
+            BoardStoryView(detail: detail, onIssue: (_) {}, places: runPlaces(detail.board), openLink: (_) async {}),
+      ),
+    ),
+  );
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(
-        body: SingleChildScrollView(
-          child: ListenableBuilder(
-            listenable: detail,
-            builder: (_, _) => BoardStoryView(
-              detail: detail,
-              onIssue: (_) {},
-              places: runPlaces(detail.board),
-              openLink: (_) async {},
-            ),
-          ),
-        ),
-      ),
+      home: frame == null ? page : Focus(focusNode: frame, autofocus: true, child: page),
     ),
   );
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
@@ -125,6 +122,49 @@ void main() {
       );
     });
   }
+
+  // Harm: in the window, whose frame around every page holds the focus, the filter opens without the cursor, so what the
+  // person types goes nowhere until a second click.
+  testWidgets('the issue filter takes the cursor from the window\'s frame at each opening', (tester) async {
+    final frame = FocusNode(debugLabel: 'frame');
+    addTearDown(frame.dispose);
+    final (_, board) = await _open(tester);
+    await _show(tester, board, frame: frame);
+
+    for (var opening = 1; opening <= 2; opening++) {
+      frame.requestFocus();
+      await settle(tester);
+      expect(frame.hasPrimaryFocus, isTrue, reason: 'the frame holds the focus before the filter opens');
+
+      await tester.tap(find.byKey(const Key('planning-issue-search-open')));
+      await settle(tester);
+      expect(tester.testTextInput.hasAnyClients, isTrue, reason: 'the open field takes what is typed');
+      tester.testTextInput.enterText('no such issue');
+      await settle(tester);
+      expect(find.text('Nothing matches.'), findsOneWidget, reason: 'typing filters without a second click');
+
+      await tester.tap(find.byKey(const Key('planning-issue-search-close')));
+      await settle(tester);
+    }
+  });
+
+  // Harm: the person comes back to a story whose filter still stands open, and has to click into it to type on.
+  testWidgets('a kept filter has the cursor when the story is shown again and nothing else holds the focus', (
+    tester,
+  ) async {
+    final (_, board) = await _open(tester);
+    await _show(tester, board);
+    await tester.tap(find.byKey(const Key('planning-issue-search-open')));
+    await settle(tester);
+
+    final page = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(page);
+    await settle(tester);
+
+    expect(find.byKey(const Key('planning-issue-search')), findsOneWidget, reason: 'the kept filter stands open');
+    expect(tester.testTextInput.hasAnyClients, isTrue, reason: 'the field takes what is typed');
+  });
 
   // Harm: in a narrow window the sort's name is cut short while the heading has room left, so the person cannot read
   // what the list is sorted by.

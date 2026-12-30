@@ -73,6 +73,10 @@ class _BoardStoryViewState extends State<BoardStoryView> {
 
   late final _search = TextEditingController(text: _list.search);
 
+  /// The search field's focus. Opening the search asks for it outright: a field's autofocus takes no focus from another
+  /// node, and the window's frame around the page holds it.
+  final _searchFocus = FocusNode(debugLabel: 'issue filter');
+
   @override
   void didUpdateWidget(BoardStoryView old) {
     super.didUpdateWidget(old);
@@ -83,10 +87,16 @@ class _BoardStoryViewState extends State<BoardStoryView> {
   @override
   void dispose() {
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
   void _searchFor(String text) => setState(() => _list.search = text);
+
+  void _openSearch() {
+    setState(() => _list.searchOpen = true);
+    _searchFocus.requestFocus();
+  }
 
   void _closeSearch() => setState(() {
     _list.closeSearch();
@@ -609,6 +619,7 @@ class _BoardStoryViewState extends State<BoardStoryView> {
                     child: TextField(
                       key: const Key('planning-issue-search'),
                       controller: _search,
+                      focusNode: _searchFocus,
                       autofocus: true,
                       onChanged: _searchFor,
                       decoration: InputDecoration(
@@ -629,7 +640,7 @@ class _BoardStoryViewState extends State<BoardStoryView> {
                     key: const Key('planning-issue-search-open'),
                     tooltip: 'Filter issues',
                     icon: const Icon(Icons.search),
-                    onPressed: () => setState(() => _list.searchOpen = true),
+                    onPressed: _openSearch,
                   ),
           ),
         ),

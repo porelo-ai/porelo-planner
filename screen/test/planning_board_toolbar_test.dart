@@ -64,6 +64,7 @@ Future<MachinePlans> _show(
   Size size = const Size(1600, 1000),
   int notes = 1,
   Widget? pageButton,
+  FocusNode? frame,
 }) async {
   tester.view
     ..physicalSize = size
@@ -75,11 +76,12 @@ Future<MachinePlans> _show(
     plans.dispose();
     await source.end();
   });
+  final page = Scaffold(
+    body: planningView(plans: plans, host: TestHost(), pageButton: pageButton),
+  );
   await tester.pumpWidget(
     MaterialApp(
-      home: Scaffold(
-        body: planningView(plans: plans, host: TestHost(), pageButton: pageButton),
-      ),
+      home: frame == null ? page : Focus(focusNode: frame, autofocus: true, child: page),
     ),
   );
   await tester.pumpAndSettle();
@@ -162,6 +164,50 @@ void main() {
     expect(find.byKey(const Key('planning-search')), findsNothing, reason: 'the field closed');
     expect(board.preferences.search, '', reason: 'closing ends the search');
     expect(find.byKey(const Key('planning-search-open')), findsOneWidget, reason: 'the button is back');
+  });
+
+  // Harm: in the window, whose frame around every page holds the focus, the search opens without the cursor, so what the
+  // person types goes nowhere until a second click.
+  testWidgets('the search takes the cursor from the window\'s frame at each opening', (tester) async {
+    final frame = FocusNode(debugLabel: 'frame');
+    addTearDown(frame.dispose);
+    final plans = await _show(tester, frame: frame);
+    final board = plans.boards.selected!;
+
+    for (final word in ['SB', 'SC']) {
+      frame.requestFocus();
+      await tester.pumpAndSettle();
+      expect(frame.hasPrimaryFocus, isTrue, reason: 'the frame holds the focus before the search opens');
+
+      await tester.tap(find.byKey(const Key('planning-search-open')));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.hasAnyClients, isTrue, reason: 'the open field takes what is typed');
+      tester.testTextInput.enterText(word);
+      await tester.pumpAndSettle();
+      expect(board.preferences.search, word, reason: 'typing searches without a second click');
+
+      await tester.tap(find.byKey(const Key('planning-search-close')));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  // Harm: the person comes back to a board whose search still stands open, and has to click into it to type on.
+  testWidgets('a kept search has the cursor when the board is shown again and nothing else holds the focus', (
+    tester,
+  ) async {
+    await _show(tester);
+    await tester.tap(find.byKey(const Key('planning-search-open')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('planning-search')), 'SB');
+    await tester.pumpAndSettle();
+
+    final page = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(page);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('planning-search')), findsOneWidget, reason: 'the kept search stands open');
+    expect(tester.testTextInput.hasAnyClients, isTrue, reason: 'the field takes what is typed');
   });
 
   // Harm: the figures fill a boxed band of their own, or a note stands as a line above the lanes.
