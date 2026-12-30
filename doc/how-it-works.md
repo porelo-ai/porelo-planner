@@ -275,7 +275,9 @@ What it answers:
   `/usr/lib/systemd/user/porelo-planner.service`, enabled for no account; once the person opts in, it runs always, the
   window uses it and starts none of its own, and closing the window leaves it running. The unit starts the planner
   after porelod's when both start, with `PORELO_EXECUTABLE=/usr/bin/porelo` for the lent login alone, restarts it
-  after a failure, and never after exit code 64 (a refused command line) or 75 (another planner already runs for the account, which a start beside it says on its standard error). The planner ends itself with exit code 3 once its executable was replaced (a new file, by its size, time and inode) or the
+  after a failure, and never after exit code 64 (a refused command line), 75 (another planner already runs for the
+  account, which a start beside it says on its standard error) or 78 (a folder on the way to its files is not safe to
+  use, which it says in one line with the folder and what to do; the window reads that line from the unit's journal). The planner ends itself with exit code 3 once its executable was replaced (a new file, by its size, time and inode) or the
   limits line porelod gave and it keeps changed while it runs on that line, so the unit starts it anew. It waits for
   every step that writes: a pass that starts tasks, a pass that takes a task's events, and a read of reports or of
   places; a request in flight finishes in the shutdown the end asks for, as at a stop. A planner started by hand ends
@@ -1335,7 +1337,8 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 - **Roll-over**: at `planner.log.max-file-size` (10 MB) into `planner.1.log` to `planner.3.log`
   (`planner.log.max-history`); every file is the account's alone.
 - **The folders**: `porelo/`, which other parts of Porelo share, may be readable by others but not writable by the
-  group or others; `logs/` is the account's alone, and a start refuses one that is not, naming it.
+  group or others, except by the account's own private group; `logs/` is the account's alone, and a start refuses one
+  that is not, naming it.
 - **The file is opened only once the planner holds its one-planner lock.**
 
 ### The telemetry

@@ -6,8 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.util.List;
 import org.fuin.porelo.planner.store.files.PosixPrivateFiles;
+import org.fuin.porelo.planner.store.files.PrivateGroup;
 
 /**
  * Checks the program {@code PORELO_EXECUTABLE} names before Git may run it with a login: an
@@ -34,47 +34,6 @@ interface PoreloExecutable {
      */
     static PoreloExecutable ofSystem() {
         return new OnPosix(new OnPosix.RealNodes());
-    }
-
-    /**
-     * Whether a group is one account's own private group, as the account files give it: the
-     * account's primary group in its own passwd line, no other account's primary group, and every
-     * line naming it in the group file without a member. A missing or malformed entry counts as
-     * shared. Accounts and groups only a name service knows are not seen.
-     *
-     * @param gid the group
-     * @param uid the account
-     * @param passwd the lines of {@code /etc/passwd}
-     * @param group the lines of {@code /etc/group}
-     * @return whether only that account is in the group
-     */
-    static boolean privateGroup(
-            final int gid, final int uid, final List<String> passwd, final List<String> group) {
-        final String id = Integer.toString(gid);
-        final String account = Integer.toString(uid);
-        boolean primary = false;
-        for (final String line : passwd) {
-            final String[] fields = line.split(":", -1);
-            if (fields.length < 4) {
-                continue;
-            }
-            if (fields[2].equals(account)) {
-                primary = fields[3].equals(id);
-            } else if (fields[3].equals(id)) {
-                return false;
-            }
-        }
-        boolean named = false;
-        for (final String line : group) {
-            final String[] fields = line.split(":", -1);
-            if (fields.length == 4 && fields[2].equals(id)) {
-                if (!fields[3].isEmpty()) {
-                    return false;
-                }
-                named = true;
-            }
-        }
-        return primary && named;
     }
 
     /** The check by owner and mode, over what {@link Nodes} reads. */
@@ -112,7 +71,7 @@ interface PoreloExecutable {
             /**
              * Whether a path's group is this account's own private group: its primary group, which
              * no other account in {@code /etc/passwd} has as its own and whose member list in
-             * {@code /etc/group} is empty.
+             * {@code /etc/group} names nobody else, with no access list beside its mode.
              *
              * @param path the path, a link not followed
              * @return whether only this account is in the path's group
@@ -225,13 +184,7 @@ interface PoreloExecutable {
 
             @Override
             public boolean privateGroup(final Path path) throws IOException {
-                final int gid =
-                        (Integer) Files.getAttribute(path, "unix:gid", LinkOption.NOFOLLOW_LINKS);
-                return PoreloExecutable.privateGroup(
-                        gid,
-                        PosixPrivateFiles.ownUid(),
-                        Files.readAllLines(Path.of("/etc/passwd")),
-                        Files.readAllLines(Path.of("/etc/group")));
+                return PrivateGroup.holds(path);
             }
 
             @Override

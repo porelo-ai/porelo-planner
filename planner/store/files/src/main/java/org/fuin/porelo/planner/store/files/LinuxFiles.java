@@ -71,6 +71,13 @@ final class LinuxFiles {
 
     private static final int EAGAIN = 11;
 
+    private static final int ENODATA = 61;
+
+    private static final int EOPNOTSUPP = 95;
+
+    /** Where the kernel keeps a file's POSIX access list, beside its mode. */
+    private static final String ACCESS_LIST = "system.posix_acl_access";
+
     private static final int ELOOP = 40;
 
     private static final int ENXIO = 6;
@@ -149,6 +156,12 @@ final class LinuxFiles {
 
         static final MethodHandle FLOCK =
                 downcall("flock", FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT), ERRNO_STATE);
+
+        static final MethodHandle LGETXATTR =
+                downcall(
+                        "lgetxattr",
+                        FunctionDescriptor.of(JAVA_LONG, ADDRESS, ADDRESS, ADDRESS, JAVA_LONG),
+                        ERRNO_STATE);
 
         static final MethodHandle GETEUID = downcall("geteuid", FunctionDescriptor.of(JAVA_INT));
 
@@ -322,6 +335,38 @@ final class LinuxFiles {
                     close(state, fd);
                 }
             }
+        }
+    }
+
+    /**
+     * Whether a path has a POSIX access list beside its mode, which may let in accounts the mode
+     * does not name.
+     *
+     * @param path the path, a link not followed
+     * @return whether it has one; never where its file system knows none
+     * @throws IOException when it cannot be told
+     */
+    static boolean hasAccessList(final Path path) throws IOException {
+        requireSupported();
+        try (Arena arena = Arena.ofConfined()) {
+            final MemorySegment state = arena.allocate(CALL_STATE);
+            final long size =
+                    (long)
+                            invoke(
+                                    Calls.LGETXATTR,
+                                    state,
+                                    arena.allocateFrom(path.toString()),
+                                    arena.allocateFrom(ACCESS_LIST),
+                                    MemorySegment.NULL,
+                                    0L);
+            if (size >= 0) {
+                return true;
+            }
+            final int error = errno(state);
+            if (error == ENODATA || error == EOPNOTSUPP) {
+                return false;
+            }
+            throw failure(path, "does not tell its access list", error);
         }
     }
 

@@ -16,8 +16,9 @@ ExecStart=/usr/libexec/porelo/planner
 Environment=PORELO_EXECUTABLE=/usr/bin/porelo
 Restart=on-failure
 RestartSec=5
-# 64: a refused command line; 75: another planner already runs for the account. Neither heals by a restart.
-RestartPreventExitStatus=64 75
+# 64: a refused command line; 75: another planner already runs for the account; 78: a folder that is not safe to use.
+# None heals by a restart.
+RestartPreventExitStatus=64 75 78
 # 3: the planner ended on purpose because its executable was replaced or its kept limits line changed. It asks the
 # account's systemd for daemon-reload first, so the restart runs under the unit file the update put in place.
 RestartForceExitStatus=3

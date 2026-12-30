@@ -199,21 +199,6 @@ class SocketFolderTest {
     }
 
     @Test
-    void aRuntimeDirectoryUnderOneTheGroupCanWriteIsRefused() throws Exception {
-        // Harm: a group member renames this directory aside between the check and the write.
-        final Path shared = Files.createDirectory(runtime.resolve("shared"));
-        Files.setPosixFilePermissions(shared, PosixFilePermissions.fromString("rwxrwxr-x"));
-        final Path inner = Files.createDirectory(shared.resolve("runtime"), ownerOnly());
-        try {
-            assertThatThrownBy(() -> SocketFolder.open(inner.toString()))
-                    .as("a runtime directory under one of mode rwxrwxr-x without the sticky bit")
-                    .isInstanceOf(IllegalStateException.class);
-        } finally {
-            Files.setPosixFilePermissions(shared, PosixFilePermissions.fromString("rwx------"));
-        }
-    }
-
-    @Test
     void aRuntimeDirectoryTooLongForASocketsAddressIsRefusedByName() throws Exception {
         // Harm: a start that binds a path the kernel cuts, so callers find no planner and no line
         // says why.

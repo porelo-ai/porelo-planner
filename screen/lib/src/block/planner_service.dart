@@ -23,10 +23,14 @@ final class PlannerServiceMissing extends PlannerServiceState {
 /// The unit is there and does not run, enabled or not.
 final class PlannerServiceStopped extends PlannerServiceState {
   /// The one answer of a unit that does not run; [failed] where systemctl says its last run failed.
-  const PlannerServiceStopped({this.failed = false});
+  /// [refusal] where the planner itself said why it did not start.
+  const PlannerServiceStopped({this.failed = false, this.refusal});
 
   /// Whether its last run failed, so its journal says why.
   final bool failed;
+
+  /// The folder the planner did not start for and what to do about it, in its own words; null where it said none.
+  final String? refusal;
 }
 
 /// The unit runs, as the process [mainPid] where systemctl names one.
@@ -69,7 +73,7 @@ class PlannerService {
         'show',
         plannerUnit,
         '-p',
-        'LoadState,UnitFileState,ActiveState,MainPID',
+        'LoadState,UnitFileState,ActiveState,MainPID,ExecMainStatus',
       ]);
     } on Object catch (error) {
       return PlannerServiceUnclear('systemctl could not be asked about $plannerUnit: ${_words(error)}');
@@ -79,7 +83,17 @@ class PlannerService {
         'systemctl answered exit code ${ran.exit} about $plannerUnit${_said(ran.err.isEmpty ? ran.out : ran.err)}',
       );
     }
-    return plannerServiceStateOf(ran.out);
+    final state = plannerServiceStateOf(ran.out);
+    return state is PlannerServiceStopped && state.failed && _unsafeFolder.hasMatch(ran.out)
+        ? PlannerServiceStopped(failed: true, refusal: await _refusal())
+        : state;
+  }
+
+  /// Why the planner did not start, from the last such line of its journal; null where the journal gives none.
+  Future<String?> _refusal() async {
+    final said = await _ran('journalctl', const ['--user', '-u', plannerUnit, '-n', '50', '-o', 'cat', '--no-pager']);
+    final lines = (said ?? '').split('\n').where((line) => line.startsWith(_notStarted));
+    return lines.isEmpty ? null : lines.last.substring(_notStarted.length).trim();
   }
 
   /// Starts the service for good: the account lingers first, so a refused linger starts nothing, then the unit is
@@ -165,6 +179,12 @@ class PlannerService {
     return null;
   }
 }
+
+/// The exit code the planner ends with where a folder on the way to its files is not safe to use.
+final _unsafeFolder = RegExp(r'^ExecMainStatus=78$', multiLine: true);
+
+/// What the planner's own line about that folder begins with.
+const _notStarted = 'porelo-planner: not started: ';
 
 /// Where the service stands by [shown], what `systemctl --user show -p LoadState,UnitFileState,ActiveState,MainPID`
 /// printed: only the three answers known are taken as such; anything else is said as it came.

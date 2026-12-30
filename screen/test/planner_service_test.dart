@@ -51,7 +51,9 @@ void main() {
       test('as systemctl shows ${shown.split('\n').take(2).join(', ')}', () async {
         final commands = _Commands((_, _) => _ok(shown));
         expect(await PlannerService(run: commands.call).read(), expected);
-        expect(commands.ran, ['systemctl --user show porelo-planner -p LoadState,UnitFileState,ActiveState,MainPID']);
+        expect(commands.ran, [
+          'systemctl --user show porelo-planner -p LoadState,UnitFileState,ActiveState,MainPID,ExecMainStatus',
+        ]);
       });
     }
 

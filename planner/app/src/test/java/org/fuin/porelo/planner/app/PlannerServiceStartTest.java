@@ -185,10 +185,41 @@ class PlannerServiceStartTest {
                 .as("the unit's exit codes")
                 .contains(
                         "Restart=on-failure",
-                        "RestartPreventExitStatus=64 75",
+                        "RestartPreventExitStatus=64 75 78",
                         "SuccessExitStatus=143");
         assertThat(PlannerApplication.REFUSED_LINE).isEqualTo(64);
         assertThat(PlannerApplication.ALREADY_RUNS).isEqualTo(75);
+        assertThat(PlannerApplication.UNSAFE_FOLDER).isEqualTo(78);
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void aStartRefusedForAFolderIsToldApartWithTheFoldersNameAndWithoutSpringsReport(
+            final CapturedOutput output) throws IOException {
+        // Harm: a planner that ends for one folder's mode, restarted again and again, and a window
+        // that only says the last run failed.
+        final Path state = Files.createDirectory(runtime.resolve("open"));
+        Files.setPosixFilePermissions(state, PosixFilePermissions.fromString("rwxrwxrwx"));
+        assertThatThrownBy(
+                        () ->
+                                PlannerApplication.run(
+                                                LimitFactors.DEFAULT,
+                                                "--server.port=0",
+                                                "--planner.runtime-directory=" + runtime,
+                                                "--planner.log.base=" + state,
+                                                "--planner.state.base=" + state)
+                                        .close())
+                .satisfies(
+                        failed ->
+                                assertThat(PlannerApplication.unsafeFolder(failed))
+                                        .as("the refusal found in what Spring threw")
+                                        .isNotNull()
+                                        .hasMessageStartingWith(state.toString())
+                                        .hasMessageEndingWith("chmod go-w " + state));
+        assertThat(output.toString()).doesNotContain("Application run failed");
+        assertThat(PlannerApplication.unsafeFolder(new IllegalStateException("another failure")))
+                .as("any other failed start")
+                .isNull();
     }
 
     private static ConfigurableApplicationContext start(final Path runtime) {

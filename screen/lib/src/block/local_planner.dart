@@ -31,6 +31,11 @@ const plannerServiceFailed = 'The planner is installed, but its last run failed.
 /// What the planning place says while the planner's service runs but its socket does not answer yet.
 const plannerServiceComing = 'The planner runs, but it does not answer yet.';
 
+/// What the planning place says where the planner did not start for a folder, [refusal] naming it and what to do.
+String plannerServiceRefused(String refusal) =>
+    'The planner is installed, but it does not start because of a folder. Mend the folder, then start the planner '
+    'again to plan here.\n\n$refusal';
+
 /// Where the planner's own words of a run are found.
 const plannerJournal = '`journalctl --user -u porelo-planner` on that machine shows what the planner says.';
 
@@ -387,6 +392,9 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
       case PlannerServiceStopped(failed: false):
         _installLine = null;
         _say(plannerServiceStopped);
+      case PlannerServiceStopped(:final refusal?):
+        _installLine = null;
+        _say(plannerServiceRefused(refusal), details: plannerJournal);
       case PlannerServiceStopped(failed: true):
         _installLine = null;
         _say(plannerServiceFailed, details: plannerJournal);
@@ -463,6 +471,11 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     final state = await _service.read();
     if (_disposed || machine != _machines) return null;
     _serviceState = state;
+    if (state case PlannerServiceStopped(:final refusal?)) {
+      final words = plannerServiceRefused(refusal);
+      _say(words, details: plannerJournal);
+      return words;
+    }
     final words =
         'The porelo-planner service was $done, but its planner did not answer within '
         '${_limits().machinesOf(wait).inSeconds} s; ${_stateWords(state)} '

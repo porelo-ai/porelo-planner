@@ -3,16 +3,19 @@ package org.fuin.porelo.planner.store.files;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class LogDirectoryTest {
 
-    private static final PrivateFiles FILES = new PosixPrivateFiles();
+    /** Whether the account is alone in its group, whatever group this machine gives it. */
+    private static final PrivateFiles FILES = files(path -> false);
 
     @TempDir Path dir;
 
@@ -32,12 +35,20 @@ class LogDirectoryTest {
                 state.resolve("porelo"), PosixFilePermissions.fromString("rwxr-xr-x"));
     }
 
+    private static PrivateFiles files(final PosixPrivateFiles.OwnGroup ownGroup) {
+        return new PosixPrivateFiles(new DiskForce(), ownGroup);
+    }
+
     private static Path logs(final Path state) {
-        return FILES.directories(
-                FILES.base(PrivateFiles.Kind.LOGS, Map.of("XDG_STATE_HOME", state.toString())),
+        return logs(FILES, state);
+    }
+
+    private static Path logs(final PrivateFiles files, final Path state) {
+        return files.directories(
+                files.base(PrivateFiles.Kind.LOGS, Map.of("XDG_STATE_HOME", state.toString())),
                 true,
                 PrivateFiles.Kind.LOGS,
-                FILES.steps(PrivateFiles.Kind.LOGS));
+                files.steps(PrivateFiles.Kind.LOGS));
     }
 
     @Test
@@ -106,6 +117,54 @@ class LogDirectoryTest {
                 .as("a porelo/ of mode rwxrwxr-x")
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(state.resolve("porelo").toString());
+    }
+
+    @Test
+    void aFolderOnlyTheAccountsPrivateGroupMayWriteIsTaken() throws Exception {
+        // Harm: on a system with the umask 0002 another program makes the state folder first, and
+        // the planner never starts.
+        final Path state = state();
+        Files.createDirectory(state.resolve("porelo"));
+        for (final Path open : List.of(state, state.resolve("porelo"))) {
+            Files.setPosixFilePermissions(open, PosixFilePermissions.fromString("rwxrwxr-x"));
+        }
+        assertThat(logs(files(path -> true), state))
+                .as("the log directory below folders of mode rwxrwxr-x")
+                .isEqualTo(state.resolve("porelo/logs"));
+    }
+
+    @Test
+    void aStateFolderAnotherMayWriteIsRefusedWithItsNameAndTheCommandThatMendsIt()
+            throws Exception {
+        // Harm: a group member swaps what lies below, or the person is not told what to do.
+        final Path state = state();
+        Files.setPosixFilePermissions(state, PosixFilePermissions.fromString("rwxrwxr-x"));
+        for (final PosixPrivateFiles.OwnGroup group :
+                List.<PosixPrivateFiles.OwnGroup>of(
+                        path -> false,
+                        path -> {
+                            throw new IOException("/etc/group: Permission denied");
+                        })) {
+            assertThatThrownBy(() -> logs(files(group), state))
+                    .as("a group with others in it, and one that cannot be told")
+                    .isInstanceOf(UnsafeFolder.class)
+                    .hasMessageStartingWith(state + " is a directory its group or others can write")
+                    .hasMessageEndingWith("To mend it: chmod go-w " + state);
+        }
+        Files.setPosixFilePermissions(state, PosixFilePermissions.fromString("rwxrwxrwx"));
+        assertThatThrownBy(() -> logs(files(path -> true), state))
+                .as("a folder everybody may write, whatever its group")
+                .isInstanceOf(UnsafeFolder.class);
+    }
+
+    @Test
+    void theCommandThatMendsAFolderQuotesANameTheShellWouldSplit() throws Exception {
+        // Harm: a person copies the command and changes another folder, or runs what a name holds.
+        final Path open = Files.createDirectory(dir.resolve("it's my state"));
+        Files.setPosixFilePermissions(open, PosixFilePermissions.fromString("rwxrwxrwx"));
+        assertThatThrownBy(() -> logs(open))
+                .as("a folder whose name holds blanks and a quote")
+                .hasMessageEndingWith("chmod go-w '" + dir + "/it'\\''s my state'");
     }
 
     @Test

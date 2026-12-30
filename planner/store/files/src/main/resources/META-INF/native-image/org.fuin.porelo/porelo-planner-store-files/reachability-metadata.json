@@ -69,6 +69,18 @@
         }
       },
       {
+        "returnType": "long long",
+        "parameterTypes": [
+          "void*",
+          "void*",
+          "void*",
+          "long long"
+        ],
+        "options": {
+          "captureCallState": true
+        }
+      },
+      {
         "returnType": "int",
         "parameterTypes": []
       }

@@ -19,7 +19,8 @@ import java.util.Set;
 /**
  * The planner's private files on Linux: directories of mode {@code rwx------} and files of mode
  * {@code rw-------}, owned by the account, under directories only root or the account can change
- * or, when others may write them, sticky ones.
+ * or, when others may write them, sticky ones. A directory of the account's that only its own
+ * private group may write is the account's alone too.
  */
 public final class PosixPrivateFiles implements PrivateFiles {
 
@@ -39,20 +40,32 @@ public final class PosixPrivateFiles implements PrivateFiles {
 
     private static final Path RUN_USER = Path.of("/run/user");
 
+    /** Tells whether the group's bits of a path let in this account alone. */
+    @FunctionalInterface
+    interface OwnGroup {
+
+        /** As {@link PrivateGroup#holds(Path)} answers. */
+        boolean holds(Path path) throws IOException;
+    }
+
     private final DiskForce force;
+
+    private final OwnGroup ownGroup;
 
     /** The system's private files. */
     public PosixPrivateFiles() {
-        this(new DiskForce());
+        this(new DiskForce(), PrivateGroup::holds);
     }
 
     /**
      * The system's private files with their own steps to the disk.
      *
      * @param force the steps that let a directory made survive a power cut
+     * @param ownGroup tells whether a path's group is the account's alone
      */
-    PosixPrivateFiles(final DiskForce force) {
+    PosixPrivateFiles(final DiskForce force, final OwnGroup ownGroup) {
         this.force = force;
+        this.ownGroup = ownGroup;
     }
 
     @Override
@@ -257,18 +270,28 @@ public final class PosixPrivateFiles implements PrivateFiles {
 
     private static void requireOwnersAlone(final Path path, final int uid) throws IOException {
         if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IllegalStateException(path + " is not a directory, or is a link");
+            throw new UnsafeFolder(
+                    path + " is not a directory, or is a link. Put a directory in its place");
         }
         final int owner = (Integer) Files.getAttribute(path, "unix:uid", LinkOption.NOFOLLOW_LINKS);
         if (owner != uid) {
-            throw new IllegalStateException(
-                    path + " belongs to account " + owner + ", not to this one (" + uid + ")");
+            throw new UnsafeFolder(
+                    path
+                            + " belongs to account "
+                            + owner
+                            + ", not to this one ("
+                            + uid
+                            + "). It has to be this account's");
         }
         final Set<PosixFilePermission> mode =
                 Files.getPosixFilePermissions(path, LinkOption.NOFOLLOW_LINKS);
         if (!mode.equals(OWNER_ONLY_DIRECTORY)) {
-            throw new IllegalStateException(
-                    path + " has mode " + PosixFilePermissions.toString(mode) + ", not rwx------");
+            throw new UnsafeFolder(
+                    path
+                            + " has mode "
+                            + PosixFilePermissions.toString(mode)
+                            + ", not rwx------"
+                            + mend("700", path));
         }
     }
 
@@ -276,18 +299,25 @@ public final class PosixPrivateFiles implements PrivateFiles {
      * Refuses a shared directory on the way to the log that is a link, another account's, or one
      * the group or others may write: each lets another account swap the log's directory.
      */
-    private static void requireOnTheWay(final Path path, final int uid) throws IOException {
+    private void requireOnTheWay(final Path path, final int uid) throws IOException {
         if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IllegalStateException(path + " is not a directory, or is a link");
+            throw new UnsafeFolder(
+                    path + " is not a directory, or is a link. Put a directory in its place");
         }
         final int owner = (Integer) Files.getAttribute(path, "unix:uid", LinkOption.NOFOLLOW_LINKS);
         if (owner != uid) {
-            throw new IllegalStateException(
-                    path + " belongs to account " + owner + ", not to this one (" + uid + ")");
+            throw new UnsafeFolder(
+                    path
+                            + " belongs to account "
+                            + owner
+                            + ", not to this one ("
+                            + uid
+                            + "). It has to be this account's");
         }
         final int mode = (Integer) Files.getAttribute(path, "unix:mode", LinkOption.NOFOLLOW_LINKS);
-        if ((mode & GROUP_OR_OTHERS_WRITE) != 0) {
-            throw new IllegalStateException(path + " is a directory the group or others can write");
+        if (writableByAnother(path, owner, mode, uid, GROUP_OR_OTHERS_WRITE)) {
+            throw new UnsafeFolder(
+                    path + " is a directory the group or others can write" + mend("go-w", path));
         }
     }
 
@@ -296,11 +326,15 @@ public final class PosixPrivateFiles implements PrivateFiles {
      * account could rename it out of: each lets the place be swapped between the check and the
      * write.
      */
-    private static void requireNoWayRound(final Path base, final int uid, final int writable)
+    private void requireNoWayRound(final Path base, final int uid, final int writable)
             throws IOException {
         final Path real = base.toRealPath();
         if (!real.equals(base)) {
-            throw new IllegalStateException(base + " is reached through a link, as " + real);
+            throw new UnsafeFolder(
+                    base
+                            + " is reached through a link, as "
+                            + real
+                            + ". Put a directory in the link's place");
         }
         for (Path dir = base; dir != null; dir = dir.getParent()) {
             requireSafeAncestor(
@@ -315,27 +349,62 @@ public final class PosixPrivateFiles implements PrivateFiles {
     /**
      * Refuses a directory on the way that another account could rename what lies below it out of:
      * one owned by neither root nor the account, or one others may write without the sticky bit.
+     * The account's own private group is no other.
      *
-     * @param dir the directory, for the refusal's words
+     * @param dir the directory
      * @param owner its owner's uid
      * @param mode its mode, the group bits holding a POSIX ACL's mask
      * @param uid this account's uid
      * @param writable the write bits refused: {@link #OTHERS_WRITE} or {@link
      *     #GROUP_OR_OTHERS_WRITE}
-     * @throws IllegalStateException when another account could swap what lies below it
+     * @throws UnsafeFolder when another account could swap what lies below it
      */
-    static void requireSafeAncestor(
-            final Object dir, final int owner, final int mode, final int uid, final int writable) {
+    private void requireSafeAncestor(
+            final Path dir, final int owner, final int mode, final int uid, final int writable)
+            throws IOException {
         if (owner != 0 && owner != uid) {
-            throw new IllegalStateException(
-                    dir + " belongs to account " + owner + ", neither root nor this one");
+            throw new UnsafeFolder(
+                    dir
+                            + " belongs to account "
+                            + owner
+                            + ", neither root nor this one. It has to be this account's or root's");
         }
-        if ((mode & writable) != 0 && (mode & STICKY) == 0) {
-            throw new IllegalStateException(
+        if ((mode & STICKY) == 0 && writableByAnother(dir, owner, mode, uid, writable)) {
+            throw new UnsafeFolder(
                     dir
                             + " is a directory "
                             + (writable == OTHERS_WRITE ? "others" : "its group or others")
-                            + " can write, without the sticky bit");
+                            + " can write, without the sticky bit"
+                            + (owner == uid ? mend("go-w", dir) : ""));
         }
+    }
+
+    /**
+     * Whether an account other than the owner and root may write a directory by its mode. On the
+     * account's own directory its private group is nobody else; a group that cannot be told counts
+     * as another's.
+     */
+    private boolean writableByAnother(
+            final Path dir, final int owner, final int mode, final int uid, final int writable) {
+        final int open = mode & writable;
+        if (open == 0 || (open & OTHERS_WRITE) != 0 || owner != uid) {
+            return open != 0;
+        }
+        try {
+            return !ownGroup.holds(dir);
+        } catch (final IOException e) {
+            return true;
+        }
+    }
+
+    /** What the person types to mend a directory of their own. */
+    private static String mend(final String mode, final Path dir) {
+        final String path = dir.toString();
+        // Quoted only where the shell needs it: a home shown as ~ stays a path the shell knows.
+        final boolean plain = path.matches("[A-Za-z0-9/._-]+");
+        return ". To mend it: chmod "
+                + mode
+                + " "
+                + (plain ? path : "'" + path.replace("'", "'\\''") + "'");
     }
 }

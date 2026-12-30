@@ -8,6 +8,7 @@ import java.util.OptionalInt;
 import java.util.function.BiFunction;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
+import org.fuin.porelo.planner.store.files.UnsafeFolder;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.SpringApplication;
@@ -39,6 +40,16 @@ public class PlannerApplication {
      * started again and again.
      */
     static final int ALREADY_RUNS = 75;
+
+    /**
+     * The exit code of a start refused for a folder that is not safe to use, which no restart
+     * heals: the unit's {@code RestartPreventExitStatus} names it, and the window then says the
+     * line that begins with {@link #NOT_STARTED}.
+     */
+    static final int UNSAFE_FOLDER = 78;
+
+    /** What the one line of a start refused for a folder begins with; the window looks for it. */
+    static final String NOT_STARTED = "porelo-planner: not started: ";
 
     /**
      * Whether this planner runs on the limits line porelod gave and it kept, so a changed line
@@ -179,6 +190,11 @@ public class PlannerApplication {
                     },
                     launch.rest().toArray(String[]::new));
         } catch (final RuntimeException failed) {
+            final UnsafeFolder unsafe = unsafeFolder(failed);
+            if (unsafe != null) {
+                System.err.println(NOT_STARTED + unsafe.getMessage());
+                System.exit(UNSAFE_FOLDER);
+            }
             final SocketFolder.AlreadyRuns running = alreadyRuns(failed);
             if (running == null) {
                 throw failed;
@@ -223,9 +239,19 @@ public class PlannerApplication {
 
     /** The refusal of a second planner for the account, wherever Spring's start wrapped it. */
     static SocketFolder.@Nullable AlreadyRuns alreadyRuns(final Throwable failed) {
+        return cause(failed, SocketFolder.AlreadyRuns.class);
+    }
+
+    /** The refusal of a folder on the way to the planner's files, wherever it was wrapped. */
+    static @Nullable UnsafeFolder unsafeFolder(final Throwable failed) {
+        return cause(failed, UnsafeFolder.class);
+    }
+
+    private static <T extends Throwable> @Nullable T cause(
+            final Throwable failed, final Class<T> kind) {
         for (Throwable cause = failed; cause != null; cause = cause.getCause()) {
-            if (cause instanceof SocketFolder.AlreadyRuns running) {
-                return running;
+            if (kind.isInstance(cause)) {
+                return kind.cast(cause);
             }
             if (cause.getCause() == cause) {
                 break;

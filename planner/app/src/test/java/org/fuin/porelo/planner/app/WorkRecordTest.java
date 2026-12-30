@@ -3448,11 +3448,11 @@ class WorkRecordTest {
     }
 
     @Test
-    void aGroupWritableHomeIsNamedFromTheHomeAndNeverByItsAbsolutePath() throws Exception {
+    void aHomeOthersCanWriteIsNamedFromTheHomeAndNeverByItsAbsolutePath() throws Exception {
         // Prevents a stopped project with no way to find what to fix, and the account's home
         // path reaching whatever reads or logs the answer.
         final Path home = Files.createDirectory(directory.resolve("home"));
-        Files.setPosixFilePermissions(home, PosixFilePermissions.fromString("rwxrwx---"));
+        Files.setPosixFilePermissions(home, PosixFilePermissions.fromString("rwxrwxrwx"));
         try (WorkRecord records = new WorkRecord(Map.of("HOME", home.toString()), false)) {
             final WorkRefusal refused =
                     catchThrowableOfType(
@@ -3460,7 +3460,7 @@ class WorkRecordTest {
                             () ->
                                     records.open("project", "https://example.org/store.git", null)
                                             .locked(s -> s.read()));
-            assertThat(refused).as("a home its group can write holds no record").isNotNull();
+            assertThat(refused).as("a home others can write holds no record").isNotNull();
             assertThat(reason(refused))
                     .as("the reason names the home as ~ and says who can write it")
                     .contains("~", "group")

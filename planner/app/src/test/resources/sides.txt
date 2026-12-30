@@ -12,7 +12,6 @@ app.AgentOperation neutral
 app.AgentOperations neutral
 app.AgentReadsController tracker
 app.AgentTexts planner
-app.AlreadyRunsReporter wiring
 app.AnalysisAnswers planner
 app.AnalysisCodec planner
 app.AnalysisConfiguration wiring
@@ -190,6 +189,7 @@ app.RecordValidation planner
 app.Refusal neutral
 app.RefusalAnswers neutral
 app.RefusedAnswer tracker
+app.RefusedStartReporter wiring
 app.ReleaseNotes tracker
 app.ReportReading planner
 app.ResultValues tracker
@@ -512,9 +512,11 @@ store.files.LinuxFiles neutral
 store.files.PlanDisk planner
 store.files.PosixPrivateFiles neutral
 store.files.PrivateFiles neutral
+store.files.PrivateGroup neutral
 store.files.ProjectLock neutral
 store.files.Seconds neutral
 store.files.SystemPlanDisk planner
+store.files.UnsafeFolder neutral
 store.git.CacheDirectory tracker
 store.git.Central tracker
 store.git.CloneHost neutral

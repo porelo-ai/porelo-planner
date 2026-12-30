@@ -188,6 +188,28 @@ void main() {
     expect(planning.serviceState, isA<PlannerServiceStopped>());
   });
 
+  // Harm: the person reads that the last run failed, and neither which folder stops the planner nor what to do.
+  test('a planner that did not start for a folder is said with the folder and what to do', () async {
+    const refusal = "/home/person/state is a directory its group or others can write. To mend it: chmod go-w '/x'";
+    const failed = 'LoadState=loaded\nActiveState=failed\nUnitFileState=enabled\nMainPID=0\nExecMainStatus=';
+    BlockRun answer(String program, List<String> _) => program == 'journalctl'
+        ? BlockRun(0, 'porelo-planner: not started: an older one\nporelo-planner: not started: $refusal\nFailed.\n', '')
+        : BlockRun(0, 'Linger=yes\n', '');
+    final service = UserService('${failed}78\n', answer: answer);
+    final planning = planner(service);
+
+    await planning.reach();
+    expect(planning.notReached, plannerServiceRefused(refusal));
+    expect(planning.serviceState, isA<PlannerServiceStopped>(), reason: 'the start stays offered');
+    expect(await planning.startService(), plannerServiceRefused(refusal));
+    expect(planning.notReached, plannerServiceRefused(refusal));
+
+    // Another failure is not told by a line an earlier run left.
+    final other = planner(UserService('${failed}1\n', answer: answer));
+    await other.reach();
+    expect(other.notReached, plannerServiceFailed);
+  });
+
   // Harm: a second confirmation while the first start waits for its planner enables and starts the unit twice, or
   // the place offers the start again as if nothing were under way.
   test('a second start asked while the first waits for its planner runs nothing more', () async {

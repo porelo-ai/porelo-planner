@@ -37,4 +37,12 @@ class PrivateFilesNativeTest {
                 .as("a file with a second name is refused")
                 .isInstanceOf(IllegalStateException.class);
     }
+
+    // Prevents a native planner from ending at its start, or refusing the person's own folder, for
+    // want of the registration of the call that reads an access list.
+    @Test
+    @EnabledOnOs(OS.LINUX)
+    void asksAFolderForItsAccessListOnLinux() throws Exception {
+        assertThat(LinuxFiles.hasAccessList(directory)).as("a folder without a list").isFalse();
+    }
 }

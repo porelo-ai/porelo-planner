@@ -34,7 +34,8 @@ class MadeDirectoryTest {
                             }
                             super.directory(directory);
                         }
-                    });
+                    },
+                    path -> false);
 
     private Path made(final PrivateFiles.Kind kind) {
         return files.directories(temp.resolve("a/base"), true, kind, List.of("steps", "alpha"));

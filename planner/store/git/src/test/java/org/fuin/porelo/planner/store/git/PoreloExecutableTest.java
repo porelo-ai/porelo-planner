@@ -10,7 +10,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.store.git.PoreloExecutable.OnPosix;
@@ -200,49 +199,6 @@ class PoreloExecutableTest {
         assertThat(refusal(sticky, PORELO))
                 .as("whoever may add a name there may add the program's own")
                 .contains("/opt/porelo is a directory others can write");
-    }
-
-    @Test
-    void aGroupIsPrivateOnlyWithNoOtherAccountInIt() {
-        // Harm: a folder another account may write through a group taken for the account's own.
-        final List<String> passwd =
-                List.of("root:x:0:0::/root:/bin/sh", "person:x:1000:1000::/nonexistent:/bin/sh");
-        final List<String> group = List.of("root:x:0:", "person:x:1000:");
-        assertThat(PoreloExecutable.privateGroup(1000, 1000, passwd, group))
-                .as("the person's own group, nobody else in it")
-                .isTrue();
-        assertThat(
-                        PoreloExecutable.privateGroup(
-                                1000,
-                                1000,
-                                List.of(
-                                        passwd.get(0),
-                                        passwd.get(1),
-                                        "other:x:1001:1000::/:/bin/sh"),
-                                group))
-                .as("another account has it as its primary group")
-                .isFalse();
-        assertThat(
-                        PoreloExecutable.privateGroup(
-                                1000, 1000, passwd, List.of("root:x:0:", "person:x:1000:other")))
-                .as("another account is a member")
-                .isFalse();
-        assertThat(PoreloExecutable.privateGroup(1000, 1000, passwd, List.of("root:x:0:")))
-                .as("a group the account files do not name")
-                .isFalse();
-        assertThat(
-                        PoreloExecutable.privateGroup(
-                                1000,
-                                1000,
-                                passwd,
-                                List.of("person:x:1000:", "shared:x:1000:other")))
-                .as("a second line of the same group names a member")
-                .isFalse();
-        assertThat(
-                        PoreloExecutable.privateGroup(
-                                1001, 1000, passwd, List.of("person:x:1000:", "spare:x:1001:")))
-                .as("an empty group that is not the account's primary one, as after newgrp")
-                .isFalse();
     }
 
     @Test
