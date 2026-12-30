@@ -14,6 +14,7 @@ import '../plans/plan_read.dart';
 import '../plans/planner_source.dart';
 import '../plans/plans_place.dart';
 import '../plans/project_work.dart';
+import '../plans/run_attention.dart';
 import '../plans/story_work.dart' hide StoryWork;
 import '../plans/ui/plan_keys_notice.dart';
 import '../plans/ui/story_work_attention.dart';
@@ -120,6 +121,7 @@ class NeedsYouProjectItem extends NeedsYouPanel {
     required super.since,
     required this.project,
     required this.item,
+    this.refused,
     this.answer,
     required this.open,
   });
@@ -130,8 +132,14 @@ class NeedsYouProjectItem extends NeedsYouPanel {
   /// The item the project's work names.
   final ProjectWorkNeed item;
 
+  /// What the refused start of its task says, or null where the project's work names no refusal.
+  final String? refused;
+
   /// The last answer of the plan's deputy, or null.
   final DeputyAnswer? answer;
+
+  /// Why it waits, in words.
+  String get _why => refused ?? planningReasonWords(item.reason);
 
   /// Whether the plan's deputy answered the item, so nothing waits for the person.
   bool get answered => answer?.left == false;
@@ -147,13 +155,13 @@ class NeedsYouProjectItem extends NeedsYouPanel {
       planningShown('${item.issue} ${answered ? 'was answered by the deputy' : 'needs you'}', multiline: false);
 
   @override
-  String get words => '${item.issue} ${item.story} ${item.reason} $project $provider';
+  String get words => '${item.issue} ${item.story} $_why $project $provider';
 
   @override
   BlockUrgency get urgency => answered ? BlockUrgency.answered : BlockUrgency.waiting;
 
   @override
-  Object get shown => (id, machine, since, title, item.story, item.reason, answer);
+  Object get shown => (id, machine, since, title, item.story, item.reason, refused, answer);
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
@@ -162,7 +170,7 @@ class NeedsYouProjectItem extends NeedsYouPanel {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(planningShown('${item.issue}${_alone ? '' : ' · ${item.story}'} · $project on $provider')),
-        Text(answered ? answer!.asked : planningShown(item.reason)),
+        Text(answered ? answer!.asked : planningShown(_why)),
         if (answer case final answer?) ...[Text(answer.deed), Text(answer.why)],
         TextButton(onPressed: open, child: Text(_alone ? 'Open issue' : 'Open story')),
       ],
@@ -339,6 +347,7 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
           since: sinceOf(id),
           project: board.project,
           item: item,
+          refused: _refusedWords(board, work.read, item),
           answer: answer,
           open: () => host.go(
             BlockPlace(
@@ -395,6 +404,18 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
         answer,
       );
     }
+  }
+
+  /// What the start Porelo refused for [item] says, from the same [read] of [board]'s work; null where it names none.
+  String? _refusedWords(ProjectBoard board, ProjectWorkReply read, ProjectWorkNeed item) {
+    if (item.reason != 'START_REFUSED') return null;
+    final refusal = (read.stories ?? const <StoryWork>[])
+        .where((each) => each.story == item.story)
+        .expand((each) => each.work.issues)
+        .where((each) => each.issue == item.issue)
+        .firstOrNull
+        ?.startRefusal;
+    return refusal == null ? null : board.runs.refusedStartWords(refusal);
   }
 
   /// Reads the plans once for the row [id], whose plan they do not name yet.

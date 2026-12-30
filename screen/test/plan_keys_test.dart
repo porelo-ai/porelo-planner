@@ -623,6 +623,42 @@ void main() {
     },
   );
 
+  // Harm: a key the window can never certify is offered again, or one the person declined is not.
+  for (final (failure, name, todo) in [
+    (BlockCertifyFailure.tooLong, PlanningRefusal.neverCertified, 'task.certificate_days'),
+    (BlockCertifyFailure.wrongUse, PlanningRefusal.neverCertified, 'Start it again'),
+    (BlockCertifyFailure.declined, 'NotCertified', 'The window\'s words.'),
+  ]) {
+    test('a press refused as ${failure.name} is named $name and says what to do', () async {
+      final certifier = FakeKeyCertifier()
+        ..refuses = BlockCertifyRefused(failure, failure.name, 'The window\'s words.');
+      final order = PlanningStartTask.fromJson({
+        ...servedStart('author'),
+        'offer': servedOffer(1),
+        'repository': 'cart',
+        'repositoryKey': 'shop',
+        'issues': ['PR1'],
+        'agent': 'codex',
+        'model': 'main-model',
+        'mode': 'AGENT',
+        'prompt': 'Build.',
+      });
+      final press = _keys(certifier).pressing(runLength: (_) => const Duration(hours: 2));
+      await expectLater(
+        press(_src, 'demo', 'ST1', order),
+        throwsA(
+          isA<PlanningRefusal>()
+              .having((refusal) => refusal.name, 'name', name)
+              .having(
+                (refusal) => refusal.description,
+                'words',
+                allOf(contains('The window\'s words.'), contains(todo)),
+              ),
+        ),
+      );
+    });
+  }
+
   testWidgets('a waiting run says so and offers its release, which asks the end again after a restart', (tester) async {
     final (source, board) = await _open(tester);
     final certifier = FakeKeyCertifier();

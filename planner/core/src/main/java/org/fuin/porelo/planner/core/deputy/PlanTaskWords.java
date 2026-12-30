@@ -74,6 +74,16 @@ record PlanTaskWords(String noun, String then) {
                 + " waits for memory. The planner tries it again by itself. Porelo said: ";
     }
 
+    /** Its agent has no sign-in for the provider of its model. */
+    String signIn(final String agent) {
+        return "Its "
+                + noun
+                + " waits for a sign-in: the agent "
+                + agent
+                + " has none here for the provider of its model. The planner starts it by itself"
+                + " after the sign-in.";
+    }
+
     /** The project does not release what the task's role needs, as the sentence given says. */
     String toolsMissing(final String missing) {
         return "Its " + noun + " cannot start. " + missing;
@@ -88,14 +98,21 @@ record PlanTaskWords(String noun, String then) {
                 + ". The planner tries it again by itself.";
     }
 
-    /** Porelo refused the Start, with its own words or none. */
-    String refused(final String refusal, final String said) {
+    /** Porelo refused the Start, with its own words or none; its name for it is the log's alone. */
+    String refused(final String said) {
         return "Porelo refused the start of its "
                 + noun
-                + " ("
-                + refusal
-                + "). The planner tries it again by itself."
-                + (said.isEmpty() ? "" : " Porelo said: " + said);
+                + ". The planner tries it again by itself."
+                + (said.isEmpty() ? " Porelo gave no reason in words." : " Porelo said: " + said);
+    }
+
+    /** The agent the task would run is not signed in; empty where Porelo does not name it. */
+    String notSignedIn(final String agent) {
+        return "Its "
+                + noun
+                + " cannot start, as "
+                + (agent.isEmpty() ? "its agent" : "the agent " + agent)
+                + " is not signed in on this machine. The planner tries it again by itself.";
     }
 
     /** The log's line of a refused Start. */

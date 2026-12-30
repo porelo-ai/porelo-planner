@@ -173,24 +173,69 @@ void main() {
     await closed(tester, block);
   });
 
-  // Harm: the agent of an assistant waits for the person's words in a terminal nothing shows.
-  testWidgets('an assistant opens its terminal once its container stands, on the machine of its board', (tester) async {
+  // Harm: a terminal opens over what the person does on the board meanwhile.
+  testWidgets('an assistant opens no terminal by itself', (tester) async {
     final (block, board) = await opened(tester);
     final started = await tester.runAsync(
       () =>
           board.runs.startAssistant('Words', press: board.runs.startHooks!.press).timeout(const Duration(seconds: 10)),
     );
     expect(started?.waitsForKey, isTrue, reason: 'the start waited for the key the window certified');
-    expect(host.openedTerminals, isEmpty, reason: 'no container stands yet');
 
     const task = BlockTask(machine: 'Build box', project: 'demo', name: 'porelo-demo-assistant');
-    const row = BlockTaskRow(task: task, name: 'assistant', running: true, callerKey: _offer);
-    host.tasks('a-id').value = [row];
-    expect(host.openedTerminals, isEmpty, reason: 'this computer\'s tasks are not those of the board\'s machine');
-    host.tasks('b-id').value = [row];
-    host.tasks('b-id').value = [row];
+    host.tasks('b-id').value = const [BlockTaskRow(task: task, name: 'assistant', running: true, callerKey: _offer)];
 
-    expect(host.openedTerminals, [(task, true)], reason: 'opened once, however often the list changes');
+    expect(host.openedTerminals, isEmpty);
+    await closed(tester, block);
+  });
+
+  // Harm: the start of an assistant is looked for on this computer, or its Stop and its terminal reach the wrong one.
+  testWidgets('an assistant is followed, stopped and opened on the machine of its board', (tester) async {
+    final (block, board) = await opened(tester);
+    final started = await tester.runAsync(
+      () =>
+          board.runs.startAssistant('Words', press: board.runs.startHooks!.press).timeout(const Duration(seconds: 10)),
+    );
+    host.tasks('b-id').value = const [];
+    host.starts('a-id').value = const [BlockStart(id: 'here', project: 'demo', callerKey: _offer, progress: 0.9)];
+    host.starts('b-id').value = const [BlockStart(id: 'there', project: 'demo', callerKey: _offer, progress: 0.4)];
+    const typed = (words: 'Words', agent: null, agentWords: '', model: '');
+    board.runs.assistant.take(
+      started!,
+      window: board.runs.startHooks!.starts!(board.runs.planner, 'demo'),
+      typed: typed,
+    );
+    final assistant = board.runs.assistant;
+    expect(assistant.progress, 0.4);
+
+    host.stopping = (_, _) async => throw const BlockRefusal('NotNow', 'Not now.');
+    await assistant.stop();
+    expect(
+      [host.stoppedStarts, assistant.problem],
+      [
+        [('b-id', 'there')],
+        'Not now.',
+      ],
+    );
+
+    const task = BlockTask(machine: '/run/b.sock', project: 'demo', name: 'c');
+    host.tasks('b-id').value = const [BlockTaskRow(task: task, name: 'assistant', running: true, callerKey: _offer)];
+    assistant.openTerminal();
+    expect(host.openedTerminals.map((opened) => opened.$1), [task]);
+    await closed(tester, block);
+  });
+
+  // Harm: the button that puts a failure right opens the sign-in or the vault of another machine.
+  testWidgets('the sign-in, the vault and the words of a refusal are asked of the board\'s machine', (tester) async {
+    final (block, board) = await opened(tester);
+    final starts = board.runs.startHooks!.starts!(board.runs.planner, 'demo')!;
+    await starts.signIn('claude', label: 'Claude Code');
+    expect(host.openedSignIns, [('b-id', 'claude', 'Claude Code')]);
+    expect(
+      starts.refusedWords('SignInNeeded', parameters: const {'agent': 'claude'}, agentLabel: 'Claude Code'),
+      host.refusedStartWords('b-id', 'SignInNeeded', parameters: const {'agent': 'claude'}, agentLabel: 'Claude Code'),
+    );
+    expect(starts, board.runs.startHooks!.starts!(board.runs.planner, 'demo'), reason: 'the same machine');
     await closed(tester, block);
   });
 

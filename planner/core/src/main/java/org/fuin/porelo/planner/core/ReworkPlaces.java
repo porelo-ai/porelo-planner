@@ -517,7 +517,9 @@ public final class ReworkPlaces implements StartPlaces {
                             name.equals("PlaceUnreadable")
                                     ? WorkRun.PLACE_UNREADABLE
                                     : WorkRun.PLACE_CHANGED,
-                            words);
+                            // The words go to the log, which names the refusal where Porelo gave
+                            // none.
+                            words.isBlank() ? "Porelo refused the start: " + name + "." : words);
             return Again.LATER;
         }
         return Again.NEVER;

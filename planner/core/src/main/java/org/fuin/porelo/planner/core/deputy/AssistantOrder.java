@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core.deputy;
 
 import org.fuin.porelo.planner.core.AssistantRules;
+import org.fuin.porelo.planner.core.PlannerTools;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 
@@ -48,6 +49,7 @@ public final class AssistantOrder {
                 + project
                 + ". You watch this plan for the persons in its chat and answer them. You work on"
                 + " no issue, change no file, and start and stop nothing.\n\n"
+                + PlannerTools.WHERE
                 + changes()
                 + "Look at the whole plan now with the planner's getPlan. Then go through these"
                 + " steps again and again:\n"

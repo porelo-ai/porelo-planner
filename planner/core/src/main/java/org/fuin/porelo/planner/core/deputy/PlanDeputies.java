@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.core.plan.PlanHeld;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PlanStarts;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.SignInAsks;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.jspecify.annotations.Nullable;
@@ -64,6 +65,8 @@ public final class PlanDeputies implements PlanStarts.Deputies {
      * @param holds what keeps the account's starts back
      * @param tasks what its list says of a deputy's task
      * @param tools whether the project releases what the deputy's role needs
+     * @param signIns how the agents are signed in, asked only where a deputy waits for one, and how
+     *     often such a deputy is tried
      */
     public record Porelo(
             PoreloStarts starts,
@@ -72,7 +75,8 @@ public final class PlanDeputies implements PlanStarts.Deputies {
             KeyStocks stocks,
             StartsHolds holds,
             DeputyTasks tasks,
-            DeputyTools tools) {}
+            DeputyTools tools,
+            SignInAsks signIns) {}
 
     private static final PlanTaskKind KIND = DeputyKind.INSTANCE;
 

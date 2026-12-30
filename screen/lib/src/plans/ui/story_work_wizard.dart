@@ -434,7 +434,7 @@ class _StoryWorkSteps {
             key: Key('story-work-problem $name'),
             color: Theme.of(context).colorScheme.error,
           ),
-        if (_open.contains(name)) ..._repositoryFields(context, repo),
+        if (_open.contains(name)) ..._repositoryFields(context, repo) else ?work.signInOf(repo)?.panel(),
       ],
     );
   }
@@ -507,6 +507,7 @@ class _StoryWorkSteps {
           choose: ({agent, model, effort}) => work.chooseMain(name, agent: agent, model: model, effort: effort),
         ),
       ),
+      ?work.signInOf(repo)?.panel(),
       const SizedBox(height: Space.normal),
       Text(planningRoleText(repo.main.role), key: Key('story-work-role $name'), style: texts.bodySmall),
       Text(
@@ -1031,6 +1032,9 @@ String _startWords(StartedTask start) => switch (start) {
     StartedTaskWaitsOn.functionNotOffered => 'Waiting: this machine\'s Porelo does not offer ${start.missingFunctions}',
     StartedTaskWaitsOn.memoryShort =>
       'Waiting: too little of your memory on the host is free; the planner tries again by itself',
+    StartedTaskWaitsOn.signInNeeded =>
+      'Waiting: ${planningShown(start.signInAgent!, multiline: false)} is not signed in on this machine; it starts by '
+          'itself after the sign-in',
     _ => 'Waiting',
   },
   _ => 'Not started',

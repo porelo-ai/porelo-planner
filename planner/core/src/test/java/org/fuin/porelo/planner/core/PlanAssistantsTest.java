@@ -25,12 +25,15 @@ import org.fuin.porelo.planner.core.porelo.FakeStartsHolds;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
+import org.fuin.porelo.planner.core.porelo.SignInAsks;
+import org.fuin.porelo.planner.core.porelo.SignInLooks;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.porelo.TaskStops;
 import org.fuin.porelo.planner.core.watch.ObservedTime;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.PlanTaskKeys;
 import org.fuin.porelo.planner.store.PlanStore;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /** The start, the life and the end of each plan's own assistant, over a Porelo in memory. */
@@ -65,6 +68,9 @@ class PlanAssistantsTest {
             this.container = container;
         }
     }
+
+    /** The first pause before a start is tried again though nobody signed in. */
+    private static final java.time.Duration FIRST_PAUSE = java.time.Duration.ofMinutes(1);
 
     private Instant now = Instant.parse("2026-01-01T00:00:00Z");
 
@@ -121,6 +127,13 @@ class PlanAssistantsTest {
 
     private ReleaseRepositories wanted = ReleaseRepositories.NONE;
 
+    private PoreloStarts.@Nullable Refusal refusal;
+
+    /** What Porelo says of the agents' sign-ins, and how often it was asked. */
+    private SignInLooks.Look signIns = new SignInLooks.Look.Answered(Map.of());
+
+    private int looks;
+
     private ObservedTime observed = new ObservedTime(clock);
 
     private PlanAssistants assistants = planner();
@@ -173,7 +186,14 @@ class PlanAssistantsTest {
                         (project, role) -> {
                             meanwhile.run();
                             return null;
-                        }),
+                        },
+                        new SignInAsks(
+                                () -> {
+                                    looks++;
+                                    return signIns;
+                                },
+                                FIRST_PAUSE,
+                                java.time.Duration.ofMinutes(5))),
                 new PlanAssistants.Plans() {
                     @Override
                     public boolean deputyReady(final String plan) {
@@ -197,6 +217,9 @@ class PlanAssistantsTest {
 
     private PoreloStarts.Outcome start(final PoreloStarts.Offer offer) {
         sent.add(offer);
+        if (refusal != null) {
+            return new PoreloStarts.Outcome.Refused(refusal);
+        }
         final Kept task = new Kept("assistant-" + sent.size());
         porelo.put(offer.offered().offer(), task);
         return new PoreloStarts.Outcome.Started(task.container);
@@ -292,6 +315,33 @@ class PlanAssistantsTest {
         withoutDeputy.clear();
         minutes(1);
         assertThat(sent).as("once the deputy lives").hasSize(2);
+    }
+
+    @Test
+    void theAssistantsOfTwoPlansWaitForTheSignInOfTheirAgentWithOneLookForBoth() {
+        // Harm: each plan's assistant is sent to Start at every look though its agent is not
+        // signed in, and Porelo reads the vault once a plan.
+        plans.put("plan-b", PlanDeputies.Standing.RUNNING);
+        refusal = new PoreloStarts.Refusal.SignInNeeded("claude");
+        signIns = new SignInLooks.Look.Answered(Map.of("claude", SignInLooks.State.SIGNED_OUT));
+        assistants.look();
+        assertThat(sent).as("the first try answers for both").hasSize(1);
+        assertThat(looks).as("nobody waited before").isZero();
+        minutes(2);
+
+        assertThat(sent).as("no Start while the agent is not signed in").hasSize(1);
+        assertThat(looks).as("one look a pass for both").isEqualTo(2);
+        assertThat(told)
+                .as("the log names the wait of each plan once")
+                .hasSize(2)
+                .allSatisfy(line -> assertThat(line).contains("claude", "sign-in"));
+
+        refusal = null;
+        signIns = new SignInLooks.Look.Answered(Map.of());
+        minutes(1);
+
+        assertThat(sent).as("each starts by itself after the sign-in").hasSize(3);
+        assertThat(porelo).as("one assistant for each plan").hasSize(2);
     }
 
     @Test

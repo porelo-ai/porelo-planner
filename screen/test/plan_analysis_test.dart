@@ -13,7 +13,8 @@ import 'package:porelo_contracts_planner/planner.dart'
         AnalysisTask,
         PlanDraft,
         PlanDraftCheck,
-        ReleaseRepository;
+        ReleaseRepository,
+        TaskRefusal;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/plans/analysis_source.dart';
 import 'package:porelo_planning/src/plans/analysis_view.dart';
@@ -130,6 +131,9 @@ class _Board implements AnalysisBoard {
 
   @override
   String? issueTitle(String issue) => 'Issue $issue';
+
+  @override
+  String refusedStartWords(TaskRefusal refusal) => 'The words of ${refusal.name}.';
 }
 
 /// A point of the analysis on [issue] alone.

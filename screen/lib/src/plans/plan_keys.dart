@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:porelo_block/porelo_block.dart' show BlockRefusal, BlockRelease, BlockUnanswered;
+import 'package:porelo_block/porelo_block.dart'
+    show BlockCertifyFailure, BlockCertifyRefused, BlockRefusal, BlockRelease, BlockUnanswered;
 import 'package:porelo_contracts_planner/planner.dart'
     show PlanStock, PlanningStartTask, ProjectWorkReply, ProjectWorkRun, ReleaseRepository;
 
@@ -499,8 +500,8 @@ class PlanKeys extends ChangeNotifier {
 
   /// Certifies one key for the start the person pressed for [offer], valid for [runLength] from now, released for
   /// the offer's [repository] by its key in project.yml, or for the whole project where it names none, as an
-  /// assistant; a refusal is the window's words in a [PlanningRefusal] named `NotCertified`, so the start is shown as
-  /// not certified.
+  /// assistant; a refusal is the window's words in a [PlanningRefusal] named `NotCertified`, or
+  /// [PlanningRefusal.neverCertified] where asking again cannot succeed, so the start is shown as not certified.
   Future<void> certifyPress({
     required PlannerSource source,
     required String project,
@@ -525,9 +526,23 @@ class PlanKeys extends ChangeNotifier {
         ).toBlock(pressPurpose(offer)),
       );
     } catch (error) {
-      throw PlanningRefusal('NotCertified', const {}, 'Not certified: ${_words(error)}');
+      final (name, todo) = _pressRefused(error);
+      throw PlanningRefusal(name, const {}, 'Not certified: ${_words(error)}$todo');
     }
   }
+
+  /// The name of a press refused with [error], and what the person can do where asking again changes nothing.
+  static (String, String) _pressRefused(Object error) => switch (error) {
+    BlockCertifyRefused(failure: BlockCertifyFailure.tooLong) => (
+      PlanningRefusal.neverCertified,
+      ' Raise the setting task.certificate_days of this account, then start it again.',
+    ),
+    BlockCertifyRefused(failure: BlockCertifyFailure.wrongUse) => (
+      PlanningRefusal.neverCertified,
+      ' Asking for this key again changes nothing. Start it again instead.',
+    ),
+    _ => ('NotCertified', ''),
+  };
 
   /// Certifies the key of each start a person pressed, once the planner's answer names its offer: the person's
   /// assistant, which belongs to no story, and a task worked With you. The tasks of a plan's order are not pressed one

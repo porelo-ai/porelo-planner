@@ -236,7 +236,8 @@ class PlanDeputyServiceTest {
                                     }
                                 },
                                 (project, key) -> null,
-                                (project, role) -> null),
+                                (project, role) -> null,
+                                org.fuin.porelo.planner.core.porelo.SignInAsks.NONE),
                 () -> Set.of("one"),
                 changed::add,
                 project -> decision,

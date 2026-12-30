@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.plan.PlanHeld;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
@@ -379,6 +380,7 @@ public final class OfferStarts {
     private final StartPlaces places;
     private final OfferedFunctions functions;
     private final MemoryLooks memory;
+    private final SignInWaits signIns;
 
     /** The offers whose pull request ended under their Start, decided anew in the same pass. */
     private final Set<List<String>> anew = new HashSet<>();
@@ -389,6 +391,12 @@ public final class OfferStarts {
      * or sent again.
      */
     private final Map<List<String>, Unwritten> unwritten = new HashMap<>();
+
+    /**
+     * The offers waiting for a sign-in of which the record still says their Start was sent. Unlike
+     * {@link #unwritten} that holds nothing up: the wait and its give-back go on meanwhile.
+     */
+    private final Set<List<String>> stillSaidSent = new HashSet<>();
 
     // Read by the board's answer while a pass decides anew.
     private final Map<String, PlacedOffers.Decision> placed =
@@ -585,11 +593,13 @@ public final class OfferStarts {
                 takes,
                 places,
                 functions,
-                MemoryLooks.NONE);
+                MemoryLooks.NONE,
+                SignInAsks.NONE);
     }
 
     /**
-     * A starter that asks whether memory is still short before it takes an offer again.
+     * A starter that asks whether memory is still short, or the agent still not signed in, before
+     * it takes an offer again.
      *
      * @param starts Porelo's Start
      * @param lookup finds a task by the key of its offer
@@ -604,6 +614,8 @@ public final class OfferStarts {
      * @param places decides where an offer starts
      * @param functions which functions Porelo offers, asked once at each pass with offers waiting
      * @param memory whether memory is still short for an offer refused for it
+     * @param signIns how the agents are signed in, asked at most once a pass and only where an
+     *     offer waits for one, and how often such an offer is tried
      */
     public OfferStarts(
             final PoreloStarts starts,
@@ -617,8 +629,10 @@ public final class OfferStarts {
             final OfferTakes takes,
             final StartPlaces places,
             final OfferedFunctions functions,
-            final MemoryLooks memory) {
+            final MemoryLooks memory,
+            final SignInAsks signIns) {
         this.memory = memory;
+        this.signIns = new SignInWaits(signIns, keyAsk.clock());
         this.functions = functions;
         this.places = places;
         this.takes = takes;
@@ -683,11 +697,13 @@ public final class OfferStarts {
                         inFlight.remove(key);
                         sentHere.remove(key);
                         unwritten.remove(key);
+                        stillSaidSent.remove(key);
                         takenWaits.remove(key);
                         begun.remove(key);
                         noKey.remove(key);
                         notReleased.remove(key);
                         shortOfMemory.remove(key);
+                        signIns.forget(order -> order.subList(0, 2).equals(key));
                     });
         } finally {
             monitor.unlock();
@@ -900,6 +916,7 @@ public final class OfferStarts {
             }
             // Read once a pass for each stock of the project, and counted down as starts draw.
             reads.keySet().removeIf(stock -> stock.get(0).equals(project));
+            signIns.pass();
             Next next = Next.DONE;
             for (final Map.Entry<List<String>, Report> again : List.copyOf(unreported.entrySet())) {
                 if (again.getKey().get(0).equals(project)
@@ -1112,7 +1129,8 @@ public final class OfferStarts {
     /**
      * The decision with what only a start finds and no decision knows before, for what is shown:
      * why a plan's chat keeps its new tasks and that memory is short, both in Porelo's words, and
-     * that the vault is locked.
+     * that the vault is locked. A missing sign-in is no part of it, as a run in no plan waits for
+     * one too.
      */
     private PlacedOffers.Decision withWaits(
             final String project,
@@ -1198,6 +1216,10 @@ public final class OfferStarts {
             anew.remove(key);
             return told;
         }
+        // Porelo made no task, so after a restart the offer has to start and not ask the person.
+        if (stillSaidSent.contains(key) && outside(() -> takes.unsent(project, key(candidate)))) {
+            stillSaidSent.remove(key);
+        }
         if (not != null) {
             final boolean told =
                     settleRefused(
@@ -1251,7 +1273,26 @@ public final class OfferStarts {
                 && stillShort(project, candidate)) {
             return false;
         }
+        // One sent before a restart is looked for first, as its task may run.
+        if (!inFlight.containsKey(key) && !onlyFound && waitsForSignIn(project, candidate)) {
+            return false;
+        }
+        waitsNoMore(key);
         return decided(project, waiting, offered, onlyFound, ended);
+    }
+
+    /**
+     * Tells an offer as starting once what it waited for was looked at and is there. Porelo answers
+     * a Start only when its task stands, minutes later, and until then the person would read that
+     * the key, the memory or the sign-in is missing. A locked vault and a chat out of reach are
+     * known from the Start's own answer alone, so they are told until that comes.
+     */
+    private void waitsNoMore(final List<String> key) {
+        if (results.get(key) instanceof StartResult.Waiting waiting
+                && waiting.on() != StartResult.WaitsOn.VAULT_LOCKED
+                && waiting.on() != StartResult.WaitsOn.CONVERSATION_UNREACHABLE) {
+            results.put(key, new StartResult.Starting());
+        }
     }
 
     /**
@@ -1310,6 +1351,42 @@ public final class OfferStarts {
         oweAfterWait(project, candidate);
         keyless.remove(key);
         return true;
+    }
+
+    /**
+     * Whether an offer goes on waiting for the sign-in of its agent, for which Porelo refused it or
+     * another start of the same agent and model. Then it takes nothing, and a take that stands is
+     * owed back after one period, also where the offer is tried again later, as no task runs.
+     */
+    private boolean waitsForSignIn(final String project, final Candidate candidate) {
+        final List<String> key = List.of(project, key(candidate));
+        final List<String> order = signInOrder(project, candidate);
+        if (signIns.wantsAnswer(order)) {
+            signIns.answered(outside(signIns::ask));
+            if (!runOf.containsKey(key)) {
+                // Its run ended while Porelo was asked, so nothing is kept of the offer any more.
+                return true;
+            }
+        }
+        final SignInWaits.@Nullable Standing standing = signIns.standing(order);
+        if (standing == null) {
+            return false;
+        }
+        results.put(key, StartResult.Waiting.forSignIn(standing.agent()));
+        oweAfterWait(project, candidate);
+        keyless.remove(key);
+        return true;
+    }
+
+    /**
+     * What tells which sign-in a start needs: its agent and model, whose provider that is. A start
+     * that leaves its agent to Porelo, or whose task keeps the model it was made with, speaks for
+     * its own offer alone.
+     */
+    private static List<String> signInOrder(final String project, final Candidate candidate) {
+        final WorkOrder.Task task = candidate.offered().task();
+        final boolean alone = task.agent().isBlank() || candidate.rerun() != null;
+        return List.of(project, alone ? key(candidate) : "", task.agent(), task.model());
     }
 
     /** Decides where a candidate starts and starts it there; whether it is settled. */
@@ -1817,9 +1894,18 @@ public final class OfferStarts {
             // of it to refuse the same Start by.
             return restarted(project, candidate);
         }
+        // Sent anew, so only the new answer tells whether the record may go on saying so.
+        stillSaidSent.remove(List.of(project, key(candidate)));
         final String purpose = purpose(candidate);
         final PoreloStarts.Outcome answered = starts.start(sent(project, candidate));
         final List<String> key = List.of(project, key(candidate));
+        final List<String> signIn = signInOrder(project, candidate);
+        if (answered instanceof PoreloStarts.Outcome.Refused refused
+                && refused.refusal() instanceof PoreloStarts.Refusal.SignInNeeded needed) {
+            signIns.refused(signIn, needed.agent());
+        } else {
+            signIns.forget(signIn::equals);
+        }
         final PoreloStarts.UsedKey used =
                 answered instanceof PoreloStarts.Outcome.Refused refused
                                 && refused.refusal()
@@ -1885,12 +1971,15 @@ public final class OfferStarts {
         } else {
             shortOfMemory.remove(key);
         }
-        if (taken && result instanceof StartResult.Waiting) {
+        if (taken && result instanceof StartResult.Waiting waiting) {
             // Porelo made no task, so a restart starts it again instead of asking the person.
-            if (!outside(() -> takes.unsent(project, key(candidate)))
-                    && (candidate.goesOnIn() != null || candidate.rerun() != null)) {
-                // Sent again without a new decision it would go where the record alone leads.
-                unwritten.put(key, new Unwritten(candidate, null));
+            if (!outside(() -> takes.unsent(project, key(candidate)))) {
+                if (candidate.goesOnIn() != null || candidate.rerun() != null) {
+                    // Sent again without a new decision it would go where the record alone leads.
+                    unwritten.put(key, new Unwritten(candidate, null));
+                } else if (waiting.on() == StartResult.WaitsOn.SIGN_IN_NEEDED) {
+                    stillSaidSent.add(key);
+                }
             }
             oweAfterWait(project, candidate);
         } else {
@@ -2111,6 +2200,8 @@ public final class OfferStarts {
                         case PoreloStarts.Refusal.MemoryShort little ->
                                 new StartResult.Waiting(
                                         StartResult.WaitsOn.MEMORY_SHORT, little.detail());
+                        case PoreloStarts.Refusal.SignInNeeded needed ->
+                                StartResult.Waiting.forSignIn(needed.agent());
                         // What the key stands for is not known yet.
                         case PoreloStarts.Refusal.CallerKeyUsed used -> new StartResult.Starting();
                         case PoreloStarts.Refusal.NotReleased missing ->

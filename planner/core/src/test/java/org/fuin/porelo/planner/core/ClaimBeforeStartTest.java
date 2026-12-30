@@ -35,6 +35,9 @@ class ClaimBeforeStartTest extends WorkRunSupport {
     /** This planner's host id. */
     private static final String HOST = "host-1";
 
+    /** The first pause before a start is tried again though nobody signed in. */
+    private static final Duration FIRST_PAUSE = Duration.ofSeconds(5);
+
     /** The Plan field of an issue the plan of this test's records holds. */
     private static final String MARK = "host-1/plan-1";
 
@@ -45,6 +48,10 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         final WorkRun run;
         final List<PoreloStarts.Offer> calls = new ArrayList<>();
         final List<Report> refusals = new ArrayList<>();
+
+        /** What the planner says of an offer while Porelo still works on its Start. */
+        final List<StartResult> toldMeanwhile = new ArrayList<>();
+
         PoreloStarts.Outcome answer = new PoreloStarts.Outcome.Started("box-1");
         TaskLookup.Found found = new TaskLookup.Found.NotFound();
         java.time.Instant now = java.time.Instant.parse("2026-01-01T00:00:00Z");
@@ -57,6 +64,10 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         /** What Porelo says of the memory, asked before a take, and how often it was asked. */
         org.fuin.porelo.planner.core.porelo.MemoryLooks.Look look =
                 new org.fuin.porelo.planner.core.porelo.MemoryLooks.Look.Goes();
+
+        /** What Porelo says of the agents' sign-ins, asked before a take. */
+        org.fuin.porelo.planner.core.porelo.SignInLooks.Look signIns =
+                new org.fuin.porelo.planner.core.porelo.SignInLooks.Look.Answered(Map.of());
 
         int looks;
 
@@ -95,6 +106,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                     new OfferStarts(
                             offer -> {
                                 calls.add(offer);
+                                toldMeanwhile.add(tells(offer.callerKey()));
                                 return StandingTaskRule.answer(offer, answer);
                             },
                             (project, key) -> found,
@@ -133,7 +145,19 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                                 looks++;
                                 onLook.run();
                                 return look;
-                            });
+                            },
+                            new org.fuin.porelo.planner.core.porelo.SignInAsks(
+                                    () -> {
+                                        looks++;
+                                        onLook.run();
+                                        return signIns;
+                                    },
+                                    FIRST_PAUSE,
+                                    java.time.Duration.ofMinutes(5)));
+        }
+
+        private StartResult tells(final String offer) {
+            return starts.result("alpha", offer);
         }
 
         Offered order(final Fixture f) {
@@ -633,6 +657,10 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         planner.pass(offered);
 
         assertThat(planner.calls).as("with a key in the stock it is taken and started").hasSize(2);
+        assertThat(planner.toldMeanwhile)
+                .as("while Porelo starts it, nothing is said to be missing any more")
+                .last()
+                .isEqualTo(new StartResult.Starting());
         assertThat(state(f)).as("the issue is taken again").isEqualTo("Building");
     }
 
@@ -666,6 +694,10 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         planner.pass(offered);
 
         assertThat(planner.calls).as("with a key that fits it is started").hasSize(1);
+        assertThat(planner.toldMeanwhile)
+                .as("while Porelo starts it, nothing is said to be missing any more")
+                .last()
+                .isEqualTo(new StartResult.Starting());
         assertThat(state(f)).as("and its issue taken").isEqualTo("Building");
     }
 
@@ -822,11 +854,195 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         planner.pass(offered);
 
         assertThat(state(f)).as("taken again once enough is free").isEqualTo("Building");
+        assertThat(planner.toldMeanwhile)
+                .as("while Porelo starts it, nothing is said to be missing any more")
+                .last()
+                .isEqualTo(new StartResult.Starting());
         assertThat(planner.calls)
                 .as("and started under the same key")
                 .hasSize(2)
                 .extracting(PoreloStarts.Offer::callerKey)
                 .containsOnly(offered.offer());
+    }
+
+    @Test
+    void anOfferWhoseAgentIsNotSignedInTakesNothingUntilItIsAndStartsOnceUnderItsKey() {
+        // Harm: the issue asks the person and stays there after the sign-in, or its issues move
+        // back and forth on the board while nobody signs in.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        final String agent = offered.task().agent();
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.SignInNeeded(agent));
+        planner.signIns =
+                new org.fuin.porelo.planner.core.porelo.SignInLooks.Look.Answered(
+                        Map.of(
+                                agent,
+                                org.fuin.porelo.planner.core.porelo.SignInLooks.State.SIGNED_OUT));
+
+        assertThat(planner.pass(offered))
+                .as("the pass comes back by itself")
+                .isEqualTo(OfferStarts.Next.AGAIN);
+        planner.pass(offered);
+        assertThat(planner.starts.result("alpha", offered.offer()))
+                .as("it waits and names the agent")
+                .isEqualTo(StartResult.Waiting.forSignIn(agent));
+
+        planner.now = planner.now.plus(Duration.ofMinutes(3));
+        planner.pass(offered);
+        assertThat(Objects.requireNonNull(planner.offer(offered).claim()).owedBack())
+                .as("the take is owed back after one period")
+                .isTrue();
+        f.run.giveBack();
+        assertThat(state(f)).as("the take is given back").isEqualTo("Backlog");
+        final int saves = f.store.saves;
+        for (int pass = 0; pass < 3; pass++) {
+            planner.now = planner.now.plus(Duration.ofMinutes(2));
+            planner.pass(offered);
+        }
+        planner.signIns = new org.fuin.porelo.planner.core.porelo.SignInLooks.Look.Unanswered();
+        planner.pass(offered);
+
+        assertThat(f.store.saves).as("nothing is written meanwhile").isEqualTo(saves);
+        assertThat(planner.calls).as("no Start but the first").hasSize(1);
+        assertThat(planner.refusals).as("nothing is reported as refused").isEmpty();
+        assertThat(Objects.requireNonNull(f.run.work("ST1")).issues().get("AA1").needsYou())
+                .as("nobody is asked")
+                .isFalse();
+
+        planner.signIns =
+                new org.fuin.porelo.planner.core.porelo.SignInLooks.Look.Answered(Map.of());
+        planner.answer = new PoreloStarts.Outcome.Started("box-1");
+        planner.pass(offered);
+        planner.pass(offered);
+
+        assertThat(state(f)).as("taken again after the sign-in").isEqualTo("Building");
+        assertThat(planner.toldMeanwhile)
+                .as("while Porelo starts it, nothing is said to be missing any more")
+                .last()
+                .isEqualTo(new StartResult.Starting());
+        assertThat(planner.calls)
+                .as("and started once under the same key")
+                .hasSize(2)
+                .extracting(PoreloStarts.Offer::callerKey)
+                .containsOnly(offered.offer());
+    }
+
+    @Test
+    void anOfferTriedAgainThoughNobodySignedInGivesItsTakeBackAfterOnePeriod() {
+        // Harm: the issues stand in their working state for days with no task, as Porelo calls the
+        // agent signed in for another provider, or does not answer.
+        for (final org.fuin.porelo.planner.core.porelo.SignInLooks.Look look :
+                List.of(
+                        new org.fuin.porelo.planner.core.porelo.SignInLooks.Look.Unanswered(),
+                        new org.fuin.porelo.planner.core.porelo.SignInLooks.Look.Answered(
+                                Map.of(
+                                        "claude",
+                                        org.fuin.porelo.planner.core.porelo.SignInLooks.State
+                                                .SIGNED_IN)))) {
+            final Fixture f = new Fixture();
+            final Planner planner = new Planner(f, f.record, f.run);
+            final Offered offered = planner.order(f);
+            planner.answer =
+                    new PoreloStarts.Outcome.Refused(
+                            new PoreloStarts.Refusal.SignInNeeded("claude"));
+            planner.signIns = look;
+            planner.pass(offered);
+            for (int each = 0; each < 6; each++) {
+                f.run.giveBack();
+                assertThat(state(f)).as("taken within the period").isEqualTo("Building");
+                planner.now = planner.now.plus(Duration.ofSeconds(30));
+                planner.pass(offered);
+            }
+            f.run.giveBack();
+            assertThat(state(f)).as("given back after it, with %s", look).isEqualTo("Backlog");
+
+            for (int each = 0; each < 54; each++) {
+                planner.now = planner.now.plus(Duration.ofSeconds(30));
+                planner.pass(offered);
+                f.run.giveBack();
+            }
+            if (look instanceof org.fuin.porelo.planner.core.porelo.SignInLooks.Look.Unanswered) {
+                assertThat(planner.calls).as("no try without an answer").hasSize(1);
+            } else {
+                assertThat(planner.calls).as("the tries within half an hour").hasSizeBetween(6, 12);
+            }
+
+            planner.signIns =
+                    new org.fuin.porelo.planner.core.porelo.SignInLooks.Look.Answered(
+                            Map.of(
+                                    "claude",
+                                    org.fuin.porelo.planner.core.porelo.SignInLooks.State
+                                            .SIGNED_IN));
+
+            planner.answer = new PoreloStarts.Outcome.Started("box-1");
+            planner.now = planner.now.plus(Duration.ofMinutes(5));
+            planner.pass(offered);
+            assertThat(planner.starts.result("alpha", offered.offer()))
+                    .isInstanceOf(StartResult.Started.class);
+            assertThat(planner.calls)
+                    .as("one key for all of them")
+                    .extracting(PoreloStarts.Offer::callerKey)
+                    .containsOnly(offered.offer());
+        }
+    }
+
+    @Test
+    void anOfferThatWaitsForASignInStartsAfterARestartThoughItsMarkWasFirstNotWritten() {
+        // Harm: the record says for good that the Start was sent, so after a restart the person is
+        // asked and the sign-in starts nothing.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        final String agent = offered.task().agent();
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.SignInNeeded(agent));
+        planner.signIns =
+                new org.fuin.porelo.planner.core.porelo.SignInLooks.Look.Answered(
+                        Map.of(
+                                agent,
+                                org.fuin.porelo.planner.core.porelo.SignInLooks.State.SIGNED_OUT));
+        planner.unsentFails = true;
+        planner.pass(offered);
+        planner.pass(offered);
+        planner.unsentFails = false;
+        planner.pass(offered);
+        assertThat(planner.calls).as("no Start but the first").hasSize(1);
+
+        final Planner restarted = new Planner(f, f.record);
+        restarted.pass(offered);
+
+        assertThat(restarted.refusals).as("the person is not asked").isEmpty();
+        assertThat(restarted.starts.result("alpha", offered.offer()))
+                .isInstanceOf(StartResult.Started.class);
+    }
+
+    @Test
+    void nothingIsKeptOfAnOfferWhoseRunEndedWhilePoreloWasAskedForTheSignIns() {
+        // Harm: the plan says for good that it waits for a sign-in, for a run that is over.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        final String agent = offered.task().agent();
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.SignInNeeded(agent));
+        planner.signIns =
+                new org.fuin.porelo.planner.core.porelo.SignInLooks.Look.Answered(
+                        Map.of(
+                                agent,
+                                org.fuin.porelo.planner.core.porelo.SignInLooks.State.SIGNED_OUT));
+        planner.pass(offered);
+        final String run = Objects.requireNonNull(planner.run.work("ST1")).id();
+        planner.onLook = () -> planner.starts.runsEnded("alpha", List.of(run));
+
+        planner.pass(offered);
+
+        assertThat(planner.looks).as("it was asked for").isEqualTo(1);
+        assertThat(planner.calls).as("nothing of the ended run is sent").hasSize(1);
+        assertThat(planner.starts.result("alpha", offered.offer()))
+                .as("the ended run's offer waits for nothing")
+                .isNotInstanceOf(StartResult.Waiting.class);
     }
 
     @Test

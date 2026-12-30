@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask, StartedTask;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
@@ -35,17 +34,6 @@ class _Tasks implements PlanningTaskChanges {
 
   @override
   void open(ProjectBoard board, String task) {}
-
-  @override
-  void follow(
-    ProjectBoard board,
-    PlannerSource source,
-    String project,
-    PlanningStartTask order,
-    StartedTask start, {
-    String? Function()? recorded,
-    bool Function()? stopped,
-  }) {}
 }
 
 void main() {

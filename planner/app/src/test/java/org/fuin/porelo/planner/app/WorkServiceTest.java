@@ -1579,6 +1579,14 @@ class WorkServiceTest {
                     .as("the start announces no board change")
                     .isEmpty();
         }
+        assertThat(service.lastAssistant("project"))
+                .as("a window opened anew finds the start by its key")
+                .isNotNull()
+                .satisfies(
+                        last -> {
+                            assertThat(last.key()).isEqualTo(offer);
+                            assertThat(last.state()).isEqualTo("starting");
+                        });
         assertThat(catchThrowable(() -> service.startAssistant("project", "", false, null, null)))
                 .as("no words")
                 .isInstanceOf(WorkRefusal.class);

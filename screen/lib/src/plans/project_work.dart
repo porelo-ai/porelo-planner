@@ -16,6 +16,7 @@ import 'package:porelo_contracts_planner/planner.dart'
 import '../board/planning_board.dart';
 import 'work_rule.dart';
 import '../shared/client.dart';
+import '../shared/planning_limits.dart';
 import '../board/board_models.dart';
 import 'plan_keys.dart';
 import 'planner_source.dart';
@@ -99,15 +100,21 @@ String? workBasisOf(ProjectBoard board) {
   ].join('\n');
 }
 
-/// A project's running work, never polled: read once the board it follows, the shown project's, is live and again
-/// only when that board's own work changed, or once when [renew] is called for a project not shown. It says when it
-/// is not known, and keeps nothing beyond its own life.
+/// A project's running work: read once the board it follows, the shown project's, is live and again only when that
+/// board's own work changed, or once when [renew] is called for a project not shown. While a plan runs there it is read
+/// again after a while too, since no change of a story tells that the plan's starts wait for the person or go on. It
+/// says when it is not known, and keeps nothing beyond its own life.
 class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkState> {
   /// The running work of [project] of [source], read once [followBoard] or [renew] asks for it.
   ProjectWork(this._source, this.project)
     : _value = _source is! NoPlanner
           ? const ProjectWorkUnknown('The running work was not read yet.')
           : const ProjectWorkUnknown('This planner reads no running work.');
+
+  /// How long until the work is read again while a plan runs.
+  static const _planPeriod = Duration(seconds: 20);
+
+  Timer? _again;
 
   final PlannerSource _source;
 
@@ -209,6 +216,22 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
     _underWay = 0;
     _known = now is ProjectWorkKnown ? now : null;
     _set(now);
+    _readAgainWhilePlanned(now);
+  }
+
+  void _readAgainWhilePlanned(ProjectWorkState now) {
+    _again?.cancel();
+    _again = null;
+    if (_disposed || _board == null) return;
+    if (now case ProjectWorkKnown(:final read) when read.plan != null || read.heldReasons.isNotEmpty) {
+      final limits = switch (_source) {
+        PlanningLimited(:final limits) => limits,
+        _ => PlanningLimits.ones,
+      };
+      _again = Timer(limits.pollingOf(_planPeriod), () {
+        if (_board?.live ?? false) renew();
+      });
+    }
   }
 
   void _set(ProjectWorkState now) {
@@ -219,6 +242,7 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
   @override
   void dispose() {
     _disposed = true;
+    _again?.cancel();
     _board?.removeListener(_boardChanged);
     super.dispose();
   }

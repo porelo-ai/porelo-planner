@@ -228,7 +228,7 @@ class FunctionsNotOfferedTest {
                 new PoreloStarts.Refusal.Other(
                         "InvalidParameter",
                         List.of(new PoreloStarts.Parameter("parameter", parameter)),
-                        "Porelo refused the start: InvalidParameter."));
+                        ""));
     }
 
     @Test

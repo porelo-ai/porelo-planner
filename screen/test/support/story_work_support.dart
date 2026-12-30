@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Key, Text, Widget;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask, StartedTask, Story;
+import 'package:porelo_contracts_planner/planner.dart' show Story;
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
@@ -38,6 +38,9 @@ class FakeAgents implements PlanningAgents {
   late Future<BlockAgents> Function() listing = () async => BlockAgents(agents, failures);
 
   @override
+  BlockSignIn? signIn(PlannerSource source) => null;
+
+  @override
   AssistantMachine assistantOn(PlannerSource source, String project) => _FakeMachine(this);
 }
 
@@ -54,6 +57,9 @@ class _FakeMachine implements AssistantMachine {
 
   @override
   Future<String?> whyNot() => of.whyNot();
+
+  @override
+  BlockSignIn? signIn() => null;
 }
 
 /// A start form whose start is the stand-in's own and whose agents are [agents], two by default.
@@ -132,17 +138,6 @@ class NoTasks implements PlanningTaskChanges {
 
   @override
   void open(ProjectBoard board, String task) {}
-
-  @override
-  void follow(
-    ProjectBoard board,
-    PlannerSource source,
-    String project,
-    PlanningStartTask order,
-    StartedTask start, {
-    String? Function()? recorded,
-    bool Function()? stopped,
-  }) {}
 }
 
 /// The planning screen over [boards], starting on the stand-in and choosing from [agents].
@@ -186,15 +181,4 @@ class _Tasks implements PlanningTaskChanges {
 
   @override
   void open(ProjectBoard board, String task) => _open(task);
-
-  @override
-  void follow(
-    ProjectBoard board,
-    PlannerSource source,
-    String project,
-    PlanningStartTask order,
-    StartedTask start, {
-    String? Function()? recorded,
-    bool Function()? stopped,
-  }) {}
 }

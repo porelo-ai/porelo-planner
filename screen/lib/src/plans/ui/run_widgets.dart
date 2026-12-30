@@ -114,8 +114,9 @@ String planningRunFacts(PlanWorkTask task) =>
     ' · at ${task.placeUnreadable ? 'a place the screen cannot read' : planningPlaceText(task.placeShown)}'
     ' · held ${task.heldCount ?? 'unknown'}';
 
-/// What Porelo refused a start with, in words: the rule and the detail a broken start rule names, and any other refusal
-/// by its name, each with Porelo's own words after it; a start the planner itself did not make is said as the planner's.
+/// What a refused start says where no window words it: the rule and the detail a broken start rule names, and any other
+/// refusal without its name, each with Porelo's own words after it; a start the planner itself did not make is said as
+/// the planner's. A page asks [BoardRuns.refusedStartWords], which prefers the window's words.
 String planningStartRefusalWords(TaskRefusal refusal) {
   // Each part within the planner's own bounds, cleaned and cut as a place is; a value empty once cleaned is unnamed.
   String said(String key) {
@@ -123,14 +124,13 @@ String planningStartRefusalWords(TaskRefusal refusal) {
     return value.trim().isEmpty ? 'not named' : value;
   }
 
-  final name = RegExp(r'^[A-Za-z0-9]{1,64}$').hasMatch(refusal.name)
-      ? refusal.name
-      : 'a refusal the screen cannot name';
-  final words = switch (name) {
+  final words = switch (refusal.name) {
     'StartRuleBroken' => 'Porelo refused the start: it breaks the rule ${said('rule')}: ${said('detail')}',
     'RightsChanged' => 'Porelo refused the start: the rights differ from those the task started with',
+    'SignInNeeded' when refusal.parameters['agent'] != null =>
+      'Porelo refused the start: ${said('agent')} is not signed in on this machine',
     'NotStartedByPlanner' => 'The planner did not make the start',
-    _ => 'Porelo refused the start: $name',
+    _ => 'Porelo refused the start',
   };
   final detail = _cut(refusal.detail, most: 1000, multiline: true);
   return detail.trim().isEmpty ? words : '$words. $detail';

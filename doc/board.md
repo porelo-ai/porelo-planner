@@ -47,8 +47,10 @@ The column's name and its boxes stay at the top while its cards scroll. A card l
 
 ## You want an agent to work on the board with you
 
-Press **Start assistant** and write what to do, such as making stories of an idea or tidying the backlog. The agent
-talks with you in Porelo, writes on the board as you decide, and asks you before it closes, moves or comments on
+Press **Start assistant** and write what to do, such as making stories of an idea or tidying the backlog. It starts in
+the background: the form closes at once, a line above the board shows how far it is, and once it is ready you open its
+terminal from there. If it is refused, the line says why, and **See why** opens the form again with what you typed. The
+agent talks with you in Porelo, writes on the board as you decide, and asks you before it closes, moves or comments on
 anything. It starts no work. Where the project's `project.yml` does not release the planner's tools yet, the window
 shows the lines to add.
 

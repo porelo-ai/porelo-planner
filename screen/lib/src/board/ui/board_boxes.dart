@@ -4,10 +4,11 @@ import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
 import '../board_models.dart';
 import '../planning_board.dart';
-import 'actions.dart';
 import 'board_drag.dart';
 import 'board_marks.dart';
+import 'board_places.dart';
 import 'board_view_model.dart';
+import '../../shared/ui/starting_mark.dart';
 import '../../shared/ui/style.dart';
 
 /// What stands pinned under the head of a phase's column while it scrolls: the box of each of the phase's working
@@ -51,29 +52,76 @@ class PhaseBoxes extends StatelessWidget {
     );
   }
 
-  Widget _assistant(BuildContext context, BoardAction assistant) {
+  Widget _assistant(BuildContext context, BoardAssistant assistant) {
+    final scheme = Theme.of(context).colorScheme;
     final unavailable = assistant.unavailable;
+    final look = assistant.look;
+    final colors = look == null ? null : PlanningStyle.start(look, scheme);
     final style = FilledButton.styleFrom(
-      backgroundColor: PlanningStyle.assistant(Theme.of(context).colorScheme),
-      foregroundColor: Theme.of(context).colorScheme.onSurface,
+      backgroundColor: colors?.button ?? PlanningStyle.assistant(scheme),
+      foregroundColor: colors?.onButton ?? scheme.onSurface,
       alignment: Alignment.centerLeft,
-      padding: folded ? const EdgeInsets.symmetric(horizontal: Space.small) : null,
+      padding: folded
+          ? EdgeInsets.symmetric(horizontal: Space.small, vertical: look == null ? 0 : Space.small)
+          : look == null
+          ? null
+          : const EdgeInsets.symmetric(horizontal: Space.wide, vertical: 6),
+      minimumSize: look == null ? null : const Size(0, PlanningStyle.startButton),
+      shape: look == null
+          ? null
+          : RoundedRectangleBorder(borderRadius: BorderRadius.circular(PlanningStyle.startButtonRadius)),
     );
     final onPressed = unavailable == null ? assistant.run : null;
+    final label = _assistantLabel(assistant);
     // A folded column is too narrow for the icon beside the label, so it shows the label alone, wrapped if need be.
-    final label = Text(assistant.label, maxLines: 2, overflow: TextOverflow.ellipsis);
     final button = folded
         ? FilledButton(key: Key(assistant.id), style: style, onPressed: onPressed, child: label)
         : FilledButton.icon(
             key: Key(assistant.id),
             style: style,
             onPressed: onPressed,
-            icon: const Icon(Icons.forum_outlined, size: PlanningStyle.rowIcon),
+            icon: switch (look) {
+              StartLook.starting => StartingMark(size: PlanningStyle.rowIcon, color: colors!.onButton),
+              StartLook.failed => const Icon(Icons.close, size: PlanningStyle.rowIcon),
+              StartLook.ready || null => const Icon(Icons.forum_outlined, size: PlanningStyle.rowIcon),
+            },
             label: label,
           );
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.tight),
-      child: Tooltip(message: unavailable ?? 'Work with an assistant on the board', child: button),
+      child: Tooltip(
+        message:
+            unavailable ??
+            (look == null ? 'Work with an assistant on the board' : [assistant.label, ?assistant.detail].join('\n')),
+        // The button says the same words itself.
+        excludeFromSemantics: look != null,
+        child: button,
+      ),
+    );
+  }
+
+  Widget _assistantLabel(BoardAssistant assistant) {
+    final label = Text(
+      assistant.label,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: assistant.look == null ? null : const TextStyle(fontWeight: FontWeight.w600),
+    );
+    if (assistant.look == null) return label;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 2,
+      children: [
+        label,
+        if (assistant.detail case final detail?)
+          Text(
+            detail,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400),
+          ),
+      ],
     );
   }
 

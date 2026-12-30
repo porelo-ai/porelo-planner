@@ -282,6 +282,7 @@ extension StartedTaskView on StartedTask {
         (machine != null) != names ||
         (waitsOn != null) != waits ||
         (functions != null) != (waitsOn == StartedTaskWaitsOn.functionNotOffered) ||
+        (signInAgent != null) != (waitsOn == StartedTaskWaitsOn.signInNeeded) ||
         (refusal != null) != refuses) {
       _invalid('A start does not carry exactly the members of its state.');
     }
@@ -289,6 +290,7 @@ extension StartedTaskView on StartedTask {
     if (key != offer) _invalid('A start names a key other than its offer.');
     _label('container', container);
     _label('machine', machine);
+    _label('agent', signInAgent);
     if (functions?.isEmpty ?? false) _invalid('A start waits for functions and names none.');
     for (final name in functions ?? const <String>[]) {
       _label('function', name);
@@ -306,6 +308,7 @@ const _waits = {
   StartedTaskWaitsOn.conversationUnreachable,
   StartedTaskWaitsOn.functionNotOffered,
   StartedTaskWaitsOn.memoryShort,
+  StartedTaskWaitsOn.signInNeeded,
 };
 
 /// Refuses a name the planner shows as given that is not 1 to 128 code points with no control character.
@@ -320,6 +323,7 @@ extension AssistantStartCheck on AssistantStart {
   /// Refuses a line the person could not copy as it is shown.
   void check() {
     if (!projectFileLines.every(planningCopyable)) _invalid('A line of the project file is not one line.');
+    last?.check();
   }
 }
 

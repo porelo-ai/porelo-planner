@@ -57,6 +57,9 @@ import tools.jackson.databind.json.JsonMapper;
 /** The analyses of stories over HTTP, each over a fake Porelo and a fake board. */
 class AnalysisHttpTest {
 
+    /** Whether Porelo refuses every Start, as for an agent that is not signed in. */
+    private boolean refusesStarts;
+
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static final Instant START = Instant.parse("2026-12-21T10:00:00Z");
@@ -241,6 +244,23 @@ class AnalysisHttpTest {
                 .as("the end it gets at a start now: one hour without the key")
                 .isEqualTo(START.plus(Duration.ofHours(1)).toString());
         assertThat(methods()).as("nothing started, no stock read").doesNotContain("Start");
+    }
+
+    @Test
+    void aStartPoreloRefusesAnswersPorelosRefusal() throws Exception {
+        // Harm: the person reads that Porelo could not be reached, though it answered that the
+        // agent is not signed in, which they can put right.
+        final String id = madeId();
+        refusesStarts = true;
+
+        final JsonNode refused = json(post(ANALYSES + "/" + id + "/start", ""), 409);
+
+        assertThat(refused.path("title").asString()).isEqualTo("AnalysisStartRefused");
+        assertThat(refused.path("detail").asString()).doesNotContain("reached", "SignInNeeded");
+        final JsonNode refusal = refused.path("parameters").path("refusal");
+        assertThat(refusal.path("name").asString()).isEqualTo("SignInNeeded");
+        assertThat(refusal.path("parameters").path("agent").asString()).isEqualTo("claude");
+        assertThat(refusal.path("detail").asString()).as("Porelo sent no words").isEmpty();
     }
 
     @Test
@@ -1456,6 +1476,9 @@ class AnalysisHttpTest {
                 yield Map.of("left", left);
             }
             case "Start" -> {
+                if (refusesStarts) {
+                    throw FakePorelo.refusal("Start", "SignInNeeded", Map.of("agent", "claude"));
+                }
                 // Each task's record counts a little, so the usage is read and stays below the
                 // bound.
                 final String container = "task-" + containers.incrementAndGet();

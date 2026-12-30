@@ -70,7 +70,12 @@ const _restart = {'kind': 'restart', 'id': 'r1', 'since': '2026-12-01T08:00:00Z'
 
 const _open = Key('plan-held-open-machine');
 
-Future<ValueNotifier<ProjectWorkState>> _show(WidgetTester tester, PlanningHost host, ProjectWorkReply read) async {
+Future<ValueNotifier<ProjectWorkState>> _show(
+  WidgetTester tester,
+  PlanningHost host,
+  ProjectWorkReply read, {
+  void Function(String agent)? signIn,
+}) async {
   final board = ProjectBoard(_Source(), 'demo');
   addTearDown(board.dispose);
   final work = ValueNotifier<ProjectWorkState>(ProjectWorkKnown(read));
@@ -78,7 +83,7 @@ Future<ValueNotifier<ProjectWorkState>> _show(WidgetTester tester, PlanningHost 
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: PlanHeldLine(board: board, host: host, provider: 'workstation', work: work),
+        body: PlanHeldLine(board: board, host: host, provider: 'workstation', work: work, signIn: signIn),
       ),
     ),
   );
@@ -185,6 +190,29 @@ void main() {
 
     expect(find.text(words), findsOne);
     expect(find.textContaining('starts nothing'), findsNothing);
+  });
+
+  // Harm: starts wait for a sign-in and the person finds no way to it, or signs in the wrong agent.
+  testWidgets('each agent some starts wait for has its own sign-in', (tester) async {
+    final asked = <String>[];
+    await _show(
+      tester,
+      _PlainWindow(),
+      _read([
+        for (final agent in ['claude', 'codex'])
+          {
+            'code': 'SIGN_IN_NEEDED',
+            'text': 'The agent $agent has no sign-in here.',
+            'holds': <Object>[],
+            'agent': agent,
+          },
+      ]),
+      signIn: asked.add,
+    );
+    expect(tester.takeException(), isNull, reason: 'two reasons of one code stand side by side');
+    expect(find.textContaining('starts nothing'), findsNothing, reason: 'other agents go on');
+    await tester.tap(find.text('Sign in to codex'));
+    expect(asked, ['codex']);
   });
 
   // Harm: a reason why nothing starts left out, so the person looks for the wrong one.

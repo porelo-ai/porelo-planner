@@ -277,6 +277,7 @@ public abstract class ScriptedPorelo implements PoreloCalls {
                         org.fuin.porelo.contracts.daemon.taskreports.Operation.values(),
                         org.fuin.porelo.contracts.daemon.taskcertificates.Operation.values(),
                         org.fuin.porelo.contracts.daemon.projects.Operation.values(),
+                        org.fuin.porelo.contracts.daemon.agents.Operation.values(),
                         org.fuin.porelo.contracts.daemon.machine.Operation.values(),
                         org.fuin.porelo.contracts.daemon.messaging.Operation.values(),
                         org.fuin.porelo.contracts.daemon.gate.Operation.values())

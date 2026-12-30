@@ -1,6 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:porelo_block/porelo_block.dart';
-import 'package:porelo_contracts_planner/planner.dart' show ProjectRow;
+import 'package:porelo_contracts_planner/planner.dart' show ProjectRow, TaskRefusal;
 
 import '../shared/client.dart';
 import '../shared/hooks.dart';
@@ -312,12 +313,54 @@ class BlockPlanningAgents implements PlanningAgents {
   }
 
   @override
+  BlockSignIn? signIn(PlannerSource source) {
+    final machine = machineOf(source, project());
+    return machine == null ? null : _signInOn(window, machine);
+  }
+
+  @override
   AssistantMachine assistantOn(PlannerSource source, String project) {
     final machine = machineOf(source, project);
     if (machine == null) {
       throw PlanningRefusal('NoMachine', const {}, 'This window knows no machine that carries $project.');
     }
     return _BlockAssistantMachine(window, machine);
+  }
+}
+
+/// The sign-in of [window] on [machine]; null where the window refuses one, since the machine's answer to the start
+/// decides then.
+BlockSignIn? _signInOn(BlockHost window, BlockMachine machine) {
+  try {
+    return window.signIn(machine.id);
+  } on BlockRefusal catch (refused) {
+    window.log(BlockLogLevel.warn, 'The window shows no sign-in: ${refused.name}.', machine: machine.id);
+    return null;
+  }
+}
+
+/// The window's words for a start the machine of a provider refused.
+class BlockRefusedStarts implements PlanningRefusedStarts {
+  /// Asks [window] for the machine [machineOf] names for a source and a project.
+  const BlockRefusedStarts(this.window, this.machineOf);
+
+  /// The window.
+  final BlockHost window;
+
+  /// The machine whose planner provides a source, for the project.
+  final BlockMachine? Function(PlannerSource source, String? project) machineOf;
+
+  @override
+  String? words(PlannerSource source, String project, TaskRefusal refusal, {String? agentLabel}) {
+    final machine = machineOf(source, project);
+    if (machine == null) return null;
+    return window.refusedStartWords(
+      machine.id,
+      refusal.name,
+      parameters: refusal.parameters,
+      detail: refusal.detail.trim().isEmpty ? null : refusal.detail,
+      agentLabel: agentLabel,
+    );
   }
 }
 
@@ -337,6 +380,68 @@ class _BlockAssistantMachine implements AssistantMachine {
   // An assistant runs in no repository of its own, which the window's contract calls a discussion.
   @override
   Future<String?> whyNot() => window.whyNotStart(machine.id, discussion: true);
+
+  @override
+  BlockSignIn? signIn() => _signInOn(window, machine);
+}
+
+/// The starts and tasks the window tells of one machine.
+@immutable
+class BlockMachineStarts implements MachineStarts {
+  /// Asks [window] of the machine whose id is [machine].
+  const BlockMachineStarts(this.window, this.machine);
+
+  /// The window.
+  final BlockHost window;
+
+  /// The machine's id.
+  final String machine;
+
+  @override
+  ValueListenable<List<BlockStart>?> get starts => window.starts(machine);
+
+  @override
+  ValueListenable<List<BlockTaskRow>?> get tasks => window.tasks(machine);
+
+  @override
+  Future<void> stop(String id) => _asked(() => window.stopStart(machine, id));
+
+  @override
+  String refusedWords(String name, {Map<String, Object?> parameters = const {}, String? detail, String? agentLabel}) =>
+      window.refusedStartWords(machine, name, parameters: parameters, detail: detail, agentLabel: agentLabel);
+
+  @override
+  Future<bool> signIn(String agent, {String? label}) => _asked(() => window.openSignIn(machine, agent, label: label));
+
+  @override
+  Future<bool> unlockVault() => _asked(() => window.unlockVault(machine));
+
+  @override
+  String? whyNotOpen(BlockTask task) => window.whyNotOpen(task);
+
+  @override
+  void openTerminal(BlockTask task) {
+    try {
+      window.openTerminal(task, startedNow: true);
+    } on BlockRefusal catch (refused) {
+      throw planningRefusalOf(refused);
+    }
+  }
+
+  static Future<T> _asked<T>(Future<T> Function() ask) async {
+    try {
+      return await ask();
+    } on BlockRefusal catch (refused) {
+      throw planningRefusalOf(refused);
+    }
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is BlockMachineStarts && identical(other.window, window) && other.machine == machine;
+
+  @override
+  int get hashCode => Object.hash(window, machine);
 }
 
 /// The window's wizard for the screen's steps.

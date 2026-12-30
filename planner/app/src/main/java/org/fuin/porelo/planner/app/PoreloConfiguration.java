@@ -23,6 +23,7 @@ import org.fuin.porelo.planner.app.porelo.PoreloTaskLook;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLookup;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskResults;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskStops;
+import org.fuin.porelo.planner.app.porelo.SignInLooksOverCalls;
 import org.fuin.porelo.planner.app.porelo.StartsHoldsOverCalls;
 import org.fuin.porelo.planner.app.porelo.StartsOverCalls;
 import org.fuin.porelo.planner.app.porelo.ToolStarts;
@@ -39,6 +40,7 @@ import org.fuin.porelo.planner.core.deputy.PlanDeputies;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
+import org.fuin.porelo.planner.core.porelo.SignInAsks;
 import org.fuin.porelo.planner.core.porelo.StartPlaces;
 import org.fuin.porelo.planner.core.watch.LastSigns;
 import org.fuin.porelo.planner.core.watch.ObservedTime;
@@ -221,7 +223,8 @@ public class PoreloConfiguration {
                                         stocks,
                                         new StartsHoldsOverCalls(calls),
                                         listed,
-                                        DeputyTools.over(projects::tools)),
+                                        DeputyTools.over(projects::tools),
+                                        signIns(calls, factors)),
                         changes::followedNames,
                         starter::changed,
                         starter::placed,
@@ -541,6 +544,7 @@ public class PoreloConfiguration {
                         records,
                         places);
         starter.memory(new MemoryLooksOverCalls(calls, repositories(projects)));
+        starter.signIns(signIns(calls, factors));
         // Every save that can add offers is taken by the runs first, a task's event too.
         projects.onReacted(starter::changed);
         work.handingOver(starter);
@@ -581,6 +585,14 @@ public class PoreloConfiguration {
             final ObjectProvider<LimitFactors> limits) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         return new RunStops(lookup(calls, projects, factors), new PoreloTaskStops(calls));
+    }
+
+    /** How the agents are signed in, and how often a start that waits for a sign-in is tried. */
+    private static SignInAsks signIns(final PoreloCalls calls, final LimitFactors factors) {
+        return new SignInAsks(
+                new SignInLooksOverCalls(calls),
+                factors.retryPause(OfferStarter.RETRY),
+                factors.retryPause(SignInAsks.MOST));
     }
 
     /** Finds the task of an offer, one that stands already and runs again for it too. */

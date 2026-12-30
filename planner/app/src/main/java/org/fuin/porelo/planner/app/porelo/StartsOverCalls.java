@@ -24,6 +24,7 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.Mode;
 import org.fuin.porelo.contracts.daemon.taskcontrol.NoCertifiedKey;
 import org.fuin.porelo.contracts.daemon.taskcontrol.NotReleased;
 import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
+import org.fuin.porelo.contracts.daemon.taskcontrol.SignInNeeded;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartStep;
@@ -61,6 +62,12 @@ public final class StartsOverCalls implements PoreloStarts {
 
     /** The reason of a start for which too little of the person's memory is free now. */
     private static final String MEMORY_SHORT = "memory_short";
+
+    /** The line that ends Porelo's words for a start that made nothing. */
+    private static final String NOTHING_CREATED = "porelo: nothing was created";
+
+    /** The reason of a start whose agent has no sign-in for the provider of its model. */
+    private static final String SIGN_IN_NEEDED = "sign_in_needed";
 
     /** The reasons of a start that only the locked Porelo-Vault keeps back. */
     private static final Set<String> NEED_VAULT = Set.of("vault_needed", "vault_locked");
@@ -264,7 +271,8 @@ public final class StartsOverCalls implements PoreloStarts {
                             reason.set(LogText.of(reply.reason()));
                         }
                         final String said = said(reply);
-                        if (said != null) {
+                        // Its last line says only that nothing was made; the reason stands before.
+                        if (said != null && !(NOTHING_CREATED.equals(said) && last.get() != null)) {
                             last.set(said);
                             // The failed step says why the start failed, whatever follows it.
                             if (reply.step() != null && "FAILED".equals(reply.step().state())) {
@@ -285,7 +293,7 @@ public final class StartsOverCalls implements PoreloStarts {
             return new Outcome.Refused(refusal(refused));
         } catch (final TaskRecords.Unanswered unknown) {
             // Whether the task started is found by its key.
-            return new Outcome.NoAnswer();
+            return unanswered(offer, String.valueOf(unknown.getMessage()));
         }
         // A refused start of a task that stands names its container beside the reason; an agent
         // that ran and failed names no reason.
@@ -309,6 +317,10 @@ public final class StartsOverCalls implements PoreloStarts {
             if (MEMORY_SHORT.equals(reason.get())) {
                 return new Outcome.Refused(new Refusal.MemoryShort(said));
             }
+            // The reason names no agent, so only one the order names can be waited for.
+            if (SIGN_IN_NEEDED.equals(reason.get()) && !offer.agent().isBlank()) {
+                return new Outcome.Refused(new Refusal.SignInNeeded(offer.agent()));
+            }
             if (reason.get() != null && NEED_VAULT.contains(reason.get())) {
                 return new Outcome.Refused(new Refusal.VaultLocked());
             }
@@ -330,6 +342,16 @@ public final class StartsOverCalls implements PoreloStarts {
                                             + " and made no task"
                                             + (words(failed.get(), last.get())))));
         }
+        return unanswered(offer, "its answer ended without a task or a reason");
+    }
+
+    /** An answer that says neither a task nor a refusal, told in the log, since nobody else can. */
+    private static Outcome unanswered(final Offer offer, final String why) {
+        LOG.warn(
+                "The start {} in project {} has no answer yet and is asked again: {}",
+                LogText.of(offer.callerKey()),
+                LogText.of(offer.project()),
+                LogText.of(why));
         return new Outcome.NoAnswer();
     }
 
@@ -453,6 +475,9 @@ public final class StartsOverCalls implements PoreloStarts {
             case CallerKeyUsed used ->
                     new Refusal.CallerKeyUsed(used.task(), instant(used.startedAt()), used.ended());
             case VaultLocked locked -> new Refusal.VaultLocked();
+            // One that names no agent could never be waited for, so the person is asked.
+            case SignInNeeded needed when !needed.agent().isBlank() ->
+                    new Refusal.SignInNeeded(needed.agent());
             case StartsHeld held -> new Refusal.StartsHeld(holds(held.holds()));
             case NoCertifiedKey none -> new Refusal.NoCertifiedKey(none.project(), none.purpose());
             // The repository is absent where reading the whole project is what is not released.
@@ -462,12 +487,14 @@ public final class StartsOverCalls implements PoreloStarts {
                 final Map<String, Object> given = refused.parameters();
                 final List<Parameter> named = new ArrayList<>();
                 given.forEach((name, value) -> named.add(new Parameter(name, text(value))));
+                // Empty where Porelo said nothing: the name stands beside it, and words made here
+                // would pass for Porelo's own.
                 yield new Refusal.Other(
                         refused.error(),
                         named,
                         given.get("detail") instanceof String detail && !detail.isBlank()
                                 ? detail
-                                : "Porelo refused the start: " + refused.error() + ".");
+                                : "");
             }
         };
     }

@@ -16,6 +16,7 @@ String planningReasonWords(String reason) => switch (reason) {
   'STOPPED' => 'its work was stopped',
   'SAVE_REFUSED' => 'saving its findings was refused',
   'NEXT_STEP_UNAVAILABLE' => 'its next step is not available',
+  'START_REFUSED' => 'Porelo did not start its task',
   'NO_CERTIFIED_KEY' => 'it has started all the tasks you released',
   'NOT_RELEASED' => 'its repository is not released',
   'RESULT_WAITS' => 'its result waits until the planner may reach the forge',

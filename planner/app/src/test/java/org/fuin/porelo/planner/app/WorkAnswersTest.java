@@ -33,6 +33,22 @@ class WorkAnswersTest {
             new WorkViews.Beside(
                     TaskHelds.Counts.NONE, new Work(Map.of("Building", build()), List.of()));
 
+    // Harm: the window shows a start that waits for a sign-in as one that starts now.
+    @Test
+    void aStartThatWaitsForASignInIsAnsweredAsWaitingForIt() {
+        final org.fuin.porelo.contracts.planner.StartedTask answer =
+                WorkAnswers.startedTask(
+                        "k1",
+                        org.fuin.porelo.planner.core.porelo.StartResult.Waiting.forSignIn(
+                                "claude"));
+
+        assertThat(answer.state()).isEqualTo("waiting");
+        assertThat(answer.waitsOn()).isEqualTo("signInNeeded");
+        assertThat(answer.signInAgent()).isEqualTo("claude");
+        assertThat(answer.functions()).as("no function is missing").isNull();
+        assertThat(answer.refusal()).as("nothing was refused for good").isNull();
+    }
+
     // Harm: an order whose first pass ran past its bound answers an offer the plan has not placed
     // yet as a task that starts now, and the window shows it as started.
     @Test

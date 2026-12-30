@@ -29,6 +29,7 @@ import org.fuin.porelo.planner.core.porelo.PlanGroups;
 import org.fuin.porelo.planner.core.porelo.PlanStarts;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
+import org.fuin.porelo.planner.core.porelo.SignInAsks;
 import org.fuin.porelo.planner.core.porelo.StartPlaces;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
@@ -40,6 +41,7 @@ import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.PlanStore;
@@ -59,7 +61,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     private static final Logger LOG = LoggerFactory.getLogger(OfferStarter.class);
 
     /** How long an offer Porelo holds back waits before it is asked again. */
-    private static final Duration RETRY = Duration.ofSeconds(5);
+    static final Duration RETRY = Duration.ofSeconds(5);
 
     /** How long an order's answer waits for the first pass over its offers. */
     private static final Duration FIRST_PASS = Duration.ofSeconds(60);
@@ -132,7 +134,13 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
 
     private final Duration keyWait;
 
+    /** The offers of each project's runs that its last pass looked at, by the project's name. */
+    private final Map<String, List<String>> runOffers =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private volatile MemoryLooks memory = MemoryLooks.NONE;
+
+    private volatile SignInAsks signIns = SignInAsks.NONE;
 
     private final Duration firstPass;
 
@@ -326,6 +334,16 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     }
 
     /**
+     * Gives what says how the agents are signed in and how often a start that waits for a sign-in
+     * is tried, before the first pass; without it each such start is tried at every pass.
+     *
+     * @param asks what says it
+     */
+    void signIns(final SignInAsks asks) {
+        signIns = asks;
+    }
+
+    /**
      * Gives what keeps a plan back until its deputy lives, before the first pass.
      *
      * @param by the deputies of a project's plans, by the project's name
@@ -382,6 +400,31 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         rule(project).forget(project, offer.offer());
         awaitPass(project);
         return result(project, offer.offer());
+    }
+
+    @Override
+    public StartResult assistantStart(final String project, final String offer) {
+        final boolean held;
+        synchronized (this) {
+            held = boardAssistants.getOrDefault(project, Map.of()).containsKey(offer);
+        }
+        // Read after it, since a pass that ends the start writes its result first.
+        final StartResult result = result(project, offer);
+        if (held || !(result instanceof StartResult.Starting)) {
+            return result;
+        }
+        // Nobody asks Porelo for it any more, as after a restart, so only its task can tell.
+        return switch (lookup.byCallerKey(project, offer)) {
+            case TaskLookup.Found.Task task -> new StartResult.Started(task.container(), machine);
+            case TaskLookup.Found.NotFound none ->
+                    new StartResult.Refused(
+                            new StartRefusal(
+                                    OfferStarts.NOT_STARTED,
+                                    Map.of(),
+                                    "The planner was started anew before Porelo began this start."
+                                            + " Start the assistant again."));
+            case TaskLookup.Found.NotReadable unknown -> result;
+        };
     }
 
     private StartResult result(final String project, final String offer) {
@@ -595,6 +638,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         if (plan != null) {
             plan.measure();
         }
+        runOffers.put(project, waiting.candidates().stream().map(OfferStarter::key).toList());
         final PlacedOffers.@Nullable Decision before = rule.placed(project);
         final OfferStarts.Next next =
                 rule.pass(
@@ -750,6 +794,18 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         return rule(project).placed(project);
     }
 
+    @Override
+    public List<String> signInsWanted(final String project) {
+        final Set<String> agents = new java.util.LinkedHashSet<>();
+        for (final String offer : runOffers.getOrDefault(project, List.of())) {
+            if (result(project, offer) instanceof StartResult.Waiting waiting
+                    && waiting.agent() != null) {
+                agents.add(waiting.agent());
+            }
+        }
+        return List.copyOf(agents);
+    }
+
     private OfferStarts rule(final String project) {
         synchronized (this) {
             return rules.computeIfAbsent(
@@ -768,7 +824,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                     takes(name),
                                     places.apply(name),
                                     () -> projects.work(name).offeredFunctions(),
-                                    offer -> memory.look(offer)));
+                                    offer -> memory.look(offer),
+                                    signIns));
         }
     }
 
@@ -922,6 +979,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         synchronized (this) {
             // An assistant's offer stands in no run; its refusal is the answer to its request.
             if (boardAssistants.getOrDefault(project, Map.of()).containsKey(report.offer())) {
+                LOG.info("Porelo refused an assistant of project {}.", LogText.of(project));
                 return;
             }
         }

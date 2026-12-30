@@ -39,12 +39,15 @@ class MachinePlans extends ChangeNotifier {
   /// [press] does the window's part of a start the person pressed.
   ///
   /// With [seen], the rows the person marked seen leave [needsYou] and each board's cards, following its changes.
-  /// With [taskChanges], each board can open its tasks before any planning screen was shown.
+  /// With [taskChanges], each board can open its tasks before any planning screen was shown. With [refusedStarts], a
+  /// start Porelo refused is said in the window's words.
   MachinePlans(
     this.client, {
     PlanningPress? press,
     PlanningAgents? agents,
     PlanningWizards? wizards,
+    MachineStarts? Function(PlannerSource source, String project)? starts,
+    this.refusedStarts,
     this.keys,
     this.seen,
     this.taskChanges,
@@ -58,6 +61,7 @@ class MachinePlans extends ChangeNotifier {
         machines: (board) => boards.machinesOf(board),
         unavailableMachines: (board) => boards.unavailableMachinesOf(board),
         wizards: wizards,
+        starts: starts,
       );
     }
     boards = MachineBoards(client, bind: _bind, preferencesOf: preferencesOf, watching: watching);
@@ -96,6 +100,9 @@ class MachinePlans extends ChangeNotifier {
   /// What a start from a Needs you row asks of the window, handed to each board; null without it.
   PlanningStartHooks? startHooks;
 
+  /// How the window words a start Porelo refused, handed to each board; null without it.
+  final PlanningRefusedStarts? refusedStarts;
+
   /// Where the keys of the plans are certified, handed to each board; null without it.
   final PlanKeys? keys;
 
@@ -120,6 +127,7 @@ class MachinePlans extends ChangeNotifier {
       ..planner = planner
       ..startHooks = startHooks
       ..taskChanges = taskChanges
+      ..refusedStarts = refusedStarts
       ..keys = keys
       ..planNamed = ((plan) => _planNamed(board, plan))
       ..rowSeen = (row) => _seenRow(board, row);

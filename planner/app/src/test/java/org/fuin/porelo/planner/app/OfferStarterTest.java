@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.FakeTaskLookup;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.porelo.StandingTaskRule;
+import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.store.Basis;
@@ -420,9 +421,9 @@ class OfferStarterTest {
         starts.then(
                 new PoreloStarts.Outcome.Refused(
                         new PoreloStarts.Refusal.Other(
-                                "SignInNeeded",
+                                "AgentRefused",
                                 List.of(new PoreloStarts.Parameter("agent", "codex")),
-                                "Sign in to codex.")));
+                                "codex cannot run here.")));
 
         final StartedTask answer = only(order(service, "UNATTENDED"));
         starter.changed("project");
@@ -433,9 +434,9 @@ class OfferStarterTest {
                 .as("Porelo's name, parameters and words")
                 .satisfies(
                         refusal -> {
-                            assertThat(refusal.name()).isEqualTo("SignInNeeded");
+                            assertThat(refusal.name()).isEqualTo("AgentRefused");
                             assertThat(refusal.parameters()).containsEntry("agent", "codex");
-                            assertThat(refusal.detail()).isEqualTo("Sign in to codex.");
+                            assertThat(refusal.detail()).isEqualTo("codex cannot run here.");
                         });
         assertThat(starts.asked()).as("asked once").hasSize(1);
         assertThat(projects.work("project").snapshot().runs().get("ST1").offers())
@@ -488,6 +489,62 @@ class OfferStarterTest {
                             assertThat(call.order().repository()).isEmpty();
                             assertThat(call.agent()).isEqualTo(answer.task().agent());
                         });
+    }
+
+    @Test
+    void anAssistantRefusedForItsKeyIsToldStartingWhileTheNextStartRuns() throws Exception {
+        // Harm: the person certified the key, Porelo works for a minute, and the board says to the
+        // end that the key is missing.
+        projects.tools(TestProjects.RELEASED);
+        starts.afterFirst = new CountDownLatch(1);
+        starts.then(
+                new PoreloStarts.Outcome.Refused(
+                        new PoreloStarts.Refusal.NoCertifiedKey("project", "planner/r")),
+                new PoreloStarts.Outcome.Started("box-1"));
+
+        final var first = service.startAssistant("project", "Tidy.", false, null, null);
+        final String offer = first.task().offer();
+
+        assertThat(first.start().waitsOn())
+                .as("the first try names the key, so the window certifies it")
+                .isEqualTo(StartedTask.WaitsOnWords.NO_CERTIFIED_KEY);
+        eventually(() -> starter.assistantStart("project", offer) instanceof StartResult.Starting);
+        assertThat(starts.asked()).as("the second Start has not answered yet").hasSize(1);
+
+        starts.afterFirst.countDown();
+
+        eventually(() -> starter.assistantStart("project", offer) instanceof StartResult.Started);
+        assertThat(starts.asked())
+                .as("both tries go under the assistant's one key")
+                .extracting(PoreloStarts.Offer::callerKey)
+                .containsExactly(offer, offer);
+    }
+
+    @Test
+    void anAssistantAPlannerStartedAnewKnowsNothingOfIsToldByItsTaskOrAsNotStarted() {
+        // Harm: the start is lost with the planner's restart, and the board says for good that it
+        // is starting.
+        final OfferStarter anew = another(() -> new StartsHolds.Held.None(), SHORT, PAUSE);
+        lookup.script().then(new TaskLookup.Found.NotReadable());
+        lookup.script().then(new TaskLookup.Found.Task("talk-1", TaskLookup.State.RUNNING));
+        lookup.script().then(new TaskLookup.Found.NotFound());
+
+        assertThat(anew.assistantStart("project", "o1"))
+                .as("Porelo does not say")
+                .isInstanceOf(StartResult.Starting.class);
+        assertThat(anew.assistantStart("project", "o1"))
+                .as("its task stands")
+                .isInstanceOfSatisfying(
+                        StartResult.Started.class,
+                        task -> assertThat(task.container()).isEqualTo("talk-1"));
+        assertThat(anew.assistantStart("project", "o1"))
+                .as("no task stands and nobody starts one")
+                .isInstanceOfSatisfying(
+                        StartResult.Refused.class,
+                        none ->
+                                assertThat(none.refusal().detail())
+                                        .contains("Start the assistant again"));
+        anew.close();
     }
 
     @Test

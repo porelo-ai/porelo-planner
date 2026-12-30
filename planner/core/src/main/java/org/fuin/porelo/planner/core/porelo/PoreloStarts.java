@@ -261,6 +261,25 @@ public interface PoreloStarts {
         }
 
         /**
+         * The agent is not signed in on this machine, so no start of it is made until it is.
+         *
+         * @param agent the agent as Porelo names it
+         */
+        record SignInNeeded(String agent) implements Refusal {
+            /** Refuses a blank agent, whose sign-in nobody could wait for. */
+            public SignInNeeded {
+                if (agent.isBlank()) {
+                    throw new IllegalArgumentException("A sign-in is needed for an agent");
+                }
+            }
+
+            @Override
+            public String name() {
+                return "SignInNeeded";
+            }
+        }
+
+        /**
          * Any other refusal, kept as given.
          *
          * @param name its name

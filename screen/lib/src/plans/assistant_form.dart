@@ -2,23 +2,23 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
-import 'package:porelo_contracts_planner/planner.dart' show StartedTask, WorkRule;
+import 'package:porelo_contracts_planner/planner.dart' show WorkRule;
 
 import '../board/planning_board.dart';
-import '../shared/client.dart';
 import '../shared/reading.dart';
 import 'board_runs.dart';
 import 'planner_source.dart';
 import 'start_hooks.dart';
 
-/// What the person fills in to start their assistant, and what became of the start. It keeps everything typed until it
-/// is disposed, whatever was refused meanwhile.
+/// What the person fills in to start their assistant.
 class AssistantForm extends ChangeNotifier {
   /// A form for the project [board] shows, whose assistant runs on [machine]; [projectFileLines] are the lines the
   /// project's file lacks, none where nothing is missing.
   AssistantForm(this.board, {required this.machine, required this.projectFileLines, this.press})
     : project = board.project,
-      _source = board.runs.planner {
+      _source = board.runs.planner,
+      signIn = machine.signIn() {
+    signIn?.addListener(_changed);
     _stopFollowing = board.follow(notifyListeners);
     unawaited(_readAgents());
     unawaited(_readWhyNot());
@@ -32,6 +32,9 @@ class AssistantForm extends ChangeNotifier {
 
   /// The machine the assistant runs on.
   final AssistantMachine machine;
+
+  /// The window's sign-in of the agent chosen; null where no window offers one.
+  final BlockSignIn? signIn;
 
   /// What the window does for a start that waits for the person's key.
   final PlanningPress? press;
@@ -48,11 +51,8 @@ class AssistantForm extends ChangeNotifier {
   /// The model, as typed; empty for the one the work rules name.
   String model = '';
 
-  /// The lines the project's file lacks, for the person to add; those of the last refusal that named some.
-  List<String> projectFileLines;
-
-  /// Whether the last start was refused for [projectFileLines].
-  bool linesRefused = false;
+  /// The lines the project's file lacks, for the person to add.
+  final List<String> projectFileLines;
 
   /// The agents the machine offers, once it said so.
   BlockAgents? listed;
@@ -61,14 +61,11 @@ class AssistantForm extends ChangeNotifier {
   /// first one listed.
   String? agent;
 
-  /// Whether the start is under way.
-  bool starting = false;
+  /// Whether the board was told to ask for the assistant.
+  bool _begun = false;
 
-  /// Why the last start was refused, in words, until the next one.
+  /// Why nothing was asked of the planner, in words.
   String? refused;
-
-  /// The planner's start, once it took one.
-  StartedTask? started;
 
   String? _agentsProblem;
   String? _notOffered;
@@ -92,7 +89,8 @@ class AssistantForm extends ChangeNotifier {
     if (board.runs.rules != null && _ruled(agent) == null) {
       return 'The project\'s work rules do not offer ${planningShown(agentWords)}. Choose another agent.';
     }
-    return _modelSent == null ? 'The project\'s work rules are not read, so name a model.' : null;
+    if (_modelSent == null) return 'The project\'s work rules are not read, so name a model.';
+    return signIn?.holds;
   }
 
   /// The chosen agent in words.
@@ -128,52 +126,42 @@ class AssistantForm extends ChangeNotifier {
   /// Chooses the agent named [name].
   void chooseAgent(String name) {
     agent = name;
+    _followAgent();
     _changed();
   }
 
-  /// Hands the words to the planner and answers whether it started the assistant. A refusal stands in [refused], with
-  /// everything typed kept, so the person can change it or try again.
+  /// Has the board ask the planner for the assistant and answers whether it does: the board's line shows from then on
+  /// what becomes of it, a refusal too, so nothing is waited for here.
   Future<bool> start() async {
-    if (starting || wordsProblem != null || whoProblem != null) return false;
+    if (_begun || wordsProblem != null || whoProblem != null) return false;
     if (!_boardStands) {
       refused = 'The board shows another project or planner now. Cancel and open this again.';
       _changed();
       return false;
     }
-    starting = true;
-    refused = null;
-    linesRefused = false;
-    _changed();
-    try {
-      started = await board.runs.startAssistant(words, agent: agent, model: _modelSent, press: press);
-      return started != null;
-    } catch (error) {
-      _refuse(error);
-      return false;
-    } finally {
-      starting = false;
-      _changed();
-    }
+    _begun = true;
+    unawaited(
+      board.runs.beginAssistant(
+        (words: words, agent: agent, agentWords: agentWords, model: model),
+        model: _modelSent,
+        press: press,
+      ),
+    );
+    return true;
   }
 
   bool get _boardStands => !board.isDisposed && board.project == project && identical(board.runs.planner, _source);
-
-  void _refuse(Object error) {
-    refused = planningFailureWords(error);
-    if (error is PlanningRefusal && error.name == 'ProjectFileLacks') {
-      if (error.parameters['projectFileLines'] case final List<String> lines) {
-        projectFileLines = lines;
-        linesRefused = true;
-      }
-    }
-  }
 
   Future<void> _readAgents() async {
     try {
       final read = await machine.agents();
       listed = read;
       final names = read.agents.map((each) => each.name);
-      agent = names.where((name) => _ruled(name) != null).firstOrNull ?? names.firstOrNull;
+      // The agent of a start opened again stays, where it is still offered.
+      if (!names.contains(agent)) {
+        agent = names.where((name) => _ruled(name) != null).firstOrNull ?? names.firstOrNull;
+      }
+      _followAgent();
     } catch (error) {
       _agentsProblem = 'The agents of $_machine could not be read: ${planningFailureWords(error)}';
     }
@@ -190,6 +178,10 @@ class AssistantForm extends ChangeNotifier {
     _changed();
   }
 
+  void _followAgent() {
+    if (!_disposed) signIn?.follow(agent, label: agentWords);
+  }
+
   void _changed() {
     if (!_disposed) notifyListeners();
   }
@@ -198,6 +190,7 @@ class AssistantForm extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _stopFollowing();
+    signIn?.dispose();
     super.dispose();
   }
 }

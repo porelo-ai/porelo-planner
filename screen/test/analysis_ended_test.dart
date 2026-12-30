@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:porelo_contracts_planner/planner.dart' show AnalysisState;
+import 'package:porelo_contracts_planner/planner.dart' show AnalysisState, TaskRefusal;
 import 'package:porelo_planning/src/fake/key_certifier.dart';
 import 'package:porelo_planning/src/plans/analysis_view.dart';
 import 'package:porelo_planning/src/shared/hooks.dart';
@@ -29,6 +29,9 @@ class _Board implements AnalysisBoard {
 
   @override
   String? issueTitle(String issue) => 'Issue $issue';
+
+  @override
+  String refusedStartWords(TaskRefusal refusal) => 'The words of ${refusal.name}.';
 }
 
 /// A window that offers consoles and chats, so each button they carry can stand.

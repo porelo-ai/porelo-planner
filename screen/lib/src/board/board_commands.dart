@@ -701,11 +701,12 @@ extension BoardCommands on ProjectBoard {
   }
 
   /// Reports an action error, in the words [said] where given, and redraws every consumer of this board; with [again]
-  /// the board offers to do the refused part once more.
+  /// the board offers to do the refused part once more, unless that cannot succeed.
   void reportActionProblem(Object error, {String? said, Future<void> Function()? again}) {
     if (_disposed || _saysUntold(error)) return;
     _keepRefusal(error, action: true);
-    sayActionProblem(said ?? planningFailureWords(error), again: again);
+    final never = planningRefused(error, PlanningRefusal.neverCertified);
+    sayActionProblem(said ?? planningFailureWords(error), again: never ? null : again);
   }
 
   /// Says [words] as the last action's problem.

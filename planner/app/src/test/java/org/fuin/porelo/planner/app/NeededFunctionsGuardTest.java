@@ -52,6 +52,9 @@ class NeededFunctionsGuardTest {
         final List<String> listed = new ArrayList<>(NeededFunctions.EVERY_RUN);
         listed.add(NeededFunctions.CONVERSATION);
         listed.add(NeededFunctions.FILES);
+        // Asked, never needed: without its answer a start that waits for a sign-in is only tried
+        // after the pauses instead.
+        listed.add("Agents");
         assertThat(listed)
                 .as("the list names the function of each call")
                 .containsAll(functions.values());

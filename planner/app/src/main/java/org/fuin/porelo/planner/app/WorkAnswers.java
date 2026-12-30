@@ -38,9 +38,9 @@ import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.plan.PlanHeld;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
-import org.fuin.porelo.planner.core.porelo.PlanHolds;
 import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.work.Ended;
@@ -246,36 +246,31 @@ public final class WorkAnswers {
     }
 
     /**
-     * Answers why the running plan starts nothing.
+     * Answers why the running plan starts nothing, or some starts of the project wait.
      *
-     * @param reasons the plan's reasons
+     * @param reasons the reasons
      * @return each reason, in its order
      */
-    static List<PlanHeldReason> planHeld(final PlanHolds.Reasons reasons) {
-        return reasons.shown().stream()
+    static List<PlanHeldReason> planHeld(final List<PlanHeld> reasons) {
+        return reasons.stream()
                 .map(
                         reason ->
                                 new PlanHeldReason(
                                         reason.code().name(),
                                         reason.text(),
-                                        reason.holds().stream()
-                                                .map(
-                                                        hold ->
-                                                                new StartsHold(
-                                                                        hold.kind(),
-                                                                        hold.id(),
-                                                                        hold.since() == null
-                                                                                ? null
-                                                                                : String.valueOf(
-                                                                                        hold
-                                                                                                .since()),
-                                                                        hold.by(),
-                                                                        hold.reasons().isEmpty()
-                                                                                ? null
-                                                                                : hold.reasons(),
-                                                                        hold.liftable()))
-                                                .toList()))
+                                        reason.holds().stream().map(WorkAnswers::hold).toList(),
+                                        reason.agent()))
                 .toList();
+    }
+
+    private static StartsHold hold(final PlanHeld.Hold hold) {
+        return new StartsHold(
+                hold.kind(),
+                hold.id(),
+                hold.since() == null ? null : String.valueOf(hold.since()),
+                hold.by(),
+                hold.reasons().isEmpty() ? null : hold.reasons(),
+                hold.liftable());
     }
 
     /**
@@ -296,6 +291,7 @@ public final class WorkAnswers {
                             null,
                             null,
                             null,
+                            null,
                             null);
             case StartResult.Started started ->
                     new StartedTask(
@@ -304,6 +300,7 @@ public final class WorkAnswers {
                             StartedTask.StateWords.STARTED,
                             started.container(),
                             started.machine(),
+                            null,
                             null,
                             null,
                             null);
@@ -324,7 +321,9 @@ public final class WorkAnswers {
                                 case FUNCTION_NOT_OFFERED ->
                                         StartedTask.WaitsOnWords.FUNCTION_NOT_OFFERED;
                                 case MEMORY_SHORT -> StartedTask.WaitsOnWords.MEMORY_SHORT;
+                                case SIGN_IN_NEEDED -> StartedTask.WaitsOnWords.SIGN_IN_NEEDED;
                             },
+                            waiting.agent(),
                             waiting.functions().isEmpty() ? null : waiting.functions(),
                             null);
             case StartResult.Refused refused ->
@@ -332,6 +331,7 @@ public final class WorkAnswers {
                             offer,
                             offer,
                             StartedTask.StateWords.REFUSED,
+                            null,
                             null,
                             null,
                             null,
@@ -689,8 +689,8 @@ public final class WorkAnswers {
                 : null;
     }
 
-    private static org.fuin.porelo.contracts.planner.TaskRefusal refusal(
-            final StartRefusal refusal) {
+    /** A refusal of a Start as the contract carries it. */
+    static org.fuin.porelo.contracts.planner.TaskRefusal refusal(final StartRefusal refusal) {
         return new org.fuin.porelo.contracts.planner.TaskRefusal(
                 refusal.name(), refusal.parameters(), refusal.detail());
     }

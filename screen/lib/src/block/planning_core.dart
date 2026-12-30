@@ -15,6 +15,7 @@ import '../shared/planning_machines.dart';
 import 'block_key_certifier.dart';
 import 'block_window.dart';
 import 'block_work.dart';
+import 'held_starts.dart';
 import 'kept_preferences.dart';
 import 'local_planner.dart';
 import 'machine_planner.dart';
@@ -429,7 +430,6 @@ class PlanTools {
   void _dispose() {
     keys.dispose();
     seen.dispose();
-    work.dispose();
   }
 }
 
@@ -452,7 +452,12 @@ class PlanningMachine {
           project: () => _core.place?.project,
           machineOf: _core.machineOf,
         ),
+        refusedStarts: BlockRefusedStarts(tools.host, _core.machineOf),
         wizards: tools.wizards,
+        starts: (source, project) => switch (_core.machineOf(source, project)) {
+          final machine? => BlockMachineStarts(tools.host, machine.id),
+          null => null,
+        },
         seen: tools.seen,
         taskChanges: tools.work,
         preferencesOf: _core.preferences.of,
@@ -463,12 +468,18 @@ class PlanningMachine {
       boards = MachineBoards(this.client, watching: false, preferencesOf: _core.preferences.of);
     }
     _told.addListener(_core.changed);
+    if (plans case final plans?) {
+      _held = HeldStarts(tools!.host, this.client, plans, machine: () => id ?? listedMachine(tools.host, null)?.id);
+    }
     projectList?.addListener(_core.changed);
     this.client.addListener(_core.changed);
     if (id != null) unawaited(reach());
   }
 
   final PlanningCore _core;
+
+  /// Hands the window the starts this machine's planner holds back; null where no plans' block is served.
+  HeldStarts? _held;
 
   /// The machine's id in the window; null for this computer.
   final String? id;
@@ -520,6 +531,7 @@ class PlanningMachine {
   }
 
   void _close() {
+    _held?.dispose();
     plans == null ? boards.dispose() : plans!.dispose();
     if (client case final LocalPlanner local when _own) local.dispose();
   }

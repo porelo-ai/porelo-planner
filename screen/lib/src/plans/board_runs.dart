@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show
@@ -11,17 +13,23 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanWorkIssue,
         RunAtWork,
         StartedTask,
+        StartedTaskState,
         StartedTaskWaitsOn,
         Story,
         StoryWorkReply,
         TaskEnded,
+        TaskRefusal,
         WorkRules;
+
+import 'package:porelo_contracts_planner/planner.dart' as planner_answer show AssistantStart;
 
 import '../board/board_models.dart';
 import '../board/board_work.dart';
 import '../board/planning_board.dart';
 import '../shared/client.dart';
+import '../shared/planning_limits.dart';
 import '../shared/reading.dart';
+import 'assistant_start.dart';
 import 'deputy_answer.dart';
 import 'deputy_report.dart';
 import 'plan_keys.dart';
@@ -33,6 +41,7 @@ import 'story_work_order.dart';
 import 'task_runs.dart';
 import 'work_models.dart';
 import 'start_hooks.dart';
+import 'ui/run_widgets.dart' show planningStartRefusalWords;
 import 'work_rule.dart';
 
 /// The runs beside a board.
@@ -74,6 +83,26 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   /// Whether the planner is being asked what an assistant lacks, or handed one to start.
   bool assistantPending = false;
 
+  final _assistants = <String, AssistantStart>{};
+
+  /// The start of the person's assistant in the project shown; each project keeps its own.
+  AssistantStart get assistant => _assistants[project] ??= AssistantStart(project)..addListener(_assistantChanged);
+
+  /// How long until the planner is asked again of a start its machine does not list.
+  static const _assistantPeriod = Duration(seconds: 20);
+
+  /// How long until it is asked what becomes of a start of which the machine lists a try that ended.
+  static const _judgedPeriod = Duration(seconds: 1);
+
+  Timer? _askAgain;
+
+  /// Whether [_askAgain] asks for a try that ended.
+  bool _askSoon = false;
+  bool _asking = false;
+
+  /// The planner and project whose assistant was looked for as the board opened.
+  (PlannerSource, String)? _lookedFor;
+
   /// What the window does with this board's tasks: opens them.
   PlanningTaskChanges? taskChanges;
 
@@ -82,6 +111,19 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
 
   /// What a start from a Needs you row of this board asks of the window; null until the window handed it.
   PlanningStartHooks? startHooks;
+
+  /// How the window words a start Porelo refused; null where no window does.
+  PlanningRefusedStarts? refusedStarts;
+
+  /// What [refusal] of a start says to the person, never by its name: the window's words, with the refused agent's
+  /// [agentLabel] where it is known. The planner's own refusal, and every one where no window words it, is said by the
+  /// screen.
+  String refusedStartWords(TaskRefusal refusal, {String? agentLabel}) {
+    final said = refusal.name == 'NotStartedByPlanner'
+        ? null
+        : refusedStarts?.words(planner, project, refusal, agentLabel: agentLabel);
+    return said == null ? planningStartRefusalWords(refusal) : planningShown(said);
+  }
 
   /// The name of one of the project's plans by its id, or null where the plans read hold none; handed in by the plans
   /// that made this board.
@@ -183,6 +225,12 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   IssueWork issueWork(String issue) => read?.of(issue) ?? noWorkOf(issue);
 
   void _bind() {
+    // A connection made anew brings another source of the same machine; a start of another machine is none of it.
+    final held = _assistants[project];
+    if (held?.window != null && planner is! NoPlanner && startHooks?.starts?.call(planner, project) != held!.window) {
+      _assistants.remove(project);
+      held.dispose();
+    }
     _told?.removeListener(_workTold);
     _ruled?.removeListener(_changed);
     _bound = planner;
@@ -198,6 +246,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   void _boardChanged() {
     if (_disposed) return;
     if (!identical(_bound, planner) || _boundProject != project) _bind();
+    unawaited(_lookForAssistant());
     if (identical(_snapshot, board.snapshot)) return;
     _snapshot = board.snapshot;
     for (final story in board.stories) {
@@ -213,6 +262,110 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
       _acknowledgeStoryStart(story);
     }
     _changed();
+    unawaited(_askOfAssistant());
+  }
+
+  void _assistantChanged() {
+    _followAssistant();
+    _changed();
+  }
+
+  /// Asks the planner again after a while, as long as only it can tell what becomes of the assistant shown.
+  void _followAssistant() {
+    if (_disposed || _assistants[project]?.toldByPlanner != true) {
+      _askAgain?.cancel();
+      _askAgain = null;
+      return;
+    }
+    final limits = switch (planner) {
+      PlanningLimited(:final limits) => limits,
+      _ => PlanningLimits.ones,
+    };
+    final soon = _assistants[project]!.undecided;
+    if (soon && !_askSoon) {
+      _askAgain?.cancel();
+      _askAgain = null;
+    }
+    if (_askAgain != null) return;
+    _askSoon = soon;
+    _askAgain = Timer(limits.pollingOf(soon ? _judgedPeriod : _assistantPeriod), () {
+      _askAgain = null;
+      unawaited(_askOfAssistant());
+    });
+  }
+
+  Future<void> _askOfAssistant() async {
+    final (source, name, start) = (planner, project, _assistants[project]);
+    if (_disposed || _asking || start == null || !start.toldByPlanner) return;
+    final key = start.key;
+    _asking = true;
+    try {
+      final last = (await source.getAssistantStart(name)).last;
+      if (!_sameRuns(source, name) || last == null || !identical(_assistants[name], start) || start.key != key) return;
+      if (last.key == key) {
+        start.hear(last);
+      } else {
+        start.replaced();
+        takeOverAssistant(last);
+      }
+    } catch (_) {
+      // Nothing is known now, so what was known stands until it is asked again.
+    } finally {
+      _asking = false;
+      _followAssistant();
+    }
+  }
+
+  /// Looks once, as the board opens, for an assistant that is being started already.
+  Future<void> _lookForAssistant() async {
+    final (source, name) = (planner, project);
+    if (_disposed || !board.live || source is NoPlanner || startHooks?.starts == null) return;
+    if (_lookedFor == (source, name) || board.unavailableActions.containsKey('StartAssistant')) return;
+    _lookedFor = (source, name);
+    try {
+      final last = (await source.getAssistantStart(name)).last;
+      if (last != null && _sameRuns(source, name)) takeOverAssistant(last);
+    } catch (_) {
+      // The press on Start assistant reads it again and says what is wrong.
+    }
+  }
+
+  /// Shows [last], the newest start of the project's assistant by the planner, if it is under way or waits,
+  /// and answers whether it does. One that is over is not taken from a window that did not begin it, nor is one
+  /// that waits for a key, since nobody tells whether that key ever comes.
+  bool takeOverAssistant(StartedTask last) {
+    final window = startHooks?.starts?.call(planner, project);
+    final now = assistant.state;
+    if (_disposed || window == null || now != AssistantStartState.none && now != AssistantStartState.failed) {
+      return false;
+    }
+    if (last.state != StartedTaskState.starting && (last.waiting == null || last.waitsForKey)) return false;
+    assistant.take(last, window: window);
+    return true;
+  }
+
+  /// Asks the planner for an assistant with what the person [typed] and [model], as [startAssistant] does, and shows
+  /// the start from now on: also that the planner refused it, and why. A board that shows another project by the time
+  /// the planner answers shows nothing of it.
+  Future<void> beginAssistant(AssistantTyped typed, {String? model, PlanningPress? press}) async {
+    final (source, name, sent) = (planner, project, assistant);
+    sent.send(typed);
+    try {
+      final asked = await _askForAssistant(typed.words, agent: typed.agent, model: model, press: press);
+      if (asked != null && _sameRuns(source, name)) {
+        final window = startHooks?.starts?.call(source, name);
+        assistant.take(asked.start, window: window, typed: typed, certify: asked.certify);
+      }
+    } catch (error) {
+      if (_sameRuns(source, name)) {
+        assistant.refuse(planningFailureWords(error));
+      } else {
+        board.reportActionProblem(error);
+      }
+    } finally {
+      // The board may show another one by now, or this project over another connection.
+      if (!_sameRuns(source, name) || !identical(sent, assistant)) sent.forget();
+    }
   }
 
   void _observe() {
@@ -232,6 +385,10 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     _disposed = true;
     _told?.removeListener(_workTold);
     _ruled?.removeListener(_changed);
+    _askAgain?.cancel();
+    for (final assistant in _assistants.values) {
+      assistant.dispose();
+    }
     super.dispose();
   }
 
@@ -456,6 +613,9 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
         'the plan\'s chat cannot be reached. The planner tries again by itself',
       if (waits.contains(StartedTaskWaitsOn.memoryShort))
         'too little of your memory on the host is free. The planner tries again by itself',
+      for (final agent in {for (final start in starts) ?start.signInAgent})
+        '${planningShown(agent, multiline: false)} is not signed in on this machine. It starts by itself after the '
+            'sign-in',
       for (final missing in {
         for (final start in starts)
           if (start.waiting == StartedTaskWaitsOn.functionNotOffered) start.missingFunctions,
@@ -476,12 +636,13 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     again: again,
   );
 
-  /// Reads the lines the project's file still lacks for an assistant; null where they could not be read, which the board
-  /// then says, where one is asked for already, or where the board shows another project by now.
-  Future<List<String>?> readAssistantStart() => _assistant(starts: false, (source, name) async {
+  /// Reads the lines the project's file still lacks for an assistant and the newest start of one; null where they could
+  /// not be read, which the board then says, where one is asked for already, or where the board shows another project by
+  /// now.
+  Future<planner_answer.AssistantStart?> readAssistantStart() => _assistant(starts: false, (source, name) async {
     try {
       final lacks = await source.getAssistantStart(name);
-      return _sameRuns(source, name) ? lacks.projectFileLines : null;
+      return _sameRuns(source, name) ? lacks : null;
     } catch (error) {
       if (_sameRuns(source, name)) _reportAssistant(error);
       return null;
@@ -490,32 +651,38 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
 
   /// Hands [words] to the planner as the first words to an assistant, with [agent] and [model]; the planner starts it
   /// itself, and [press] does the window's part for a start the person pressed. Answers the planner's start, or null
-  /// where one is asked for already. Throws what the planner or Porelo refused.
+  /// where one is asked for already; one Porelo refused carries its refusal. Throws what the planner refused.
   ///
   /// The task belongs to no story: no run is started or told of it.
   Future<StartedTask?> startAssistant(String words, {String? agent, String? model, PlanningPress? press}) =>
-      _assistant((source, name) async {
-        final tracker = board.tracker;
-        final assistant = await _untoldOnBoard(
-          source,
-          name,
-          () => board.sendSave(
-            source: tracker,
-            name: name,
-            method: 'startAssistant',
-            content: [words, agent, model],
-            stands: () => _sameRuns(source, name) && identical(board.tracker, tracker),
-            call: (key) => source.startAssistant(name, words, agent: agent, model: model, requestKey: key),
-          ),
-        );
-        // Before a key is asked for, which may take the person long, and though the board moved on: the task starts.
-        taskChanges?.follow(board, source, name, assistant.task, assistant.start);
-        if (assistant.start.refusal case final refusal?) {
-          throw PlanningRefusal(refusal.name, refusal.parameters, refusal.detail);
-        }
-        await _pressAssistant(source, name, assistant, press);
-        return assistant.start;
-      });
+      _askForAssistant(words, agent: agent, model: model, press: press).then((asked) => asked?.start);
+
+  /// Does what [startAssistant] says; beside the start stands what has the window certify a key the start turns out to
+  /// need later, null where the window was asked for one now or cannot.
+  Future<({StartedTask start, Future<void> Function()? certify})?> _askForAssistant(
+    String words, {
+    String? agent,
+    String? model,
+    PlanningPress? press,
+  }) => _assistant((source, name) async {
+    final tracker = board.tracker;
+    final assistant = await _untoldOnBoard(
+      source,
+      name,
+      () => board.sendSave(
+        source: tracker,
+        name: name,
+        method: 'startAssistant',
+        content: [words, agent, model],
+        stands: () => _sameRuns(source, name) && identical(board.tracker, tracker),
+        call: (key) => source.startAssistant(name, words, agent: agent, model: model, requestKey: key),
+      ),
+    );
+    Future<void> certify() => _pressAssistant(source, name, assistant, press);
+    final now = assistant.start.waitsForKey;
+    if (now) await certify();
+    return (start: assistant.start, certify: now || press == null ? null : certify);
+  });
 
   /// Runs [send] and says on the board too that nobody can tell whether it was made, for a person who leaves the form.
   Future<T> _untoldOnBoard<T>(PlannerSource source, String name, Future<T> Function() send) async {
@@ -535,14 +702,25 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     AssistantStarted assistant,
     PlanningPress? press,
   ) async {
-    if (press == null || !assistant.start.waitsForKey || !_sameRuns(source, name)) return;
+    if (!_sameRuns(source, name)) return _sayNoKey(name);
+    if (press == null) {
+      board.sayActionProblem('The assistant waits: this window cannot certify the key it needs.');
+      return;
+    }
     try {
       await press(source, name, '', assistant.task);
+      if (_sameRuns(source, name)) this.assistant.certified(assistant.start.key);
     } catch (error) {
-      if (!_sameRuns(source, name)) return;
+      if (!_sameRuns(source, name)) return _sayNoKey(name);
       board.reportActionProblem(error, again: () => _pressAssistant(source, name, assistant, press));
     }
   }
+
+  /// Says on the board, which shows another project or planner by now, that the assistant of [name] got no key.
+  void _sayNoKey(String name) => board.sayActionProblem(
+    'The assistant of ${planningShown(name, multiline: false)} was not started: its key was not certified before the '
+    'board moved on. Start it again there.',
+  );
 
   /// Runs [call] of the planner for an assistant, one at a time; null where one runs already. A call that
   /// [starts] nothing leaves the board's Certify again, and why it is offered, as they stand.

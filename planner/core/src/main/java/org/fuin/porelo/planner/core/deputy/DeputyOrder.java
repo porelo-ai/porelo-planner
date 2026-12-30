@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core.deputy;
 
 import org.fuin.porelo.planner.core.DeputyRules;
+import org.fuin.porelo.planner.core.PlannerTools;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 
@@ -31,6 +32,7 @@ public final class DeputyOrder {
                 + project
                 + ". You answer for the person what is yours to answer in this plan, and you report"
                 + " a task that stalls. You work on no issue and change no file.\n\n"
+                + PlannerTools.WHERE
                 + "Read the watch of this plan with the planner's getPlanWatch now, and then once"
                 + " every "
                 + minutes

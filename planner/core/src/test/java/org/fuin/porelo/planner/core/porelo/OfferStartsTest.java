@@ -710,17 +710,17 @@ class OfferStartsTest {
     }
 
     @Test
-    void a_refusal_is_told_with_porelos_name_parameters_and_words_and_a_sign_in_is_one() {
+    void a_refusal_is_told_with_porelos_name_parameters_and_words() {
         starts.script()
                 .then(
                         new PoreloStarts.Outcome.Refused(
                                 new PoreloStarts.Refusal.Other(
-                                        "SignInNeeded",
+                                        "AgentRefused",
                                         List.of(new PoreloStarts.Parameter("agent", "claude")),
-                                        "sign in to claude")));
+                                        "claude cannot run here")));
 
         assertThat(rule.pass("p", List.of(unattended("k1"))))
-                .as("a sign-in is a refusal the planner does not ask again")
+                .as("a refusal the planner does not ask again")
                 .isEqualTo(Next.DONE);
 
         assertThat(rule.result("p", "k1"))
@@ -728,9 +728,9 @@ class OfferStartsTest {
                 .isEqualTo(
                         new StartResult.Refused(
                                 new StartRefusal(
-                                        "SignInNeeded",
+                                        "AgentRefused",
                                         java.util.Map.of("agent", "claude"),
-                                        "sign in to claude")));
+                                        "claude cannot run here")));
     }
 
     @Test

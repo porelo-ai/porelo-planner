@@ -152,6 +152,9 @@ Future<void> _start(WidgetTester tester, String words) async {
   await _press(tester, 'start');
 }
 
+Finder _inLine(String words) =>
+    find.descendant(of: find.byKey(const Key('assistant-start-line')), matching: find.textContaining(words));
+
 bool _enabled(WidgetTester tester, String button) =>
     tester.widget<FilledButton>(find.byKey(Key('mock-wizard-$button'))).onPressed != null;
 
@@ -200,7 +203,11 @@ void main() {
   testWidgets('the words, the agent and the model of the work rules reach the planner once', (tester) async {
     final shown = await _showBoard(tester);
     await _toStart(tester, 'Close what is done.\nThen tell me.');
-    expect(find.textContaining('runs on laptop'), findsOneWidget, reason: 'the last page names the machine');
+    expect(
+      find.textContaining('starts in the background on laptop'),
+      findsOneWidget,
+      reason: 'the last page names the machine',
+    );
     expect(find.text('Claude Code · 2.4.0 · model of the work rules'), findsOneWidget);
     await _press(tester, 'start');
     final model = [
@@ -254,14 +261,15 @@ void main() {
     expect(_enabled(tester, 'next'), isFalse);
   });
 
-  // Harm: a refused start closes the wizard, and the words the person wrote are gone.
+  // Harm: the words the person wrote are gone after a refused start.
   testWidgets('a refused start says why and keeps the words, and can be tried again', (tester) async {
     final shown = await _showBoard(tester);
     shown.source.refusal = const PlanningRefusal('NoAssistant', {}, 'The project has no sound work rule.');
     await _start(tester, 'Close what is done.');
-    expect(find.textContaining('The project has no sound work rule.'), findsOneWidget, reason: 'the wizard says why');
-    await _press(tester, 'back');
-    await _press(tester, 'back');
+    expect(find.byKey(const Key('mock-wizard-start')), findsNothing, reason: 'the wizard closed at once');
+    expect(_inLine('The project has no sound work rule.'), findsOneWidget, reason: 'the line says why');
+    await _open(tester);
+    expect(shown.wizards.head, contains('The project has no sound work rule.'));
     expect(
       tester
           .widget<EditableText>(
@@ -284,20 +292,22 @@ void main() {
     final shown = await _showBoard(tester);
     shown.source.refusal = const PlanningRefusal('ProjectFileLacks', {'projectFileLines': _lines}, 'It lacks lines.');
     await _start(tester, 'Words');
+    expect(_inLine('It lacks lines.'), findsOneWidget);
+    shown.source.projectFileLacks['demo'] = _lines;
+    await _open(tester);
     expect(find.textContaining(_lines.last), findsOneWidget);
     expect(find.byKey(const Key('assistant-copy-lines')), findsOneWidget);
   });
 
   // Harm: a start Porelo refused reads as started, so the person waits for an assistant that never comes.
-  testWidgets('a start Porelo refused shows its words and keeps the wizard open', (tester) async {
+  testWidgets('a start Porelo refused shows its words on the line', (tester) async {
     final shown = await _showBoard(tester);
     shown.source.start = {
       'state': 'refused',
       'refusal': {'name': 'NoSuchAgent', 'parameters': <String, dynamic>{}, 'detail': 'No agent claude is installed.'},
     };
     await _start(tester, 'Words');
-    expect(find.textContaining('No agent claude is installed.'), findsOneWidget);
-    expect(find.byKey(const Key('mock-wizard-start')), findsOneWidget);
+    expect(_inLine('No agent claude is installed.'), findsOneWidget);
     expect(shown.presses, isEmpty);
   });
 
@@ -390,6 +400,7 @@ void main() {
     ('memoryShort', 'too little of your memory on the host is free'),
     ('startsHeld', 'holds the starts'),
     ('functionNotOffered', 'does not offer Gate, Machine'),
+    ('signInNeeded', 'is not signed in on this machine'),
   ]) {
     testWidgets('an assistant that waits on $wait says so on the board', (tester) async {
       final shown = await _showBoard(tester);
@@ -397,6 +408,7 @@ void main() {
         'state': 'waiting',
         'waitsOn': wait,
         if (wait == 'functionNotOffered') 'functions': ['Gate', 'Machine'],
+        if (wait == 'signInNeeded') 'signInAgent': 'claude',
       };
       await _start(tester, 'Words');
       expect(shown.presses, isEmpty, reason: 'no key of the person lifts it');
@@ -437,6 +449,19 @@ void main() {
     expect(find.byKey(const Key('planning-action-error')), findsNothing, reason: 'the refusal went');
   });
 
+  // Harm: the person presses Certify again as often as they like, and it can never succeed.
+  testWidgets('a key that can never be certified is not offered again', (tester) async {
+    await _showBoard(
+      tester,
+      given: (source, _) => source.start = _waiting,
+      press: (source, project, story, task) async =>
+          throw const PlanningRefusal(PlanningRefusal.neverCertified, {}, 'Not certified: too long.'),
+    );
+    await _start(tester, 'Words');
+    expect(find.text('Not certified: too long.'), findsOneWidget);
+    expect(find.byKey(const Key('planning-certify-again')), findsNothing);
+  });
+
   group('the board', () {
     late _Source source;
     late ProjectBoard board;
@@ -469,6 +494,13 @@ void main() {
       expect(presses, isEmpty);
     });
 
+    // Harm: a start waits for a key nobody will ever certify, and nothing says so.
+    test('a start that waits for a key this window cannot certify says so', () async {
+      source.start = _waiting;
+      await board.runs.startAssistant('Words');
+      expect(board.actionProblem, contains('cannot certify the key'));
+    });
+
     // Harm: a caller asking twice while the first is pending starts two assistants.
     test('asks for one assistant at a time', () async {
       source.gate = Completer<void>();
@@ -491,6 +523,11 @@ void main() {
       await pending;
       expect(presses, isEmpty);
       expect(board.runs.assistantPending, isFalse);
+      expect(
+        board.actionProblem,
+        contains('The assistant of demo was not started'),
+        reason: 'nobody certifies its key',
+      );
     });
   });
 }

@@ -271,7 +271,9 @@ class DeputyActsHttpTest {
         try (PlanDeputyService deputies =
                 new PlanDeputyService(
                         rig.projects,
-                        () -> new PlanDeputies.Porelo(null, null, null, null, null, null, null),
+                        () ->
+                                new PlanDeputies.Porelo(
+                                        null, null, null, null, null, null, null, null),
                         Set::of,
                         project -> {},
                         project -> null,

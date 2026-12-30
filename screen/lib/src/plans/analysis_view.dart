@@ -29,6 +29,9 @@ abstract interface class AnalysisBoard {
 
   /// The issue's title, or null where the board does not hold it.
   String? issueTitle(String issue);
+
+  /// What [refusal] of an agent's start says to the person, never by its name.
+  String refusedStartWords(TaskRefusal refusal);
 }
 
 /// The view's colors, as the released design draws them.
@@ -253,7 +256,7 @@ class _AnalysisViewState extends State<AnalysisView> {
     } on Object catch (error) {
       if (mounted) {
         setState(() {
-          _problem = '$error';
+          _problem = _problemWords(error);
           _reasons = _reasonsOf(error);
         });
       }
@@ -261,6 +264,13 @@ class _AnalysisViewState extends State<AnalysisView> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// What [error] of a step says; a start Porelo refused is said as on every other page.
+  String _problemWords(Object error) => switch (error) {
+    PlanningRefusal(name: 'AnalysisStartRefused', parameters: {'refusal': final TaskRefusal refusal}) =>
+      widget.board.refusedStartWords(refusal),
+    _ => '$error',
+  };
 
   /// What [error] names beside its description: the reasons of a refused analysis, or the question and the line of a
   /// block of answers refused for a date.

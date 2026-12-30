@@ -13,6 +13,9 @@ class MockWizards implements PlanningWizards {
   /// The steps of the wizard shown last.
   List<BlockWizardStep> steps = const [];
 
+  /// The line under the title of the wizard shown last, null for none.
+  String? head;
+
   @override
   Future<bool> show(
     BuildContext context, {
@@ -27,6 +30,7 @@ class MockWizards implements PlanningWizards {
   }) async {
     titles.add(title);
     this.steps = steps;
+    this.head = head?.call();
     final started = await showDialog<bool>(
       context: context,
       barrierDismissible: false,

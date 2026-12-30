@@ -17,7 +17,14 @@ class PlanHeldLine extends StatefulWidget {
   /// Shows the held plan of [board]'s project, opening the page of [provider], the machine supplying the board, through
   /// [host]; [work] is the project's running work as the boards read it, or null where none is read, which shows
   /// nothing. The line reads nothing itself.
-  const PlanHeldLine({required this.board, required this.host, required this.provider, required this.work, super.key});
+  const PlanHeldLine({
+    required this.board,
+    required this.host,
+    required this.provider,
+    required this.work,
+    this.signIn,
+    super.key,
+  });
 
   /// The board whose plan is shown.
   final ProjectBoard board;
@@ -32,13 +39,16 @@ class PlanHeldLine extends StatefulWidget {
   /// The running work shown; null where none is read.
   final ValueListenable<ProjectWorkState>? work;
 
+  /// Opens the window's sign-in of an agent some starts wait for; null where the window has none.
+  final void Function(String agent)? signIn;
+
   @override
   State<PlanHeldLine> createState() => _PlanHeldLineState();
 }
 
 class _PlanHeldLineState extends State<PlanHeldLine> {
   static final _unread = ValueNotifier<ProjectWorkState>(const ProjectWorkUnknown('The running work is not read.'));
-  static const _keepsSome = {'CONVERSATION_UNREACHABLE', 'FUNCTION_NOT_OFFERED', 'MEMORY_SHORT'};
+  static const _keepsSome = {'CONVERSATION_UNREACHABLE', 'FUNCTION_NOT_OFFERED', 'MEMORY_SHORT', 'SIGN_IN_NEEDED'};
   bool _notOpened = false;
 
   void _open(PlanningMachinePage page) {
@@ -89,12 +99,18 @@ class _PlanHeldLineState extends State<PlanHeldLine> {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: Space.small,
             children: [
-              // A plan's chat out of reach, a function not offered or short memory may keep only some tasks, as its own
-              // words say.
+              // A plan's chat out of reach, a function not offered, short memory or an agent not signed in may keep only
+              // some tasks, as its own words say.
               if (read.heldReasons.any((reason) => !_keepsSome.contains(reason.code)))
                 const Text('The plan starts nothing now:'),
               for (final reason in read.heldReasons) ...[
-                Text(reason.text, key: Key('plan-held-${reason.code}')),
+                Text(reason.text, key: Key('plan-held-${[reason.code, ?reason.agent].join('-')}')),
+                if ((widget.signIn, reason.agent) case (final signIn?, final agent?))
+                  FilledButton.tonal(
+                    key: Key('plan-held-sign-in-$agent'),
+                    onPressed: () => signIn(agent),
+                    child: Text('Sign in to ${planningShown(agent, multiline: false)}'),
+                  ),
                 for (final hold in reason.holds)
                   Padding(
                     padding: const EdgeInsetsDirectional.only(start: Space.normal),

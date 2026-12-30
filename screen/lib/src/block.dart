@@ -2,7 +2,7 @@
 /// A window takes `porelo_planning.dart`.
 library;
 
-export 'package:porelo_block/porelo_block.dart' show BlockAgent, BlockAgents;
+export 'package:porelo_block/porelo_block.dart' show BlockAgent, BlockAgents, BlockSignIn;
 
 export 'block/board_block.dart';
 export 'block/planning_blocks.dart';

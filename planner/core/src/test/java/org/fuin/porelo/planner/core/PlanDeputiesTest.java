@@ -28,6 +28,8 @@ import org.fuin.porelo.planner.core.porelo.FakeStartsHolds;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PlanHolds;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.SignInAsks;
+import org.fuin.porelo.planner.core.porelo.SignInLooks;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.porelo.TaskStops;
@@ -85,6 +87,9 @@ class PlanDeputiesTest {
                 }
             };
 
+    /** The first pause before a start is tried again though nobody signed in. */
+    private static final Duration FIRST_PAUSE = Duration.ofMinutes(1);
+
     private final Map<String, Kept> porelo = new LinkedHashMap<>();
 
     /** The Starts Porelo was sent, in order. */
@@ -136,6 +141,11 @@ class PlanDeputiesTest {
     private boolean stopUnanswered;
 
     private PoreloStarts.@Nullable Refusal refusal;
+
+    /** What Porelo says of the agents' sign-ins, and how often it was asked. */
+    private SignInLooks.Look signIns = new SignInLooks.Look.Answered(Map.of());
+
+    private int looks;
 
     /** How often the plans' starts were asked to be judged anew. */
     private int judged;
@@ -195,7 +205,14 @@ class PlanDeputiesTest {
                         },
                         holds,
                         (project, key) -> listed.get(key),
-                        (project, role) -> unreleased),
+                        (project, role) -> unreleased,
+                        new SignInAsks(
+                                () -> {
+                                    looks++;
+                                    return signIns;
+                                },
+                                FIRST_PAUSE,
+                                java.time.Duration.ofMinutes(5))),
                 (plan, model) -> usage,
                 new LiveDeputy(observed, clock),
                 clock,
@@ -689,8 +706,7 @@ class PlanDeputiesTest {
     }
 
     private static final String REFUSED =
-            "Porelo refused the start of its deputy (StartFailed). The planner tries it again by"
-                    + " itself.";
+            "Porelo refused the start of its deputy. The planner tries it again by itself.";
 
     private static PoreloStarts.Refusal startFailed(final String words) {
         return new PoreloStarts.Refusal.Other(
@@ -704,7 +720,11 @@ class PlanDeputiesTest {
         refusal = startFailed(words);
         deputies.look();
         deputies.look();
-        assertThat(words()).startsWith(REFUSED).endsWith(words);
+        assertThat(words())
+                .as("the person reads no refusal's name")
+                .startsWith(REFUSED)
+                .endsWith(words)
+                .doesNotContain("StartFailed");
         assertThat(told)
                 .as("one line for the one try")
                 .singleElement()
@@ -717,7 +737,82 @@ class PlanDeputiesTest {
 
         refusal = new PoreloStarts.Refusal.ConversationUnreachable("the chat is gone");
         minutes(10);
-        assertThat(words()).contains("(ConversationUnreachable)").endsWith("the chat is gone");
+        assertThat(words()).doesNotContain("ConversationUnreachable").endsWith("the chat is gone");
+    }
+
+    @Test
+    void aDeputyWhoseAgentIsNotSignedInSaysWhichAgentAndTheLogKeepsTheRefusalsName() {
+        // Harm: the plan stands still and the person reads a name of Porelo's in place of what to
+        // do: sign that agent in.
+        refusal =
+                new PoreloStarts.Refusal.Other(
+                        "SignInNeeded", List.of(new PoreloStarts.Parameter("agent", "claude")), "");
+        deputies.look();
+        assertThat(words())
+                .contains("deputy", "agent claude is not signed in on this machine", "by itself")
+                .doesNotContain("SignInNeeded");
+        assertThat(told).singleElement().asString().contains(PLAN, "SignInNeeded");
+    }
+
+    @Test
+    void aDeputyWhoseAgentIsNotSignedInWaitsWithoutAStartAndStartsAfterTheSignIn() {
+        // Harm: a plan stands still for good after the sign-in, or its deputy is sent to Start at
+        // every look though nobody signed in.
+        refusal = new PoreloStarts.Refusal.SignInNeeded("claude");
+        signIns = new SignInLooks.Look.Answered(Map.of("claude", SignInLooks.State.SIGNED_OUT));
+        deputies.look();
+        assertThat(words()).as("what it waits for").contains("claude", "sign-in");
+        assertThat(told).as("no refusal is told").isEmpty();
+        assertThat(kept().lastStart()).as("the try is not counted").isNull();
+
+        minutes(20);
+        signIns = new SignInLooks.Look.Unanswered();
+        minutes(1);
+        assertThat(sent).as("no Start while Porelo does not say it is signed in").hasSize(1);
+        assertThat(looks).as("one look a pass").isEqualTo(21);
+        assertThat(words()).as("it still says why").contains("claude", "sign-in");
+
+        refusal = null;
+        signIns = new SignInLooks.Look.Answered(Map.of());
+        minutes(1);
+        assertThat(sent).as("one Start after the sign-in, with no interval between").hasSize(2);
+        assertThat(words()).as("started, it waits for no sign-in").doesNotContain("sign-in");
+        minutes(1);
+        assertThat(looks).as("nobody waits any more").isEqualTo(22);
+        assertThat(running()).as("one deputy").isEqualTo(1);
+    }
+
+    @Test
+    void aDeputyRefusedThoughItsAgentIsSignedInWithAnotherProviderIsTriedLessAndLess() {
+        // Harm: a sign-in for another provider of the agent has the deputy sent to Start at every
+        // look, or never again.
+        refusal = new PoreloStarts.Refusal.SignInNeeded("claude");
+        signIns = new SignInLooks.Look.Answered(Map.of("claude", SignInLooks.State.SIGNED_IN));
+        deputies.look();
+        minutes(16);
+
+        assertThat(sent).as("tried after 1, 3, 7 and 12 minutes").hasSize(5);
+        assertThat(told).as("no refusal is told").isEmpty();
+        refusal = null;
+        minutes(1);
+        assertThat(sent).as("once the pause is over").hasSize(6);
+        assertThat(running()).as("one deputy").isEqualTo(1);
+    }
+
+    @Test
+    void aDeputyWaitingForASignInStartsAtOnceUnderAnotherAgentTheRulesName() {
+        // Harm: the person gives the deputy an agent that is signed in, and it waits on for the
+        // old one.
+        refusal = new PoreloStarts.Refusal.SignInNeeded("claude");
+        signIns = new SignInLooks.Look.Answered(Map.of("claude", SignInLooks.State.SIGNED_OUT));
+        deputies.look();
+        refusal = null;
+        rules = naming("codex", "model");
+        minutes(1);
+
+        assertThat(sent)
+                .extracting(offer -> offer.offered().task().agent())
+                .containsExactly("", "codex");
     }
 
     @Test
@@ -755,11 +850,11 @@ class PlanDeputiesTest {
     }
 
     @Test
-    void aRefusedStartWithoutWordsIsNamedAlone() {
-        // Harm: the plan's reason ends in words nobody said.
+    void aRefusedStartWithoutWordsSaysThatPoreloGaveNone() {
+        // Harm: the person reads a bare name of Porelo's, or words nobody said.
         refusal = startFailed(" ");
         deputies.look();
-        assertThat(words()).isEqualTo(REFUSED);
+        assertThat(words()).isEqualTo(REFUSED + " Porelo gave no reason in words.");
         assertThat(told).singleElement().asString().endsWith("(StartFailed)");
     }
 

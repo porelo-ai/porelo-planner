@@ -19,6 +19,7 @@ import org.fuin.porelo.contracts.planner.ProjectWorkTask;
 import org.fuin.porelo.contracts.planner.ReleaseRepository;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.plan.PlanHeld;
 import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
@@ -206,7 +207,7 @@ final class ProjectWorks {
                     released.merge(of, keys, ReleaseRepositories::plus);
                 });
         final List<PlanHeldReason> reasons =
-                placed == null ? List.of() : WorkAnswers.planHeld(placed.plan());
+                placed == null ? List.of() : WorkAnswers.planHeld(placed.plan().shown());
         final List<PlanOverBound> over = overBound(placed, endedPlans);
         final java.time.@Nullable Instant at = placed == null ? null : placed.placedAt();
         return new ProjectWorkReply(
@@ -223,6 +224,26 @@ final class ProjectWorks {
                         : planStocks(planned, released, plansAsking, stocks, project, named),
                 over.isEmpty() ? null : over,
                 installation);
+    }
+
+    /**
+     * The answer with each agent whose sign-in a start waits for, as a reason of its own beside the
+     * plan's, also where no plan runs.
+     *
+     * @param reply the answer
+     * @param agents the agents
+     * @return the answer naming them
+     */
+    static ProjectWorkReply withSignIns(final ProjectWorkReply reply, final List<String> agents) {
+        if (agents.isEmpty()) {
+            return reply;
+        }
+        final List<PlanHeldReason> reasons = new ArrayList<>();
+        if (reply.planHeld() != null) {
+            reasons.addAll(reply.planHeld());
+        }
+        reasons.addAll(WorkAnswers.planHeld(agents.stream().map(PlanHeld::signInNeeded).toList()));
+        return reply.toBuilder().planHeld(reasons).build();
     }
 
     /**

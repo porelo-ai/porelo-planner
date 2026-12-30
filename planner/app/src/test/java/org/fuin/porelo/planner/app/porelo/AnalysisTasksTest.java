@@ -125,9 +125,16 @@ class AnalysisTasksTest {
                                                             output))
                                             .start(start()))
                     .as("%s", output)
-                    .isInstanceOf(TaskRecords.Unanswered.class)
-                    .hasMessageContaining("(exit code 64): wrong_use")
-                    .hasMessageContaining("The model opus is not one claude takes.");
+                    .isInstanceOfSatisfying(
+                            AnalysisStartRefused.class,
+                            refused -> {
+                                assertThat(refused.refusal().name()).isEqualTo("StartFailed");
+                                assertThat(refused.refusal().parameters())
+                                        .containsEntry("exitCode", "64")
+                                        .containsEntry("reason", "wrong_use");
+                                assertThat(refused.refusal().detail())
+                                        .contains("The model opus is not one claude takes.");
+                            });
         }
     }
 
@@ -146,13 +153,44 @@ class AnalysisTasksTest {
 
     // Harm: a reply without lines says something it was never told, or loses what it says today.
     @Test
-    void aStartRefusedWithoutLinesSaysWhatItSaidBefore() {
+    void aStartRefusedWithoutLinesHasNoWordsOfPorelo() {
         assertThatThrownBy(
                         () -> tasks(Map.of("exitCode", 64, "reason", "wrong_use")).start(start()))
+                .isInstanceOfSatisfying(
+                        AnalysisStartRefused.class,
+                        refused -> assertThat(refused.refusal().detail()).isEmpty());
+    }
+
+    // Harm: an agent that is not signed in is told as a Porelo nobody reaches, so the person looks
+    // at the wrong place.
+    @Test
+    void aStartPoreloRefusedByNameKeepsTheNameAndWhatItNames() {
+        final FakeCalls calls =
+                new FakeCalls(
+                        method -> {
+                            throw ScriptedPorelo.refusal(
+                                    "Start", "SignInNeeded", Map.of("agent", "claude"));
+                        });
+
+        assertThatThrownBy(() -> tasks(calls, ROLE).start(start()))
+                .isInstanceOfSatisfying(
+                        AnalysisStartRefused.class,
+                        refused -> {
+                            assertThat(refused.refusal().name()).isEqualTo("SignInNeeded");
+                            assertThat(refused.refusal().parameters())
+                                    .containsExactly(Map.entry("agent", "claude"));
+                            assertThat(refused.refusal().detail())
+                                    .as("Porelo sent no words")
+                                    .isEmpty();
+                        });
+    }
+
+    // Harm: a Start whose end nobody told is called refused, though its task may stand.
+    @Test
+    void aStartThatEndedWithoutSayingHowIsNoRefusal() {
+        assertThatThrownBy(() -> tasks(Map.of()).start(start()))
                 .isInstanceOf(TaskRecords.Unanswered.class)
-                .hasMessage(
-                        "Porelo's Start of the agent lane-a ended without a task (exit code 64):"
-                                + " wrong_use");
+                .isNotInstanceOf(AnalysisStartRefused.class);
     }
 
     // Harm: words Porelo said that turn a line or hide text reach the log and the answer as they
@@ -168,10 +206,10 @@ class AnalysisTasksTest {
                                                         "output",
                                                         List.of("bad\u001b[2Jwords\u202e")))
                                         .start(start()))
-                .isInstanceOf(TaskRecords.Unanswered.class)
-                .satisfies(
+                .isInstanceOfSatisfying(
+                        AnalysisStartRefused.class,
                         failed ->
-                                assertThat(failed.getMessage())
+                                assertThat(failed.refusal().detail())
                                         .doesNotContain("\u001b", "\u202e")
                                         .contains("bad"));
     }

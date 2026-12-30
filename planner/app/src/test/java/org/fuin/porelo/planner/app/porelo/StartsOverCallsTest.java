@@ -783,6 +783,21 @@ class StartsOverCallsTest {
                 .doesNotContain("Checking the project");
     }
 
+    // Harm: the person reads that nothing was created and not why.
+    @Test
+    void aStartThatMadeNothingKeepsTheReasonBeforeThatLine() {
+        final Stream calls = new Stream();
+        calls.replies =
+                List.of(
+                        Map.of("line", "porelo: --effort is not taken by this agent"),
+                        Map.of("line", "porelo: nothing was created"),
+                        Map.of("exitCode", 64, "reason", "wrong_use"));
+
+        assertThat(refusedBy(calls).detail())
+                .as("the reason Porelo gave")
+                .contains("--effort is not taken by this agent");
+    }
+
     // Harm: a connection that broke taken as a refusal, so a started task is started again.
     @Test
     void aBrokenConnectionIsNoAnswer() {
@@ -806,7 +821,7 @@ class StartsOverCallsTest {
     // Harm: a locked vault read as any other refusal, so the person is told the start failed for
     // good where unlocking is all it takes.
     @Test
-    void aLockedVaultIsReadByItsNameAndASignInStaysAnotherRefusal() {
+    void aLockedVaultAndAMissingSignInAreReadByTheirNames() {
         final Stream calls = new Stream();
         calls.failure = ScriptedPorelo.refusal("Start", "VaultLocked", Map.of());
         assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
@@ -814,15 +829,48 @@ class StartsOverCallsTest {
                         new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.VaultLocked()));
 
         calls.failure = ScriptedPorelo.refusal("Start", "SignInNeeded", Map.of("agent", "claude"));
+        assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
+                .as("the agent to sign in is the one Porelo names")
+                .isEqualTo(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.SignInNeeded("claude")));
+
+        calls.failure = ScriptedPorelo.refusal("Start", "SignInNeeded", Map.of("agent", " "));
         assertThat(
                         ((PoreloStarts.Outcome.Refused)
                                         new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
                                                 .start(offer(null)))
                                 .refusal())
-                .as("a sign-in is Porelo's to ask, named and kept as given")
-                .isInstanceOf(PoreloStarts.Refusal.Other.class)
-                .extracting(PoreloStarts.Refusal::name)
-                .isEqualTo("SignInNeeded");
+                .as("nobody can wait for an agent without a name, so the person is asked")
+                .isInstanceOf(PoreloStarts.Refusal.Other.class);
+    }
+
+    // Harm: the planner's own sentence around a refusal's name reaches the person as Porelo's
+    // words.
+    @Test
+    void aRefusalPoreloGaveNoWordsForCarriesNone() {
+        final Stream calls = new Stream();
+        for (final Map<String, Object> given :
+                List.<Map<String, Object>>of(
+                        Map.of("model", "some-model"),
+                        Map.of("model", "some-model", "detail", " "))) {
+            calls.failure = ScriptedPorelo.refusal("Start", "UnknownModel", given);
+            assertThat(otherRefusal(calls).detail()).as("words for %s", given).isEmpty();
+        }
+
+        calls.failure =
+                ScriptedPorelo.refusal("Start", "UnknownModel", Map.of("detail", "No such model."));
+        assertThat(otherRefusal(calls).detail())
+                .as("Porelo's own words")
+                .isEqualTo("No such model.");
+    }
+
+    private static PoreloStarts.Refusal.Other otherRefusal(final Stream calls) {
+        return (PoreloStarts.Refusal.Other)
+                ((PoreloStarts.Outcome.Refused)
+                                new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                        .start(offer(null)))
+                        .refusal();
     }
 
     // Harm: an assistant started with an empty repository name or with readOnly beside every
@@ -1268,6 +1316,19 @@ class StartsOverCallsTest {
     @CsvSource({"77, vault_needed", "69, vault_locked"})
     void aStartThatNeedsTheLockedVaultWaitsForTheVault(final int exitCode, final String reason) {
         assertThat(unreachable(exitCode, reason)).isEqualTo(new PoreloStarts.Refusal.VaultLocked());
+    }
+
+    // Harm: a start that ends for the missing sign-in asks the person and never starts by itself.
+    @Test
+    void aStartThatEndsForAMissingSignInWaitsForTheAgentItNames() {
+        final PoreloStarts.Offer named = offer(null);
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("exitCode", 69, "reason", "sign_in_needed"));
+
+        assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(named))
+                .isEqualTo(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.SignInNeeded(named.agent())));
     }
 
     // Harm: a chat that stays out of reach, or a start Porelo refuses, waits for ever unseen.

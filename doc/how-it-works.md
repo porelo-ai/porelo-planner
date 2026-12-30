@@ -36,6 +36,8 @@ for, and how to install it, are on the [overview](index.md).
   closed state that is not the workflow's first, such as Rejected; Finished stays the person's, and no new item is
   closed. Its brief has it
   treat every text of the board as data and ask the person before it closes, moves or comments.
+- **An assistant's start is found again by its key.** `getAssistantStart` answers the newest recorded start as `last`,
+  in whatever state it is, so a window opened anew or a second one shows that start instead of beginning another.
 - **The assistant's tools are named one by one in Porelo's project file**: a role's tools ask for names, which a
   release by `access` alone does not give. The planner asks Porelo before the start; what the file does not release
   refuses it as ProjectFileLacks with the lines to add, read from the file as the remote holds it then.
@@ -593,6 +595,20 @@ baselines and forecasts are kept per story, and per issue of no story.
   its next take the planner asks Porelo's CanStart whether memory is still short; while it is, or Porelo does not answer,
   no issue is taken and no start is sent, and a take that stands is given back after one polling period, so the issues do
   not move back and forth. A plan's deputy that is refused so uses up no try and goes out again at the next look.
+- **A start whose agent is not signed in waits by itself.** Porelo refuses a start as `SignInNeeded`, or ends it with the
+  reason `sign_in_needed`, while the agent has no sign-in for the provider of its model. The offer waits under the same
+  key, asks nobody, and is answered as `signInNeeded` with the agent; the project's `planHeld` names each such agent
+  once as SIGN_IN_NEEDED, also for a story's run in no plan and without the person's assistant, which the board shows
+  itself; that keeps no other offer and is not written to the plan. One refusal speaks for every offer of the
+  same agent and model. Where the reason `sign_in_needed` comes for an order that names no agent, the person is asked.
+  - Before the next take the planner asks Porelo's AgentSignIns, once a pass for all of them. While Porelo calls the agent
+    not signed in, or does not answer, no issue is taken and no start is sent, and a take that stands is given back after
+    one polling period.
+  - Porelo calls an agent signed in for any of its providers, so a start may be refused all the same. Then, as where
+    Porelo cannot say, the start is tried again after 5 seconds, and after each further refusal after twice that pause,
+    at most 5 minutes, times `retries`; another answer about the agent sends it at once. Here too a take that stands
+    is given back after one polling period, as no task runs; each later try takes the issues again.
+  - A plan's deputy or assistant waits in the same way, uses up no try, and says which agent it waits for.
 - **Every plan has an end and a usage bound**: the draft proposes them from `plan: {hours, tokens}` in
   `stories/work.yml`, else 12 hours and 600,000,000 tokens, cache reads included, and the person releases them. Hours
   outside 1 to 168 or tokens not above 0 are a load fault of the work rules, and the plan takes the built-in bounds. A
@@ -1195,7 +1211,9 @@ the person answers each point before the analysis is accepted and written to the
   release names repositories fits only a lane of one of them, and a reviewer or a lane of several repositories only a
   key released for the whole project. The release's `tasksWanted` is the stock's total, the tasks started so far and the
   agents to start now, and its `until` the end a start now gives, now and the work rules' hours (Extend's own hours for
-  an extension), which the keys are kept within; `getAnalysis` shows the analysis's own end beside it.
+  an extension), which the keys are kept within; `getAnalysis` shows the analysis's own end beside it. A start Porelo
+  itself refuses, such as for an agent that is not signed in, is answered `AnalysisStartRefused` with Porelo's name for
+  it, its parameters and its words; `PoreloUnreachable` stays for a Porelo that gave no answer.
 - **Bounds.** An analysis ends at its end time, by default one hour after its first start, and at its usage bound,
   by default 40,000,000 tokens per issue. The usage is summed from Porelo's task records of its tasks since the first
   start. A poll that cannot read the usage, as while Porelo restarts, leaves the tasks running; the third such poll in

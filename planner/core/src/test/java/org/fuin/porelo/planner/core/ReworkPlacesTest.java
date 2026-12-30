@@ -1451,13 +1451,18 @@ class ReworkPlacesTest extends WorkRunSupport {
     }
 
     private static PoreloStarts.Outcome refused(final String name, final String reason) {
+        return refusedSaying(name, reason, "Porelo's words");
+    }
+
+    private static PoreloStarts.Outcome refusedSaying(
+            final String name, final String reason, final String words) {
         return new PoreloStarts.Outcome.Refused(
                 new PoreloStarts.Refusal.Other(
                         name,
                         reason.isEmpty()
                                 ? List.of()
                                 : List.of(new PoreloStarts.Parameter("reason", reason)),
-                        "Porelo's words"));
+                        words));
     }
 
     /** The last start goes on in the pull request as a new task. */
@@ -1672,6 +1677,20 @@ class ReworkPlacesTest extends WorkRunSupport {
 
         assertThat(p.calls).as("tried again later").hasSize(2);
         goesOnInIt(p);
+    }
+
+    @Test
+    void aWaitForAPlacePoreloGaveNoWordsForIsLoggedByTheRefusalsName() {
+        // Harm: the log's line of the issue ends in nothing, so nobody can tell why it waits.
+        final Planner p = reworking(Way.CHOICE, "feature/cart");
+        Elsewhere.OTHERS.at(p);
+        p.answer = refusedSaying("BranchTaken", "", "");
+
+        p.pass();
+
+        assertThat(p.f.told)
+                .as("the line of the issue that waits")
+                .anySatisfy(line -> assertThat(line).contains("AA1", "BranchTaken"));
     }
 
     @ParameterizedTest

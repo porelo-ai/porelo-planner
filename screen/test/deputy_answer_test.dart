@@ -544,6 +544,42 @@ void main() {
       expect(cards(), isEmpty);
     });
 
+    // Harm: why Porelo refused a start is told only where the project is shown.
+    testWidgets('its card says why Porelo refused the start, in the words of the project shown', (tester) async {
+      await tester.runAsync(
+        () => start(1, {
+          'runs': <Object>[],
+          'needsYou': [_needs],
+          'stories': [
+            {
+              'story': 'S9',
+              'work': wholeRun({
+                'issues': [
+                  {
+                    'issue': 'I9',
+                    'needsYou': true,
+                    'reason': 'START_REFUSED',
+                    'startRefusal': {
+                      'name': 'SignInNeeded',
+                      'parameters': {'agent': 'claude'},
+                      'detail': 'Sign in to claude.',
+                    },
+                  },
+                ],
+              }),
+              'resavable': <Object>[],
+            },
+          ],
+        }),
+      );
+      await draw(tester);
+      expect(
+        find.text('Porelo refused the start: claude is not signed in on this machine. Sign in to claude.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('SignInNeeded'), findsNothing);
+    });
+
     // Harm: the person reads less of the deputy's answer because another project is shown.
     testWidgets('its card says what the deputy did, or that it left the item to the person', (tester) async {
       await tester.runAsync(
@@ -557,6 +593,13 @@ void main() {
       await draw(tester);
       expect(find.text('The deputy of plan “The mock round” left it to you at 14:21.'), findsOneWidget);
       expect(find.text('Its reason: The registry answers again.'), findsOneWidget);
+      expect(find.text('Porelo did not start its task'), findsOneWidget, reason: 'why it waits, in words');
+      expect(find.textContaining('START_REFUSED'), findsNothing);
+      expect(
+        (block.panels.value.single as NeedsYouProjectItem).words,
+        isNot(contains('START_REFUSED')),
+        reason: 'nor is it found by the name',
+      );
 
       await tester.runAsync(() async {
         source.work = {

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:porelo_contracts_planner/planner.dart' show TaskRefusal;
+
 import '../client.dart';
 import '../directory_path.dart';
 import '../planning_load.dart';
@@ -123,6 +125,8 @@ abstract final class PlanningJson {
                     ],
                 },
           ]);
+        } else if (entry.key == 'refusal' && value is Map<String, dynamic>) {
+          if (_taskRefusal(value) case final refused?) parameters['refusal'] = refused;
         } else if (value is String) {
           parameters[entry.key] = bounded(value);
         } else if (value is int && value >= 0 && value <= 2147483647) {
@@ -134,6 +138,21 @@ abstract final class PlanningJson {
     }
     final detail = json['detail'] is String ? bounded(json['detail'] as String) : '';
     return PlanningRefusal(name, Map.unmodifiable(parameters), detail, name == 'NotOffered');
+  }
+
+  /// Porelo's refusal of a start as a problem of the planner carries it, or null where it names none.
+  static TaskRefusal? _taskRefusal(Map<String, dynamic> json) {
+    final (name, detail, parameters) = (json['name'], json['detail'], json['parameters']);
+    if (name is! String || !_refusalName.hasMatch(name)) return null;
+    return TaskRefusal(
+      name: name,
+      detail: detail is String ? bounded(detail) : '',
+      parameters: {
+        if (parameters is Map<String, dynamic>)
+          for (final each in parameters.entries.take(_parameters))
+            if (each.key.length <= _key && each.value is String) each.key: bounded(each.value as String),
+      },
+    );
   }
 
   static Map<String, dynamic>? object(List<int> bytes) {

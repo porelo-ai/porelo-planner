@@ -54,6 +54,17 @@ interface OfferHandover {
     StartResult assistant(String project, Offered offer);
 
     /**
+     * What became of the start of an assistant handed over earlier, as of the last pass over it.
+     *
+     * @param project the project's name
+     * @param offer the assistant's offer
+     * @return the result, starting where this planner has not looked at it since it started
+     */
+    default StartResult assistantStart(final String project, final String offer) {
+        return new StartResult.Starting();
+    }
+
+    /**
      * Tells that the project's runs changed in a way no report tells, such as a stop, so a pass
      * looks at them.
      *
@@ -70,5 +81,16 @@ interface OfferHandover {
      */
     default PlacedOffers.@Nullable Decision placed(final String project) {
         return null;
+    }
+
+    /**
+     * The agents whose sign-in a start of the project's runs waits for, in a plan or in none. The
+     * person's assistant, which no run holds, is not among them.
+     *
+     * @param project the project's name
+     * @return each agent once, as Porelo names it
+     */
+    default List<String> signInsWanted(final String project) {
+        return List.of();
     }
 }

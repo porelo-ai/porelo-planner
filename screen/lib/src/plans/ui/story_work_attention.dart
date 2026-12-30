@@ -21,7 +21,6 @@ import 'story_work_wizard.dart';
 import '../../shared/ui/style.dart';
 import '../planner_source.dart';
 import '../start_hooks.dart';
-import 'run_widgets.dart';
 
 /// Story outcomes and reading stops retain the daemon's words until the board clears them.
 ///
@@ -213,7 +212,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
                       .firstOrNull
                       ?.startRefusal
                   case final refusal?)
-                Text(planningStartRefusalWords(refusal), key: Key('story-work-start-refused ${issue.id}')),
+                Text(row.board.runs.refusedStartWords(refusal), key: Key('story-work-start-refused ${issue.id}')),
               if (const {'NO_CERTIFIED_KEY', 'NOT_RELEASED'}.contains(row.reason) && !widget.resolved)
                 if (row.board.runs.workOf(row.story)?.run case final run?)
                   PlanReleaseMore(board: row.board, run: run, story: row.story, reason: row.reason),

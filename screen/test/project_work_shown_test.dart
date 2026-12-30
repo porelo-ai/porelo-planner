@@ -121,6 +121,35 @@ void main() {
     expect(planner.workReads, 1, reason: 'no frame changed the work, so it was not read again');
   });
 
+  // Harm: a plan's start waits for a sign-in, which changes no story, and the board never says so.
+  testWidgets('a hold that changes no story is shown while a plan runs, and goes again', (tester) async {
+    const nothing = {'runs': <Object>[], 'needsYou': <Object>[], 'plan': 'p1'};
+    final planner = _Planner()..projectWork['demo'] = nothing;
+    final plans = MachinePlans(FakePlanningClient([provider('local', planner)]));
+    await tester.pump();
+    final board = plans.boards.selected!;
+    ProjectWorkReply read() => (plans.workOf(board)!.value as ProjectWorkKnown).read;
+    expect(read().heldReasons, isEmpty);
+    planner.projectWork['demo'] = {
+      ...nothing,
+      'planHeld': [
+        {'code': 'SIGN_IN_NEEDED', 'text': 'claude has no sign-in here.', 'holds': <Object>[], 'agent': 'claude'},
+      ],
+    };
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pump();
+    expect(read().heldReasons.single.agent, 'claude');
+    planner.projectWork['demo'] = {'runs': <Object>[], 'needsYou': <Object>[]};
+    await tester.pump(const Duration(seconds: 20));
+    await tester.pump();
+    expect(read().heldReasons, isEmpty);
+    final reads = planner.workReads;
+    await tester.pump(const Duration(minutes: 2));
+    expect(planner.workReads, reads, reason: 'no plan runs, so nothing is asked again');
+    plans.dispose();
+    await tester.runAsync(planner.end);
+  });
+
   // Harm: a run's work changes on the shown board and the work read stays old, so its tasks and keys go stale.
   test('a frame whose work part changed reads the shown project\'s work once more', () async {
     final (planner, _, board) = await _opened();

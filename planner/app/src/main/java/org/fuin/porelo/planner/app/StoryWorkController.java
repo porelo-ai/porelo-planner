@@ -46,10 +46,13 @@ public class StoryWorkController {
         this.work = work;
     }
 
-    /** Answers the lines the project's file lacks for the person's assistant. */
+    /**
+     * Answers what the project's file lacks for the person's assistant, and the newest one's start.
+     */
     @GetMapping("/projects/{project}/assistant")
     public AssistantStart getAssistantStart(@PathVariable("project") final String project) {
-        return new AssistantStart(work.assistantLines(BoardController.name(project)));
+        final String checked = BoardController.name(project);
+        return new AssistantStart(work.assistantLines(checked), work.lastAssistant(checked));
     }
 
     /**

@@ -4,6 +4,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -19,6 +21,7 @@ import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PlanHolds;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.SignInWaits;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
@@ -60,6 +63,9 @@ final class PlanTaskKeeper {
     /** Why a plan's task does not go on by itself, by the plan's id. */
     private final Map<String, String> why = new ConcurrentHashMap<>();
 
+    /** The starts of a task that wait for their agent's sign-in, by the agent and model ordered. */
+    private final SignInWaits signIns;
+
     /** The plans whose task lived at the last look. */
     private Set<String> living = Set.of();
 
@@ -93,6 +99,7 @@ final class PlanTaskKeeper {
         this.clock = clock;
         this.changed = changed;
         this.told = told;
+        this.signIns = new SignInWaits(porelo.signIns(), clock);
     }
 
     /** Looks after the task of each plan once: starts, replaces and stops what is due. */
@@ -107,6 +114,7 @@ final class PlanTaskKeeper {
                             }
                         });
         why.keySet().retainAll(ids);
+        signIns.pass();
         for (final String plan : ids) {
             try {
                 look(plan, plans.get(plan));
@@ -245,7 +253,7 @@ final class PlanTaskKeeper {
             final PlanTaskRules rules,
             final DeputyTasks.@Nullable Listed listed) {
         return due(plan, rules)
-                && obstacle(plan, role) == null
+                && obstacle(plan, role, rules) == null
                 && porelo.holds().usage() instanceof PlanHolds.Usage.Read read
                 && !limited(read, rules.agentAfter(listed == null ? "" : listed.agent()));
     }
@@ -262,13 +270,22 @@ final class PlanTaskKeeper {
     }
 
     /** What keeps a task from starting: words for the person, empty for what passes by itself. */
-    private @Nullable String obstacle(final String plan, final Role role) {
+    private @Nullable String obstacle(
+            final String plan, final Role role, final PlanTaskRules rules) {
         if (porelo.holds().read().blocksStarts() || project.vaultLocked().getAsBoolean()) {
             return "";
         }
         final @Nullable String missing = porelo.tools().missing(project.name(), role);
         if (missing != null) {
             return kind.words().toolsMissing(missing);
+        }
+        final List<String> order = List.of(rules.agent(), rules.model());
+        if (signIns.wantsAnswer(order)) {
+            signIns.answered(signIns.ask());
+        }
+        final SignInWaits.@Nullable Standing signIn = signIns.standing(order);
+        if (signIn != null) {
+            return kind.words().signIn(signIn.agent());
         }
         return switch (porelo.stocks().left(project.name(), StockPurposes.plan(plan))) {
             case KeyStocks.StockLeft.NotReadable unread -> "";
@@ -281,7 +298,7 @@ final class PlanTaskKeeper {
     }
 
     private void start(final String plan, final Role role, final Work work) {
-        if (!due(plan, kind.rules(work)) || kept(plan, role)) {
+        if (!due(plan, kind.rules(work)) || kept(plan, role, kind.rules(work))) {
             return;
         }
         final @Nullable Instant last = of(plan).lastStart();
@@ -292,7 +309,7 @@ final class PlanTaskKeeper {
     }
 
     private void startAgain(final String plan, final PlanDeputy.Current current, final Work work) {
-        if (!due(plan, kind.rules(work)) || kept(plan, current.role())) {
+        if (!due(plan, kind.rules(work)) || kept(plan, current.role(), kind.rules(work))) {
             return;
         }
         final PlanDeputy before = of(plan);
@@ -308,8 +325,8 @@ final class PlanTaskKeeper {
                 task -> task);
     }
 
-    private boolean kept(final String plan, final Role role) {
-        final @Nullable String obstacle = obstacle(plan, role);
+    private boolean kept(final String plan, final Role role, final PlanTaskRules rules) {
+        final @Nullable String obstacle = obstacle(plan, role, rules);
         if (obstacle == null) {
             // A wait for memory is told in its first words until its Start is answered otherwise,
             // since Porelo's figures change at every look and each change is an event of the plan.
@@ -336,7 +353,17 @@ final class PlanTaskKeeper {
             final Work work,
             final UnaryOperator<PlanDeputy> untried,
             final UnaryOperator<PlanDeputy> refused) {
-        switch (porelo.starts().start(kind.order(project.name(), plan, next, work))) {
+        final PlanTaskRules rules = kind.rules(work);
+        final List<String> order = List.of(rules.agent(), rules.model());
+        final PoreloStarts.Outcome outcome =
+                porelo.starts().start(kind.order(project.name(), plan, next, work));
+        if (outcome instanceof PoreloStarts.Outcome.Refused answer
+                && answer.refusal() instanceof PoreloStarts.Refusal.SignInNeeded needed) {
+            signIns.refused(order, needed.agent());
+        } else {
+            signIns.forget(order::equals);
+        }
+        switch (outcome) {
             case PoreloStarts.Outcome.Started started -> {
                 why.remove(plan);
                 change(plan, next.key(), task -> task.running(started.container(), now()));
@@ -368,6 +395,10 @@ final class PlanTaskKeeper {
                                         ? words
                                         : memory + little.detail());
             }
+            case PoreloStarts.Refusal.SignInNeeded needed -> {
+                change(plan, key, untried);
+                why.put(plan, kind.words().signIn(needed.agent()));
+            }
             case PoreloStarts.Refusal.NoCertifiedKey none -> {
                 change(plan, key, refused);
                 why.put(plan, kind.words().noKey());
@@ -379,9 +410,14 @@ final class PlanTaskKeeper {
             default -> {
                 change(plan, key, refused);
                 final StartRefusal said =
-                        StartRefusal.clipped(refusal.name(), Map.of(), detail(refusal));
+                        StartRefusal.clipped(refusal.name(), parameters(refusal), detail(refusal));
                 final String words = said.detail().strip();
-                why.put(plan, kind.words().refused(said.name(), words));
+                why.put(
+                        plan,
+                        "SignInNeeded".equals(said.name())
+                                ? kind.words()
+                                        .notSignedIn(said.parameters().getOrDefault("agent", ""))
+                                : kind.words().refused(words));
                 told.accept(kind.words().refusedLine(plan, said.name(), words));
             }
         }
@@ -394,6 +430,15 @@ final class PlanTaskKeeper {
             case PoreloStarts.Refusal.ConversationUnreachable gone -> gone.detail();
             default -> "";
         };
+    }
+
+    /** What Porelo named beside a refusal, empty where it has none. */
+    private static Map<String, String> parameters(final PoreloStarts.Refusal refusal) {
+        final Map<String, String> named = new LinkedHashMap<>();
+        if (refusal instanceof PoreloStarts.Refusal.Other other) {
+            other.parameters().forEach(each -> named.put(each.name(), each.value()));
+        }
+        return named;
     }
 
     /** Settles a key Porelo refused as used: its Start made a task, failed, or is under way. */

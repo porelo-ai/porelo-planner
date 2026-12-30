@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.app.porelo;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,6 +32,7 @@ import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
+import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -107,7 +109,7 @@ public final class AnalysisTasks implements AgentTasks {
                             (porelod, limits) ->
                                     new TaskControlClient(porelod).start(request, limits));
         } catch (final PoreloCalls.Refusal refused) {
-            throw refused;
+            throw new AnalysisStartRefused(refusal(refused), refused);
         } catch (final TaskRecords.Unanswered lost) {
             // The reply was lost: the task stands where the list names its key.
             final ListedTasks.@Nullable Row row = ListedTasks.read(calls, project).byKey(callerKey);
@@ -118,32 +120,37 @@ public final class AnalysisTasks implements AgentTasks {
         }
         final @Nullable String container = answer.container();
         if (container == null || container.isBlank()) {
-            throw new TaskRecords.Unanswered(
-                    "Porelo's Start of the agent "
-                            + start.agent().name()
-                            + " ended without a task"
-                            + (answer.exitCode() == null
-                                    ? ""
-                                    : " (exit code " + answer.exitCode() + ")")
-                            + (answer.reason() == null ? "." : ": " + answer.reason())
-                            + said(answer.output()));
+            if (answer.exitCode() == null) {
+                throw new TaskRecords.Unanswered(
+                        "Porelo's Start of the agent "
+                                + start.agent().name()
+                                + " did not say what became of it.");
+            }
+            throw new AnalysisStartRefused(failed(answer));
         }
         return new Task(machine, project, container);
     }
 
-    /**
-     * The lines Porelo said before its Start ended without a task, its refusal among them, as a
-     * refusal keeps Porelo's words; nothing where it said none.
-     *
-     * @param output the reply's {@code output}: its lines, or one line
-     * @return the words after the sentence, or nothing
-     */
-    private static String said(final @Nullable List<String> output) {
-        final List<String> lines = output == null ? List.of() : output;
-        final String words = String.join("\n", lines).strip();
-        return words.isEmpty()
-                ? ""
-                : "\n" + org.fuin.porelo.planner.core.work.StartRefusal.words(words);
+    private static StartRefusal refusal(final PoreloCalls.Refusal refused) {
+        final Map<String, String> parameters = new LinkedHashMap<>();
+        refused.parameters()
+                .forEach(
+                        (name, value) ->
+                                parameters.put(name, value == null ? "" : value.toString()));
+        return StartRefusal.clipped(
+                refused.error(), parameters, parameters.getOrDefault("detail", ""));
+    }
+
+    /** A Start that ended without a task, as the planner names it for every other start. */
+    private static StartRefusal failed(final StartAnswer answer) {
+        final Map<String, String> parameters = new LinkedHashMap<>();
+        parameters.put("exitCode", String.valueOf(answer.exitCode()));
+        if (answer.reason() != null) {
+            parameters.put("reason", answer.reason());
+        }
+        final List<String> output = answer.output();
+        return StartRefusal.clipped(
+                "StartFailed", parameters, output == null ? "" : String.join("\n", output).strip());
     }
 
     private Role role(final Agent agent) {

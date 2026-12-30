@@ -2,8 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:porelo_contracts_planner/planner.dart'
-    show Issue, PlanWorkIssue, StartedTask, StartedTaskWaitsOn, Story;
+import 'package:porelo_contracts_planner/planner.dart' show Issue, PlanWorkIssue, Story;
 import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
 import '../board/board_models.dart';
@@ -20,6 +19,7 @@ import '../shared/ui/style.dart';
 import 'analysis_entry.dart';
 import 'analysis_source.dart';
 import 'assistant_form.dart';
+import 'assistant_start.dart';
 import 'board_runs.dart';
 import 'plan_held_line.dart';
 import 'planner_source.dart';
@@ -28,7 +28,7 @@ import 'run_attention.dart';
 import 'run_models.dart';
 import 'start_hooks.dart';
 import 'story_work.dart';
-import 'story_work_order.dart';
+import 'ui/assistant_start_line.dart';
 import 'ui/assistant_wizard.dart';
 import 'ui/plan_keys_notice.dart';
 import 'ui/planning_start.dart';
@@ -68,8 +68,8 @@ class RunPlaces implements BoardPlaces {
   /// The running work of the board's project, or null where none is read.
   final ValueListenable<ProjectWorkState>? work;
 
-  /// Why the last assistant's start waits for something the person does in Porelo, shown until the next one.
-  String? _assistantWaits;
+  /// Finds the line of the assistant's start, to bring it into view.
+  final _line = GlobalKey();
 
   BoardRuns get _runs => board.runs;
 
@@ -79,8 +79,8 @@ class RunPlaces implements BoardPlaces {
   @override
   List<Widget> head(BuildContext context, BoardHead at) => switch (at) {
     BoardHead.asked => [
-      if (_assistantWaits case final waits?) Text(waits, key: const Key('planning-assistant-waits')),
       for (final MapEntry(:key, :value) in _runs.startWaits.entries) Text(value, key: Key('planning-start-waits $key')),
+      if (_runs.assistant.state != AssistantStartState.none) AssistantStartLine(_runs.assistant, key: _line),
     ],
     BoardHead.problems => [
       if (board.certifyAgain != null)
@@ -95,25 +95,93 @@ class RunPlaces implements BoardPlaces {
       for (final MapEntry(:key, :value) in _runs.problems.entries) FailureLine(value, textKey: Key(key)),
     ],
     BoardHead.last => [
-      if (host case final host?) PlanHeldLine(board: board, host: host, provider: machine, work: work),
+      if (host case final host?)
+        PlanHeldLine(
+          board: board,
+          host: host,
+          provider: machine,
+          work: work,
+          signIn: switch (hooks?.starts?.call(_runs.planner, board.project)) {
+            final starts? => (agent) => unawaited(_signIn(starts, agent)),
+            null => null,
+          },
+        ),
     ],
   };
 
-  @override
-  BoardAction? assistant(BuildContext context) => BoardAction(
-    id: 'planning-start-assistant',
-    label: 'Start assistant',
-    unavailable:
-        board.unavailableActions['StartAssistant'] ??
-        (hooks?.wizards == null
-            ? 'This window cannot show the steps of an assistant\'s start.'
-            : _runs.assistantPending
-            ? board.waitingWords
-            : null),
-    run: () => unawaited(_startAssistant(context)),
-  );
+  /// The start goes on by itself after the sign-in, so only a sign-in that could not be opened is said.
+  Future<void> _signIn(MachineStarts starts, String agent) async {
+    try {
+      await starts.signIn(agent);
+    } catch (error) {
+      board.reportActionProblem(error);
+    }
+  }
 
-  /// Reads what the project's file lacks, then shows the wizard, which starts the assistant.
+  @override
+  BoardAssistant? assistant(BuildContext context) {
+    const id = 'planning-start-assistant';
+    final start = _runs.assistant;
+    return switch (start.state) {
+      AssistantStartState.starting || AssistantStartState.waiting => BoardAssistant(
+        id: id,
+        label: start.state == AssistantStartState.waiting
+            ? 'Assistant waits'
+            : start.stopping
+            ? 'Assistant is stopping'
+            : 'Assistant is starting',
+        look: StartLook.starting,
+        detail: start.shortStep,
+        run: _showLine,
+      ),
+      AssistantStartState.ready => BoardAssistant(
+        id: id,
+        label: 'Assistant',
+        look: StartLook.ready,
+        detail: 'Ready, open its terminal',
+        run: () {
+          start.openTerminal();
+          // Where it did not open, the line says why.
+          _showLine();
+        },
+      ),
+      AssistantStartState.failed => BoardAssistant(
+        id: id,
+        label: 'Assistant did not start',
+        look: StartLook.failed,
+        detail: 'See why',
+        unavailable: _assistantUnavailable,
+        run: () => unawaited(_startAssistant(context)),
+      ),
+      AssistantStartState.none => BoardAssistant(
+        id: id,
+        label: 'Start assistant',
+        unavailable: _assistantUnavailable,
+        run: () => unawaited(_startAssistant(context)),
+      ),
+    };
+  }
+
+  String? get _assistantUnavailable =>
+      board.unavailableActions['StartAssistant'] ??
+      (hooks?.wizards == null
+          ? 'This window cannot show the steps of an assistant\'s start.'
+          : _runs.assistantPending
+          ? board.waitingWords
+          : null);
+
+  /// Scrolls to the line of the assistant's start only as far as it lies out of view.
+  void _showLine() {
+    for (final policy in [
+      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    ]) {
+      if (_line.currentContext case final line?) unawaited(Scrollable.ensureVisible(line, alignmentPolicy: policy));
+    }
+  }
+
+  /// Reads what the project's file lacks, then shows the wizard, which starts the assistant. After a failed start it
+  /// opens with what was typed for that one, and with why it failed.
   Future<void> _startAssistant(BuildContext context) async {
     final hooks = this.hooks;
     final wizards = hooks?.wizards;
@@ -121,9 +189,14 @@ class RunPlaces implements BoardPlaces {
     // The button may be gone once the lines are read, as a board drawn anew replaces it; the page below it is not.
     final page = Navigator.of(context).context;
     final project = board.project;
-    final lines = await _runs.readAssistantStart();
+    final read = await _runs.readAssistantStart();
     final under = context.mounted ? context : page;
-    if (lines == null || !under.mounted) return;
+    if (read == null || !under.mounted) return;
+    if (read.last case final last? when _runs.takeOverAssistant(last)) {
+      // The line stands on the next frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showLine());
+      return;
+    }
     final AssistantMachine machine;
     try {
       machine = hooks.agents.assistantOn(_runs.planner, project);
@@ -131,35 +204,20 @@ class RunPlaces implements BoardPlaces {
       board.reportActionProblem(error);
       return;
     }
-    final form = AssistantForm(board, machine: machine, press: hooks.press, projectFileLines: lines);
+    final form = AssistantForm(board, machine: machine, press: hooks.press, projectFileLines: read.projectFileLines);
+    final failed = _runs.assistant.state == AssistantStartState.failed ? _runs.assistant : null;
+    if (failed?.typed case final typed?) {
+      form
+        ..typeWords(typed.words)
+        ..typeModel(typed.model);
+      if (typed.agent case final agent?) form.chooseAgent(agent);
+    }
     try {
-      await showAssistant(under, form, wizards: wizards);
-      if (form.started case final started? when board.project == project) _sayAssistantWaits(_waitWords(started));
+      await showAssistant(under, form, wizards: wizards, failure: failed?.failure);
     } finally {
       form.dispose();
     }
   }
-
-  void _sayAssistantWaits(String? words) {
-    if (_assistantWaits == words) return;
-    _assistantWaits = words;
-    board.placesChanged();
-  }
-
-  /// What [start] waits for, where the person has to know it; null otherwise. The key a start waits for is certified by
-  /// the window, so nothing is said of it.
-  static String? _waitWords(StartedTask start) => switch (start.waiting) {
-    StartedTaskWaitsOn.vaultLocked =>
-      'The assistant is offered and waits: the Porelo-Vault is locked. Unlock it in Porelo.',
-    StartedTaskWaitsOn.startsHeld =>
-      'The assistant is offered and waits: Porelo holds the starts on this machine. Lift the hold in Porelo.',
-    StartedTaskWaitsOn.functionNotOffered =>
-      'The assistant is offered and waits: this machine\'s Porelo does not offer ${start.missingFunctions}.',
-    StartedTaskWaitsOn.memoryShort =>
-      'The assistant is offered and waits: too little of your memory on the host is free. The planner tries again by '
-          'itself.',
-    _ => null,
-  };
 
   @override
   List<BoardLine> lines(Story story) {
@@ -461,7 +519,7 @@ class RunPlaces implements BoardPlaces {
           // A step a person works by hand has no task, so no role and no rights to show.
           if (step.reason == 'MANUAL') Text(planningByHandWords, key: Key('planning-by-hand ${issue.id}')),
           if (step.startRefusal case final refusal?)
-            Text(planningStartRefusalWords(refusal), key: Key('planning-start-refused ${issue.id}')),
+            Text(_runs.refusedStartWords(refusal), key: Key('planning-start-refused ${issue.id}')),
           // The two reasons that ask the person for something no task of the issue can do.
           if (step.reason == 'RESULT_WAITS')
             Text(planningReasonWords(step.reason), key: Key('planning-attention-reason ${issue.id}')),

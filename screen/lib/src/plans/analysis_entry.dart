@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:porelo_contracts_planner/planner.dart' show Analysis, AnalysisState, Issue;
+import 'package:porelo_contracts_planner/planner.dart' show Analysis, AnalysisState, Issue, TaskRefusal;
 
 import '../board/board_place.dart';
 import '../board/planning_board.dart';
@@ -108,4 +108,7 @@ class _Board implements AnalysisBoard {
   @override
   String? issueTitle(String issue) =>
       board.stories.expand((story) => story.issues).where((each) => each.id == issue).firstOrNull?.title;
+
+  @override
+  String refusedStartWords(TaskRefusal refusal) => board.runs.refusedStartWords(refusal);
 }

@@ -90,7 +90,7 @@ void main() {
       'Porelo refused the start: it breaks the rule rejectWithPush: rights. Ask the owner.',
     );
     for (final name in ['Start\u202ERuleBroken', 'Bad name', 'é', 'x' * 65, '']) {
-      expect(words(name), 'Porelo refused the start: a refusal the screen cannot name', reason: name);
+      expect(words(name), 'Porelo refused the start', reason: 'its name $name is never shown');
     }
     expect(
       words('StartRuleBroken', parameters: {'rule': 'pu\u202Esh\u200B\u0000', 'detail': '\u2066\u200B'}),
@@ -106,9 +106,9 @@ void main() {
       'The planner did not make the start. The issue moved on.',
       reason: 'Porelo was never asked',
     );
-    expect(words('Other', detail: '\u202Ea\nb'), 'Porelo refused the start: Other. a\nb', reason: 'lines stay');
-    expect(words('Other', detail: 'w' * 1200), 'Porelo refused the start: Other. ${'w' * 1000}…');
-    expect(words('Other', detail: '\u200B\u2066 '), 'Porelo refused the start: Other', reason: 'no words, none said');
+    expect(words('Other', detail: '\u202Ea\nb'), 'Porelo refused the start. a\nb', reason: 'lines stay');
+    expect(words('Other', detail: 'w' * 1200), 'Porelo refused the start. ${'w' * 1000}…');
+    expect(words('Other', detail: '\u200B\u2066 '), 'Porelo refused the start', reason: 'no words, none said');
   });
 
   // Harm: a task named as one read besides is shown as text the planner never names a task with, so a hostile name

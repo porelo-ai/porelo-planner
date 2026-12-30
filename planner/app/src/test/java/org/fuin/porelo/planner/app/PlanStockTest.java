@@ -1034,6 +1034,130 @@ class PlanStockTest {
         assertThat(service.getProjectWork(PROJECT).planHeld()).isNull();
     }
 
+    // Harm: after the sign-in the work of a plan stands still until the person starts it again, or
+    // the page names one missing sign-in as often as tasks wait for it.
+    @Test
+    void aPlanWhoseAgentIsNotSignedInSaysSoOnceAndStartsItsTasksAfterTheSignIn() {
+        final String plan = released("AA1");
+        final String other = released("BB2");
+        porelo.keys.put("planner/" + plan, 1);
+        porelo.keys.put("planner/" + other, 1);
+        porelo.signedOut = "codex";
+        askedForSignIns();
+        service.handingOver(starter);
+        starter.pass(PROJECT);
+        starter.pass(PROJECT);
+
+        final ProjectWorkReply waiting = service.getProjectWork(PROJECT);
+        assertThat(waiting.planHeld())
+                .singleElement()
+                .satisfies(
+                        reason -> {
+                            assertThat(reason.code()).isEqualTo("SIGN_IN_NEEDED");
+                            assertThat(reason.text())
+                                    .isEqualTo(
+                                            "The agent codex has no sign-in here for the provider"
+                                                    + " of its model.");
+                            assertThat(reason.agent()).isEqualTo("codex");
+                        });
+        assertThat(waiting.needsYou()).as("nobody is asked").isEmpty();
+        assertThat(porelo.asked).as("one Start of the agent").hasSize(1);
+
+        porelo.signedOut = null;
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).containsExactlyInAnyOrder("alpha", "beta");
+        assertThat(service.getProjectWork(PROJECT).planHeld()).isNull();
+    }
+
+    // Harm: a story started without a plan waits for a sign-in, and a window opened later says
+    // nothing of it.
+    @Test
+    void aStorysOwnRunWhoseAgentIsNotSignedInIsToldWithoutAPlan() {
+        order("ST1");
+        final String run =
+                java.util.Objects.requireNonNull(projects.work(PROJECT).work("ST1")).id();
+        porelo.keys.put("planner/" + run, 1);
+        porelo.signedOut = "codex";
+        askedForSignIns();
+        service.handingOver(starter);
+        starter.pass(PROJECT);
+        starter.pass(PROJECT);
+
+        final ProjectWorkReply waiting = service.getProjectWork(PROJECT);
+        assertThat(waiting.plan()).as("no plan runs").isNull();
+        assertThat(waiting.planHeld())
+                .singleElement()
+                .satisfies(
+                        reason -> {
+                            assertThat(reason.code()).isEqualTo("SIGN_IN_NEEDED");
+                            assertThat(reason.agent()).isEqualTo("codex");
+                        });
+        assertThat(starter.placed(PROJECT)).as("nothing is taken for a plan's hold").isNull();
+
+        porelo.signedOut = null;
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).as("it starts by itself").hasSize(1);
+        assertThat(service.getProjectWork(PROJECT).planHeld()).isNull();
+    }
+
+    // Harm: a second agent's missing sign-in is hidden behind the first, or hides why a plan waits.
+    @Test
+    void eachAgentToSignInIsAReasonBesideThePlans() {
+        final ProjectWorkReply one =
+                ProjectWorks.withSignIns(service.getProjectWork(PROJECT), List.of("claude"));
+
+        assertThat(ProjectWorks.withSignIns(one, List.of("codex")).planHeld())
+                .extracting(org.fuin.porelo.contracts.planner.PlanHeldReason::agent)
+                .containsExactly("claude", "codex");
+    }
+
+    // Harm: the board tells the wait of the person's assistant twice, once as if work waited.
+    @Test
+    void aWaitingAssistantOfTheBoardIsNoReasonOfTheWork() {
+        porelo.keys.put(org.fuin.porelo.planner.core.porelo.StockPurposes.press("a1"), 1);
+        porelo.signedOut = "codex";
+        askedForSignIns();
+        service.handingOver(starter);
+
+        starter.assistant(
+                PROJECT,
+                new org.fuin.porelo.planner.core.work.Offered(
+                        "a1",
+                        new org.fuin.porelo.planner.core.WorkOrder.Task(
+                                "",
+                                List.of(),
+                                Roles.AUTHOR,
+                                "codex",
+                                "model",
+                                null,
+                                "AGENT",
+                                "Help.")));
+        starter.pass(PROJECT);
+
+        assertThat(starter.assistantStart(PROJECT, "a1"))
+                .isEqualTo(
+                        org.fuin.porelo.planner.core.porelo.StartResult.Waiting.forSignIn("codex"));
+        assertThat(service.getProjectWork(PROJECT).planHeld()).isNull();
+    }
+
+    /** Has the starter ask for the sign-ins, which know the agent signed out as such. */
+    private void askedForSignIns() {
+        starter.signIns(
+                new org.fuin.porelo.planner.core.porelo.SignInAsks(
+                        () ->
+                                new org.fuin.porelo.planner.core.porelo.SignInLooks.Look.Answered(
+                                        porelo.signedOut == null
+                                                ? Map.of()
+                                                : Map.of(
+                                                        porelo.signedOut,
+                                                        org.fuin.porelo.planner.core.porelo
+                                                                .SignInLooks.State.SIGNED_OUT)),
+                        Duration.ofSeconds(5),
+                        Duration.ofMinutes(5)));
+    }
+
     // Harm: a plan whose chat is down stands still and nobody sees why.
     @Test
     void aPlanWhoseChatIsOutOfReachSaysSoInPorelosWordsUntilItsTasksStart() {
@@ -1423,6 +1547,9 @@ class PlanStockTest {
         /** What Porelo says of too little memory for any start, or null while enough is free. */
         @Nullable String memory;
 
+        /** The agent that is not signed in, or null while each is. */
+        @Nullable String signedOut;
+
         /** Whether a start finds the Porelo-Vault locked. */
         boolean locked;
 
@@ -1440,6 +1567,9 @@ class PlanStockTest {
             asked.add(offer);
             if (locked) {
                 return new Outcome.Refused(new Refusal.VaultLocked());
+            }
+            if (signedOut != null) {
+                return new Outcome.Refused(new Refusal.SignInNeeded(signedOut));
             }
             if (memory != null) {
                 return new Outcome.Refused(new Refusal.MemoryShort(memory));

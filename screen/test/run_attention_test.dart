@@ -184,6 +184,7 @@ void main() {
         'STOPPED',
         'SAVE_REFUSED',
         'NEXT_STEP_UNAVAILABLE',
+        'START_REFUSED',
       ];
       for (final reason in known) {
         final words = planningReasonWords(reason);

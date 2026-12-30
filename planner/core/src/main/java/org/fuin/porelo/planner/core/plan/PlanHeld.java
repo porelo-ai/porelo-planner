@@ -11,12 +11,28 @@ import org.jspecify.annotations.Nullable;
  * @param text the reason in words
  * @param holds for {@link Code#STARTS_HELD}, each hold of the account's starts, Porelo's restart
  *     hold among them; empty where Porelo did not say, and for every other code
+ * @param agent for {@link Code#SIGN_IN_NEEDED}, the agent to sign in; null for every other code
  */
-public record PlanHeld(Code code, String text, List<Hold> holds) {
+public record PlanHeld(Code code, String text, List<Hold> holds, @Nullable String agent) {
 
-    /** Keeps the holds. */
+    /** Keeps the holds, and refuses a missing sign-in without its agent or an agent beside it. */
     public PlanHeld {
         holds = List.copyOf(holds);
+        if ((agent == null) == (code == Code.SIGN_IN_NEEDED)) {
+            throw new IllegalArgumentException(
+                    "Only the agent of a missing sign-in is named, and always");
+        }
+    }
+
+    /**
+     * A reason that names no agent.
+     *
+     * @param code the code
+     * @param text the reason in words
+     * @param holds the holds
+     */
+    public PlanHeld(final Code code, final String text, final List<Hold> holds) {
+        this(code, text, holds, null);
     }
 
     /**
@@ -26,6 +42,20 @@ public record PlanHeld(Code code, String text, List<Hold> holds) {
      */
     public PlanHeld(final Code code) {
         this(code, code.text(), List.of());
+    }
+
+    /**
+     * An agent without a sign-in for its model's provider, which keeps only such starts.
+     *
+     * @param agent the agent
+     * @return the reason, naming it
+     */
+    public static PlanHeld signInNeeded(final String agent) {
+        return new PlanHeld(
+                Code.SIGN_IN_NEEDED,
+                "The agent " + agent + " has no sign-in here for the provider of its model.",
+                List.of(),
+                agent);
     }
 
     /** The fixed reasons why a plan starts nothing. */
@@ -49,7 +79,9 @@ public record PlanHeld(Code code, String text, List<Hold> holds) {
         /** This machine's Porelo does not offer a function the plan's starts need. */
         FUNCTION_NOT_OFFERED("This machine's Porelo does not offer what the work needs."),
         /** Too little of the person's memory is free for some starts; the others go on. */
-        MEMORY_SHORT("Too little of the person's memory on the host is free.");
+        MEMORY_SHORT("Too little of the person's memory on the host is free."),
+        /** An agent has no sign-in for its model's provider: such starts wait, all others go on. */
+        SIGN_IN_NEEDED("An agent has no sign-in here for the provider of its model.");
 
         private final String text;
 

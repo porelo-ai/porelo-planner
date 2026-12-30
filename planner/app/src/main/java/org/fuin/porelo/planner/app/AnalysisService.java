@@ -35,6 +35,7 @@ import org.fuin.porelo.planner.analysis.Scope;
 import org.fuin.porelo.planner.analysis.Seen;
 import org.fuin.porelo.planner.analysis.Story;
 import org.fuin.porelo.planner.analysis.WorkRules;
+import org.fuin.porelo.planner.app.porelo.AnalysisStartRefused;
 import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.Role;
@@ -46,6 +47,7 @@ import org.fuin.porelo.planner.core.porelo.ReleaseNeed;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
+import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
@@ -1187,6 +1189,8 @@ public class AnalysisService {
             return call.get();
         } catch (final AnalysisRefusal refusal) {
             throw refusal(project, id, refusal);
+        } catch (final AnalysisStartRefused refused) {
+            throw startRefused(project, id, refused.refusal());
         } catch (final TaskRecords.Unanswered unanswered) {
             throw poreloUnreachable(project, String.valueOf(unanswered.getMessage()));
         }
@@ -1225,6 +1229,21 @@ public class AnalysisService {
                 yield new Refusal("AnalysisRefused", HttpStatus.CONFLICT, detail, parameters);
             }
         };
+    }
+
+    private static Refusal startRefused(
+            final String project, final @Nullable String id, final StartRefusal refusal) {
+        final Map<String, Object> parameters = new LinkedHashMap<>();
+        parameters.put("project", project);
+        if (id != null) {
+            parameters.put("analysis", id);
+        }
+        parameters.put("refusal", WorkAnswers.refusal(refusal));
+        return new Refusal(
+                "AnalysisStartRefused",
+                HttpStatus.CONFLICT,
+                "Porelo refused to start an agent of the analysis.",
+                parameters);
     }
 
     private static Refusal poreloUnreachable(final String project, final String detail) {

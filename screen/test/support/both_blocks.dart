@@ -151,6 +151,15 @@ class SideHost implements BlockHost {
   ValueListenable<List<BlockTaskRow>?> tasks(String machine) => _window.tasks(machine);
 
   @override
+  ValueListenable<List<BlockStart>?> starts(String machine) => _window.starts(machine);
+
+  @override
+  Future<void> stopStart(String machine, String id) => _window.stopStart(machine, id);
+
+  @override
+  void holdStarts(String machine, List<BlockHeldStart> starts) => _window.holdStarts(machine, starts);
+
+  @override
   Future<List<BlockTaskRow>> readTasks(String machine) => _window.readTasks(machine);
 
   @override
@@ -197,6 +206,22 @@ class SideHost implements BlockHost {
 
   @override
   Future<BlockAgents> agents(String machine) => _window.agents(machine);
+
+  @override
+  Future<bool> openSignIn(String machine, String agent, {String? label}) =>
+      _window.openSignIn(machine, agent, label: label);
+
+  @override
+  BlockSignIn signIn(String machine) => _window.signIn(machine);
+
+  @override
+  String refusedStartWords(
+    String machine,
+    String name, {
+    Map<String, Object?> parameters = const {},
+    String? detail,
+    String? agentLabel,
+  }) => _window.refusedStartWords(machine, name, parameters: parameters, detail: detail, agentLabel: agentLabel);
 
   @override
   Future<bool> unlockVault(String machine) => _window.unlockVault(machine);

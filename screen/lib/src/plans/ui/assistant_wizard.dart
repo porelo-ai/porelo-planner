@@ -9,19 +9,25 @@ import '../../shared/ui/style.dart';
 import '../assistant_form.dart';
 import '../start_hooks.dart';
 
-/// Shows Start assistant for [form] through the window's [wizards], and answers whether the planner started it.
-Future<bool> showAssistant(BuildContext context, AssistantForm form, {required PlanningWizards wizards}) =>
-    wizards.show(
-      context,
-      title: 'Start assistant in ${form.project}',
-      // The window numbers every step it is handed, so the project's file is one only where it lacks something.
-      steps: [if (form.projectFileLines.isNotEmpty) _projectFile(form), _whatToDo(form), _who(form)],
-      changes: form,
-      startLabel: () => 'Start it',
-      start: form.start,
-      canCancel: () => !form.starting,
-      lead: (_) => _Lead(form),
-    );
+/// Shows Start assistant for [form] through the window's [wizards], and answers whether the board asks for it;
+/// [failure] is why the start before it failed, shown under the title.
+Future<bool> showAssistant(
+  BuildContext context,
+  AssistantForm form, {
+  required PlanningWizards wizards,
+  String? failure,
+}) => wizards.show(
+  context,
+  title: 'Start assistant in ${form.project}',
+  // The window numbers every step it is handed, so the project's file is one only where it lacks something.
+  steps: [if (form.projectFileLines.isNotEmpty) _projectFile(form), _whatToDo(form), _who(form)],
+  changes: form,
+  startLabel: () => 'Start it',
+  start: form.start,
+  canCancel: () => true,
+  head: failure == null ? null : () => failure,
+  lead: (_) => _Lead(form),
+);
 
 BlockWizardStep _projectFile(AssistantForm form) => BlockWizardStep(
   title: 'Project file',
@@ -88,6 +94,7 @@ class _WhoPanel extends StatelessWidget {
                   ],
                 ),
         ),
+        ?form.signIn?.panel(),
         // Shown, never dropped: an agent missing from a list looks exactly like one that was never installed.
         for (final failure in (form.listed?.failures ?? const <String, String>{}).entries)
           Padding(
@@ -136,7 +143,7 @@ class _WhoPanel extends StatelessWidget {
   );
 }
 
-/// What stands above the answers on the last page: what the assistant does and, after a refused start, why.
+/// What stands above the answers on the last page: what the assistant does and why nothing was asked of the planner.
 class _Lead extends StatelessWidget {
   const _Lead(this.form);
 
@@ -150,8 +157,9 @@ class _Lead extends StatelessWidget {
       spacing: Space.normal,
       children: [
         Text(
-          'The assistant runs on ${planningShown(form.machine.name)}, opens in a terminal beside the board and writes '
-          'to the board at once. It asks you in the talk before it closes, moves or comments on an issue.',
+          'The assistant starts in the background on ${planningShown(form.machine.name)}. The board shows how far it is, '
+          'and you open its terminal from there once it is ready. It writes to the board at once, and asks you in the '
+          'talk before it closes, moves or comments on an issue.',
         ),
         if (form.refused case final refused?)
           Text(
@@ -159,7 +167,6 @@ class _Lead extends StatelessWidget {
             key: const Key('assistant-refused'),
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
-        if (form.linesRefused) _FileLines(form.projectFileLines),
       ],
     ),
   );

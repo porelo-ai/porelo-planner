@@ -6,6 +6,9 @@ class PlanningRefusal implements Exception {
   /// Takes the refusal's short name, such as `ItemChanged`, and its parameters as sent.
   const PlanningRefusal(this.name, [this.parameters = const {}, this.description = '', this.notOffered = false]);
 
+  /// The name of a key's refusal that stays the same however often the key is asked for.
+  static const neverCertified = 'NeverCertified';
+
   /// The refusal's short name, such as `ItemChanged` or `NotYetBuilt`.
   final String name;
 

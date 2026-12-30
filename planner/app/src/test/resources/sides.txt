@@ -324,6 +324,7 @@ core.PlanRecording planner
 core.PlanReleases planner
 core.PlanSplits planner
 core.PlanVariants planner
+core.PlannerTools planner
 core.Plans planner
 core.Priorities tracker
 core.ProjectRules planner

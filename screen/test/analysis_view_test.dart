@@ -133,6 +133,9 @@ class _Board implements AnalysisBoard {
 
   @override
   String? issueTitle(String issue) => 'Issue $issue';
+
+  @override
+  String refusedStartWords(TaskRefusal refusal) => 'The words of ${refusal.name}.';
 }
 
 /// A window that shows consoles and opens chats, recording each.
@@ -668,6 +671,17 @@ void main() {
     await _tap(tester, 'analysis-accept');
     expect(find.text('The analysis was accepted.'), findsOneWidget);
     expect(find.byKey(const Key('analysis-problem-reasons')), findsNothing, reason: 'this refusal names none');
+  });
+
+  testWidgets('a start Porelo refused is said in words, never by its name', (tester) async {
+    // Harm: the person reads that the agents did not start and not what to do about it.
+    const refusal = TaskRefusal(name: 'SignInNeeded', parameters: {'agent': 'claude'}, detail: '');
+    final source = _Source(_analysis(points: [_accepted('p1')]))
+      ..acceptFail = const PlanningRefusal('AnalysisStartRefused', {'refusal': refusal}, 'SignInNeeded: refused');
+    await _show(tester, source);
+    await _tap(tester, 'analysis-accept');
+    expect(find.text('The words of SignInNeeded.'), findsOneWidget);
+    expect(find.textContaining('SignInNeeded: refused'), findsNothing);
   });
 
   testWidgets('an accepted issue analysis can still be rejected, and no other accepted point', (tester) async {

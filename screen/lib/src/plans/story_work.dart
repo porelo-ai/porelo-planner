@@ -14,7 +14,6 @@ import 'package:porelo_contracts_planner/planner.dart'
         PassOver,
         PlanOffer,
         PlanRepositoryWork,
-        PlanWorkTask,
         PlanningStartTask,
         StartedTask,
         StartedTaskState,
@@ -22,6 +21,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         StoryWorkProposal,
         StoryWorkRequest,
         TaskEnded,
+        TaskRefusal,
         WorkRule;
 
 import '../shared/client.dart';
@@ -40,12 +40,8 @@ import '../shared/task_role.dart';
 
 /// The planner's answer of the starts of an order keeps the tasks it started alongside the one Porelo refused.
 class StoryWorkTask {
-  /// The task of [order] whose start the planner answered with [start].
-  StoryWorkTask(this.order, this.start)
-    : error = switch (start.refusal) {
-        final refusal? => PlanningRefusal(refusal.name, refusal.parameters, refusal.detail),
-        null => null,
-      };
+  /// The task of [order] whose start the planner answered with [start]; [problem] says a refused one in words.
+  StoryWorkTask(this.order, this.start, {this.problem});
 
   /// The task as the planner offered it.
   final PlanningStartTask order;
@@ -53,8 +49,8 @@ class StoryWorkTask {
   /// What became of the planner's start of it.
   final StartedTask start;
 
-  /// Porelo's refusal of its start, or null.
-  final Object? error;
+  /// Why its start was refused, in words for the person, or null.
+  final String? problem;
 
   /// The task started, named by its container, or null while it is not started.
   PlanningTaskStarted? get started => switch (start) {
@@ -65,8 +61,8 @@ class StoryWorkTask {
     _ => null,
   };
 
-  PlanningRefusal? get refusal => error is PlanningRefusal ? error as PlanningRefusal : null;
-  String? get problem => error == null ? null : planningFailureWords(error!);
+  /// The refusal of its start, or null.
+  TaskRefusal? get refusal => start.refusal;
 }
 
 /// A proposal and start bound to one watched machine and board revision.
@@ -347,11 +343,16 @@ class StoryWork extends ChangeNotifier {
   };
 
   /// Why [name] cannot work on the machine, in the window's words, or null when it can or the window cannot say. Where
-  /// the planner offered agents to choose from, an agent the window does not list cannot work there either.
+  /// the planner offered agents to choose from, an agent the window does not list cannot work there either. Whether an
+  /// agent followed by the window's sign-in is signed in is that sign-in's to say, as the list was read before it.
   String? unreadyWhy(String name) {
     final offering = proposal?.repositories.any((repo) => repo.main.offers.isNotEmpty) ?? false;
-    return offering ? _unready(name) : _listed(name)?.unready;
+    final why = offering ? _unready(name) : _listed(name)?.unready;
+    return why != null && _signIns.containsKey(name) && _saysNotSignedIn.hasMatch(why) ? null : why;
   }
+
+  // The window gives its reason in words alone, so a missing sign-in is known by them.
+  static final _saysNotSignedIn = RegExp('not signed in', caseSensitive: false);
 
   /// Keeps the proposal's agent for [repo] where it can work on the machine, else preselects the first agent the rule
   /// offers that can, with its offered model, or none, and says which were passed over and why.
@@ -423,7 +424,40 @@ class StoryWork extends ChangeNotifier {
   String? get whoProblem {
     final proposal = this.proposal;
     if (proposal == null) return 'The planner has not proposed the work yet.';
-    return proposal.repositories.map(repositoryProblem).nonNulls.firstOrNull;
+    return proposal.repositories.map(repositoryProblem).nonNulls.firstOrNull ??
+        _signIns.values.map((each) => each.holds).nonNulls.firstOrNull;
+  }
+
+  /// The window's sign-in of each different agent chosen, by the agent's name.
+  final _signIns = <String, BlockSignIn>{};
+
+  /// The window's sign-in of [repo]'s agent, or null where it has none or a repository before it shows it already.
+  BlockSignIn? signInOf(PlanRepositoryWork repo) {
+    final agent = repositories[repo.repository]?.agent;
+    final first = proposal?.repositories.where((each) => repositories[each.repository]?.agent == agent).firstOrNull;
+    return first?.repository == repo.repository ? _signIns[agent] : null;
+  }
+
+  /// Follows each agent chosen with a sign-in of its own and lets go of those no longer chosen. Never called while a
+  /// page builds.
+  void _followAgents() {
+    final chosen = {
+      if (!_disposed && proposal != null)
+        for (final main in repositories.values)
+          if (main.agent.isNotEmpty) main.agent,
+    };
+    for (final gone in _signIns.keys.where((agent) => !chosen.contains(agent)).toList()) {
+      _signIns.remove(gone)!
+        ..removeListener(_changed)
+        ..dispose();
+    }
+    for (final agent in chosen.where((agent) => !_signIns.containsKey(agent))) {
+      final signIn = agentChoices.signIn(backend);
+      if (signIn == null) return;
+      _signIns[agent] = signIn
+        ..addListener(_changed)
+        ..follow(agent, label: _listed(agent)?.words);
+    }
   }
 
   /// Why [repo]'s chosen agent, model and effort cannot start, in words, or null when they can.
@@ -573,6 +607,7 @@ class StoryWork extends ChangeNotifier {
     } finally {
       if (valid()) {
         busy = false;
+        _followAgents();
         _changed();
       }
     }
@@ -596,6 +631,7 @@ class StoryWork extends ChangeNotifier {
     mode = null;
     problem = null;
     _awaitingBoard = true;
+    _followAgents();
     _stopFollowing = next.follow(_boardChanged);
     next.selectThis?.call();
     _boardChanged();
@@ -704,6 +740,7 @@ class StoryWork extends ChangeNotifier {
           ? _effortFor(next, proposed?.main.effort)
           : previous.effort,
     );
+    _followAgents();
     _changed();
   }
 
@@ -813,40 +850,7 @@ class StoryWork extends ChangeNotifier {
         identical(board, origin) &&
         story.id == id;
     try {
-      // The runs known before the order, so a standing task's earlier run is not taken for this start.
-      final subject = story;
-      final before = {
-        for (final task in origin.runs.workOf(subject)?.tasks ?? const <PlanWorkTask>[]) (task.containerId, task.since),
-      };
-      String? recorded(PlanningStartTask order) => !identical(origin.runs.planner, source) || origin.project != name
-          ? null
-          : origin.runs
-                .workOf(subject)
-                ?.tasks
-                .where(
-                  (task) =>
-                      task.atWork == true &&
-                      !before.contains((task.containerId, task.since)) &&
-                      task.mode == order.mode &&
-                      task.repository == order.repository &&
-                      task.role.name == order.role?.name &&
-                      setEquals({...task.issues}, {...order.issues}),
-                )
-                .firstOrNull
-                ?.containerId;
       final order = await source.startStoryWork(request);
-      // Before a key is asked for, which may take the person long, and though the board moved on: the tasks start.
-      for (final (index, task) in order.tasks.indexed) {
-        origin.runs.taskChanges?.follow(
-          origin,
-          source,
-          name,
-          task,
-          order.starts[index],
-          recorded: () => recorded(task),
-          stopped: () => run.epoch != epoch,
-        );
-      }
       // An order for a board that moved on is not shown, so the form stays open to choose again.
       if (!taken()) return false;
       handed = true;
@@ -857,7 +861,8 @@ class StoryWork extends ChangeNotifier {
         keys!.released(source: source, project: name, story: id, release: release, replaces: request.replaces);
       }
       final started = List<StoryWorkTask>.unmodifiable([
-        for (final (index, task) in order.tasks.indexed) StoryWorkTask(task, order.starts[index]),
+        for (final (index, task) in order.tasks.indexed)
+          StoryWorkTask(task, order.starts[index], problem: _refusedWords(origin, task, order.starts[index])),
       ]);
       if (!_disposed && generation == _generation) {
         tasks = started;
@@ -887,6 +892,15 @@ class StoryWork extends ChangeNotifier {
       }
     }
   }
+
+  /// Why [start] of [task] on [origin] was refused, in words, or null where it was not.
+  String? _refusedWords(ProjectBoard origin, PlanningStartTask task, StartedTask start) => switch (start.refusal) {
+    final refusal? => origin.runs.refusedStartWords(
+      refusal,
+      agentLabel: refusedAgentLabel(refusal, agents, chosen: task.agent),
+    ),
+    null => null,
+  };
 
   /// Hands each task the person works with whose start waits for their key to [press], which certifies that key; a
   /// press the window refuses is said on the board. A board that moved on, or a run that was stopped, since the order
@@ -928,6 +942,7 @@ class StoryWork extends ChangeNotifier {
     _stopFollowing();
     _disposed = true;
     _generation++;
+    _followAgents();
     super.dispose();
   }
 }

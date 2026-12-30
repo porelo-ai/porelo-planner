@@ -14,6 +14,7 @@ import org.fuin.porelo.contracts.planner.ProjectWorkReply;
 import org.fuin.porelo.contracts.planner.ProjectWorkTask;
 import org.fuin.porelo.contracts.planner.ReadingReply;
 import org.fuin.porelo.contracts.planner.RunAtWork;
+import org.fuin.porelo.contracts.planner.StartedTask;
 import org.fuin.porelo.contracts.planner.StoryWorkOrder;
 import org.fuin.porelo.contracts.planner.StoryWorkProposal;
 import org.fuin.porelo.contracts.planner.StoryWorkProposalRequest;
@@ -427,6 +428,24 @@ public class WorkService {
         };
     }
 
+    /**
+     * What became of the newest assistant the planner started for the project, so a window opened
+     * anew finds a start that still goes on by its key.
+     *
+     * @param project the project's checked name
+     * @return its start, or null where the project's record names no assistant
+     */
+    public @Nullable StartedTask lastAssistant(final String project) {
+        return projects.work(project).snapshot().boardAssistants().entrySet().stream()
+                .max(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey)
+                .map(
+                        offer ->
+                                WorkAnswers.startedTask(
+                                        offer, handover.assistantStart(project, offer)))
+                .orElse(null);
+    }
+
     private static List<String> lacking(final BoardProjects.Given given) {
         try {
             return given.projectFile().lines(BoardAssistant.SERVICE, BoardAssistant.OPERATIONS);
@@ -766,31 +785,33 @@ public class WorkService {
             final Snapshot snapshot,
             final Work rules) {
         final TaskHelds.Counts held = helds.in(project);
-        return ProjectWorks.of(
-                board,
-                rules,
-                snapshot,
-                held,
-                projects.work(project).endedPlans(snapshot),
-                stocks,
-                project,
-                handover.placed(project),
-                board == null
-                        ? null
-                        : WorkFacts.of(
-                                board,
-                                snapshot,
-                                WorkingIssues.of(board),
-                                new WorkViews.Beside(held, rules),
-                                placements(project, snapshot)),
-                runningPlan(project),
-                WorkViews.installation(projects.installation()),
-                DeputyKeys.wanted(
-                        projects.work(project).allPlans(),
-                        snapshot,
+        return ProjectWorks.withSignIns(
+                ProjectWorks.of(
+                        board,
                         rules,
-                        board == null ? null : ReleaseRepositories.ownRepository(board),
-                        Instant.now()));
+                        snapshot,
+                        held,
+                        projects.work(project).endedPlans(snapshot),
+                        stocks,
+                        project,
+                        handover.placed(project),
+                        board == null
+                                ? null
+                                : WorkFacts.of(
+                                        board,
+                                        snapshot,
+                                        WorkingIssues.of(board),
+                                        new WorkViews.Beside(held, rules),
+                                        placements(project, snapshot)),
+                        runningPlan(project),
+                        WorkViews.installation(projects.installation()),
+                        DeputyKeys.wanted(
+                                projects.work(project).allPlans(),
+                                snapshot,
+                                rules,
+                                board == null ? null : ReleaseRepositories.ownRepository(board),
+                                Instant.now())),
+                handover.signInsWanted(project));
     }
 
     /**

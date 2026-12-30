@@ -186,7 +186,15 @@ class PlanStartsTest {
                     planStarts,
                     new SentBefore(),
                     deciding(candidate -> places.apply(candidate)),
-                    functions);
+                    functions,
+                    MemoryLooks.NONE,
+                    new SignInAsks(
+                            () -> SignInWaitsTest.signedOut(this.signedOut),
+                            Duration.ofSeconds(5),
+                            Duration.ofMinutes(5)));
+
+    /** The agents Porelo knows as not signed in, set by the test. */
+    private final Set<String> signedOut = new LinkedHashSet<>();
 
     /** The offers whose Start went out before the planner restarted, set by the test. */
     private final Set<String> sentBefore = new LinkedHashSet<>();
@@ -818,6 +826,28 @@ class PlanStartsTest {
         assertThat(refused).as("an offer refused for a hold asks nobody").isEmpty();
     }
 
+    /** The offer of a story's run in the first plan, which starts the agent. */
+    private static OfferStarts.Candidate by(
+            final String agent, final String offer, final String story, final String repository) {
+        return new OfferStarts.Candidate(
+                new Offered(
+                        offer,
+                        new WorkOrder.Task(
+                                repository,
+                                List.of(offer.toUpperCase(java.util.Locale.ROOT)),
+                                AUTHOR,
+                                agent,
+                                "opus",
+                                null,
+                                "UNATTENDED",
+                                "go")),
+                null,
+                "r" + story,
+                false,
+                null,
+                "plan-1");
+    }
+
     /** The offer of a story's run in the first plan, whose new tasks are in the plan's chat. */
     private static OfferStarts.Candidate inPlan(
             final String offer, final String story, final @Nullable String rerun) {
@@ -871,6 +901,28 @@ class PlanStartsTest {
                 .extracting(PlanHeld::code)
                 .as("and the plan says why the other waits")
                 .containsExactly(PlanHeld.Code.FUNCTION_NOT_OFFERED);
+    }
+
+    @Test
+    void an_agent_that_is_not_signed_in_keeps_only_its_own_starts_of_a_plan() {
+        // Harm: a plan stands still for one agent's sign-in.
+        issue("O1", "S1", "alpha", PlanSchedule.State.OPEN);
+        issue("O2", "S2", "beta", PlanSchedule.State.OPEN);
+        signedOut.add("claude");
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.SignInNeeded("claude")),
+                        new PoreloStarts.Outcome.Started("task-2"));
+
+        pass(by("claude", "o1", "S1", "alpha"), by("codex", "o2", "S2", "beta"));
+
+        assertThat(rule.result("p", "o1")).isEqualTo(StartResult.Waiting.forSignIn("claude"));
+        assertThat(rule.result("p", "o2"))
+                .as("the other agent's start")
+                .isEqualTo(new StartResult.Started("task-2", "box"));
+        assertThat(placed().plan().startsNothing()).as("the plan goes on").isFalse();
+        assertThat(written).as("no hold of the plan is written").containsOnly(List.of());
     }
 
     @Test

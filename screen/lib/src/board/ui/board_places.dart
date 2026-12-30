@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:porelo_contracts_planner/planner.dart' show Issue, Story;
 import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
+import '../../shared/ui/style.dart';
 import '../planning_detail.dart';
 import 'actions.dart';
 
@@ -60,6 +61,25 @@ class BoardLine {
   int get hashCode => Object.hash(Object.hashAll(texts), kind, needsYou, key);
 }
 
+/// The action behind the Start assistant button, which shows the start under way too.
+class BoardAssistant extends BoardAction {
+  /// Takes the action; [look] and [detail] are its start's, null for none.
+  const BoardAssistant({
+    required super.id,
+    required super.label,
+    required super.run,
+    super.unavailable,
+    this.look,
+    this.detail,
+  });
+
+  /// How the start stands; null where there is none.
+  final StartLook? look;
+
+  /// The button's second line, or null for none.
+  final String? detail;
+}
+
 /// The analyses of a board's stories, as its pages offer them: a story's Analyze or Open analysis, the board's choice
 /// of stories to analyze, and the page of one analysis.
 abstract interface class BoardAnalyses {
@@ -95,7 +115,7 @@ abstract interface class BoardPlaces {
 
   /// The action that starts the person's assistant, whose button stands over the workflow's first state; null for
   /// none.
-  BoardAction? assistant(BuildContext context);
+  BoardAssistant? assistant(BuildContext context);
 
   /// The lines of [story]'s card under its title.
   List<BoardLine> lines(Story story);
@@ -141,7 +161,7 @@ class NoPlaces implements BoardPlaces {
   List<Widget> head(BuildContext context, BoardHead at) => const [];
 
   @override
-  BoardAction? assistant(BuildContext context) => null;
+  BoardAssistant? assistant(BuildContext context) => null;
 
   @override
   List<BoardLine> lines(Story story) => const [];

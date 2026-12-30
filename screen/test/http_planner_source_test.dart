@@ -897,6 +897,50 @@ void main() {
     expect((await refusalOf(source.planner.getAssistantStart('demo'))).name, 'BadAnswer');
   });
 
+  // Harm: the page cannot say why Porelo refused an agent's start, since the refusal is dropped on the way.
+  test('the refusal a refused analysis start names is read whole', () async {
+    final (planner, source) = await startedSources();
+    planner.routes['POST /projects/demo/assistant'] = () => HttpReply.problem(
+      'AnalysisStartRefused',
+      {
+        'refusal': {
+          'name': 'SignInNeeded',
+          'parameters': {'agent': 'claude'},
+          'detail': 'Sign in.',
+        },
+      },
+      'Porelo refused the start.',
+      409,
+    );
+    final named = (await refusalOf(source.planner.startAssistant('demo', 'Words'))).parameters['refusal'];
+    expect(named, isA<TaskRefusal>());
+    final refusal = named as TaskRefusal;
+    expect(
+      [refusal.name, refusal.parameters, refusal.detail],
+      [
+        'SignInNeeded',
+        {'agent': 'claude'},
+        'Sign in.',
+      ],
+    );
+  });
+
+  // Harm: a newest start without its reason to wait reads as one under way.
+  test('the newest start of an assistant is read, and one that is not whole is refused', () async {
+    final (planner, source) = await startedSources();
+    var last = {
+      'offer': '00000000-0000-4000-8000-000000000001',
+      'key': '00000000-0000-4000-8000-000000000001',
+      'state': 'waiting',
+      'waitsOn': 'vaultLocked',
+    };
+    planner.routes['GET /projects/demo/assistant'] = () =>
+        HttpReply(200, {'projectFileLines': <String>[], 'last': last});
+    expect((await source.planner.getAssistantStart('demo')).last?.waitsOn, 'vaultLocked');
+    last = {...last}..remove('waitsOn');
+    expect((await refusalOf(source.planner.getAssistantStart('demo'))).name, 'BadAnswer');
+  });
+
   // Harm: default choices accept tasks that differ from the proposal the person reviewed.
   test('an order with omitted repositories still checks the proposed defaults', () async {
     final (planner, source) = await startedSources();
