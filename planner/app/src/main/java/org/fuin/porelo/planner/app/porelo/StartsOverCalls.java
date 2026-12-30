@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -24,6 +25,8 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.Mode;
 import org.fuin.porelo.contracts.daemon.taskcontrol.NoCertifiedKey;
 import org.fuin.porelo.contracts.daemon.taskcontrol.NotReleased;
 import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RunningStart;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RunningStartState;
 import org.fuin.porelo.contracts.daemon.taskcontrol.SignInNeeded;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
@@ -69,6 +72,9 @@ public final class StartsOverCalls implements PoreloStarts {
     /** The reason of a start whose agent has no sign-in for the provider of its model. */
     private static final String SIGN_IN_NEEDED = "sign_in_needed";
 
+    /** The reason of a start somebody stopped before its task was up. */
+    private static final String STOPPED = "start_stopped";
+
     /** The reasons of a start that only the locked Porelo-Vault keeps back. */
     private static final Set<String> NEED_VAULT = Set.of("vault_needed", "vault_locked");
 
@@ -95,6 +101,12 @@ public final class StartsOverCalls implements PoreloStarts {
     private final Duration pause;
 
     private final UsedKeys usedKeys;
+
+    /**
+     * The starts whose answer broke off, by project and caller's key, and whether Porelo is known
+     * to have taken them.
+     */
+    private final Map<List<String>, Boolean> brokenOff = new ConcurrentHashMap<>();
 
     /** Which agents take no model, asked before each start. */
     private final PoreloAgents agents;
@@ -182,6 +194,10 @@ public final class StartsOverCalls implements PoreloStarts {
                     "Agent {} takes no model, so its start names none",
                     LogText.of(offer.order().agent()));
         }
+        final Outcome before = brokenOff(offer);
+        if (before != null) {
+            return before;
+        }
         final StartRequest request = request(offer, repository, mode, takesModel);
         return offer.rerun() == null
                 ? read(offer, request, new Run())
@@ -194,8 +210,71 @@ public final class StartsOverCalls implements PoreloStarts {
         return usedKeys.settled(project, key, used);
     }
 
+    /**
+     * What became of the offer's last Start where its answer broke off; null where it is sent, for
+     * the first time or again. A stop may break the answer off too, and a start the person stopped
+     * is never sent again: Porelo lists one under way and one that failed, so one it took that is
+     * on neither list nor among the tasks was stopped.
+     */
+    private @Nullable Outcome brokenOff(final Offer offer) {
+        final List<String> key = key(offer);
+        final Boolean taken = brokenOff.get(key);
+        if (taken == null) {
+            return null;
+        }
+        final List<RunningStart> starts;
+        try {
+            final List<RunningStart> listed = ListedTasks.list(calls, ListedTasks.LIMIT).starts();
+            starts =
+                    listed == null
+                            ? List.of()
+                            : listed.stream()
+                                    .filter(each -> offer.project().equals(each.project()))
+                                    .filter(each -> offer.callerKey().equals(each.callerKey()))
+                                    .toList();
+        } catch (final TaskRecords.Unanswered unread) {
+            return new Outcome.NoAnswer();
+        }
+        if (starts.stream().anyMatch(each -> RunningStartState.STARTING.equals(each.state()))) {
+            brokenOff.put(key, true);
+            return new Outcome.NoAnswer();
+        }
+        final boolean stopped = starts.stream().anyMatch(each -> STOPPED.equals(each.reason()));
+        if (stopped || starts.isEmpty() && taken) {
+            // Read after the list: a start leaves it once its task is up.
+            return switch (runs.byCallerKey(offer.project(), offer.callerKey())) {
+                case TaskLookup.Found.Task found -> {
+                    brokenOff.remove(key);
+                    yield new Outcome.Started(found.container());
+                }
+                case TaskLookup.Found.NotReadable unread -> new Outcome.NoAnswer();
+                case TaskLookup.Found.NotFound none -> {
+                    brokenOff.remove(key);
+                    LOG.info(
+                            "The start {} in project {} was stopped and is not asked again",
+                            LogText.of(offer.callerKey()),
+                            LogText.of(offer.project()));
+                    yield new Outcome.Refused(
+                            new Refusal.Other(
+                                    "StartFailed",
+                                    List.of(new Parameter("reason", STOPPED)),
+                                    "It was stopped while it was being started."));
+                }
+            };
+        }
+        brokenOff.remove(key);
+        return null;
+    }
+
+    private static List<String> key(final Offer offer) {
+        return List.of(offer.project(), offer.callerKey());
+    }
+
     /** What is known of a run while its Start is read. */
     private static final class Run {
+        /** Porelo said something of the start, so it took it. */
+        final AtomicBoolean taken = new AtomicBoolean();
+
         /** Porelo said that the agent started; it may refuse the run after it. */
         final AtomicBoolean agentStarted = new AtomicBoolean();
 
@@ -261,6 +340,7 @@ public final class StartsOverCalls implements PoreloStarts {
                     (porelod, limits, more) ->
                             new TaskControlClient(porelod).start(request, limits, more),
                     reply -> {
+                        run.taken.set(true);
                         if (reply.container() != null && !reply.container().isBlank()) {
                             container.set(reply.container());
                         }
@@ -293,7 +373,7 @@ public final class StartsOverCalls implements PoreloStarts {
             return new Outcome.Refused(refusal(refused));
         } catch (final TaskRecords.Unanswered unknown) {
             // Whether the task started is found by its key.
-            return unanswered(offer, String.valueOf(unknown.getMessage()));
+            return unanswered(offer, run, String.valueOf(unknown.getMessage()));
         }
         // A refused start of a task that stands names its container beside the reason; an agent
         // that ran and failed names no reason.
@@ -342,13 +422,14 @@ public final class StartsOverCalls implements PoreloStarts {
                                             + " and made no task"
                                             + (words(failed.get(), last.get())))));
         }
-        return unanswered(offer, "its answer ended without a task or a reason");
+        return unanswered(offer, run, "its answer ended without a task or a reason");
     }
 
     /** An answer that says neither a task nor a refusal, told in the log, since nobody else can. */
-    private static Outcome unanswered(final Offer offer, final String why) {
+    private Outcome unanswered(final Offer offer, final Run run, final String why) {
+        brokenOff.put(key(offer), run.taken.get());
         LOG.warn(
-                "The start {} in project {} has no answer yet and is asked again: {}",
+                "The start {} in project {} has no answer yet and is looked for: {}",
                 LogText.of(offer.callerKey()),
                 LogText.of(offer.project()),
                 LogText.of(why));

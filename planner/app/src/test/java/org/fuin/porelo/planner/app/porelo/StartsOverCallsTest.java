@@ -54,6 +54,13 @@ class StartsOverCallsTest {
         @Nullable CountDownLatch runs;
 
         RuntimeException failure;
+
+        /** What breaks the answer off after the scripted replies. */
+        @Nullable RuntimeException breaks;
+
+        /** The starts Porelo lists, or null where a list must not be asked for. */
+        volatile @Nullable List<Map<String, Object>> starts;
+
         Map<String, Object> agents =
                 Map.of("agents", List.of(Map.of("name", "claude", "modelFlag", "--model")));
         RuntimeException agentsFailure;
@@ -61,6 +68,11 @@ class StartsOverCallsTest {
         @Override
         public Map<String, Object> call(
                 final String method, final Map<String, Object> parameters, final Duration limit) {
+            if (starts != null) {
+                if ("List".equals(method)) {
+                    return Map.of("tasks", List.of(), "starts", starts);
+                }
+            }
             assertThat(method).as("only the agents are asked besides Start").isEqualTo("Agents");
             if (agentsFailure != null) {
                 throw agentsFailure;
@@ -86,6 +98,9 @@ class StartsOverCallsTest {
                 if (!reply.test(each)) {
                     return;
                 }
+            }
+            if (breaks != null) {
+                throw breaks;
             }
             if (runs != null) {
                 try {
@@ -806,6 +821,112 @@ class StartsOverCallsTest {
 
         assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
                 .isInstanceOf(PoreloStarts.Outcome.NoAnswer.class);
+    }
+
+    private static Map<String, Object> listed(final String state, final String reason) {
+        return Map.of(
+                "id",
+                "s1",
+                "project",
+                "example",
+                "callerKey",
+                "5b1c9c5e-6d2f-4a52-9a3e-0d1f4f7a1b11",
+                "state",
+                state,
+                "reason",
+                reason);
+    }
+
+    private static Stream brokenAfterAStep() {
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("step", Map.of("step", "CONVERSATION", "state", "RUNNING")));
+        calls.breaks = new TaskRecords.Unanswered("porelod does not answer Start");
+        return calls;
+    }
+
+    // Harm: the person stops a start before it has an answer, and it goes on by itself and spends
+    // the tokens they meant to save.
+    @Test
+    void aStartStoppedBeforeItsAnswerIsNeverSentAgain() {
+        final Stream calls = brokenAfterAStep();
+        final StartsOverCalls starts = new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5));
+        assertThat(starts.start(offer(null))).isInstanceOf(PoreloStarts.Outcome.NoAnswer.class);
+
+        calls.starts = List.of(listed("STARTING", ""));
+        assertThat(starts.start(offer(null)))
+                .as("Porelo still takes back what it made")
+                .isInstanceOf(PoreloStarts.Outcome.NoAnswer.class);
+        calls.starts = List.of();
+        assertThat(starts.start(offer(null)))
+                .as("a stopped start leaves the list")
+                .isInstanceOfSatisfying(
+                        PoreloStarts.Outcome.Refused.class,
+                        refused ->
+                                assertThat(refused.refusal())
+                                        .isInstanceOfSatisfying(
+                                                PoreloStarts.Refusal.Other.class,
+                                                other ->
+                                                        assertThat(other.parameters())
+                                                                .containsExactly(
+                                                                        new PoreloStarts.Parameter(
+                                                                                "reason",
+                                                                                "start_stopped"))));
+        assertThat(calls.asked).as("the Starts sent").hasSize(1);
+    }
+
+    // Harm: a stopped start whose clean-up left something is taken for one that failed and is sent
+    // again.
+    @Test
+    void aStoppedStartThatLeftSomethingIsNotSentAgain() {
+        final Stream calls = brokenAfterAStep();
+        final StartsOverCalls starts = new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5));
+        starts.start(offer(null));
+
+        calls.starts = List.of(listed("FAILED", "start_stopped"));
+
+        assertThat(starts.start(offer(null))).isInstanceOf(PoreloStarts.Outcome.Refused.class);
+        assertThat(calls.asked).hasSize(1);
+    }
+
+    // Harm: a start lost with Porelo's restart is taken for a stopped one and never made, or it is
+    // sent while Porelo cannot say what became of it.
+    @Test
+    void aStartLostWithPoreloOrNeverTakenIsSentAgain() {
+        final Stream calls = brokenAfterAStep();
+        final StartsOverCalls starts = new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5));
+        starts.start(offer(null));
+        calls.starts = List.of(listed("FAILED", "start_failed"));
+        calls.breaks = null;
+        calls.replies = List.of(AGENT_STARTED);
+        assertThat(starts.start(offer(null))).isInstanceOf(PoreloStarts.Outcome.Started.class);
+        assertThat(calls.asked).as("lost with Porelo").hasSize(2);
+
+        final Stream unheard = new Stream();
+        unheard.failure = new TaskRecords.Unanswered("porelod does not answer Start");
+        final StartsOverCalls again = new StartsOverCalls(unheard, NO_RUN, Duration.ofMillis(5));
+        again.start(offer(null));
+        unheard.failure = null;
+        unheard.starts = List.of();
+        unheard.replies = List.of(AGENT_STARTED);
+        assertThat(again.start(offer(null))).isInstanceOf(PoreloStarts.Outcome.Started.class);
+        assertThat(unheard.asked).as("Porelo never took it").hasSize(2);
+    }
+
+    // Harm: a start whose task came up as its answer broke off is told as stopped.
+    @Test
+    void aStartWhoseTaskIsUpAfterItsAnswerBrokeOffIsStarted() {
+        final Stream calls = brokenAfterAStep();
+        final StartsOverCalls starts =
+                new StartsOverCalls(
+                        calls,
+                        (project, key) ->
+                                new TaskLookup.Found.Task("repo-1", TaskLookup.State.RUNNING),
+                        Duration.ofMillis(5));
+        starts.start(offer(null));
+        calls.starts = List.of();
+
+        assertThat(starts.start(offer(null))).isInstanceOf(PoreloStarts.Outcome.Started.class);
+        assertThat(calls.asked).hasSize(1);
     }
 
     // Harm: a stream that ended without a container read as a started task.

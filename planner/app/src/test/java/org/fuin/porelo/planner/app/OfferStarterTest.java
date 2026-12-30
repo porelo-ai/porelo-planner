@@ -520,6 +520,100 @@ class OfferStarterTest {
                 .containsExactly(offer, offer);
     }
 
+    /** A porelod whose first Start says one step and breaks off, as one the person stops does. */
+    private static final class StoppedStart extends ScriptedPorelo {
+        final CountDownLatch stop = new CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicInteger sent =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        @Override
+        public java.util.Map<String, Object> call(
+                final String method,
+                final java.util.Map<String, Object> parameters,
+                final Duration limit) {
+            return "List".equals(method)
+                    ? java.util.Map.of("tasks", List.of(), "starts", List.of())
+                    : java.util.Map.of("agents", List.of());
+        }
+
+        @Override
+        public void follow(
+                final String method,
+                final java.util.Map<String, Object> parameters,
+                final java.util.function.Predicate<java.util.Map<String, Object>> reply) {
+            if (sent.incrementAndGet() > 1) {
+                reply.test(
+                        java.util.Map.of(
+                                "step",
+                                java.util.Map.of(
+                                        "step",
+                                        "AGENT",
+                                        "state",
+                                        "STARTED",
+                                        "container",
+                                        "talk-1")));
+                return;
+            }
+            reply.test(
+                    java.util.Map.of(
+                            "step", java.util.Map.of("step", "CONVERSATION", "state", "RUNNING")));
+            try {
+                if (!stop.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("the start was not stopped within 30 s");
+                }
+            } catch (final InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            throw new org.fuin.porelo.planner.core.TaskRecords.Unanswered(
+                    "porelod does not answer Start");
+        }
+    }
+
+    @Test
+    void anAssistantStoppedWhileItsStartHasNoAnswerYetIsNotStartedAgain() throws Exception {
+        // Harm: the person stops the start, and minutes later the board says that it is ready.
+        projects.tools(TestProjects.RELEASED);
+        final StoppedStart porelo = new StoppedStart();
+        final OfferStarter over =
+                new OfferStarter(
+                        projects,
+                        service,
+                        new org.fuin.porelo.planner.app.porelo.StartsOverCalls(
+                                porelo,
+                                (project, key) -> new TaskLookup.Found.NotFound(),
+                                Duration.ofMillis(5),
+                                (project, since) -> List.of(),
+                                project -> org.fuin.porelo.planner.core.porelo.RepositoryKeys.SAME),
+                        lookup,
+                        service.stockEnds(),
+                        StartsHolds.Held.None::new,
+                        KEY_WAIT,
+                        SHORT,
+                        PAUSE);
+        service.handingOver(over);
+        try {
+            final String offer =
+                    service.startAssistant("project", "Tidy.", false, null, null).task().offer();
+            eventually(() -> porelo.sent.get() == 1);
+
+            porelo.stop.countDown();
+
+            eventually(
+                    () -> !(over.assistantStart("project", offer) instanceof StartResult.Starting));
+            assertThat(over.assistantStart("project", offer))
+                    .as("the start the person stopped")
+                    .isInstanceOfSatisfying(
+                            StartResult.Refused.class,
+                            stopped ->
+                                    assertThat(stopped.refusal().parameters())
+                                            .containsEntry("reason", "start_stopped"));
+            assertThat(porelo.sent).as("the Starts sent").hasValue(1);
+        } finally {
+            porelo.stop.countDown();
+            over.close();
+        }
+    }
+
     @Test
     void anAssistantAPlannerStartedAnewKnowsNothingOfIsToldByItsTaskOrAsNotStarted() {
         // Harm: the start is lost with the planner's restart, and the board says for good that it
