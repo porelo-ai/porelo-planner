@@ -141,6 +141,10 @@ final class WritePathRig implements AutoCloseable {
 
     final VirtualClock clock = new VirtualClock();
 
+    /** Open once the reopening under way is done; none is at first. */
+    private volatile java.util.concurrent.CountDownLatch opening =
+            new java.util.concurrent.CountDownLatch(0);
+
     /** The project's work rules, read anew at each use; a path may give others first. */
     volatile Work rules = StandInBoard.rules();
 
@@ -253,9 +257,7 @@ final class WritePathRig implements AutoCloseable {
         filed = folder();
         this.sideBySide = sideBySide;
         records = new WorkRecord(environment, clock::nanos);
-        tracker =
-                new StandInTracker(
-                        clock, StandInBoard.WORKFLOW.states(), () -> records.held(PROJECT));
+        tracker = new StandInTracker(clock, StandInBoard.WORKFLOW.states(), this::lockedAsAsked);
         StandInBoard.fill(tracker);
         projects =
                 TestProjects.of(
@@ -522,10 +524,36 @@ final class WritePathRig implements AutoCloseable {
         return ids;
     }
 
-    /** Gives the project anew and reads its board, with every group the open resumes. */
+    /**
+     * Gives the project anew and reads its board, with every group the open resumes. What the
+     * resume asks waits until the open is done: the open holds the record's lock for moments beside
+     * it, which would count as a call inside the lock by chance.
+     */
     void reopen() throws Exception {
-        projects.tracker().reopen(PROJECT, () -> {});
+        final java.util.concurrent.CountDownLatch opened =
+                new java.util.concurrent.CountDownLatch(1);
+        opening = opened;
+        try {
+            projects.tracker().reopen(PROJECT, () -> {});
+        } finally {
+            opened.countDown();
+        }
         resumed();
+    }
+
+    /** Whether the record is locked as a request is made; a resume's waits for the open's end. */
+    private boolean lockedAsAsked() {
+        if (Thread.currentThread().getName().equals("planner-command-resume")) {
+            try {
+                if (!opening.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("The open did not end within 30 s");
+                }
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+        return records.held(PROJECT);
     }
 
     /** The branch the project was given from last, which a start gives it from again. */
