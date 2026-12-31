@@ -34,6 +34,9 @@ final class FakePlanCodec implements PlanCodec, PlanJournal.Applier {
     /** How long a variant is in the plan's file, set by the test. */
     volatile java.util.function.ToIntFunction<PlanVariant> sizes = variant -> 1;
 
+    /** While true, no plan can be read. */
+    volatile boolean unread;
+
     @Override
     public int size(final PlanVariant variant) {
         return sizes.applyAsInt(variant);
@@ -56,6 +59,9 @@ final class FakePlanCodec implements PlanCodec, PlanJournal.Applier {
 
     @Override
     public PlanEvent event(final String line) {
+        if (unread) {
+            throw new PlanStore.Unavailable("The plan is not read");
+        }
         final Matcher matcher = LINE.matcher(line);
         if (!matcher.matches()) {
             throw new IllegalArgumentException("no event");
@@ -73,6 +79,9 @@ final class FakePlanCodec implements PlanCodec, PlanJournal.Applier {
 
     @Override
     public PlanFile file(final byte[] bytes) {
+        if (unread) {
+            throw new PlanStore.Unavailable("The plan is not read");
+        }
         return files.get(Integer.parseInt(new String(bytes, StandardCharsets.UTF_8).substring(1)));
     }
 

@@ -50,6 +50,9 @@ class DraftAnalysisReleaseTest {
 
     private int drawn;
 
+    private org.fuin.porelo.planner.core.porelo.Installation.Fact installation =
+            org.fuin.porelo.planner.core.porelo.Installation.Fact.ready();
+
     private final PlannedRecord planned = new PlannedRecord(f.record, codec, clock);
 
     private final Drafts drafts = new Drafts();
@@ -76,6 +79,7 @@ class DraftAnalysisReleaseTest {
                                 }
                             },
                             told::add,
+                            () -> installation,
                             "host-1"));
 
     DraftAnalysisReleaseTest() {
@@ -861,6 +865,87 @@ class DraftAnalysisReleaseTest {
     }
 
     @Test
+    void anAcceptedDraftThatCouldNotBeReadAtTheFirstPollAfterARestartIsMovedAtTheNext() {
+        // Harm: its issues wait for an analysis forever, though nobody can accept it again.
+        final String analysis = acceptedDraft("AA3");
+        drafts.unread.add(analysis);
+
+        run.draftAnalysesAccepted();
+        run.draftAnalysesAccepted();
+
+        assertThat(state("AA3")).as("still unread").isEqualTo("Idea");
+        assertThat(told.stream().filter(line -> line.contains("is not read")))
+                .as("told once, not at every poll")
+                .hasSize(1);
+        drafts.unread.clear();
+
+        run.draftAnalysesAccepted();
+
+        assertThat(state("AA3")).as("moved once it can be read").isEqualTo("Analyzed");
+    }
+
+    @Test
+    void anAcceptedDraftWhosePlanWasUnreadAtTheFirstPollIsMovedAtTheNext() {
+        // Harm: its issues wait for an analysis forever, though nobody can accept it again.
+        acceptedDraft("AA3");
+        codec.unread = true;
+        run.draftAnalysesAccepted();
+        assertThat(state("AA3")).as("its plan unread").isEqualTo("Idea");
+
+        codec.unread = false;
+        run.draftAnalysesAccepted();
+        assertThat(state("AA3")).as("its plan read again").isEqualTo("Analyzed");
+    }
+
+    @Test
+    void anInstallationOutOfReachAtTheFirstPollHidesNoAcceptedDraft() {
+        // Harm: porelod answers late after a restart, and the draft's issues are never moved.
+        acceptedDraft("AA3");
+        installation =
+                org.fuin.porelo.planner.core.porelo.Installation.Fact.unreadable("no answer");
+        run.draftAnalysesAccepted();
+        installation = org.fuin.porelo.planner.core.porelo.Installation.Fact.ready();
+
+        run.draftAnalysesAccepted();
+
+        assertThat(state("AA3")).isEqualTo("Analyzed");
+    }
+
+    @Test
+    void aDraftWhoseAnalysisCannotBeReadHoldsUpNoOtherDraft() {
+        // Harm: one unreadable analysis keeps the issues of every draft unmoved.
+        f.store.current = board("Idea");
+        final String first = acceptedDraft("AA2");
+        final String second = acceptedDraft("AA3");
+        drafts.unread.add(first);
+
+        run.draftAnalysesAccepted();
+
+        assertThat(state("AA3")).as("the other draft's issue").isEqualTo("Analyzed");
+        assertThat(state("AA2")).as("the unread one's").isEqualTo("Idea");
+        drafts.unread.clear();
+        drafts.unread.add(second);
+
+        run.draftAnalysesAccepted();
+
+        assertThat(state("AA2")).as("looked at again").isEqualTo("Analyzed");
+        assertThat(told.stream().filter(line -> line.contains("is not read")))
+                .as("a draft looked at once is not looked at again")
+                .hasSize(1);
+    }
+
+    private String acceptedDraft(final String issue) {
+        final String analysis =
+                Objects.requireNonNull(run.draftAnalysis(drafted(issue).plan()), "the analysis");
+        drafts.accepted.add(analysis);
+        return analysis;
+    }
+
+    private String state(final String issue) {
+        return f.store.board().issue(issue).orElseThrow().state();
+    }
+
+    @Test
     void refusedMovesOfAnAcceptedDraftAnalysisAreTriedAgainOnThePoll() {
         // Harm: the tracker refuses the moves once at the acceptance, and the issues wait for an
         // analysis forever, though nobody can accept it again.
@@ -1196,6 +1281,10 @@ class DraftAnalysisReleaseTest {
         final List<String> ended = new ArrayList<>();
         final Set<String> accepted = new HashSet<>();
         final Set<String> kept = new HashSet<>();
+
+        /** The analyses that cannot be read now. */
+        final Set<String> unread = new HashSet<>();
+
         final Map<String, String> standing = new HashMap<>();
         final Map<String, List<String>> stories = new HashMap<>();
 
@@ -1230,6 +1319,9 @@ class DraftAnalysisReleaseTest {
 
         @Override
         public boolean accepted(final String analysis) {
+            if (unread.contains(analysis)) {
+                throw new IllegalStateException("The analysis " + analysis + " is not read");
+            }
             return accepted.contains(analysis);
         }
 

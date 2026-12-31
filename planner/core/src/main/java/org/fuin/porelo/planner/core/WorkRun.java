@@ -61,6 +61,7 @@ public final class WorkRun implements RefusedEventResave {
     private final BuildStarts buildStarts;
     private final PlanReleases releases;
     private final ProjectRules rules;
+    private final java.util.function.Consumer<String> told;
 
     /**
      * Supplies the store, the work rules, durable record and time source without depending on
@@ -184,6 +185,7 @@ public final class WorkRun implements RefusedEventResave {
             final org.fuin.porelo.planner.core.features.FeatureHolder.Place features,
             final StageMetrics metrics) {
         this.rules = rules;
+        this.told = told;
         final PlanRecording recording =
                 plan == null
                         ? null
@@ -1398,35 +1400,48 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * Tries again the moves of accepted drafts' analyses that were not written; the first call
-     * after the project opened also tries each draft whose analysis is accepted, as a stop may have
-     * come between the acceptance and its moves. Called on the analyses' poll, never at the
+     * Tries again the moves of accepted drafts' analyses that were not written. After the project
+     * opened it also looks once at each draft whose analysis is accepted, as a stop may have come
+     * between the acceptance and its moves; a draft that cannot be read is told once, holds up no
+     * other and is looked at again at the next call. Called on the analyses' poll, never at the
      * opening.
      */
-    public void draftAnalysesAccepted() {
+    public synchronized void draftAnalysesAccepted() {
+        final List<Plans> look = draftsLeft == null ? allPlans() : draftsLeft;
         final Map<String, List<String>> more = new java.util.LinkedHashMap<>();
-        if (!draftsSeeded) {
-            draftsSeeded = true;
-            for (final Plans plans : allPlans()) {
-                final org.fuin.porelo.planner.core.plan.@Nullable Plan plan;
-                try {
-                    plan = plans.plan();
-                } catch (final PlanStore.Unavailable unread) {
-                    // A plan refused holds up no other draft; it is looked at at the next start.
-                    continue;
-                }
-                final @Nullable String analysis =
-                        plan == null
-                                        || plan.state()
-                                                != org.fuin.porelo.planner.core.plan.PlanState.DRAFT
-                                ? null
-                                : draftAnalysis(plan);
-                if (plan != null && analysis != null && drafts.accepted(analysis)) {
-                    more.put(analysis, moving(analysis, plan.scope().ids()));
+        final List<Plans> unread = new java.util.ArrayList<>();
+        for (final Plans plans : look) {
+            try {
+                acceptedDraft(plans, more);
+            } catch (final PlanStore.Unavailable failed) {
+                // The store tells a plan it cannot read, once.
+                unread.add(plans);
+            } catch (final RuntimeException failed) {
+                unread.add(plans);
+                if (draftsLeft == null) {
+                    told.accept(
+                            "The draft "
+                                    + plans.id()
+                                    + " is looked at again, since its analysis cannot be read: "
+                                    + failed.getMessage());
                 }
             }
         }
+        draftsLeft = List.copyOf(unread);
         parts.orders.draftAnalysesAccepted(more);
+    }
+
+    /** Adds the issues to move where the plan is a draft whose analysis is accepted. */
+    private void acceptedDraft(final Plans plans, final Map<String, List<String>> more) {
+        // As recorded: plan() names no plan while Porelo's installation cannot be read.
+        final org.fuin.porelo.planner.core.plan.@Nullable Plan plan = plans.recorded();
+        if (plan == null || plan.state() != org.fuin.porelo.planner.core.plan.PlanState.DRAFT) {
+            return;
+        }
+        final @Nullable String analysis = draftAnalysis(plan);
+        if (analysis != null && drafts.accepted(analysis)) {
+            more.put(analysis, moving(analysis, plan.scope().ids()));
+        }
     }
 
     /** The issues an accepted draft's analysis moves: all but those it leaves where they stand. */
@@ -1435,8 +1450,8 @@ public final class WorkRun implements RefusedEventResave {
         return issues.stream().filter(issue -> !kept.contains(issue)).toList();
     }
 
-    /** Whether the drafts' accepted analyses were looked at once since the project opened. */
-    private volatile boolean draftsSeeded;
+    /** The drafts still to look at since the project opened, or null before the first look. */
+    private @Nullable List<Plans> draftsLeft;
 
     /**
      * Reads the run as last written, without waiting for a save in flight and without inferring
