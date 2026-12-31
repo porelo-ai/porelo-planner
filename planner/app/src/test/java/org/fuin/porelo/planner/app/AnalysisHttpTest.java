@@ -324,9 +324,9 @@ class AnalysisHttpTest {
     }
 
     @Test
-    void extendAndAgainWithTooFewKeysAreRefusedWithTheStocksNewTotal() throws Exception {
-        // Harm: an extension starts agents without keys, or asks for an increment the stock does
-        // not take.
+    void extendAndAgainWithTooFewKeysAskForOneKeyForEachAgent() throws Exception {
+        // Harm: an extension starts agents without keys, or more tasks can start than the person
+        // released.
         final String id = stoppedByTime();
         keysLeft.set(0);
         final int startsBefore = asked("Start").size();
@@ -339,8 +339,17 @@ class AnalysisHttpTest {
 
         assertThat(extend.path("title").asString()).isEqualTo("AnalysisKeysNotReleased");
         assertThat(extend.path("parameters").path("release").path("tasksWanted").asInt())
-                .as("the tasks so far and the agents to start")
-                .isEqualTo(4);
+                .as("one unused key for each agent, the used ones not counted again")
+                .isEqualTo(2);
+        assertThat(again.path("parameters").path("release").path("tasksWanted").asInt())
+                .as("the same for Analyze again")
+                .isEqualTo(2);
+        for (final JsonNode refused : List.of(extend, again)) {
+            assertThat(refused.path("parameters").path("release").path("releaseRepositories"))
+                    .as("one key for each repository, as many rounds as ran")
+                    .isNotEmpty()
+                    .allSatisfy(each -> assertThat(each.path("wanted").asInt()).isOne());
+        }
         assertThat(again.path("title").asString()).isEqualTo("AnalysisKeysNotReleased");
         assertThat(extend.path("parameters").path("release").path("until").asString())
                 .as("the new end the extension asks for")

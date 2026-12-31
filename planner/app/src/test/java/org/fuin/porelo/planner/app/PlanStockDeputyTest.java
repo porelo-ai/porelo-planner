@@ -59,7 +59,6 @@ class PlanStockDeputyTest {
                         AnalysisService.release(
                                         "a1",
                                         List.of(lane("porelo"), lane("porelo-frontend"), lane("x")),
-                                        0,
                                         java.time.Instant.parse("2030-01-01T00:00:00Z"),
                                         () -> RenamedRepositories.KEYS)
                                 .releaseRepositories())

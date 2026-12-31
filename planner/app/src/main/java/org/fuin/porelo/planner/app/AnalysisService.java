@@ -167,7 +167,6 @@ public class AnalysisService implements OpenAnalysesOf {
                 release(
                         made.id(),
                         made.agents(),
-                        0,
                         fromNow(project, made.id()),
                         () -> keys(project)));
     }
@@ -442,14 +441,7 @@ public class AnalysisService implements OpenAnalysesOf {
             final Map<String, Object> parameters = new LinkedHashMap<>();
             parameters.put("project", project);
             parameters.put("analysis", view.id());
-            parameters.put(
-                    "release",
-                    release(
-                            view.id(),
-                            agents(view),
-                            view.tasksStarted(),
-                            until,
-                            () -> keys(project)));
+            parameters.put("release", release(view.id(), agents(view), until, () -> keys(project)));
             throw new Refusal(
                     "AnalysisKeysNotReleased",
                     HttpStatus.CONFLICT,
@@ -510,17 +502,16 @@ public class AnalysisService implements OpenAnalysesOf {
     }
 
     /**
-     * The values the stock is released with: its total, the tasks started so far and one for each
-     * agent a start now starts. Each repository is named as Porelo calls it, since the window hands
-     * the names on; one the project names no more is left out, so no key is released for it.
+     * The values the stock is released with: the unused keys it is to hold, one for each agent a
+     * start now starts, those it holds already included. Each repository is named as Porelo calls
+     * it, since the window hands the names on; one the project names no more is left out, so no key
+     * is released for it.
      */
     static AnalysisRelease release(
             final String id,
             final List<Agent> agents,
-            final int tasksStarted,
             final Instant until,
             final Supplier<RepositoryKeys> keys) {
-        final int rounds = agents.isEmpty() ? 0 : tasksStarted / agents.size();
         final List<ReleaseRepository> repositories = new ArrayList<>();
         boolean whole = false;
         for (final Agent agent : agents) {
@@ -529,16 +520,12 @@ public class AnalysisService implements OpenAnalysesOf {
             } else {
                 final @Nullable String key = keys.get().key(agent.repositories().getFirst());
                 if (key != null) {
-                    repositories.add(new ReleaseRepository(key, rounds + 1, null));
+                    repositories.add(new ReleaseRepository(key, 1, null));
                 }
             }
         }
         return new AnalysisRelease(
-                StockPurposes.analysis(id),
-                tasksStarted + agents.size(),
-                repositories,
-                whole,
-                until.toString());
+                StockPurposes.analysis(id), agents.size(), repositories, whole, until.toString());
     }
 
     /** The end an analysis gets when it starts now: the hours of its order, else the rules'. */
@@ -562,12 +549,7 @@ public class AnalysisService implements OpenAnalysesOf {
         // hours of its order, else of the rules; the analysis's own end stays its own.
         return AnalysisAnswers.analysis(
                 view,
-                release(
-                        id,
-                        agents(view),
-                        view.tasksStarted(),
-                        fromNow(project, id),
-                        () -> keys(project)),
+                release(id, agents(view), fromNow(project, id), () -> keys(project)),
                 movesTo(project, view));
     }
 

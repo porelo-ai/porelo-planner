@@ -1234,8 +1234,8 @@ the person answers each point before the analysis is accepted and written to the
   chat `analysis-<id>`. While the stock's keys left cannot be drawn one by each agent to start, a start, Extend or
   Analyze again is refused as `AnalysisKeysNotReleased` with the release to make, and nothing starts: a key whose
   release names repositories fits only a lane of one of them, and a reviewer or a lane of several repositories only a
-  key released for the whole project. The release's `tasksWanted` is the stock's total, the tasks started so far and the
-  agents to start now, and its `until` the end a start now gives, now and the work rules' hours (Extend's own hours for
+  key released for the whole project. The release's `tasksWanted` is the number of unused keys the stock is to
+  hold, one for each agent to start now, those it holds already included, and its `until` the end a start now gives, now and the work rules' hours (Extend's own hours for
   an extension), which the keys are kept within; `getAnalysis` shows the analysis's own end beside it. A start Porelo
   itself refuses, such as for an agent that is not signed in, is answered `AnalysisStartRefused` with Porelo's name for
   it, its parameters and its words; `PoreloUnreachable` stays for a Porelo that gave no answer.
