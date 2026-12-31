@@ -17,6 +17,15 @@ public interface AgentTasks {
     Task start(Start start);
 
     /**
+     * What became of a start whose answer the planner never recorded.
+     *
+     * @param key the key it went out with
+     * @param since when the analysis first started its agents
+     * @return what Porelo knows of it now; throws where Porelo cannot be asked
+     */
+    Became became(String key, Instant since);
+
+    /**
      * Reads a task's newest result while it runs, and after it stopped.
      *
      * @param task the task
@@ -59,6 +68,7 @@ public interface AgentTasks {
      * @param prompt the task's first turn
      * @param given the files given to the task, by their names
      * @param result the name of the result file the agent writes
+     * @param key the key the start goes out with, by which its task is found again
      */
     record Start(
             String analysis,
@@ -67,13 +77,31 @@ public interface AgentTasks {
             String chat,
             String prompt,
             Map<String, String> given,
-            String result) {
+            String result,
+            String key) {
 
         /** Keeps its list and its map as they are. */
         public Start {
             stories = List.copyOf(stories);
             given = Map.copyOf(given);
         }
+    }
+
+    /** What became of a start. */
+    sealed interface Became {
+
+        /** It is still going on. */
+        record UnderWay() implements Became {}
+
+        /**
+         * It made a task whose agent ran.
+         *
+         * @param task the task
+         */
+        record Ran(Task task) implements Became {}
+
+        /** No agent of it ever ran, and none will. */
+        record None() implements Became {}
     }
 
     /**

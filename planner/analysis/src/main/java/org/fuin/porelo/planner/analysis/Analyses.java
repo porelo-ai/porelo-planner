@@ -20,6 +20,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -442,9 +443,10 @@ public final class Analyses {
         synchronized (this) {
             final State state = state(id);
             over = state.closed();
-            writing = !over && (state.accepting || state.starting || state.stopping);
+            writing = !over && (state.accepting || state.stopping);
         }
         if (!writing) {
+            settleStarts(id, failures);
             stopLeft(id, failures);
         }
         if (over) {
@@ -1962,17 +1964,27 @@ public final class Analyses {
             final Map<String, String> given = given(state);
             for (final Agent agent : all) {
                 wanted(state);
-                started.put(
-                        agent.name(),
-                        agents.start(
-                                new AgentTasks.Start(
-                                        id,
-                                        state.storyIds(),
-                                        agent,
-                                        state.chat,
-                                        firstTurn(state, agent),
-                                        given,
-                                        RESULT_FILE)));
+                final String key = "planner/analysis/" + id + "/" + UUID.randomUUID();
+                final AgentTasks.Start start =
+                        new AgentTasks.Start(
+                                id,
+                                state.storyIds(),
+                                agent,
+                                state.chat,
+                                firstTurn(state, agent),
+                                given,
+                                RESULT_FILE,
+                                key);
+                synchronized (this) {
+                    state.coming.add(key);
+                    record(state, new Event.Starting(now(), agent.name(), key));
+                }
+                final Task task = agents.start(start);
+                started.put(agent.name(), task);
+                synchronized (this) {
+                    state.provisional.add(task);
+                    record(state, new Event.AgentStarted(now(), key, task));
+                }
             }
             synchronized (this) {
                 wanted(state);
@@ -1987,21 +1999,70 @@ public final class Analyses {
                                 bound,
                                 base,
                                 state.running() ? List.copyOf(state.tasks.values()) : List.of()));
+                state.coming.clear();
+                state.provisional.clear();
                 done = true;
             }
         } catch (final RuntimeException failed) {
-            // A start nothing journals is one no poll, bound or acceptance ever stops.
             if (!done) {
-                stopAll(started.values()).suppressInto(failed);
+                halfway(state, started.values()).suppressInto(failed);
             }
             startOver(state, done && why == Event.Why.AGAIN).suppressInto(failed);
             throw failed;
         } catch (final Error broken) {
+            halfway(state, List.of());
             startOver(state, false).suppressInto(new IllegalStateException(broken));
             throw broken;
         }
         startOver(state, why == Event.Why.AGAIN).throwFirst();
         return Map.copyOf(started);
+    }
+
+    /**
+     * Leaves a start that failed halfway: its tasks are the polls' to stop, and are stopped now; a
+     * key without an answer is asked for by the next poll.
+     */
+    private Failures halfway(final State state, final Collection<Task> started) {
+        synchronized (this) {
+            state.coming.clear();
+            state.provisional.clear();
+        }
+        final Failures failures = new Failures();
+        stopOnce(state.id, started, failures);
+        return failures;
+    }
+
+    /**
+     * Asks Porelo for each start whose answer was never recorded, but those of a start going on
+     * now; a task found counts for the usage and is stopped, since its start never stood.
+     */
+    private void settleStarts(final String id, final Failures failures) {
+        final List<String> open;
+        final Instant since;
+        synchronized (this) {
+            final State state = state(id);
+            open = state.unanswered.stream().filter(key -> !state.coming.contains(key)).toList();
+            since = state.firstStart;
+        }
+        for (final String key : open) {
+            failures.run(
+                    () -> {
+                        final Task task;
+                        switch (agents.became(key, since)) {
+                            case AgentTasks.Became.UnderWay going -> {
+                                return;
+                            }
+                            case AgentTasks.Became.Ran ran -> task = ran.task();
+                            case AgentTasks.Became.None none -> task = null;
+                        }
+                        synchronized (this) {
+                            final State state = state(id);
+                            if (state.unanswered.contains(key)) {
+                                record(state, new Event.AgentStarted(now(), key, task));
+                            }
+                        }
+                    });
+        }
     }
 
     /** Refuses to go on with a start whose analysis is to end. */
@@ -2061,11 +2122,18 @@ public final class Analyses {
         return failures;
     }
 
-    /** Stops each task the analysis no longer needs and that is not known as stopped. */
+    /**
+     * Stops each task the analysis no longer needs and that is not known as stopped, but none of a
+     * start going on now.
+     */
     private void stopLeft(final String id, final Failures failures) {
         final List<Task> left;
         synchronized (this) {
-            left = List.copyOf(state(id).unstopped);
+            final State state = state(id);
+            left =
+                    state.unstopped.stream()
+                            .filter(task -> !state.provisional.contains(task))
+                            .toList();
         }
         stopOnce(id, left, failures);
     }
@@ -2105,15 +2173,6 @@ public final class Analyses {
         }
         left.removeAll(stopped);
         return left;
-    }
-
-    /** Stops each task, each tried even where an earlier one failed. */
-    private Failures stopAll(final Collection<Task> tasks) {
-        final Failures failures = new Failures();
-        for (final Task task : List.copyOf(tasks)) {
-            failures.run(() -> agents.stop(task));
-        }
-        return failures;
     }
 
     private static void known(final State state, final String agent) {
@@ -2256,7 +2315,13 @@ public final class Analyses {
 
     /** The usage so far, from which new bounds count; refused where it cannot be read now. */
     private long usageNow(final State state) {
-        final Long usage = agents.usage(state.allTasks, state.firstStart);
+        final List<Task> all;
+        final Instant since;
+        synchronized (this) {
+            all = List.copyOf(state.allTasks);
+            since = state.firstStart;
+        }
+        final Long usage = agents.usage(all, since);
         if (usage == null) {
             throw new AnalysisRefusal(
                     Code.BOUNDS, "The usage so far cannot be read now, so no new bound counts.");
@@ -2585,6 +2650,15 @@ public final class Analyses {
         /** The tasks the analysis no longer needs that are not known as stopped. */
         final Set<Task> unstopped = new LinkedHashSet<>();
 
+        /** The keys of starts no answer is recorded of, by an earlier life of the planner too. */
+        final Set<String> unanswered = new LinkedHashSet<>();
+
+        /** The keys of the start going on now. */
+        final Set<String> coming = new HashSet<>();
+
+        /** The tasks of the start going on now, which are no poll's to stop. */
+        final Set<Task> provisional = new HashSet<>();
+
         /** The tasks whose Stop is under way now, so none is sent a second one beside it. */
         final Set<Task> beingStopped = new HashSet<>();
 
@@ -2618,6 +2692,18 @@ public final class Analyses {
                         }
                     }
                 }
+                case Event.Starting going -> {
+                    unanswered.add(going.key());
+                    firstStarted(going.at());
+                }
+                case Event.AgentStarted came -> {
+                    unanswered.remove(came.key());
+                    // A line the disk kept although its write failed is written a second time.
+                    if (came.task() != null && !allTasks.contains(came.task())) {
+                        allTasks.add(came.task());
+                        unstopped.add(came.task());
+                    }
+                }
                 case Event.Started started -> {
                     if (started.why() == Event.Why.AGAIN) {
                         results.clear();
@@ -2628,10 +2714,12 @@ public final class Analyses {
                     unstopped.addAll(started.replaced());
                     tasks.clear();
                     tasks.putAll(started.tasks());
-                    allTasks.addAll(started.tasks().values());
-                    if (!this.started) {
-                        firstStart = started.at();
-                    }
+                    unstopped.removeAll(started.tasks().values());
+                    // A start of a journal without AgentStarted names its tasks here alone.
+                    started.tasks().values().stream()
+                            .filter(task -> !allTasks.contains(task))
+                            .forEach(allTasks::add);
+                    firstStarted(started.at());
                     this.started = true;
                     starts++;
                     end = started.end();
@@ -2744,6 +2832,13 @@ public final class Analyses {
             if (now != stood) {
                 stood = now;
                 since = event.at();
+            }
+        }
+
+        /** Keeps the time of the first start alone, since the usage is read from it on. */
+        private void firstStarted(final Instant at) {
+            if (firstStart.equals(Instant.EPOCH)) {
+                firstStart = at;
             }
         }
 

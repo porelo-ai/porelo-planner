@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 class AnalysesTest {
 
     private final Fakes fakes = new Fakes();
-    private final Analyses analyses = fakes.analyses();
+    private Analyses analyses = fakes.analyses();
 
     private static AnalysisRefusal.Code code(final Throwable thrown) {
         return ((AnalysisRefusal) thrown).code();
@@ -976,6 +976,165 @@ class AnalysesTest {
         assertThat(analyses.view(id).state())
                 .as("still running")
                 .isEqualTo(AnalysisView.State.RUNNING);
+    }
+
+    // Harm: tokens already spent count against no bound.
+    @Test
+    void aStartThatFailsAfterItsFirstAgentCountsThatAgentsTask() {
+        final String id = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of())).id();
+        fakes.agents.failStart = 2;
+        assertThatThrownBy(() -> analyses.start(id)).isInstanceOf(IllegalStateException.class);
+        final Task first = task(id, 1);
+
+        assertThat(fakes.agents.stopped).as("the first agent is stopped").containsExactly(first);
+        assertThat(analyses.view(id).state()).isEqualTo(AnalysisView.State.MADE);
+        assertThat(analyses.view(id).tasksStarted()).as("the one that ran").isOne();
+
+        fakes.clock.now = Fakes.START.plus(Duration.ofHours(1));
+        analyses.start(id);
+        analyses.poll(id);
+
+        assertThat(fakes.agents.usageOf).as("whose usage is read").hasSize(4).contains(first);
+        assertThat(fakes.agents.usageSince)
+                .as("since the start that failed")
+                .isEqualTo(Fakes.START);
+    }
+
+    // Harm: an agent whose stop failed as its start broke off spends on for as long as the person's
+    // next start takes, or that start's own agents are stopped as they come up.
+    @Test
+    void aStopOwedFromABrokenStartIsTriedAgainWhileTheNextStartGoesOn() throws Exception {
+        final String id = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of())).id();
+        final Task first = task(id, 1);
+        fakes.agents.failStart = 2;
+        fakes.agents.failing.add(first.name());
+        assertThatThrownBy(() -> analyses.start(id)).isInstanceOf(IllegalStateException.class);
+        fakes.agents.failing.clear();
+
+        // The next start's first agent stands, and its second waits.
+        fakes.agents.heldFrom = 4;
+        fakes.agents.startsHeld = new java.util.concurrent.CountDownLatch(1);
+        final var next = java.util.concurrent.CompletableFuture.runAsync(() -> analyses.start(id));
+        assertThat(fakes.agents.starting.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        analyses.poll(id);
+
+        assertThat(fakes.agents.stopped).as("the owed one alone").containsExactly(first);
+        fakes.agents.freeStarts();
+        next.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(analyses.view(id).state()).isEqualTo(AnalysisView.State.RUNNING);
+        assertThat(fakes.agents.stopped).as("still").containsExactly(first);
+    }
+
+    // Harm: an agent nobody knows spends without a bound.
+    @Test
+    void anAgentOfAStartThePlannerDidNotSurviveIsStoppedAndCounted() {
+        final String id = fakes.started(analyses);
+        final Task first = task(id, 1);
+        reopenedAfter(id, Event.AgentStarted.class);
+
+        assertThat(analyses.view(id).state()).as("as before").isEqualTo(AnalysisView.State.MADE);
+        analyses.poll(id);
+
+        assertThat(fakes.agents.stopped).containsExactly(first);
+        assertThat(analyses.view(id).tasksStarted()).isOne();
+    }
+
+    // Harm: an agent Porelo was still starting as the planner stopped is lost, and spends unseen.
+    @Test
+    void aStartNoAnswerIsRecordedOfIsAskedForUntilPoreloKnowsWhatBecameOfIt() {
+        final String id = fakes.started(analyses);
+        final Task first = task(id, 1);
+        fakes.agents.became.clear();
+        final String key = reopenedAfter(id, Event.Starting.class);
+
+        fakes.agents.became.put(key, new AgentTasks.Became.UnderWay());
+        analyses.poll(id);
+        assertThat(fakes.agents.stopped).as("still being started").isEmpty();
+        assertThat(analyses.view(id).tasksStarted()).isZero();
+
+        fakes.agents.became.put(key, new AgentTasks.Became.Ran(first));
+        analyses.poll(id);
+        assertThat(fakes.agents.stopped).as("known now").containsExactly(first);
+        assertThat(analyses.view(id).tasksStarted()).isOne();
+    }
+
+    // Harm: one task counts as two, so the person reads of an agent that never ran.
+    @Test
+    void anAgentsStartWrittenTwiceCountsOnce() {
+        final String id = fakes.started(analyses);
+        final List<Event> all = new java.util.ArrayList<>(fakes.journal.events(id));
+        final Event first =
+                all.stream().filter(Event.AgentStarted.class::isInstance).findFirst().orElseThrow();
+        all.add(all.indexOf(first), first);
+        fakes.journal.events.put(id, all);
+
+        assertThat(fakes.analyses().view(id).tasksStarted()).isEqualTo(3);
+    }
+
+    // Harm: the old agents, whose work goes on, are stopped or forgotten.
+    @Test
+    void analyzeAgainThePlannerDidNotSurviveKeepsTheOldAgents() {
+        final String id = fakes.started(analyses);
+        final List<Task> old =
+                analyses.view(id).agents().stream().map(AnalysisView.AgentView::task).toList();
+        analyses.again(id);
+        fakes.agents.stopped.clear();
+        final List<Event> all = fakes.journal.events(id);
+        final int again =
+                all.indexOf(
+                        all.stream()
+                                .filter(Event.AgentStarted.class::isInstance)
+                                .skip(3)
+                                .findFirst()
+                                .orElseThrow());
+        fakes.journal.events.put(id, new java.util.ArrayList<>(all.subList(0, again + 1)));
+        analyses = fakes.analyses();
+
+        analyses.poll(id);
+
+        assertThat(fakes.agents.stopped).as("the new one alone").containsExactly(task(id, 4));
+        assertThat(analyses.view(id).agents())
+                .extracting(AnalysisView.AgentView::task)
+                .containsExactlyElementsOf(old);
+        assertThat(analyses.view(id).state()).isEqualTo(AnalysisView.State.RUNNING);
+    }
+
+    // Harm: the records of tasks that ended before Analyze again are no longer read, so the usage
+    // stays unread and stops the new agents.
+    @Test
+    void anAnalysisStartedBeforeItsAgentsWereRecordedOneByOneKeepsItsFirstStart() {
+        final String id = fakes.started(analyses);
+        fakes.journal.events.put(
+                id,
+                new java.util.ArrayList<>(
+                        fakes.journal.events(id).stream()
+                                .filter(event -> !(event instanceof Event.Starting))
+                                .filter(event -> !(event instanceof Event.AgentStarted))
+                                .toList()));
+        analyses = fakes.analyses();
+        final java.time.Instant first = fakes.clock.instant();
+        assertThat(analyses.view(id).tasksStarted()).as("named by Started").isEqualTo(3);
+
+        fakes.clock.now = first.plus(Duration.ofMinutes(30));
+        analyses.again(id);
+        analyses.poll(id);
+
+        assertThat(fakes.agents.usageSince).isEqualTo(first);
+        assertThat(fakes.agents.usageOf).hasSize(6);
+    }
+
+    private static Task task(final String id, final int number) {
+        return new Task("box", "project", "analysis-" + id + "-" + number);
+    }
+
+    /** Opens the analyses as if the planner stopped after the first event of a kind. */
+    private String reopenedAfter(final String id, final Class<? extends Event> kind) {
+        final List<Event> all = fakes.journal.events(id);
+        final Event last = all.stream().filter(kind::isInstance).findFirst().orElseThrow();
+        fakes.journal.events.put(
+                id, new java.util.ArrayList<>(all.subList(0, all.indexOf(last) + 1)));
+        analyses = fakes.analyses();
+        return last instanceof Event.Starting starting ? starting.key() : "";
     }
 
     // Harm: Discuss reaches nobody, or ends the point the person still has to decide.

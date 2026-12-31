@@ -7,16 +7,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.contracts.daemon.messaging.MessagingClient;
 import org.fuin.porelo.contracts.daemon.messaging.TellRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ListAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.Mode;
 import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ResultAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ResultRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RunningStart;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RunningStartState;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StopAnswer;
@@ -108,7 +110,7 @@ public final class AnalysisTasks implements AgentTasks {
             throw new TaskRecords.Unanswered(
                     String.valueOf(WorkRefusal.toolsNotJudged(named.name(), lacking).getMessage()));
         }
-        final String callerKey = "planner/analysis/" + start.analysis() + "/" + UUID.randomUUID();
+        final String callerKey = start.key();
         final StartAnswer answer;
         final StartRequest request = request(start, named, callerKey);
         try {
@@ -139,6 +141,35 @@ public final class AnalysisTasks implements AgentTasks {
             throw new AnalysisStartRefused(failed(answer));
         }
         return new Task(machine, project, container);
+    }
+
+    @Override
+    public Became became(final String key, final Instant since) {
+        final ListAnswer listed = ListedTasks.list(calls, ListedTasks.LIMIT);
+        final List<RunningStart> starts = listed.starts();
+        if (starts != null
+                && starts.stream()
+                        .filter(start -> project.equals(start.project()))
+                        .filter(start -> key.equals(start.callerKey()))
+                        .anyMatch(start -> RunningStartState.STARTING.equals(start.state()))) {
+            return new Became.UnderWay();
+        }
+        final org.fuin.porelo.contracts.daemon.taskcontrol.@Nullable Task row =
+                listed.tasks().stream()
+                        .filter(task -> project.equals(task.project()))
+                        .filter(task -> key.equals(task.callerKey()))
+                        .findFirst()
+                        .orElse(null);
+        if (row != null && row.running()) {
+            return new Became.Ran(new Task(machine, project, row.name()));
+        }
+        // A container stays listed also where its agent never ran; only a run leaves a record, and
+        // a task counted without one would leave the usage unread for good.
+        return records.since(project, since.minus(Duration.ofMinutes(1))).stream()
+                .filter(record -> key.equals(record.callerKey()))
+                .findFirst()
+                .<Became>map(record -> new Became.Ran(new Task(machine, project, record.task())))
+                .orElseGet(Became.None::new);
     }
 
     private static StartRefusal refusal(final PoreloCalls.Refusal refused) {

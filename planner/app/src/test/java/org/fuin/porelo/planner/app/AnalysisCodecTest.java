@@ -89,6 +89,9 @@ class AnalysisCodecTest {
                         "analysis-a3",
                         null,
                         new Event.Order(null, null, "")),
+                new Event.Starting(AT, "porelo", "planner/analysis/a1/k1"),
+                new Event.AgentStarted(AT, "planner/analysis/a1/k1", TASK),
+                new Event.AgentStarted(AT, "planner/analysis/a1/k2", null),
                 new Event.Started(
                         AT,
                         Event.Why.AGAIN,

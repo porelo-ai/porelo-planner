@@ -11,6 +11,7 @@ import org.fuin.porelo.planner.analysis.AgentTasks;
 import org.fuin.porelo.planner.analysis.Task;
 import org.fuin.porelo.planner.app.ScriptedPorelo;
 import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.junit.jupiter.api.Test;
@@ -64,7 +65,8 @@ class AnalysisTasksTest {
                 "plan-1",
                 "echo marker",
                 Map.of(),
-                "result.md");
+                "result.md",
+                "planner/analysis/analysis-1/k1");
     }
 
     // Harm: a lane reads another repository than the one it analyzes, or Porelo refuses it.
@@ -105,7 +107,8 @@ class AnalysisTasksTest {
                                 "plan-1",
                                 "echo marker",
                                 Map.of(),
-                                "result.md"),
+                                "result.md",
+                                "key"),
                         ROLE,
                         "key");
     }
@@ -180,7 +183,8 @@ class AnalysisTasksTest {
                         lane.chat(),
                         lane.prompt(),
                         lane.given(),
-                        lane.result());
+                        lane.result(),
+                        lane.key());
         assertThat(tasks(Map.of()).request(whole, ROLE, "key").toDocument())
                 .as("a reviewer of the whole project")
                 .containsEntry("display", "Analysis · #12 · all repositories");
@@ -332,6 +336,65 @@ class AnalysisTasksTest {
         for (final String over : List.of("STOPPED", "NOT_A_TASK", "NOTHING_TO_STOP")) {
             assertThatCode(() -> stopped(over).stop(task)).as(over).doesNotThrowAnyException();
         }
+    }
+
+    // Harm: an agent still being started is lost, or a container whose agent never ran counts, and
+    // the usage waits for good for a record nobody writes.
+    @Test
+    void aStartWithoutARecordedAnswerIsUnderWayOrRanOrNeverRan() {
+        final String key = "planner/analysis/analysis-1/k1";
+        final Task ran = new Task("machine-a", "project", "task-1");
+        final TaskRecord record =
+                new TaskRecord(
+                        "task-1",
+                        "task-1",
+                        "project",
+                        null,
+                        List.of(),
+                        AT,
+                        AT.plusSeconds(1),
+                        TaskRecord.End.STOPPED,
+                        List.of(),
+                        key);
+        final Map<String, Object> starting =
+                Map.of("project", "project", "callerKey", key, "state", "STARTING");
+
+        assertThat(became(List.of(), List.of(starting), List.of(), key))
+                .isEqualTo(new AgentTasks.Became.UnderWay());
+        assertThat(became(List.of(row(key, true)), List.of(), List.of(), key))
+                .as("up, before its record")
+                .isEqualTo(new AgentTasks.Became.Ran(ran));
+        assertThat(became(List.of(), List.of(), List.of(record), key))
+                .as("removed since")
+                .isEqualTo(new AgentTasks.Became.Ran(ran));
+        assertThat(became(List.of(row(key, false)), List.of(), List.of(), key))
+                .as("a container whose agent never ran")
+                .isEqualTo(new AgentTasks.Became.None());
+        assertThat(became(List.of(), List.of(), List.of(record), "another"))
+                .isEqualTo(new AgentTasks.Became.None());
+    }
+
+    private static final java.time.Instant AT = java.time.Instant.parse("2026-12-20T18:15:56Z");
+
+    private static Map<String, Object> row(final String key, final boolean running) {
+        return Map.of("name", "task-1", "project", "project", "callerKey", key, "running", running);
+    }
+
+    private static AgentTasks.Became became(
+            final List<Map<String, Object>> tasks,
+            final List<Map<String, Object>> starts,
+            final List<TaskRecord> records,
+            final String key) {
+        return new AnalysisTasks(
+                        new FakeCalls(method -> Map.of("tasks", tasks, "starts", starts)),
+                        "project",
+                        "machine-a",
+                        role -> ROLE,
+                        java.util.Set::of,
+                        (name, since) -> records,
+                        () -> RepositoryKeys.SAME,
+                        story -> "#12")
+                .became(key, AT);
     }
 
     private static AnalysisTasks stopped(final String outcome) {

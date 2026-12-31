@@ -63,6 +63,18 @@ final class AnalysisCodec {
                     of.put("comment", order.comment());
                 }
             }
+            case Event.Starting starting -> {
+                node.put("kind", "starting");
+                node.put("agent", starting.agent());
+                node.put("key", starting.key());
+            }
+            case Event.AgentStarted came -> {
+                node.put("kind", "agentStarted");
+                node.put("key", came.key());
+                if (came.task() != null) {
+                    task(node.putObject("task"), came.task());
+                }
+            }
             case Event.Started started -> {
                 node.put("kind", "started");
                 node.put("why", started.why().name());
@@ -205,6 +217,12 @@ final class AnalysisCodec {
                             optional(node, "extension"),
                             order(node.path("order")));
                 }
+                case "starting" -> new Event.Starting(at, text(node, "agent"), text(node, "key"));
+                case "agentStarted" ->
+                        new Event.AgentStarted(
+                                at,
+                                text(node, "key"),
+                                node.has("task") ? task(node.get("task")) : null);
                 case "started" -> {
                     final Map<String, Task> tasks = new LinkedHashMap<>();
                     node.path("tasks")

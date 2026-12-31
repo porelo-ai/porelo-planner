@@ -301,6 +301,12 @@ final class Fakes {
         @Nullable Long usage = 0L;
         @Nullable Instant usageSince;
 
+        /** The tasks the usage was last asked of. */
+        List<Task> usageOf = List.of();
+
+        /** What became of a start no answer is recorded of; none for a key not in it. */
+        final Map<String, Became> became = new HashMap<>();
+
         /** While true, every usage read throws. */
         boolean usageFails;
 
@@ -321,6 +327,9 @@ final class Fakes {
 
         /** While set, every start waits until it is counted down. */
         volatile @Nullable CountDownLatch startsHeld;
+
+        /** The number of the first start that is held while starts are. */
+        int heldFrom;
 
         /** Counted down by the first stop while stops are held. */
         final CountDownLatch stopping = new CountDownLatch(1);
@@ -354,7 +363,7 @@ final class Fakes {
         @Override
         public Task start(final Start start) {
             final CountDownLatch latch = startsHeld;
-            if (latch != null) {
+            if (latch != null && starts.size() + 1 >= heldFrom) {
                 starting.countDown();
                 waitFor(latch);
             }
@@ -366,6 +375,11 @@ final class Fakes {
                 starts.add(start);
                 return new Task("box", "project", "analysis-" + start.analysis() + "-" + ++next);
             }
+        }
+
+        @Override
+        public Became became(final String key, final Instant since) {
+            return became.getOrDefault(key, new Became.None());
         }
 
         @Override
@@ -388,6 +402,7 @@ final class Fakes {
         @Override
         public @Nullable Long usage(final List<Task> tasks, final Instant since) {
             usageSince = since;
+            usageOf = List.copyOf(tasks);
             if (usageFails) {
                 throw new IllegalStateException("usage failed");
             }

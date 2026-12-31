@@ -8,6 +8,8 @@ import org.jspecify.annotations.Nullable;
 /** One event of an analysis's journal; a restart replays them in order. */
 public sealed interface Event
         permits Event.Made,
+                Event.Starting,
+                Event.AgentStarted,
                 Event.Started,
                 Event.ResultTaken,
                 Event.Answered,
@@ -97,6 +99,26 @@ public sealed interface Event
         /** The person analyzed again. */
         AGAIN
     }
+
+    /**
+     * One agent of a start is about to be started. Without {@link AgentStarted} of the same key
+     * after it, only Porelo knows what became of it.
+     *
+     * @param at when
+     * @param agent the agent's name
+     * @param key the key its start goes out with
+     */
+    record Starting(Instant at, String agent, String key) implements Event {}
+
+    /**
+     * What became of one agent's start. Its task counts for the usage from here on, and is owed a
+     * stop until the start it belongs to stands.
+     *
+     * @param at when
+     * @param key the key its start went out with
+     * @param task its task, or null where none ran
+     */
+    record AgentStarted(Instant at, String key, @Nullable Task task) implements Event {}
 
     /**
      * Every agent was started at the current revision, with new bounds.

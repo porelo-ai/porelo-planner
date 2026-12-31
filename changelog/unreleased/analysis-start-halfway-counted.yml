@@ -1,0 +1,2 @@
+title: An agent of an analysis whose start failed halfway is stopped and its usage counted, also after a restart of the planner.
+type: fixed

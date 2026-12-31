@@ -1245,6 +1245,9 @@ the person answers each point before the analysis is accepted and written to the
   a row stops them as at the usage bound, and the end time is checked at every poll. A bound reached stops every task, and
   Analyze again the tasks it replaces; one whose Stop failed is stopped again at each poll until it is stopped, also
   after a restart, and is not shown as ended before.
+  Each agent's start is recorded with its key before it goes out and with its task once it stands, so an agent of a
+  start that failed halfway is stopped and its usage counted; after a restart the planner asks Porelo by the key what
+  became of a start it holds no answer of. The person starts again, and the analysis stands as before the broken start.
   `extendAnalysis` gives new hours (1 to 168) and tokens per issue and starts the agents anew in the same chat;
   `analyzeAgain` starts them anew at the current revision. The answer's `hours` is the time bound the analysis runs
   under: the work rules' hours at its start and at Analyze again, the hours entered at Extend.
