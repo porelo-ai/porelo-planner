@@ -19,6 +19,7 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.ResultAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ResultRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StopAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.StopRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient;
 import org.fuin.porelo.planner.analysis.Agent;
@@ -51,6 +52,9 @@ public final class AnalysisTasks implements AgentTasks {
 
     /** How long any other call may take, before the factor {@code services}. */
     public static final Duration CALL = Duration.ofSeconds(60);
+
+    /** The outcomes of a Stop after which the task runs no more. */
+    private static final Set<String> OVER = Set.of("STOPPED", "NOT_A_TASK", "NOTHING_TO_STOP");
 
     private final PoreloCalls calls;
     private final ToolSupport support;
@@ -275,10 +279,16 @@ public final class AnalysisTasks implements AgentTasks {
 
     @Override
     public void stop(final Task task) {
-        calls.call(
-                Operation.STOP,
-                CALL,
-                (porelod, limits) ->
-                        new TaskControlClient(porelod).stop(new StopRequest(task.name()), limits));
+        final StopAnswer answer =
+                calls.call(
+                        Operation.STOP,
+                        CALL,
+                        (porelod, limits) ->
+                                new TaskControlClient(porelod)
+                                        .stop(new StopRequest(task.name()), limits));
+        if (!OVER.contains(answer.outcome())) {
+            throw new TaskRecords.Unanswered(
+                    "Porelo did not stop the task " + task.name() + ": " + answer.outcome() + ".");
+        }
     }
 }

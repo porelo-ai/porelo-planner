@@ -429,19 +429,26 @@ public final class Analyses {
      * while the analysis is not held, so a slow answer keeps nobody from reading or answering it;
      * what was read is taken only where the analysis's agents were neither replaced nor accepted
      * meanwhile. While an acceptance writes, a poll records and stops nothing of the analysis, but
-     * a bound whose stops went out as the acceptance began is recorded. An accepted analysis's poll
-     * stops each task whose Stop failed before.
+     * a bound whose stops went out as the acceptance began is recorded. Each task whose Stop failed
+     * before is stopped again.
      *
      * @param id the analysis
      */
     public void poll(final String id) {
         finishEnd(id);
-        final boolean accepted;
+        final Failures failures = new Failures();
+        final boolean over;
+        final boolean writing;
         synchronized (this) {
-            accepted = state(id).closed();
+            final State state = state(id);
+            over = state.closed();
+            writing = !over && (state.accepting || state.starting || state.stopping);
         }
-        if (accepted) {
-            stopLeft(id);
+        if (!writing) {
+            stopLeft(id, failures);
+        }
+        if (over) {
+            failures.throwFirst();
             return;
         }
         final Map<String, Task> tasks;
@@ -457,6 +464,7 @@ public final class Analyses {
                     || state.accepting
                     || state.starting
                     || state.stopping) {
+                failures.throwFirst();
                 return;
             }
             tasks = new LinkedHashMap<>(state.tasks);
@@ -466,7 +474,6 @@ public final class Analyses {
             bounded = state.stoppedBy == null;
             uncovered = state.uncovered();
         }
-        final Failures failures = new Failures();
         settleLeft(id, failures);
         final Map<String, AgentTasks.Newest> read = new LinkedHashMap<>();
         tasks.forEach((agent, task) -> failures.run(() -> read.put(agent, agents.newest(task))));
@@ -531,7 +538,7 @@ public final class Analyses {
         if (reached != null) {
             final Event.Bound bound = reached;
             final long at = reachedAt;
-            final Failures stops = stopAll(tasks.values());
+            final List<Task> left = stopOnce(id, tasks.values(), failures);
             failures.run(
                     () -> {
                         synchronized (this) {
@@ -541,10 +548,9 @@ public final class Analyses {
                                     && state.stoppedBy == null) {
                                 // Also while an acceptance writes: the agents are stopped, which
                                 // must show where that acceptance fails.
-                                record(state, new Event.BoundReached(now(), bound, at));
+                                record(state, new Event.BoundReached(now(), bound, at, left));
                             }
                         }
-                        stops.throwFirst();
                     });
         }
         failures.throwFirst();
@@ -1273,13 +1279,8 @@ public final class Analyses {
         }
         if (!running.isEmpty()) {
             at(state, steps, AnalysisView.StepName.STOP);
-            final List<Task> stopped = new ArrayList<>(running);
-            stopped.removeAll(stopEach(running));
-            if (!stopped.isEmpty()) {
-                synchronized (this) {
-                    record(state, new Event.Stopped(now(), stopped));
-                }
-            }
+            // One that fails is stopped again by the next poll.
+            stopLeft(state.id, new Failures());
         }
     }
 
@@ -1557,13 +1558,13 @@ public final class Analyses {
     /**
      * Starts every agent anew at the current revision and stops the ones it replaces, with the
      * bounds the person chose for its run, else the work rules' read anew; the person's answers
-     * stay and are handed to the new agents.
+     * stay and are handed to the new agents. An old agent whose Stop fails is stopped again by the
+     * next poll.
      *
      * @param id the analysis
      * @return each agent's new task, by the agent's name
      */
     public Map<String, Task> again(final String id) {
-        final List<Task> old = new ArrayList<>();
         final Map<String, Task> started =
                 startAll(
                         id,
@@ -1573,12 +1574,9 @@ public final class Analyses {
                                 throw new AnalysisRefusal(
                                         Code.NOT_STARTED, "The analysis's agents are not started.");
                             }
-                            if (state.running()) {
-                                old.addAll(state.tasks.values());
-                            }
                             return state.ownBounds(rules.analysis());
                         });
-        stopAll(old).throwFirst();
+        stopLeft(id, new Failures());
         return started;
     }
 
@@ -1671,7 +1669,7 @@ public final class Analyses {
         }
         List<Task> unstopped = running;
         try {
-            unstopped = stopEach(running);
+            unstopped = stopOnce(id, running, new Failures());
         } finally {
             synchronized (this) {
                 state.stopping = false;
@@ -1973,7 +1971,8 @@ public final class Analyses {
                                 started,
                                 now.plus(Duration.ofHours(bounds.hours())),
                                 bound,
-                                base));
+                                base,
+                                state.running() ? List.copyOf(state.tasks.values()) : List.of()));
                 done = true;
             }
         } catch (final RuntimeException failed) {
@@ -2048,46 +2047,50 @@ public final class Analyses {
         return failures;
     }
 
-    /** Stops each task; answers those whose Stop failed. */
-    private List<Task> stopEach(final Collection<Task> tasks) {
-        final List<Task> failed = new ArrayList<>();
-        for (final Task task : List.copyOf(tasks)) {
-            try {
-                agents.stop(task);
-            } catch (final RuntimeException notStopped) {
-                failed.add(task);
-            }
-        }
-        return failed;
-    }
-
-    /**
-     * Stops each task an accepted analysis's earlier Stop left running, outside the hold, and
-     * journals those stopped.
-     */
-    private void stopLeft(final String id) {
+    /** Stops each task the analysis no longer needs and that is not known as stopped. */
+    private void stopLeft(final String id, final Failures failures) {
         final List<Task> left;
         synchronized (this) {
             left = List.copyOf(state(id).unstopped);
         }
-        final Failures failures = new Failures();
+        stopOnce(id, left, failures);
+    }
+
+    /**
+     * Stops each task outside the hold, but one whose Stop is under way already, and journals those
+     * stopped that the analysis still owed a Stop.
+     *
+     * @return the tasks not known as stopped, one whose Stop is under way elsewhere among them
+     */
+    private List<Task> stopOnce(
+            final String id, final Collection<Task> tasks, final Failures failures) {
+        final List<Task> left = new ArrayList<>(tasks);
+        final List<Task> mine = new ArrayList<>();
+        synchronized (this) {
+            final Set<Task> under = state(id).beingStopped;
+            tasks.stream().filter(under::add).forEach(mine::add);
+        }
         final List<Task> stopped = new ArrayList<>();
-        for (final Task task : left) {
-            failures.run(
-                    () -> {
-                        agents.stop(task);
-                        stopped.add(task);
-                    });
+        try {
+            for (final Task task : mine) {
+                failures.run(
+                        () -> {
+                            agents.stop(task);
+                            stopped.add(task);
+                        });
+            }
+        } finally {
+            synchronized (this) {
+                final State state = state(id);
+                mine.forEach(state.beingStopped::remove);
+                final List<Task> owed = stopped.stream().filter(state.unstopped::contains).toList();
+                if (!owed.isEmpty()) {
+                    failures.run(() -> record(state, new Event.Stopped(now(), owed)));
+                }
+            }
         }
-        if (!stopped.isEmpty()) {
-            failures.run(
-                    () -> {
-                        synchronized (this) {
-                            record(state(id), new Event.Stopped(now(), stopped));
-                        }
-                    });
-        }
-        failures.throwFirst();
+        left.removeAll(stopped);
+        return left;
     }
 
     /** Stops each task, each tried even where an earlier one failed. */
@@ -2565,8 +2568,11 @@ public final class Analyses {
         /** The issues the acceptance leaves in their states. */
         final Set<String> kept = new LinkedHashSet<>();
 
-        /** The tasks an acceptance's Stop left running. */
+        /** The tasks the analysis no longer needs that are not known as stopped. */
         final Set<Task> unstopped = new LinkedHashSet<>();
+
+        /** The tasks whose Stop is under way now, so none is sent a second one beside it. */
+        final Set<Task> beingStopped = new HashSet<>();
 
         State(final String id) {
             this.id = id;
@@ -2605,6 +2611,7 @@ public final class Analyses {
                         lastContent.clear();
                     }
                     found.clear();
+                    unstopped.addAll(started.replaced());
                     tasks.clear();
                     tasks.putAll(started.tasks());
                     allTasks.addAll(started.tasks().values());
@@ -2693,6 +2700,7 @@ public final class Analyses {
                 case Event.BoundReached reached -> {
                     stoppedBy = reached.bound();
                     usage = reached.usage();
+                    unstopped.addAll(reached.unstopped());
                 }
                 case Event.Saving sent -> {
                     saving = sent;
@@ -3196,8 +3204,8 @@ public final class Analyses {
             if (!started) {
                 return Live.WAITING;
             }
-            // Accepted or ended, an agent is as it was until its own task was stopped.
-            if (closed() ? !unstopped.contains(tasks.get(agent)) : !running()) {
+            // An agent is as it was until its own task was stopped.
+            if (!running() && !unstopped.contains(tasks.get(agent))) {
                 return Live.ENDED;
             }
             final Result result = results.get(agent);

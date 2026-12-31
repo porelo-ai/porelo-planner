@@ -107,13 +107,22 @@ public sealed interface Event
      * @param end the end time
      * @param bound the usage bound in tokens
      * @param base the usage already spent when these bounds were set
+     * @param replaced the running tasks of the start before, stopped at each poll until they stop
      */
-    record Started(Instant at, Why why, Map<String, Task> tasks, Instant end, long bound, long base)
+    record Started(
+            Instant at,
+            Why why,
+            Map<String, Task> tasks,
+            Instant end,
+            long bound,
+            long base,
+            List<Task> replaced)
             implements Event {
 
-        /** Keeps its map in the agents' order. */
+        /** Keeps its map in the agents' order, and its list. */
         public Started {
             tasks = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(tasks));
+            replaced = List.copyOf(replaced);
         }
     }
 
@@ -206,13 +215,20 @@ public sealed interface Event
     }
 
     /**
-     * A bound was reached and every agent's task was stopped.
+     * A bound was reached and every agent's task was stopped but those whose Stop failed.
      *
      * @param at when
      * @param bound which bound
      * @param usage the usage then
+     * @param unstopped the tasks whose Stop failed, stopped again at each poll until they stop
      */
-    record BoundReached(Instant at, Bound bound, long usage) implements Event {}
+    record BoundReached(Instant at, Bound bound, long usage, List<Task> unstopped)
+            implements Event {
+        /** Keeps the tasks. */
+        public BoundReached {
+            unstopped = List.copyOf(unstopped);
+        }
+    }
 
     /** The part of an issue a write of a save changes. */
     enum Part {
@@ -315,7 +331,7 @@ public sealed interface Event
     }
 
     /**
-     * Tasks an accepted analysis's earlier Stop left running were stopped.
+     * Tasks an analysis no longer needs were stopped.
      *
      * @param at when
      * @param tasks the tasks stopped

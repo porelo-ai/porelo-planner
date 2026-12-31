@@ -1242,7 +1242,9 @@ the person answers each point before the analysis is accepted and written to the
 - **Bounds.** An analysis ends at its end time, by default one hour after its first start, and at its usage bound,
   by default 40,000,000 tokens per issue. The usage is summed from Porelo's task records of its tasks since the first
   start. A poll that cannot read the usage, as while Porelo restarts, leaves the tasks running; the third such poll in
-  a row stops them as at the usage bound, and the end time is checked at every poll. A bound reached stops every task;
+  a row stops them as at the usage bound, and the end time is checked at every poll. A bound reached stops every task, and
+  Analyze again the tasks it replaces; one whose Stop failed is stopped again at each poll until it is stopped, also
+  after a restart, and is not shown as ended before.
   `extendAnalysis` gives new hours (1 to 168) and tokens per issue and starts the agents anew in the same chat;
   `analyzeAgain` starts them anew at the current revision. The answer's `hours` is the time bound the analysis runs
   under: the work rules' hours at its start and at Analyze again, the hours entered at Extend.

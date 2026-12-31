@@ -95,7 +95,8 @@ class AnalysisCodecTest {
                         Map.of("porelo", TASK),
                         AT.plusSeconds(3600),
                         120_000_000L,
-                        4000L),
+                        4000L,
+                        List.of(TASK)),
                 new Event.ResultTaken(AT, "porelo", "{\"format\":1}", List.of("A fault.")),
                 new Event.Answered(
                         AT,
@@ -150,7 +151,7 @@ class AnalysisCodecTest {
                                 new QuestionAnswer("porelo/q1", "a", null),
                                 new QuestionAnswer("porelo/q2", null, "My words."))),
                 new Event.Revised(AT, 3, List.of("o/porelo#11: size M"), true),
-                new Event.BoundReached(AT, Event.Bound.USAGE, 7000L),
+                new Event.BoundReached(AT, Event.Bound.USAGE, 7000L, List.of(TASK)),
                 new Event.Accepted(AT),
                 new Event.Accepted(
                         AT,

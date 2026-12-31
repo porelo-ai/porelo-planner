@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
+import java.util.List;
 import org.fuin.porelo.planner.analysis.Event;
 import org.fuin.porelo.planner.store.files.DiskForce;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
@@ -157,11 +158,12 @@ class AnalysisJournalTest {
                 StandardOpenOption.APPEND);
 
         assertThat(journal.events("a1")).as("the whole event alone").hasSize(1);
-        journal.append("a1", new Event.BoundReached(AT, Event.Bound.USAGE, 5L));
+        journal.append("a1", new Event.BoundReached(AT, Event.Bound.USAGE, 5L, List.of()));
         assertThat(journal().events("a1"))
                 .as("the next append follows the last whole line")
                 .containsExactly(
-                        new Event.Accepted(AT), new Event.BoundReached(AT, Event.Bound.USAGE, 5L));
+                        new Event.Accepted(AT),
+                        new Event.BoundReached(AT, Event.Bound.USAGE, 5L, List.of()));
         assertThat(Files.readString(file("a1"), StandardCharsets.UTF_8))
                 .as("ends with its line break")
                 .endsWith("\n");

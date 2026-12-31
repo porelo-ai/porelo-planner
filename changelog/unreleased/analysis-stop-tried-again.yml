@@ -1,0 +1,2 @@
+title: An analysis's agent that could not be stopped at a bound or at Analyze again is stopped again until it is, also after a restart of the planner, so it no longer spends past its bound.
+type: fixed

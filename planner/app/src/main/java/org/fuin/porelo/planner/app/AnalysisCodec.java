@@ -71,6 +71,7 @@ final class AnalysisCodec {
                 node.put("end", started.end().toString());
                 node.put("bound", started.bound());
                 node.put("base", started.base());
+                tasks(node.putArray("replaced"), started.replaced());
             }
             case Event.ResultTaken taken -> {
                 node.put("kind", "result");
@@ -112,6 +113,7 @@ final class AnalysisCodec {
                 node.put("kind", "bound");
                 node.put("bound", reached.bound().name());
                 node.put("usage", reached.usage());
+                tasks(node.putArray("unstopped"), reached.unstopped());
             }
             case Event.Accepted accepted -> {
                 node.put("kind", "accepted");
@@ -214,7 +216,8 @@ final class AnalysisCodec {
                             tasks,
                             Instant.parse(text(node, "end")),
                             number(node, "bound"),
-                            number(node, "base"));
+                            number(node, "base"),
+                            tasks(node.path("replaced")));
                 }
                 case "result" ->
                         new Event.ResultTaken(
@@ -253,7 +256,8 @@ final class AnalysisCodec {
                         new Event.BoundReached(
                                 at,
                                 Event.Bound.valueOf(text(node, "bound")),
-                                number(node, "usage"));
+                                number(node, "usage"),
+                                tasks(node.path("unstopped")));
                 case "accepted" ->
                         new Event.Accepted(
                                 at,
@@ -422,6 +426,10 @@ final class AnalysisCodec {
 
     private static Task task(final JsonNode node) {
         return new Task(text(node, "machine"), text(node, "project"), text(node, "name"));
+    }
+
+    private static void tasks(final ArrayNode array, final List<Task> tasks) {
+        tasks.forEach(task -> task(array.addObject(), task));
     }
 
     private static List<Task> tasks(final JsonNode array) {

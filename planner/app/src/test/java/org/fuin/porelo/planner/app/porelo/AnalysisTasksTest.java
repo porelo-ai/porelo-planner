@@ -1,12 +1,14 @@
 package org.fuin.porelo.planner.app.porelo;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.analysis.Agent;
 import org.fuin.porelo.planner.analysis.AgentTasks;
+import org.fuin.porelo.planner.analysis.Task;
 import org.fuin.porelo.planner.app.ScriptedPorelo;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
@@ -318,5 +320,21 @@ class AnalysisTasksTest {
         assertThat(asked.get("Start"))
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
                 .containsEntry("toolGrants", List.of());
+    }
+
+    // Harm: an agent Porelo could not stop yet counts as stopped, and it spends on past its bound.
+    @Test
+    void aStopThatLeftTheTaskRunningIsNoStop() {
+        final Task task = new Task("machine-a", "project", "task-1");
+        assertThatThrownBy(() -> stopped("STILL_RUNNING").stop(task))
+                .as("still running")
+                .isInstanceOf(TaskRecords.Unanswered.class);
+        for (final String over : List.of("STOPPED", "NOT_A_TASK", "NOTHING_TO_STOP")) {
+            assertThatCode(() -> stopped(over).stop(task)).as(over).doesNotThrowAnyException();
+        }
+    }
+
+    private static AnalysisTasks stopped(final String outcome) {
+        return tasks(Map.of("outcome", outcome));
     }
 }

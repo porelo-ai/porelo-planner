@@ -7,8 +7,10 @@ import static org.assertj.core.groups.Tuple.tuple;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.analysis.AnalysisView.Standing;
 import org.jspecify.annotations.Nullable;
@@ -1064,6 +1066,116 @@ class AnalysesTest {
         assertThat(analyses.view(id).stoppedBy())
                 .as("the bound is journaled")
                 .isEqualTo(Event.Bound.END_TIME);
+    }
+
+    // Harm: an agent whose stop failed at the bound spends on past it, and nobody stops it.
+    @Test
+    void aStopThatFailsAtABoundIsTriedAgainByTheNextPollAlsoAfterARestart() {
+        final String id = fakes.started(analyses);
+        final Task left = Objects.requireNonNull(analyses.view(id).agents().get(0).task());
+        fakes.agents.failing.add(left.name());
+        fakes.clock.now = Fakes.START.plus(Duration.ofHours(1));
+        assertThatThrownBy(() -> analyses.poll(id)).isInstanceOf(IllegalStateException.class);
+        assertThat(analyses.view(id).agents().get(0).live())
+                .as("the agent still running is not called ended")
+                .isNotEqualTo(AnalysisView.Live.ENDED);
+        assertThat(analyses.view(id).agents().get(1).live())
+                .as("a stopped one is")
+                .isEqualTo(AnalysisView.Live.ENDED);
+        fakes.agents.failing.clear();
+
+        final Analyses restarted = fakes.analyses();
+        restarted.poll(id);
+
+        assertThat(fakes.agents.stopped).as("stopped by the next poll").hasSize(3).contains(left);
+        assertThat(restarted.view(id).agents().get(0).live())
+                .as("ended once stopped")
+                .isEqualTo(AnalysisView.Live.ENDED);
+        restarted.poll(id);
+        assertThat(fakes.agents.stopped).as("no further stop").hasSize(3);
+    }
+
+    // Harm: the agents Analyze again replaced go on spending beside the new ones, known to nobody.
+    @Test
+    void anAgentAnalyzeAgainCouldNotStopIsStoppedByTheNextPollAlsoAfterARestart() {
+        final String id = fakes.started(analyses);
+        final Task old = Objects.requireNonNull(analyses.view(id).agents().get(0).task());
+        fakes.agents.failing.add(old.name());
+
+        assertThat(analyses.again(id)).as("the new agents are answered").hasSize(3);
+        assertThat(fakes.agents.stopped).as("the two others are stopped").hasSize(2);
+        fakes.agents.failing.clear();
+
+        fakes.analyses().poll(id);
+
+        assertThat(fakes.agents.stopped)
+                .as("the old one is stopped, none of the new ones")
+                .hasSize(3)
+                .contains(old);
+    }
+
+    // Harm: a stop of the planner between the new start and the old agents' stops loses those.
+    @Test
+    void theAgentsReplacedBeforeAPlannersStopAreStoppedAfterTheRestart() {
+        final String id = fakes.started(analyses);
+        final List<Task> old =
+                analyses.view(id).agents().stream()
+                        .map(AnalysisView.AgentView::task)
+                        .map(Objects::requireNonNull)
+                        .toList();
+        old.forEach(task -> fakes.agents.failing.add(task.name()));
+        analyses.again(id);
+        fakes.agents.failing.clear();
+
+        fakes.analyses().poll(id);
+
+        assertThat(fakes.agents.stopped)
+                .as("each replaced agent once")
+                .containsExactlyInAnyOrderElementsOf(old);
+    }
+
+    // Harm: the agents an extension started are stopped for the one the bound could not stop.
+    @Test
+    void anExtensionKeepsItsNewAgentsWhileTheOldOneIsStillToBeStopped() {
+        final String id = fakes.started(analyses);
+        final Task left = Objects.requireNonNull(analyses.view(id).agents().get(0).task());
+        fakes.agents.failing.add(left.name());
+        fakes.clock.now = Fakes.START.plus(Duration.ofHours(1));
+        assertThatThrownBy(() -> analyses.poll(id)).isInstanceOf(IllegalStateException.class);
+        analyses.extend(id, 2, 50_000_000L);
+        fakes.agents.failing.clear();
+
+        analyses.poll(id);
+
+        assertThat(fakes.agents.stopped).as("the old three alone").hasSize(3).contains(left);
+        assertThat(analyses.view(id).state())
+                .as("the extended analysis runs on")
+                .isEqualTo(AnalysisView.State.RUNNING);
+    }
+
+    // Harm: Porelo is asked twice to stop one task while the first stop is still under way.
+    @Test
+    void aStopUnderWayIsNotSentASecondTime() throws Exception {
+        final String id = fakes.started(analyses);
+        final CountDownLatch stops = new CountDownLatch(1);
+        fakes.agents.stopsHeld = stops;
+        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            final var again = threads.submit(() -> analyses.again(id));
+            assertThat(fakes.agents.stopping.await(30, TimeUnit.SECONDS))
+                    .as("the first stop is under way")
+                    .isTrue();
+
+            final var poll = threads.submit(() -> analyses.poll(id));
+            poll.get(30, TimeUnit.SECONDS);
+            stops.countDown();
+            again.get(30, TimeUnit.SECONDS);
+        }
+        analyses.poll(id);
+
+        assertThat(fakes.agents.stopped)
+                .as("each old agent once")
+                .hasSize(3)
+                .doesNotHaveDuplicates();
     }
 
     // Harm: agents spend past the usage bound.
