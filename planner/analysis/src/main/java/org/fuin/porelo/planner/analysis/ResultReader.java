@@ -303,7 +303,7 @@ final class ResultReader {
             final Set<String> questionIds,
             final List<Result.Finding> findings,
             final List<Result.Question> questions) {
-        only(entry, at, "id", "text", "example", "issues", "choices", "finding");
+        only(entry, at, "id", "text", "example", "issues", "choices", "finding", "open");
         final String id = id(entry.get("id"), at + ".id", questionIds);
         final String text = text(entry.get("text"), at + ".text", 2_000, true);
         final String example = text(entry.get("example"), at + ".example", 2_000, true);
@@ -362,8 +362,57 @@ final class ResultReader {
                             example,
                             issues,
                             choices,
-                            carried instanceof String finding ? finding : null));
+                            carried instanceof String finding ? finding : null,
+                            open(entry.get("open"), at + ".open", issues, text, example)));
         }
+    }
+
+    /**
+     * The entries of its issues' Open questions a question settles. The person sees no list of
+     * them, so the question itself shows each.
+     */
+    private List<Result.Open> open(
+            final @Nullable Object value,
+            final String at,
+            final List<String> issues,
+            final String text,
+            final String example) {
+        if (value == null) {
+            return List.of();
+        }
+        if (!(value instanceof List<?> list)) {
+            faults.add(at + ": It must be a list.");
+            return List.of();
+        }
+        final List<Result.Open> open = new ArrayList<>();
+        for (int i = 0; i < list.size(); i++) {
+            final String each = at + "[" + i + "]";
+            if (!(list.get(i) instanceof Map<?, ?> map)) {
+                faults.add(each + ": Each entry must be an object.");
+                continue;
+            }
+            final Map<String, Object> entry = members(map);
+            only(entry, each, "issue", "words");
+            final Object issue = entry.get("issue");
+            if (!(issue instanceof String id) || !issues.contains(id)) {
+                faults.add(each + ".issue: It must name one of the question's issues.");
+                continue;
+            }
+            final String words = text(entry.get("words"), each + ".words", 2_000, true);
+            if (words == null) {
+                continue;
+            }
+            if (Quote.plain(words).isEmpty()
+                    || !Quote.holds(text, words) && !Quote.holds(example, words)) {
+                faults.add(
+                        each
+                                + ".words: The question's text or example must quote them, so the"
+                                + " person sees what the answer settles.");
+                continue;
+            }
+            open.add(new Result.Open(id, words));
+        }
+        return open;
     }
 
     private void asked(

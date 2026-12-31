@@ -155,6 +155,19 @@ final class Fakes {
                 + "{\"id\":\"b\",\"text\":\"B\",\"line\":\"Second.\"}]}]";
     }
 
+    /** A question that settles an entry of the first issue's Open questions, quoted in it. */
+    static String openQuestion(final String id, final String text, final String words) {
+        return question(id)
+                .replace(
+                        "\"text\":\"Which?\"",
+                        "\"open\":[{\"issue\":\"o/porelo#11\",\"words\":\""
+                                + words
+                                + "\"}],\"text\":\""
+                                + text
+                                + "\"")
+                .replace("Like this.", "The issue says: " + words);
+    }
+
     /** A blocking SCOPE finding of one issue and the question to the person that carries it. */
     static String scopeFinding(final String finding, final String question) {
         return "\"findings\":[{\"id\":\""
@@ -274,6 +287,30 @@ final class Fakes {
 
         /** The issues the board holds as closed. */
         final Set<String> closed = new java.util.HashSet<>();
+
+        /** Gives the first issue of story one another text. */
+        void text(final String text) {
+            final Story story = stories.get("o/p#1");
+            final List<Story.Issue> issues = new ArrayList<>(story.issues());
+            final Story.Issue first = issues.getFirst();
+            issues.set(
+                    0,
+                    new Story.Issue(
+                            first.id(),
+                            first.title(),
+                            first.repository(),
+                            text,
+                            first.size(),
+                            first.estimate(),
+                            first.version()));
+            put(new Story(story.id(), story.title(), story.version(), issues));
+        }
+
+        /** An entry stands on a line of its own here, wherever that is. */
+        @Override
+        public boolean standsOpen(final String text, final String words) {
+            return text.lines().anyMatch(("- " + words)::equals);
+        }
 
         /** While true, the closed issues cannot be read. */
         boolean closedFails;

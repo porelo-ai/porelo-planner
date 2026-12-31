@@ -447,6 +447,9 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      */
     static final String PARAGRAPH = "paragraph:";
 
+    /** An answered entry's ordinal key in the text command's named values. */
+    static final String ANSWERED = "answered:";
+
     /** Whether a text command's named values add an attachment's entry or take one out. */
     static final String ATTACHMENT = "attachment";
 

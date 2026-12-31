@@ -362,6 +362,15 @@ final class AnalysisCodec {
             each.put("recommended", choice.recommended());
         }
         putIf(node, "finding", question.finding());
+        if (!question.open().isEmpty()) {
+            final ArrayNode open = node.putArray("open");
+            question.open()
+                    .forEach(
+                            entry ->
+                                    open.addObject()
+                                            .put("issue", entry.issue())
+                                            .put("words", entry.words()));
+        }
         return JSON.writeValueAsString(node);
     }
 

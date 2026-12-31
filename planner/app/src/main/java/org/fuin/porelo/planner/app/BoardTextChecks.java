@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.planner.core.BoardTextCheck;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -110,6 +111,33 @@ final class BoardTextChecks {
      */
     static List<BoardTextCheck.Finding> edit(
             final String id, final @Nullable String title, final String text, final TextEdit edit) {
+        return edit(id, title, text, edit, UnaryOperator.identity());
+    }
+
+    /**
+     * The findings of an edit of an issue's text whose sections repeat words of the issue itself:
+     * those words are no new prose, wherever they stand.
+     *
+     * @param id the issue's id
+     * @param text the text it holds
+     * @param edit the edit, which leaves the title
+     * @param own leaves the repeated words out of a section's text
+     * @return the findings, in the order the parts are named
+     */
+    static List<BoardTextCheck.Finding> edit(
+            final String id,
+            final String text,
+            final TextEdit edit,
+            final UnaryOperator<String> own) {
+        return edit(id, null, text, edit, own);
+    }
+
+    private static List<BoardTextCheck.Finding> edit(
+            final String id,
+            final @Nullable String title,
+            final String text,
+            final TextEdit edit,
+            final UnaryOperator<String> own) {
         final List<BoardTextCheck.Finding> findings = new ArrayList<>();
         final String asked = edit.title();
         if (asked != null) {
@@ -128,12 +156,13 @@ final class BoardTextChecks {
         for (final TextEdit.Section section : edit.sections()) {
             final @Nullable String written = section.text();
             if (written != null) {
+                final @Nullable String held = IssueTextSplit.section(text, section.heading());
                 findings.addAll(
                         BoardTextCheck.check(
                                 id,
                                 section.heading(),
-                                IssueTextSplit.section(text, section.heading()),
-                                written));
+                                held == null ? null : own.apply(held),
+                                own.apply(written)));
             }
         }
         for (final TextEdit.Paragraph paragraph : edit.paragraphs()) {

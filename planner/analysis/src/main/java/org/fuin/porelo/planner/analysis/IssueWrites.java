@@ -13,16 +13,21 @@ public interface IssueWrites {
 
     /**
      * What an acceptance writes into one issue: its analysis, where the person accepted one, and
-     * the person's decisions, in the order they are written.
+     * the person's decisions, in the order they are written; and what it takes out.
      *
      * @param analysis the issue's accepted analysis, or null for none
      * @param decisions the decisions written under its Operator decisions
+     * @param answered the entries the decisions settle, taken out of its Open questions
      */
-    record Accepted(Result.@Nullable IssueAnalysis analysis, List<String> decisions) {
+    record Accepted(
+            Result.@Nullable IssueAnalysis analysis,
+            List<String> decisions,
+            List<String> answered) {
 
-        /** Keeps a copy of the decisions. */
+        /** Keeps copies. */
         public Accepted {
             decisions = List.copyOf(decisions);
+            answered = List.copyOf(answered);
         }
     }
 
@@ -81,17 +86,21 @@ public interface IssueWrites {
          * @param issue the issue
          * @param analysis its analysis, or null for the decisions alone
          * @param decisions the decisions, one line each; one that stands there already stays once
+         * @param answered the entries of its Open questions the decisions settle, by their words;
+         *     each is taken out only where it stands there word for word, once
          */
         record Text(
                 String id,
                 String issue,
                 Result.@Nullable IssueAnalysis analysis,
-                List<String> decisions)
+                List<String> decisions,
+                List<String> answered)
                 implements Write {
 
-            /** Keeps a copy of the decisions. */
+            /** Keeps copies. */
             public Text {
                 decisions = List.copyOf(decisions);
+                answered = List.copyOf(answered);
             }
         }
 

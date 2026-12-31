@@ -97,6 +97,29 @@ class ResultReaderTest {
                         "questions[0].finding: It must name a blocking SCOPE finding of this result.");
     }
 
+    // Harm: the answer to one question takes out an entry the person was never asked about.
+    @Test
+    void aQuestionNamesAsOpenOnlyWhatItsOwnIssuesHoldAndItsWordsShow() {
+        final String shown = Fakes.openQuestion("q1", "Which?", "No  language\\nis set.");
+        assertThat(read(shown.replace("says: No  language\\nis", "says: No language is")).faults())
+                .as("shown in the example, whatever its blanks")
+                .isEmpty();
+        assertThat(
+                        read(shown.replace(
+                                        "\"issue\":\"o/porelo#11\"", "\"issue\":\"o/porelo#13\""))
+                                .faults())
+                .as("another issue of the analysis")
+                .containsExactly(
+                        "questions[0].open[0].issue: It must name one of the question's issues.");
+        assertThat(read(shown.replace("The issue says: No", "Nothing: ")).faults())
+                .as("words the person does not see")
+                .singleElement()
+                .asString()
+                .startsWith("questions[0].open[0].words: ");
+        assertThat(read(shown.replace("\"words\"", "\"why\":\"x\",\"words\"")).faults())
+                .contains("questions[0].open[0].why: The member why is not part of the format.");
+    }
+
     // Harm: a point names an issue, size or agent the analysis does not hold, and an answer writes
     // it.
     @Test

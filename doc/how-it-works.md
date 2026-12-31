@@ -255,8 +255,12 @@ it writes together, the texts, the fields, the new issues and the blockers; what
 acceptance with nothing written, and the analysis stays open.
 An analysis checks each line of every issue's proposed plan and Acceptance against the issue's What must be true, its
 story and the approved designs the story names; a part none of them names is a blocking SCOPE finding, carried by a
-question to the person, and the analysis is not accepted while that question is open. The answer settles the finding
-and is written as one line under the issue's Operator decisions at the acceptance. A rule whose `result` is `READINESS` stays a
+question to the person, and the analysis is not accepted while that question is open, and its answer settles the finding.
+Every answer of the person is written as one line under the Operator decisions of its question's issues at the acceptance.
+A question can name the entries of an issue's Open questions it settles, each a whole list entry or paragraph it quotes in
+its text or example; the acceptance takes out those that still stand there word for word, once, and leaves every other
+byte. The words go into the decision where the question does not repeat them. An entry reworded meanwhile stays, with the
+decision beside it. A rule whose `result` is `READINESS` stays a
 stage task that hands back its result, since a readiness check has no agents' discussion.
 
 ## The work tools
@@ -1266,13 +1270,14 @@ the person answers each point before the analysis is accepted and written to the
   only `DONE`, with every issue analyzed and no question open, is a finished one, and a `DONE` with an open question to
   the person is refused, so an agent hands in a new result after each answer.
 - **Keys.** The key a point or a question is answered by carries a short digest of its content, the same after a
-  restart. One that a newer result changed has another key and is open again, and its old key is `UNKNOWN_POINT`, so an
-  answer holds only for what the person was shown.
+  restart. One that a newer result changed has another key and is open again, and its old key is `UNKNOWN_POINT`, but
+  for an answered question's, which stays answered, so an answer holds only for what the person was shown.
 - **Answers.** Each point is accepted, rejected with a reason, or discussed: a discussion tells the agent the point's
   words; an accepted proposal makes a new revision, whose fixed line `Revision <n> of the analysis, from the planner:`
   every running agent is told. `acceptAllAnalysisPoints` accepts every open point. An accepted issue analysis may still
   be rejected until the analysis is accepted, as a finding that blocks may; one its agent left out of a newer result is
-  still shown, since the acceptance writes it, and so is an answered question that carries a SCOPE finding.
+  still shown, since the acceptance writes it, and so is every answered question, also one its agent replaced under the
+  same id; the key of such a one is told as answered already.
 - **What holds the acceptance.** `waiting` names it line by line, and `acceptAnalysis` is refused as `NOT_ACCEPTABLE`
   with the same lines: an agent without a finished result to the current revision, also one that asks without a question
   and so waits in its console, or one whose newest result was refused or could not be used, until a later one is taken;

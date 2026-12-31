@@ -92,7 +92,7 @@ final class PointSave {
         issues.forEach(
                 (issue, accepted) -> {
                     final Result.IssueAnalysis analysis = accepted.analysis();
-                    text(issue, analysis, accepted.decisions());
+                    text(issue, accepted);
                     final String size = analysis == null ? sizes.get(issue) : analysis.size();
                     final Integer estimate =
                             analysis == null
@@ -139,15 +139,17 @@ final class PointSave {
                 write -> new Write.Sizes(write, issue, size, estimate));
     }
 
-    private void text(
-            final String issue,
-            final Result.@Nullable IssueAnalysis analysis,
-            final List<String> decisions) {
+    private void text(final String issue, final IssueWrites.Accepted accepted) {
+        final Result.IssueAnalysis analysis = accepted.analysis();
+        final List<String> decisions = accepted.decisions();
+        final List<String> answered = accepted.answered();
         add(
                 Event.Part.TEXT,
                 issue,
-                (analysis == null ? "" : journal.text(analysis)) + String.join("\n", decisions),
-                write -> new Write.Text(write, issue, analysis, decisions));
+                (analysis == null ? "" : journal.text(analysis))
+                        + String.join("\n", decisions)
+                        + (answered.isEmpty() ? "" : "\n" + String.join("\n", answered)),
+                write -> new Write.Text(write, issue, analysis, decisions, answered));
     }
 
     private void add(

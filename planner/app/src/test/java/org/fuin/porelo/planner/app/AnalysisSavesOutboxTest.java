@@ -273,6 +273,7 @@ class AnalysisSavesOutboxTest {
                         "AA1",
                         new Result.IssueAnalysis(
                                 "i1", "AA1", "Do it.", "M", 90, List.of("x"), null),
+                        List.of(),
                         List.of()),
                 new Write.Sizes("s1/2", "AA1", "M", 90));
     }

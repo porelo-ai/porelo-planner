@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.app;
 
+import static org.fuin.porelo.planner.app.CommandOutbox.ANSWERED;
 import static org.fuin.porelo.planner.app.CommandOutbox.AS;
 import static org.fuin.porelo.planner.app.CommandOutbox.ATTACHMENT;
 import static org.fuin.porelo.planner.app.CommandOutbox.ATTACHMENT_ADDRESS;
@@ -165,6 +166,9 @@ final class OutboxStates {
                     parts.put(key, now == null ? "" : now);
                 }
                 attached(edit.attachment(), values);
+                for (int at = 0; at < edit.answered().size(); at++) {
+                    values.put(ANSWERED + at, edit.answered().get(at));
+                }
                 changes =
                         new Changes(
                                 Map.of(),
@@ -446,6 +450,10 @@ final class OutboxStates {
                                         written.put(TextEdit.Part.valueOf(part), text);
                                     }
                                 });
+                final List<String> answered = new ArrayList<>();
+                while (changes.values().containsKey(ANSWERED + answered.size())) {
+                    answered.add(need(changes.values(), ANSWERED + answered.size()));
+                }
                 final Set<TextEdit.Part> removed = EnumSet.noneOf(TextEdit.Part.class);
                 changes.removed().forEach(part -> removed.add(TextEdit.Part.valueOf(part)));
                 yield new Command.SetText(
@@ -459,7 +467,8 @@ final class OutboxStates {
                                 changes.labelsSet() ? changes.labels() : null,
                                 sections,
                                 paragraphs,
-                                attachment(changes.values())),
+                                attachment(changes.values()),
+                                answered),
                         basis,
                         recheck);
             }

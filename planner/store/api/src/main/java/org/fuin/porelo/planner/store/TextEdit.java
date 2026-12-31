@@ -22,6 +22,8 @@ import org.jspecify.annotations.Nullable;
  * @param sections the sections of the person's own headings to write or remove, in the order named
  * @param paragraphs the issue's loose paragraphs to rewrite or remove, named by their whole text
  * @param attachment the entry of the section Attachments to add or take out, or null for none
+ * @param answered the entries of an issue's Open questions to take out, each by its whole words;
+ *     one that stands there otherwise, twice or not at all stays
  */
 public record TextEdit(
         Kind kind,
@@ -31,7 +33,8 @@ public record TextEdit(
         @Nullable List<String> labels,
         List<Section> sections,
         List<Paragraph> paragraphs,
-        @Nullable AttachmentEdit attachment) {
+        @Nullable AttachmentEdit attachment,
+        List<String> answered) {
 
     /** The most characters a section's heading holds. */
     public static final int MOST_HEADING = 120;
@@ -209,7 +212,8 @@ public record TextEdit(
      *
      * @throws IllegalArgumentException for a part of the other kind, written and removed at once,
      *     or not removable, a label outside the topic labels or named twice, a section named twice,
-     *     a conflicting rename, a paragraph named twice, or paragraphs in a story's edit
+     *     a conflicting rename, a paragraph named twice, paragraphs in a story's edit, or answered
+     *     entries beside Open questions written or removed
      */
     public TextEdit {
         if (labels != null) {
@@ -234,6 +238,14 @@ public record TextEdit(
             if (!texts.add(paragraph.text())) {
                 throw new IllegalArgumentException("A loose paragraph is named twice.");
             }
+        }
+        answered = List.copyOf(answered);
+        if (!answered.isEmpty()
+                && (kind != Kind.ISSUE
+                        || written.containsKey(Part.OPEN_QUESTIONS)
+                        || removed.contains(Part.OPEN_QUESTIONS))) {
+            throw new IllegalArgumentException(
+                    "An answered entry is taken out of an issue's Open questions as they stand.");
         }
         written = written.isEmpty() ? Map.of() : Map.copyOf(new EnumMap<>(written));
         removed = removed.isEmpty() ? Set.of() : Set.copyOf(EnumSet.copyOf(removed));
@@ -304,6 +316,30 @@ public record TextEdit(
     }
 
     /**
+     * A change that takes no answered entry out.
+     *
+     * @param kind whether a story or an issue is changed
+     * @param title the new title, or null to leave it
+     * @param written the parts to write
+     * @param removed the parts to remove
+     * @param labels the topic labels after the change, or null to leave them
+     * @param sections the sections of the person's own headings to write or remove
+     * @param paragraphs the loose paragraphs to rewrite or remove
+     * @param attachment the entry of the section Attachments to add or take out, or null for none
+     */
+    public TextEdit(
+            final Kind kind,
+            final @Nullable String title,
+            final Map<Part, String> written,
+            final Set<Part> removed,
+            final @Nullable List<String> labels,
+            final List<Section> sections,
+            final List<Paragraph> paragraphs,
+            final @Nullable AttachmentEdit attachment) {
+        this(kind, title, written, removed, labels, sections, paragraphs, attachment, List.of());
+    }
+
+    /**
      * A change that leaves the attachments.
      *
      * @param kind whether a story or an issue is changed
@@ -348,6 +384,7 @@ public record TextEdit(
                 && sections.isEmpty()
                 && paragraphs.isEmpty()
                 && attachment == null
+                && answered.isEmpty()
                 && labels == null;
     }
 
@@ -362,7 +399,8 @@ public record TextEdit(
                 || !removed.isEmpty()
                 || !sections.isEmpty()
                 || !paragraphs.isEmpty()
-                || attachment != null;
+                || attachment != null
+                || !answered.isEmpty();
     }
 
     /**

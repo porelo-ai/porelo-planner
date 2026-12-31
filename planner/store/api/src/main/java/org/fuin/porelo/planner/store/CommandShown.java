@@ -33,7 +33,8 @@ public final class CommandShown {
                             && set.edit().removed().isEmpty()
                             && set.edit().sections().isEmpty()
                             && set.edit().paragraphs().isEmpty()
-                            && set.edit().attachment() == null;
+                            && set.edit().attachment() == null
+                            && set.edit().answered().isEmpty();
             case Command.SetBlockers set -> true;
             case Command.SetStoryIssues set -> true;
             default -> false;

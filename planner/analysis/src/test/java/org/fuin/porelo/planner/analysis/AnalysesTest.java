@@ -748,14 +748,21 @@ class AnalysesTest {
                 .hasMessage("refused");
 
         assertThat(judged)
-                .as("the question that carries a finding alone, as its issue would hold it")
-                .containsExactly(
-                        "porelo/q1: Keep the setting? Keep it: Build the setting too.; Yes.");
+                .as("each decision as its issue would hold it, up to the one refused")
+                .containsExactly("Frontend/q1: Which? A: First.");
         assertThat(analyses.view(id).questions())
                 .extracting(AnalysisView.QuestionView::standing)
                 .as("both questions stay open")
                 .containsOnly(Standing.OPEN);
         assertThat(fakes.agents.told).as("no agent is told").isEmpty();
+        judged.clear();
+        analyses.answerQuestions(
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "b", "Yes.")),
+                (question, decision) -> judged.add(Fakes.plain(question) + ": " + decision));
+        assertThat(judged)
+                .containsExactly(
+                        "porelo/q1: Keep the setting? Keep it: Build the setting too.; Yes.");
     }
 
     // Harm: one answer given on the console keeps the person's other answers of its block from
@@ -783,7 +790,9 @@ class AnalysesTest {
         assertThat(already)
                 .as("the one left out")
                 .containsExactly(Fakes.key(analyses, id, "Frontend/q1"));
-        assertThat(judged).as("no answer that writes nothing is judged").isEmpty();
+        assertThat(judged)
+                .as("the answer dropped is not judged")
+                .containsExactly(Fakes.key(analyses, id, "porelo/q1"));
         assertThat(fakes.analyses().view(id).questions())
                 .extracting(
                         question -> Fakes.plain(question.key()), AnalysisView.QuestionView::answer)
@@ -2705,8 +2714,9 @@ class AnalysesTest {
         }
         assertThat(accept).as("the acceptance ends").succeedsWithin(Duration.ofSeconds(10));
         assertThat(fakes.writes.done)
-                .as("written once")
-                .containsExactly("analysis o/porelo#11 M 90");
+                .as("written once, the answer with it")
+                .containsExactly(
+                        "analysis o/porelo#11 M 90", "decision o/porelo#11 Which? A: First.");
     }
 
     // Harm: a result handed in while the acceptance wrote is lost when the write fails, or the
@@ -3443,12 +3453,12 @@ class AnalysesTest {
                 .as("open again")
                 .isEqualTo(Standing.OPEN);
         assertThat(fakes.analyses().view(id)).as("a restart reads it").isEqualTo(analyses.view(id));
-        assertThatThrownBy(() -> analyses.answerQuestions(id, block, Fakes.ANY_DECISION))
-                .as("the key of the question as it was")
-                .satisfies(
-                        thrown ->
-                                assertThat(code(thrown))
-                                        .isEqualTo(AnalysisRefusal.Code.UNKNOWN_POINT));
+        assertThat(analyses.answerQuestions(id, block, Fakes.ANY_DECISION))
+                .as("the key of the question as it was, answered already")
+                .containsExactly(before);
+        assertThat(analyses.view(id).questions().getFirst().standing())
+                .as("open still")
+                .isEqualTo(Standing.OPEN);
     }
 
     // Harm: the choice the person took about a part no order names is lost once the agent leaves
@@ -3476,6 +3486,142 @@ class AnalysesTest {
         Fakes.acceptWhole(analyses, id);
         assertThat(fakes.writes.done)
                 .contains("decision o/porelo#11 Keep the setting? Drop it: Build only the order.");
+    }
+
+    // Harm: whoever builds the issue reads that nothing was decided, though the person decided it.
+    @Test
+    void anAnswerWithoutAFindingIsWrittenAsADecisionAndNamesTheOpenEntryItSettles() {
+        fakes.board.text("- No language is set.");
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        answered(id, Fakes.openQuestion("q1", "Which?", "No language is set."));
+        fakes.allGive(analyses, id, 1);
+
+        Fakes.acceptWhole(analyses, id);
+
+        assertThat(texts())
+                .extracting(IssueWrites.Write.Text::decisions, IssueWrites.Write.Text::answered)
+                .as("the decision with the words its question left out, and the entry to take out")
+                .contains(
+                        tuple(
+                                List.of(
+                                        "Which? A: First. (settles the open question: No language"
+                                                + " is set.)"),
+                                List.of("No language is set.")));
+    }
+
+    // Harm: an agent puts another question under the id of an answered one, and the answer is
+    // lost while its entry still stands as open.
+    @Test
+    void anAnswerStaysADecisionThoughItsAgentGivesAnotherQuestionUnderItsId() {
+        fakes.board.text("- No language is set.\n- No size is set.");
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        answered(id, Fakes.openQuestion("q1", "No language is set. Which?", "No language is set."));
+        answered(id, Fakes.openQuestion("q1", "No size is set. Which?", "No size is set."));
+        fakes.allGive(analyses, id, 1);
+
+        Fakes.acceptWhole(fakes.analyses(), id);
+
+        assertThat(texts())
+                .extracting(IssueWrites.Write.Text::decisions, IssueWrites.Write.Text::answered)
+                .as("both, after a restart too")
+                .contains(
+                        tuple(
+                                List.of(
+                                        "No language is set. Which? A: First.",
+                                        "No size is set. Which? A: First."),
+                                List.of("No language is set.", "No size is set.")));
+    }
+
+    // Harm: the agents started anew never learn the first answer, and ask or plan against it.
+    @Test
+    void analyzeAgainHandsOnEveryAnswerThoughTwoQuestionsHadOneId() {
+        final String id = fakes.started(analyses);
+        answered(id, Fakes.question("q1").replace("Which?", "Which language?"));
+        answered(id, Fakes.question("q1").replace("Which?", "Which size?"));
+
+        analyses.again(id);
+
+        assertThat(fakes.agents.starts.getLast().given().get("answers.md"))
+                .contains("Which language?", "Which size?");
+    }
+
+    // Harm: an answer names an entry that is not there, and the real one stays open.
+    @Test
+    void wordsNoAgentWasGivenAsOpenAreRefusedWhereTheTextGivenIsKnown() {
+        fakes.board.text("- No language is set.");
+        final Analyses before = analyses;
+        final String id = fakes.started(before);
+        final String result =
+                Fakes.result(1, "ASKING", Fakes.openQuestion("q1", "Which?", "No size is set."));
+
+        before.resultGiven(id, "porelo", result);
+
+        assertThat(before.view(id).agents().get(1).refused())
+                .as("the member is named")
+                .singleElement()
+                .asString()
+                .startsWith("questions[0].open[0].words: ");
+        // A person's change since the start does not count against the agents.
+        fakes.board.text("- Reworded.");
+        before.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1, "ASKING", Fakes.openQuestion("q1", "Which?", "No language is set.")));
+        assertThat(before.view(id).agents().get(1).refused()).as("as given").isEmpty();
+
+        final Analyses after = fakes.analyses();
+        after.resultGiven(id, "porelo", result);
+        assertThat(after.view(id).agents().get(1).refused())
+                .as("after a restart nobody knows what the agents were given")
+                .isEmpty();
+    }
+
+    // Harm: an old open question that holds a date can never be answered, or a date the person
+    // types is taken because of it.
+    @Test
+    void theWordsCopiedFromTheIssueAreNotJudgedWithTheAnswer() {
+        fakes.board.text("- Until 2026-12-24 only?");
+        final String id = fakes.started(analyses);
+        final String question =
+                Fakes.openQuestion(
+                        "q1", "Until 2026-12-24 only? Or longer?", "Until 2026-12-24 only?");
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", question));
+        final List<String> judged = new java.util.ArrayList<>();
+
+        analyses.answerQuestions(
+                id,
+                List.of(
+                        new QuestionAnswer(
+                                Fakes.key(analyses, id, "porelo/q1"),
+                                "a",
+                                "Until 2026-12-24 only?")),
+                (key, decision) -> judged.add(decision));
+
+        assertThat(judged)
+                .as("the person's own words are judged whole")
+                .containsExactly("\u2026 Or longer? A: First.; Until 2026-12-24 only?");
+    }
+
+    /** Answers the only open question of the lane porelo, which it gives with its analyses. */
+    private void answered(final String id, final String question) {
+        analyses.resultGiven(
+                id, "porelo", Fakes.result(1, "ASKING", question, Fakes.analysesOf("porelo")));
+        analyses.answerQuestions(
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "a", null)),
+                Fakes.ANY_DECISION);
+    }
+
+    /** The texts of issues every save wrote. */
+    private List<IssueWrites.Write.Text> texts() {
+        return fakes.writes.saves.stream()
+                .flatMap(List::stream)
+                .filter(IssueWrites.Write.Text.class::isInstance)
+                .map(IssueWrites.Write.Text.class::cast)
+                .toList();
     }
 
     // Harm: the person's answer lands on a point that reads otherwise than what they were shown.

@@ -210,6 +210,59 @@ class AnalysisSavesTest {
         assertThat(forgotten).as("settled for good").containsExactly("s1");
     }
 
+    /** The body an edit of an issue's text leaves. */
+    private static String edited(
+            final String text, final List<String> decisions, final List<String> answered) {
+        return org.fuin.porelo.planner.store.issues.BodySections.edited(
+                "AA1",
+                text,
+                java.util.Objects.requireNonNull(
+                        AnalysisSaves.edit(text, null, decisions, answered)));
+    }
+
+    // Harm: a person's own question is deleted with the one answered, or the answered one stays.
+    @Test
+    void anAnsweredEntryGoesTheEntryBesideItAndOneAPersonRewordedStay() {
+        final String text =
+                "## Open questions\r\n\r\n- No language is set.\n- Who\r\n  pays?\r\n"
+                        + "- Which size, by now?\n";
+
+        assertThat(
+                        edited(
+                                text,
+                                List.of("Which? First."),
+                                List.of("No language is set.", "Which size?")))
+                .isEqualTo(
+                        text.replace("- No language is set.\n", "")
+                                + "\r\n## Operator decisions\r\n\r\n- Which? First.\r\n");
+    }
+
+    // Harm: an old open question that holds a date refuses every acceptance, or a new date passes
+    // with it.
+    @Test
+    void aDateInTheWordsCopiedFromTheIssueRefusesNoDecision() {
+        final List<String> copied = List.of("Until 2026-12-24 only?");
+
+        AnalysisSaves.judge("AA1", "", decided("- Until 2026-12-24 only? Yes."), copied);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                AnalysisSaves.judge(
+                                        "AA1", "", decided("- Until 2026-12-25 only."), copied))
+                .as("another date")
+                .isInstanceOf(Refusal.class);
+    }
+
+    private static TextEdit decided(final String decisions) {
+        return new TextEdit(
+                TextEdit.Kind.ISSUE,
+                null,
+                Map.of(),
+                Set.of(),
+                null,
+                List.of(new TextEdit.Section("Operator decisions", decisions)));
+    }
+
     private static Result.IssueAnalysis analysis(final String issue) {
         return new Result.IssueAnalysis("i1", issue, "Do it.", "M", 90, List.of("x"), null);
     }
@@ -217,9 +270,9 @@ class AnalysisSavesTest {
     private static List<Write> writes() {
         return List.of(
                 new Write.NewIssue("s1/0", "alpha/n1", SPLIT),
-                new Write.Text("s1/1", "AA1", analysis("AA1"), List.of("Which? First.")),
+                new Write.Text("s1/1", "AA1", analysis("AA1"), List.of("Which? First."), List.of()),
                 new Write.Sizes("s1/2", "AA1", "M", 90),
-                new Write.Text("s1/3", "AA2", analysis("AA2"), List.of()),
+                new Write.Text("s1/3", "AA2", analysis("AA2"), List.of(), List.of()),
                 new Write.Sizes("s1/4", "AA2", "M", 90));
     }
 

@@ -260,7 +260,8 @@ public final class BodySections {
                     || !edit.removed().isEmpty()
                     || !edit.sections().isEmpty()
                     || !edit.paragraphs().isEmpty()
-                    || edit.attachment() != null) {
+                    || edit.attachment() != null
+                    || !edit.answered().isEmpty()) {
                 body.unambiguous();
             }
             for (final TextEdit.Section section : edit.sections()) {
@@ -271,6 +272,10 @@ public final class BodySections {
                 named = "paragraphs";
                 body = body.withLooseParagraphs(edit.paragraphs());
                 over = over(over, named, body, most);
+            }
+            for (final String words : edit.answered()) {
+                named = TextEdit.Part.OPEN_QUESTIONS.heading();
+                body = body.withoutAnswered(words);
             }
             for (final TextEdit.Part part : TextEdit.Part.values()) {
                 if (edit.removed().contains(part)) {
@@ -890,6 +895,139 @@ public final class BodySections {
             }
         }
         return content;
+    }
+
+    /**
+     * Whether words stand under Open questions as one whole entry, a list entry with all under it
+     * or a paragraph; only blanks and the entry's list mark may differ.
+     *
+     * @param words the words
+     * @return true where they do
+     */
+    public boolean standsOpen(final String words) {
+        final String asked = plain(words);
+        return openEntries().stream().anyMatch(entry -> entry.words().equals(asked));
+    }
+
+    /**
+     * Whether an answered entry can be taken out for certain: its words stand under Open questions
+     * as one whole entry, and nowhere else there.
+     *
+     * @param words the entry's words
+     * @return true where it can
+     */
+    public boolean takesAnswered(final String words) {
+        final String asked = plain(words);
+        if (asked.isEmpty() || !standsOpen(words)) {
+            return false;
+        }
+        int stands = 0;
+        for (final Entry entry : openEntries()) {
+            for (int at = entry.words().indexOf(asked);
+                    at >= 0;
+                    at = entry.words().indexOf(asked, at + 1)) {
+                stands++;
+            }
+        }
+        return stands == 1;
+    }
+
+    /**
+     * Takes an answered entry out with the blank lines that parted it from the next, and the
+     * section with its last entry. Every other byte stays; an entry that cannot be told stays too.
+     */
+    private BodySections withoutAnswered(final String words) {
+        if (!takesAnswered(words)) {
+            return this;
+        }
+        final String asked = plain(words);
+        final Entry entry =
+                openEntries().stream()
+                        .filter(each -> each.words().equals(asked))
+                        .findFirst()
+                        .orElseThrow();
+        final int heading = heading(Part.OPEN_QUESTIONS.label());
+        final int section = sectionEnd(heading);
+        int from = entry.from();
+        int to = entry.to();
+        final boolean apart = from - 1 == heading || lines.get(from - 1).blank();
+        while (apart && to < section && lines.get(to).blank()) {
+            to++;
+        }
+        while (to == lines.size() && from - 1 > heading && lines.get(from - 1).blank()) {
+            from--;
+        }
+        final List<Line> out = new ArrayList<>(lines);
+        out.subList(from, to).clear();
+        final BodySections body = checked(out);
+        return body.section(Part.OPEN_QUESTIONS.label()).orElse("").isEmpty()
+                ? body.withoutSection(Part.OPEN_QUESTIONS.label())
+                : body;
+    }
+
+    /** One entry of Open questions: its lines {@code [from, to)} and its words. */
+    private record Entry(int from, int to, String words) {}
+
+    /** The mark that opens a list entry. */
+    private static final java.util.regex.Pattern MARK =
+            java.util.regex.Pattern.compile("\\s*(?:[-*+]|[0-9]{1,9}[.)])(?:\\s+|$)");
+
+    /** An entry's words without its list mark, every run of blanks as one. */
+    private static String plain(final String text) {
+        final java.util.regex.Matcher mark = MARK.matcher(text);
+        return (mark.lookingAt() ? text.substring(mark.end()) : text)
+                .replaceAll("\\s+", " ")
+                .strip();
+    }
+
+    /**
+     * The entries of Open questions: each list entry of the first level with all that stands under
+     * it, and each paragraph or code block beside them. A lower heading is none.
+     */
+    private List<Entry> openEntries() {
+        final int heading = heading(Part.OPEN_QUESTIONS.label());
+        if (heading < 0) {
+            return List.of();
+        }
+        final List<Entry> entries = new ArrayList<>();
+        final int end = sectionEnd(heading);
+        int from = -1;
+        int last = heading;
+        for (int at = heading + 1; at < end; at++) {
+            final String text = lines.get(at).text();
+            if (!code[at] && text.isBlank()) {
+                continue;
+            }
+            if (from < 0 || opens(at, from, last)) {
+                if (from >= 0) {
+                    entries.add(entry(from, last + 1));
+                }
+                from = !code[at] && shape(text) != null ? -1 : at;
+            }
+            last = at;
+        }
+        if (from >= 0) {
+            entries.add(entry(from, last + 1));
+        }
+        return entries;
+    }
+
+    private Entry entry(final int from, final int to) {
+        return new Entry(from, to, plain(joined(from, to)));
+    }
+
+    /** Whether a line opens an entry of its own behind the one its last line so far is given of. */
+    private boolean opens(final int at, final int from, final int last) {
+        if (code[at] && code[at - 1]) {
+            return false;
+        }
+        final String text = lines.get(at).text();
+        final boolean list = !code[from] && MARK.matcher(lines.get(from).text()).lookingAt();
+        if (list && Fence.indent(text) >= Fence.indent(lines.get(from).text()) + 2) {
+            return false;
+        }
+        return at > last + 1
+                || !code[at] && (shape(text) != null || MARK.matcher(text).lookingAt());
     }
 
     /** Removes a second-level section with its heading, or answers the body when it has none. */

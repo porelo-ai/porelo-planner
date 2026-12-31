@@ -192,6 +192,7 @@ public record Result(
      *     which the person answers in words alone
      * @param finding the id of the blocking SCOPE finding of the same result the question carries,
      *     which the answer settles; null for a question that carries none
+     * @param open the entries of the issues' Open questions the answer settles
      */
     public record Question(
             String id,
@@ -199,14 +200,24 @@ public record Result(
             String example,
             List<String> issues,
             List<Choice> choices,
-            @Nullable String finding) {
+            @Nullable String finding,
+            List<Open> open) {
 
         /** Keeps its lists as they are. */
         public Question {
             issues = List.copyOf(issues);
             choices = List.copyOf(choices);
+            open = List.copyOf(open);
         }
     }
+
+    /**
+     * One entry an issue leaves open.
+     *
+     * @param issue the issue, one of the question's
+     * @param words the whole entry of its Open questions, word for word
+     */
+    public record Open(String issue, String words) {}
 
     /**
      * One choice of a question.

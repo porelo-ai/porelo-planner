@@ -1267,6 +1267,34 @@ class CommandOutboxTest {
     }
 
     @Test
+    void anAnsweredEntrySurvivesAnOutboxRestart() {
+        // Harm: after a restart the issue still names as open what the person decided.
+        final Command.SetText command =
+                new Command.SetText(
+                        "c1",
+                        "AA1",
+                        new TextEdit(
+                                TextEdit.Kind.ISSUE,
+                                null,
+                                Map.of(),
+                                java.util.Set.of(),
+                                null,
+                                List.of(new TextEdit.Section("Operator decisions", "- One.")),
+                                List.of(),
+                                null,
+                                List.of("No language\nis set.", "Which size?")),
+                        Basis.of(BEFORE),
+                        Recheck.none());
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", List.of(command)));
+        outbox.close();
+        final CommandOutbox again = outbox();
+        again.open(ids -> BEFORE);
+        assertThat(withoutRule(again.command("c1"))).isEqualTo(withoutRule(command));
+    }
+
+    @Test
     void anAttachmentAddedOrRemovedSurvivesAnOutboxRestart() {
         // Harm: a file uploaded is never linked, or a removal takes another line, after a restart.
         final List<Command> all = new ArrayList<>();

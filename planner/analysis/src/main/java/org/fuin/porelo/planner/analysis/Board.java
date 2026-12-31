@@ -23,4 +23,14 @@ public interface Board {
      * @return those closed; an issue the board does not hold is none of them
      */
     Set<String> closed(Collection<String> issues);
+
+    /**
+     * Whether words stand under the Open questions of an issue's text as one whole list entry or
+     * paragraph. Only the blanks between the words and the entry's list mark may differ.
+     *
+     * @param text the issue's text
+     * @param words the words
+     * @return true where they do
+     */
+    boolean standsOpen(String text, String words);
 }

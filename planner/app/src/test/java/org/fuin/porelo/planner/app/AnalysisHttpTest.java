@@ -659,6 +659,49 @@ class AnalysisHttpTest {
     }
 
     @Test
+    void anAcceptedAnswerIsADecisionAndItsEntryIsOpenNoMore() throws Exception {
+        // Harm: the accepted issue still says that what the person decided is not decided.
+        final String open = "Until 2026-12-24 no language is set.";
+        store.text("AA1", "## Open questions\n\n- " + open + "\n- Who pays?\n");
+        // An issue of the own repository, which no lane analyzes: the reviewer alone reads it.
+        store.place(List.of("AA1"), Map.of("AA1", "project"));
+        final String id = started();
+        giveAll(
+                id,
+                question("q1")
+                        .replace(
+                                "\"text\":\"Which?\"",
+                                "\"open\":[{\"issue\":\"AA1\",\"words\":\"- "
+                                        + open
+                                        + "\"}],\"text\":\""
+                                        + open
+                                        + " Which?\""));
+        json(answered(id, "Yes."), 200);
+        finished();
+
+        json(accepting(id), 200);
+
+        assertThat(store.texts)
+                .singleElement()
+                .satisfies(
+                        edit ->
+                                assertThat(
+                                                org.fuin.porelo.planner.store.issues.BodySections
+                                                        .edited(
+                                                                "AA1",
+                                                                store.board()
+                                                                        .issue("AA1")
+                                                                        .orElseThrow()
+                                                                        .text(),
+                                                                edit))
+                                        .isEqualTo(
+                                                "## Open questions\n\n- Who pays?\n\n"
+                                                        + "## Operator decisions\n\n- "
+                                                        + open
+                                                        + " Which? A: First.; Yes.\n"));
+    }
+
+    @Test
     void anIssueWhoseTextCannotTakeItsAnalysisRefusesTheAcceptWithNothingWritten()
             throws Exception {
         // Harm: the accept writes the first issue's analysis and fails at the second, so half of

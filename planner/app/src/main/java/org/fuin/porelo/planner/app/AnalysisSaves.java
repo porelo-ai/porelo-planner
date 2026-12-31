@@ -16,6 +16,7 @@ import org.fuin.porelo.planner.analysis.IssueWrites.Fate;
 import org.fuin.porelo.planner.analysis.IssueWrites.Outcome;
 import org.fuin.porelo.planner.analysis.IssueWrites.Saved;
 import org.fuin.porelo.planner.analysis.IssueWrites.Write;
+import org.fuin.porelo.planner.analysis.Quote;
 import org.fuin.porelo.planner.analysis.Result;
 import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.Moves;
@@ -403,12 +404,13 @@ final class AnalysisSaves {
         return switch (write) {
             case Write.Text text -> {
                 final Issue issue = issue(board, text.issue());
-                final TextEdit edit = edit(issue.text(), text.analysis(), text.decisions());
+                final TextEdit edit =
+                        edit(issue.text(), text.analysis(), text.decisions(), text.answered());
                 if (edit == null) {
                     yield null;
                 }
                 final TextEdit checked = Edits.text(board, issue.id(), edit);
-                BoardTextChecks.judge(BoardTextChecks.edit(board, issue.id(), checked), true);
+                judge(issue.id(), issue.text(), checked, text.answered());
                 yield store.textChanges(issue.id(), checked)
                         ? new Command.SetText(
                                 text.id(), issue.id(), checked, basis(issue), Recheck.none())
@@ -521,13 +523,15 @@ final class AnalysisSaves {
     }
 
     /**
-     * The edit that writes an accepted analysis and the decisions that do not stand in the text
-     * yet, or null where there is nothing to write.
+     * The edit that writes an accepted analysis and the decisions that do not stand in the text yet
+     * and takes out the answered entries of its Open questions that stand there for certain, or
+     * null where there is nothing to write.
      */
     static @Nullable TextEdit edit(
             final String text,
             final Result.@Nullable IssueAnalysis analysis,
-            final List<String> decisions) {
+            final List<String> decisions,
+            final List<String> answered) {
         final Map<TextEdit.Part, String> parts = new HashMap<>();
         if (analysis != null) {
             parts.put(TextEdit.Part.PLAN, analysis.plan());
@@ -543,8 +547,9 @@ final class AnalysisSaves {
                 parts.put(TextEdit.Part.ACCEPTANCE, acceptance);
             }
         }
-        final String held =
-                BodySections.read(text).section(AnalysisService.OPERATOR_DECISIONS).orElse("");
+        final BodySections body = BodySections.read(text);
+        final List<String> settled = answered.stream().filter(body::takesAnswered).toList();
+        final String held = body.section(AnalysisService.OPERATOR_DECISIONS).orElse("");
         final StringBuilder all = new StringBuilder(held);
         for (final String decision : decisions) {
             final String line = "- " + decision;
@@ -558,9 +563,33 @@ final class AnalysisSaves {
                         : List.of(
                                 new TextEdit.Section(
                                         AnalysisService.OPERATOR_DECISIONS, all.toString()));
-        return parts.isEmpty() && sections.isEmpty()
+        return parts.isEmpty() && sections.isEmpty() && settled.isEmpty()
                 ? null
-                : new TextEdit(TextEdit.Kind.ISSUE, null, parts, Set.of(), null, sections);
+                : new TextEdit(
+                        TextEdit.Kind.ISSUE,
+                        null,
+                        parts,
+                        Set.of(),
+                        null,
+                        sections,
+                        List.of(),
+                        null,
+                        settled);
+    }
+
+    /**
+     * Refuses an edit of an issue's text for a dated line it adds. The words copied from the
+     * issue's Open questions into a decision are no new prose, so no date in them counts.
+     *
+     * @param issue the issue
+     * @param text its text
+     * @param edit the edit
+     * @param copied the words copied
+     */
+    static void judge(
+            final String issue, final String text, final TextEdit edit, final List<String> copied) {
+        BoardTextChecks.judge(
+                BoardTextChecks.edit(issue, text, edit, held -> Quote.without(held, copied)), true);
     }
 
     /**

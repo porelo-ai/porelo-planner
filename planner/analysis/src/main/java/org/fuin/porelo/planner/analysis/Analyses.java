@@ -25,6 +25,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import org.fuin.porelo.planner.analysis.AnalysisRefusal.Code;
 import org.fuin.porelo.planner.analysis.AnalysisView.Live;
@@ -696,9 +697,9 @@ public final class Analyses {
 
     /**
      * The person's answers to one block of questions: each goes to the journal and into the asking
-     * agent's inbox; a question left out stays open. An answer to a question that carries a finding
-     * is written into an issue at the acceptance and cannot be changed later, so what it would
-     * write is judged first. Answers that did not reach their agent go to it with the next block.
+     * agent's inbox; a question left out stays open. An answer is written into its question's
+     * issues at the acceptance and cannot be changed later, so what it would write is judged first.
+     * Answers that did not reach their agent go to it with the next block.
      *
      * @param id the analysis
      * @param answers the answers
@@ -749,14 +750,16 @@ public final class Analyses {
                 already.add(answer.question());
                 continue;
             }
-            if (question.question().finding() != null) {
-                final String said = decision(question.question(), answer);
-                judge.accept(answer.question(), said);
-                // An open code fence hides what follows it only while the lines stand apart.
-                final String written = oneLine(said);
-                if (!written.equals(said)) {
-                    judge.accept(answer.question(), written);
-                }
+            // What is copied from the issue's own text is no new prose, the person's words are.
+            final List<String> copied =
+                    question.question().open().stream().map(Result.Open::words).toList();
+            final String said =
+                    decision(question.question(), answer, own -> Quote.without(own, copied));
+            judge.accept(answer.question(), said);
+            // An open code fence hides what follows it only while the lines stand apart.
+            final String written = oneLine(said);
+            if (!written.equals(said)) {
+                judge.accept(answer.question(), written);
             }
             taken.add(new QuestionAnswer(question.key(), answer.choice(), answer.words()));
             told.computeIfAbsent(question.agent(), any -> new ArrayList<>())
@@ -846,7 +849,9 @@ public final class Analyses {
                     // Only the acceptance writes an analysis; one it could not is refused here.
                     for (final Event.Taken point : open) {
                         if (point.point() instanceof Result.IssueAnalysis plan) {
-                            plans.put(plan.issue(), new IssueWrites.Accepted(plan, List.of()));
+                            plans.put(
+                                    plan.issue(),
+                                    new IssueWrites.Accepted(plan, List.of(), List.of()));
                         }
                     }
                 }
@@ -1128,19 +1133,26 @@ public final class Analyses {
     }
 
     /**
-     * The line a person's answer to a question that carries a SCOPE finding leaves under the
-     * issue's Operator decisions: the question, the choice taken with its line, and the person's
-     * words.
+     * The line a person's answer leaves under the issue's Operator decisions: the question, the
+     * choice taken with its line, and the person's words.
+     *
+     * @param told how the agent's own words are told
      */
-    private static String decision(final Result.Question question, final QuestionAnswer answer) {
-        final StringBuilder line = new StringBuilder(question.text().strip());
+    private static String decision(
+            final Result.Question question,
+            final QuestionAnswer answer,
+            final UnaryOperator<String> told) {
+        final StringBuilder line = new StringBuilder(told.apply(question.text().strip()));
         final Result.Choice choice =
                 question.choices().stream()
                         .filter(offered -> offered.id().equals(answer.choice()))
                         .findFirst()
                         .orElse(null);
         if (choice != null) {
-            line.append(' ').append(choice.text()).append(": ").append(choice.line());
+            line.append(' ')
+                    .append(told.apply(choice.text()))
+                    .append(": ")
+                    .append(told.apply(choice.line()));
         }
         final String words = answer.words();
         if (words != null && !words.isBlank()) {
@@ -1150,10 +1162,28 @@ public final class Analyses {
     }
 
     /**
+     * The decision as one issue is told it: with the words of each entry it settles there that the
+     * question does not repeat, so none is lost with its entry.
+     */
+    private static String decision(
+            final Result.Question question, final QuestionAnswer answer, final String issue) {
+        final StringBuilder line =
+                new StringBuilder(oneLine(decision(question, answer, UnaryOperator.identity())));
+        for (final Result.Open open : question.open()) {
+            if (open.issue().equals(issue) && !Quote.holds(question.text(), open.words())) {
+                line.append(" (settles the open question: ")
+                        .append(Quote.plain(open.words()))
+                        .append(')');
+            }
+        }
+        return line.toString();
+    }
+
+    /**
      * The decision as the issue holds it: its line breaks as blanks, so no heading or code fence in
      * the person's words begins a line, which the board would refuse.
      */
-    private static String oneLine(final String decision) {
+    static String oneLine(final String decision) {
         return decision.replaceAll("\\s*\\R\\s*", " ");
     }
 
@@ -1550,17 +1580,19 @@ public final class Analyses {
             analyses.put(analysis.issue(), analysis);
         }
         final Map<String, List<String>> decisions = new LinkedHashMap<>();
+        final Map<String, Set<String>> settled = new HashMap<>();
         for (final QuestionRef question : state.shownQuestions()) {
             final QuestionAnswer answer = state.answerOf(question);
-            if (question.question().finding() != null && answer != null) {
-                final String decision = oneLine(decision(question.question(), answer));
-                question.question()
-                        .issues()
-                        .forEach(
-                                issue ->
-                                        decisions
-                                                .computeIfAbsent(issue, any -> new ArrayList<>())
-                                                .add(decision));
+            if (answer != null) {
+                for (final String issue : question.question().issues()) {
+                    decisions
+                            .computeIfAbsent(issue, any -> new ArrayList<>())
+                            .add(decision(question.question(), answer, issue));
+                }
+                for (final Result.Open open : question.question().open()) {
+                    settled.computeIfAbsent(open.issue(), any -> new LinkedHashSet<>())
+                            .add(open.words());
+                }
             }
         }
         final Set<String> issues = new LinkedHashSet<>(analyses.keySet());
@@ -1570,7 +1602,9 @@ public final class Analyses {
             written.put(
                     issue,
                     new IssueWrites.Accepted(
-                            analyses.get(issue), decisions.getOrDefault(issue, List.of())));
+                            analyses.get(issue),
+                            decisions.getOrDefault(issue, List.of()),
+                            List.copyOf(settled.getOrDefault(issue, Set.of()))));
         }
         return written;
     }
@@ -2006,7 +2040,8 @@ public final class Analyses {
             // Nothing else changes the state's journaled part while it is being started.
             final long base = why == Event.Why.START ? 0 : usageNow(state);
             final List<Agent> all = state.agents;
-            final Map<String, String> given = given(state);
+            final Map<String, String> texts = new HashMap<>();
+            final Map<String, String> given = given(state, texts);
             for (final Agent agent : all) {
                 wanted(state);
                 final String key = "planner/analysis/" + id + "/" + UUID.randomUUID();
@@ -2046,6 +2081,7 @@ public final class Analyses {
                                 state.running() ? List.copyOf(state.tasks.values()) : List.of()));
                 state.coming.clear();
                 state.provisional.clear();
+                state.given = Map.copyOf(texts);
                 done = true;
             }
         } catch (final RuntimeException failed) {
@@ -2117,9 +2153,10 @@ public final class Analyses {
         }
     }
 
-    /** The files every agent is given at a start. */
-    private Map<String, String> given(final State state) {
+    /** The files every agent is given at a start; the issues' texts in them go into texts. */
+    private Map<String, String> given(final State state, final Map<String, String> texts) {
         final List<Story> read = board.stories(state.storyIds());
+        read.forEach(story -> story.issues().forEach(issue -> texts.put(issue.id(), issue.text())));
         final Map<String, String> given = new LinkedHashMap<>();
         // An issue added since the start is none an agent may give an analysis.
         given.put("stories.md", Prompts.stories(ordered(read, state.issueIds()), state.revision));
@@ -2242,6 +2279,9 @@ public final class Analyses {
                 && state.asks(agent, result)) {
             faults.add("state: A result with an open question to the person is ASKING, not DONE.");
         }
+        if (result != null) {
+            faults.addAll(misquoted(state, agent, result));
+        }
         if (result != null && extension != null) {
             result.extension()
                     .forEach(
@@ -2277,6 +2317,41 @@ public final class Analyses {
                 revise(state, lines, false, tells);
             }
         }
+    }
+
+    /**
+     * The words a result names as open that are no entry of what the agents were given; none where
+     * that is not known, as after a restart, since the acceptance takes out only what stands. A
+     * question answered already is not judged again.
+     */
+    private List<String> misquoted(final State state, final String agent, final Result result) {
+        final Map<String, String> given = state.given;
+        if (given == null) {
+            return List.of();
+        }
+        final List<String> faults = new ArrayList<>();
+        for (int at = 0; at < result.questions().size(); at++) {
+            final Result.Question question = result.questions().get(at);
+            if (state.answerOf(new QuestionRef(agent + "/" + question.id(), agent, question))
+                    != null) {
+                continue;
+            }
+            for (int i = 0; i < question.open().size(); i++) {
+                final Result.Open open = question.open().get(i);
+                if (!board.standsOpen(given.getOrDefault(open.issue(), ""), open.words())) {
+                    faults.add(
+                            "questions["
+                                    + at
+                                    + "].open["
+                                    + i
+                                    + "].words: They must be one whole entry or paragraph under"
+                                    + " the Open questions of "
+                                    + open.issue()
+                                    + ", word for word as stories.md gives it.");
+                }
+            }
+        }
+        return faults;
     }
 
     /** What a proposal that stands changed, as the revision it forms tells it. */
@@ -2715,8 +2790,17 @@ public final class Analyses {
         /** Whether its agents are being stopped for its end, while it is not held. */
         boolean stopping;
 
-        /** The questions as they read when the person answered them, by their keys. */
-        final Map<String, QuestionRef> asked = new LinkedHashMap<>();
+        /**
+         * The person's answers, each by the question as it read then, so one its agent replaced
+         * under the same id stays answered as it was.
+         */
+        final Map<QuestionRef, QuestionAnswer> answered = new LinkedHashMap<>();
+
+        /**
+         * The issues' texts the agents were given at their start, by issue. No event holds them, so
+         * they are not known after a restart of the planner.
+         */
+        @Nullable Map<String, String> given;
 
         /** The questions as they read when the person put them into discussion, by their keys. */
         final Map<String, QuestionRef> discussed = new HashMap<>();
@@ -2879,7 +2963,17 @@ public final class Analyses {
                                 .forEach(
                                         answer -> {
                                             questionAnswers.put(answer.question(), answer);
-                                            read(answer.question(), asked);
+                                            questions().stream()
+                                                    .filter(
+                                                            question ->
+                                                                    question.key()
+                                                                            .equals(
+                                                                                    answer
+                                                                                            .question()))
+                                                    .forEach(
+                                                            question ->
+                                                                    this.answered.put(
+                                                                            question, answer));
                                         });
                 case Event.Revised revised -> {
                     pendingAgent = null;
@@ -3083,9 +3177,7 @@ public final class Analyses {
 
         /** The person's answer that holds for a question: one given to it as it reads now. */
         @Nullable QuestionAnswer answerOf(final QuestionRef question) {
-            return question.equals(asked.get(question.key()))
-                    ? questionAnswers.get(question.key())
-                    : null;
+            return answered.get(question);
         }
 
         /** Refuses a call of the person on an analysis that takes none, now or for good. */
@@ -3439,18 +3531,12 @@ public final class Analyses {
 
         /**
          * The questions the person sees: those of the newest results, then each answered one an
-         * acceptance would write as a decision although its agent left it out since.
+         * acceptance writes as a decision although its agent left it out or replaced it since.
          */
         List<QuestionRef> shownQuestions() {
-            final List<QuestionRef> shown = questions();
-            final Set<String> given = new HashSet<>();
-            shown.forEach(question -> given.add(question.key()));
-            for (final QuestionRef question : asked.values()) {
-                if (question.question().finding() != null && !given.contains(question.key())) {
-                    shown.add(question);
-                }
-            }
-            return shown;
+            final Set<QuestionRef> shown = new LinkedHashSet<>(questions());
+            shown.addAll(answered.keySet());
+            return List.copyOf(shown);
         }
 
         Live live(final String agent) {

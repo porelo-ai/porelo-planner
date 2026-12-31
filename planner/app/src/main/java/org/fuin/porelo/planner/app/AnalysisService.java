@@ -943,6 +943,11 @@ public class AnalysisService implements OpenAnalysesOf {
                         return AnalysisService.closed(
                                 projects.given(project).store().board(), issues);
                     }
+
+                    @Override
+                    public boolean standsOpen(final String text, final String words) {
+                        return BodySections.read(text).standsOpen(words);
+                    }
                 },
                 new WorkRules() {
                     @Override
@@ -1233,7 +1238,7 @@ public class AnalysisService implements OpenAnalysesOf {
             final Result.IssueAnalysis analysis = accepted.analysis();
             if (analysis != null) {
                 try {
-                    judged(now, issue, analysis, List.of());
+                    judged(now, issue, analysis, List.of(), List.of());
                     Edits.fields(
                             now, issue, AnalysisSaves.fields(analysis.size(), analysis.estimate()));
                 } catch (final Moves.Refused | Refusal cannot) {
@@ -1243,7 +1248,7 @@ public class AnalysisService implements OpenAnalysesOf {
                 }
             }
             try {
-                judged(now, issue, analysis, accepted.decisions());
+                judged(now, issue, analysis, accepted.decisions(), accepted.answered());
                 return null;
             } catch (final Moves.Refused | Refusal cannot) {
                 return "your decision cannot be written into it. "
@@ -1262,14 +1267,15 @@ public class AnalysisService implements OpenAnalysesOf {
                 final Board now,
                 final String issue,
                 final Result.@Nullable IssueAnalysis analysis,
-                final List<String> decisions) {
+                final List<String> decisions,
+                final List<String> answered) {
             final String text = now.issue(issue).map(Issue::text).orElse("");
-            final TextEdit edit = AnalysisSaves.edit(text, analysis, decisions);
+            final TextEdit edit = AnalysisSaves.edit(text, analysis, decisions, answered);
             if (edit == null) {
                 return;
             }
             final TextEdit checked = Edits.text(now, issue, edit);
-            BoardTextChecks.judge(BoardTextChecks.edit(issue, null, text, checked), true);
+            AnalysisSaves.judge(issue, text, checked, answered);
             try {
                 BodySections.edited(issue, text, checked, now.takes().mostText());
             } catch (final TextEdit.Refused cannot) {

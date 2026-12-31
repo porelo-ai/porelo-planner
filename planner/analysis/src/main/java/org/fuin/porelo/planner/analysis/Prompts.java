@@ -1,7 +1,6 @@
 package org.fuin.porelo.planner.analysis;
 
 import java.util.List;
-import java.util.Map;
 
 /** The words an analysis gives its agents: the first turn and the given files. */
 final class Prompts {
@@ -38,7 +37,13 @@ final class Prompts {
               estimate; SIZE with issue, size and text; ESTIMATE with issue, estimate and text;
               BLOCKER_ADDED or BLOCKER_REMOVED with issue, blocker and text.
             - `questions`: to the person, `{"id", "text", "example", "issues", "choices"}` and,
-              for a question that carries a SCOPE finding, `"finding"` with that finding's id; each
+              for a question that carries a SCOPE finding, `"finding"` with that finding's id. Ask
+              what an issue's Open questions leave open that way too, and name each entry the answer
+              settles in `"open"`, a list of `{"issue", "words"}`: `issue` one of the question's
+              issues, `words` the whole list entry or paragraph under its Open questions, word for
+              word as stories.md gives it. Quote it in the question's text or example too, so the
+              person sees what the answer settles. The person's answer is written under the issue's
+              Operator decisions at the acceptance, and the entry is taken out. Each
               choice `{"id", "text", "line", "recommended"}`, two to nine choices, exactly one
               recommended. A question for a fact has an empty list of choices, and the person answers it
               in words. A question to the person counts only here: what you write in your terminal or in
@@ -99,7 +104,8 @@ final class Prompts {
                 + " how you write your result to "
                 + Analyses.RESULT_FILE
                 + ". Ask the person through questions in your result alone: what you write in your"
-                + " terminal or in the chat does not reach the person. While such a question is open"
+                + " terminal or in the chat does not reach the person. Ask so too what an issue's"
+                + " Open questions leave open, and quote the entry in that question's open. While such a question is open"
                 + " your state is ASKING, never DONE. Ask other agents through agentQuestions and the"
                 + " chat. A new revision reaches your inbox; read it and give a new result to it.";
     }
@@ -165,16 +171,28 @@ final class Prompts {
                                                 answer.reason() == null
                                                         ? ""
                                                         : ", because " + answer.reason()));
-        for (final Map.Entry<String, QuestionAnswer> entry : state.questionAnswers.entrySet()) {
-            final QuestionAnswer answer = entry.getValue();
-            text.append("\n- ").append(entry.getKey()).append(": ");
-            if (answer.choice() != null) {
-                text.append("choice ").append(answer.choice());
-            }
-            if (answer.words() != null && !answer.words().isBlank()) {
-                text.append(answer.choice() == null ? "" : "; ").append(answer.words().strip());
-            }
-        }
+        // Each with its question: the agent may have asked another one under the same id since.
+        state.answered.forEach(
+                (asked, answer) -> {
+                    text.append("\n- ").append(asked.key()).append(": ");
+                    if (answer.choice() != null) {
+                        text.append("choice ").append(answer.choice());
+                    }
+                    if (answer.words() != null && !answer.words().isBlank()) {
+                        text.append(answer.choice() == null ? "" : "; ")
+                                .append(answer.words().strip());
+                    }
+                    text.append("\n  The question: ")
+                            .append(Analyses.oneLine(asked.question().text()));
+                    asked.question().choices().stream()
+                            .filter(offered -> offered.id().equals(answer.choice()))
+                            .forEach(
+                                    choice ->
+                                            text.append("\n  The choice: ")
+                                                    .append(choice.text())
+                                                    .append(": ")
+                                                    .append(Analyses.oneLine(choice.line())));
+                });
         return text.append("\n").toString();
     }
 }
