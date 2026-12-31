@@ -100,7 +100,7 @@ class AnalysisPlan {
 }
 
 /// One analysis, live, as the released design draws it: its head, the changes the person's answers made, and the
-/// tabs Issues, Agents and Questions between agents.
+/// tabs To decide, Questions for you, Agents and Questions between agents.
 class AnalysisView extends StatefulWidget {
   /// Shows [analysis] of [project] from [source]; [window] is the window as the screen asks it, [certifier] its
   /// certify, [machine] the machine the agents' keys are made on and [provider] the planner's name for its chat.
@@ -225,14 +225,15 @@ class _AnalysisViewState extends State<AnalysisView> {
     final before = _shown;
     final window = widget.window;
     if (before != null && window is PlanningConsole) {
-      // An agent's task the planner reports ended closes the window's panel where it shows that task.
+      // A task no agent runs any more closes the window's panel where it shows that task: its agent ended, has another
+      // task, as after Analyze again in another window, or is gone.
       final running = {
-        for (final agent in before.agents)
-          if (agent.live != AnalysisAgentLive.ended && agent.task != null) agent.name: agent.task!,
+        for (final agent in now.agents)
+          if (agent.live != AnalysisAgentLive.ended) ?_taskOf(agent),
       };
-      for (final agent in now.agents) {
-        final task = running[agent.name];
-        if (agent.live == AnalysisAgentLive.ended && task != null) {
+      for (final agent in before.agents) {
+        if (agent.live == AnalysisAgentLive.ended) continue;
+        if (_taskOf(agent) case final task? when !running.contains(task)) {
           window.closeConsole(provider: widget.provider, project: task.project, task: task.name);
         }
       }
@@ -242,6 +243,11 @@ class _AnalysisViewState extends State<AnalysisView> {
       _failed = null;
     });
   }
+
+  static ({String project, String name})? _taskOf(AnalysisAgent agent) => switch (agent.task) {
+    final task? => (project: task.project, name: task.name),
+    null => null,
+  };
 
   Future<void> _act(Future<void> Function() step) async {
     if (_busy) return;
@@ -885,7 +891,7 @@ class _AnalysisViewState extends State<AnalysisView> {
       ),
       child: Wrap(
         children: [
-          tab(AnalysisTab.issues, 'Issues', count(read.toDecide, _tab == AnalysisTab.issues)),
+          tab(AnalysisTab.issues, 'To decide', count(read.toDecide, _tab == AnalysisTab.issues)),
           tab(AnalysisTab.questions, 'Questions for you', count(read.questionsOpen, _tab == AnalysisTab.questions)),
           tab(AnalysisTab.agents, 'Agents', _AgentCounts(read)),
           tab(AnalysisTab.between, 'Questions between agents', count(read.between.length, _tab == AnalysisTab.between)),

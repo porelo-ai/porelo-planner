@@ -344,14 +344,27 @@ class _QuestionsTabState extends State<_QuestionsTab> {
     final at = _walk.at(block);
     final review = at >= questions.length;
     final total = widget.read.questions.length;
-    final answered = total - widget.read.questionsOpen;
-    final progress = Row(
-      mainAxisSize: MainAxisSize.min,
+    final sent = total - widget.read.questionsOpen;
+    // An ended analysis takes no answer, so none waits to be sent.
+    final unsent = widget.ended
+        ? 0
+        : widget.read.questions.where((question) => question.open && _walk.answerOf(question) != null).length;
+    final answered = sent + unsent;
+    final count = switch (unsent) {
+      0 => '$answered of $total answered',
+      _ when sent == 0 => '$answered of $total answered, not sent yet',
+      _ => '$answered of $total answered, $unsent not sent yet',
+    };
+    final steps = questions.length + (widget.ended ? 0 : 1);
+    // Where both do not fit on one line, the bar stands below the count.
+    final progress = Wrap(
+      spacing: 10,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Text('$answered of $total answered', style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
-        const SizedBox(width: 10),
+        Text(count, style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
         SizedBox(
-          width: 160,
+          width: widget.narrow ? 90 : 160,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child: LinearProgressIndicator(
@@ -398,20 +411,23 @@ class _QuestionsTabState extends State<_QuestionsTab> {
             ),
           const SizedBox(height: 12),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
             children: [
               for (final (index, question) in questions.indexed)
-                _bullet(
-                  '${index + 1}',
+                _step(
+                  Text('${index + 1}'),
+                  told: 'Step ${index + 1} of $steps: question ${index + 1}',
+                  first: index == 0,
                   key: Key('analysis-question-bullet ${index + 1}'),
                   current: at == index,
                   done: !question.open || _walk.answerOf(question) != null,
                   onTap: () => setState(() => _walk.go(block, index)),
                 ),
               if (!widget.ended)
-                _bullet(
-                  'Submit',
+                _step(
+                  const Icon(Icons.checklist, size: 15),
+                  name: 'Review',
+                  told: 'Step $steps of $steps: review',
+                  first: false,
                   key: const Key('analysis-question-bullet submit'),
                   current: review,
                   done: false,
@@ -426,41 +442,74 @@ class _QuestionsTabState extends State<_QuestionsTab> {
     );
   }
 
-  Widget _bullet(
-    String label, {
+  /// One step of the block on the line that joins them: a circle with [mark], or a check mark once [done], and the
+  /// step's [name] beside it. It shows where the person is, is told as [told] and opens its question.
+  Widget _step(
+    Widget mark, {
     required Key key,
+    required String told,
+    required bool first,
     required bool current,
     required bool done,
     required VoidCallback onTap,
+    String? name,
   }) {
-    final (fill, edge, ink) = current
-        ? (AnalysisColors.tealDeep, AnalysisColors.tealDeep, Colors.white)
+    final edge = current
+        ? AnalysisColors.tealDeep
         : done
-        ? (AnalysisColors.greenSoft, const Color(0xFF9AD3A8), AnalysisColors.green)
-        : (const Color(0xFFFFF6E0), const Color(0xFFE8C77A), AnalysisColors.amberText);
-    return InkWell(
-      key: key,
-      customBorder: const StadiumBorder(),
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: ShapeDecoration(
-          color: fill,
-          shape: StadiumBorder(side: BorderSide(color: edge, width: 2)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              label,
-              style: TextStyle(fontWeight: FontWeight.w700, color: ink),
-            ),
-            if (done && !current) ...[const SizedBox(width: 4), Icon(Icons.check, size: 15, color: ink)],
-          ],
-        ),
+        ? const Color(0xFF9AD3A8)
+        : AnalysisColors.grey;
+    final ink = current ? AnalysisColors.tealDeep : AnalysisColors.heading;
+    final circle = Container(
+      width: 28,
+      height: 28,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: edge, width: current ? 2.5 : 1),
       ),
+      child: done && !current ? const Icon(Icons.check, size: 16, color: AnalysisColors.green) : mark,
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!first) Container(width: 20, height: 2, color: AnalysisColors.line),
+        MergeSemantics(
+          child: Semantics(
+            label: done ? '$told, answered' : told,
+            button: true,
+            selected: current,
+            child: InkWell(
+              key: key,
+              customBorder: const StadiumBorder(),
+              onTap: onTap,
+              child: ExcludeSemantics(
+                child: SizedBox(
+                  height: 44,
+                  child: IconTheme.merge(
+                    data: IconThemeData(color: ink),
+                    child: DefaultTextStyle.merge(
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: current ? FontWeight.w700 : FontWeight.w400,
+                        color: ink,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          circle,
+                          if (name != null)
+                            Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Text(name)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -529,7 +578,7 @@ class _QuestionsTabState extends State<_QuestionsTab> {
                 onPressed: widget.busy ? null : () => widget.discuss(question),
               ),
             if (!widget.ended || at < block.questions.length - 1)
-              _filled(
+              _outlined(
                 'Next',
                 key: const Key('analysis-question-next'),
                 onPressed: () => setState(() => _walk.go(block, at + 1)),

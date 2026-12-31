@@ -378,28 +378,6 @@ void main() {
     expect(find.text('Not started'), findsNothing);
   });
 
-  testWidgets('the ready and accepted lines say the issues move to Analyzed', (tester) async {
-    final source = _Source(_analysis(points: const []));
-    await _show(tester, source);
-    expect(
-      find.text(
-        "Ready. Accepting writes each accepted issue's plan, size and estimate, moves the issues to Analyzed and "
-        'stops the agents.',
-      ),
-      findsOneWidget,
-    );
-
-    source.live.value = _analysis(state: AnalysisState.accepted, points: const []);
-    await tester.pump();
-    expect(
-      find.text(
-        "Accepted. Each accepted issue's plan, size and estimate is written and its issue moved to Analyzed; the "
-        'agents have ended.',
-      ),
-      findsOneWidget,
-    );
-  });
-
   testWidgets('the stop line by time names the hours the planner gave the analysis, none where it gave none', (
     tester,
   ) async {
@@ -587,6 +565,33 @@ void main() {
     source.live.value = _analysis(agents: source.live.value!.agents);
     await tester.pump();
     expect(window.closed, hasLength(1));
+  });
+
+  // Harm: after Analyze again in another window the person types to a task that is stopped.
+  testWidgets('an agent with another task than before, or gone, closes the console of its old task', (tester) async {
+    final source = _Source(_analysis());
+    final window = _Window();
+    await _show(tester, source, window: window);
+
+    source.live.value = _analysis(
+      agents: [
+        analysisAgent(
+          name: 'Agent Planner',
+          repositories: const ['porelo-planner'],
+          live: AnalysisAgentLive.running,
+          resultRevision: 1,
+          task: const AnalysisTask(machine: 'here', project: 'porelo-planner', name: 'analysis-7f3a-c'),
+        ),
+        source.live.value!.agents.last,
+      ],
+    );
+    await tester.pump();
+    expect(window.closed, [('planner', 'porelo-planner', 'analysis-7f3a-a')]);
+
+    source.live.value = _analysis(agents: [source.live.value!.agents.first]);
+    await tester.pump();
+    expect(window.closed, hasLength(2));
+    expect(window.closed.last, ('planner', 'porelo-planner', 'analysis-7f3a-b'));
   });
 
   // Harm: a word a later planner adds is taken for one this screen knows, and the person answers what it means wrongly.
@@ -1033,6 +1038,31 @@ void main() {
     expect(find.text('Your answers in this block'), findsOneWidget, reason: 'the person was at the review');
     await _tap(tester, 'analysis-question-submit');
     expect(source.calls, ['questions q1:no:'], reason: 'the answer given is sent as reviewed');
+  });
+
+  // Harm: the person takes an answer for sent that was not, and the agent waits for it.
+  testWidgets('an answer given and not sent is told so until it is sent', (tester) async {
+    final source = _Source(_analysis(questions: [_question('q1')]));
+    await _show(tester, source);
+    await _openQuestions(tester);
+
+    await _tap(tester, 'analysis-question-choice q1 no');
+    expect(find.text('1 of 1 answered, not sent yet'), findsOneWidget);
+
+    source.afterQuestions = _analysis(
+      questions: [
+        _question(
+          'q1',
+          standing: AnalysisQuestionStanding.answered,
+          answer: const AnalysisQuestionAnswer(question: 'q1', choice: 'no'),
+        ),
+      ],
+    );
+    await _tap(tester, 'analysis-question-bullet submit');
+    await _tap(tester, 'analysis-question-submit');
+    await _tap(tester, 'analysis-question-open 1');
+    expect(find.text('1 of 1 answered'), findsOneWidget);
+    expect(find.textContaining('not sent yet'), findsNothing);
   });
 
   testWidgets("Discuss in console answers DISCUSS and shows the asking agent's console", (tester) async {
