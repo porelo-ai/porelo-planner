@@ -253,6 +253,11 @@ Such a Start and its proposal are refused as making an analysis is, and record n
 AnalysisNeedsChat (403), and for a story no longer on the board as NoStory (404). The acceptance first judges everything
 it writes together, the texts, the fields, the new issues and the blockers; what cannot be written refuses the
 acceptance with nothing written, and the analysis stays open.
+A plan, an acceptance, points to be checked, a size or an estimate somebody changed on the board since the analysis began
+is never written over unasked: the analysis names each as `changed`, and `acceptAnalysis` is refused with nothing saved
+unless it names them by their keys. They are told by their values, so a move or a new title is none, nor is what an
+earlier try of the acceptance wrote. The comparison that counts is made in the save's own turn, of the board its writes
+are built on, and an estimate is compared exactly and shown in whole minutes.
 An analysis checks each line of every issue's proposed plan and Acceptance against the issue's What must be true, its
 story and the approved designs the story names; a part none of them names is a blocking SCOPE finding, carried by a
 question to the person, and the analysis is not accepted while that question is open, and its answer settles the finding.

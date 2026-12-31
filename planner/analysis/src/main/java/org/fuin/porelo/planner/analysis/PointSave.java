@@ -39,6 +39,7 @@ final class PointSave {
     private final List<Event.Taken> points;
     private final Map<String, IssueWrites.Accepted> issues;
     private final Map<Place, Stand> stands;
+    private final Set<Place> over;
     private final Journal journal;
     private final BiFunction<String, String, String> marks;
 
@@ -50,16 +51,20 @@ final class PointSave {
      * @param stands what the analysis wrote already, by place
      * @param journal gives a point's content
      * @param marks a short mark of a content under a name
+     * @param over the places written although the same was written there before, since the board
+     *     holds something else now
      */
     PointSave(
             final List<Event.Taken> points,
             final Map<String, IssueWrites.Accepted> issues,
             final Map<Place, Stand> stands,
+            final Set<Place> over,
             final Journal journal,
             final BiFunction<String, String, String> marks) {
         this.points = List.copyOf(points);
         this.issues = issues;
         this.stands = stands;
+        this.over = Set.copyOf(over);
         this.journal = journal;
         this.marks = marks;
         final Map<String, @Nullable String> sizes = new LinkedHashMap<>();
@@ -158,8 +163,9 @@ final class PointSave {
             final String content,
             final java.util.function.Function<String, Write> write) {
         final String mark = marks.apply(part.name(), content);
-        final Stand stand = stands.get(new Place(part, target));
-        if (stand != null && stand.mark().equals(mark)) {
+        final Place place = new Place(part, target);
+        final Stand stand = stands.get(place);
+        if (stand != null && stand.mark().equals(mark) && !over.contains(place)) {
             return;
         }
         final Write made = write.apply(id + "/" + writes.size());
@@ -177,6 +183,16 @@ final class PointSave {
 
     Event.Saving saving(final java.time.Instant at, final boolean forming) {
         return new Event.Saving(at, id, forming, sent, points);
+    }
+
+    /** The place a part of an issue is written at. */
+    static Place place(final IssueWrites.Difference difference) {
+        return new Place(
+                switch (difference.part()) {
+                    case SIZE, ESTIMATE -> Event.Part.SIZES;
+                    case PLAN, ACCEPTANCE, TO_BE_CHECKED -> Event.Part.TEXT;
+                },
+                difference.issue());
     }
 
     /** The places a point's content is written at, none for a point that writes nothing yet. */

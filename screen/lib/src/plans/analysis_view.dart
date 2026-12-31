@@ -723,7 +723,7 @@ class _AnalysisViewState extends State<AnalysisView> {
   static bool _acceptable(Analysis read) => read.standing == AnalysisStanding.ready;
 
   /// Accepts [read] with its points not decided yet, once the person said yes to those; the yes names them as they were
-  /// shown, so the planner refuses it for a point that came in meanwhile.
+  /// shown, and the changes in the issues it writes over, so the planner refuses it for what came in meanwhile.
   Future<void> _accept(Analysis read) async {
     final undecided = read.undecided;
     if (!await _acceptAsked(context, read, undecided) || !mounted) return;
@@ -734,6 +734,7 @@ class _AnalysisViewState extends State<AnalysisView> {
           widget.project,
           read.analysis,
           undecided: [for (final point in undecided) point.key],
+          changed: [for (final change in read.changed) change.key],
         );
       } finally {
         _accepting = false;

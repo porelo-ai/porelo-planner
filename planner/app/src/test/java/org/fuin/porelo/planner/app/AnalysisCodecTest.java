@@ -49,8 +49,9 @@ class AnalysisCodecTest {
                                                         "porelo",
                                                         "Text 12",
                                                         null,
-                                                        null,
-                                                        "v3")))),
+                                                        30,
+                                                        "v3",
+                                                        30.4)))),
                         Map.of("o/p#1", "v1", "o/porelo#11", "v2"),
                         List.of(
                                 new Agent(

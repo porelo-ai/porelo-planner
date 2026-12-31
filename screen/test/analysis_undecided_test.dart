@@ -106,6 +106,77 @@ void main() {
     expect(source.calls, ['accept alpha/i1~1,alpha/s1~1']);
   });
 
+  // Harm: the analysis's values replace what a person changed, though the person never saw that they would.
+  testWidgets('changed issues are named with what differs, no sends nothing and yes the changes shown', (tester) async {
+    Map<String, Object?> change(String key, String issue, String part, [String? now, String? writes]) => {
+      'key': key,
+      'issue': issue,
+      'part': part,
+      'now': ?now,
+      'writes': ?writes,
+    };
+    final decided = {
+      'points': [
+        acceptancePoint('i1', {'standing': 'ACCEPTED'}),
+      ],
+    };
+    final source = AcceptanceSource(
+      acceptance({
+        ...decided,
+        'changed': [
+          change('c1', 'I1', 'ESTIMATE', '45', '60'),
+          change('c2', 'I1', 'SIZE', 'M', 'S'),
+          change('c3', 'I2', 'ESTIMATE', null, '30'),
+          change('c4', 'I2', 'SIZE', null, 'L'),
+          change('c5', 'I2', 'PLAN'),
+          change('c6', 'I2', 'ACCEPTANCE'),
+          change('c7', 'I2', 'TO_BE_CHECKED'),
+        ],
+      }),
+    );
+    await showAcceptance(tester, source);
+    await pressed(tester, 'analysis-accept');
+    expect(
+      find.text(
+        "2 issues were changed since the analysis began. Yes writes the analysis's values over them:\n"
+        'I1: estimate 45 min, the analysis writes 60 min · size M, the analysis writes S\n'
+        'I2: no estimate, the analysis writes 30 min · no size, the analysis writes L · its plan · its acceptance · '
+        'its points to be checked\n'
+        '\n'
+        'To keep an issue as it is, choose No and reject its analysis.',
+        findRichText: true,
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Yes, accept the analysis'), findsOneWidget);
+    await pressed(tester, 'analysis-accept-no');
+    expect(source.calls, isEmpty);
+
+    source.live.value = acceptance({
+      'points': [acceptancePoint('i1')],
+      'changed': [change('c1', 'I1', 'ESTIMATE', '45', '60')],
+    });
+    await tester.pump();
+    await pressed(tester, 'analysis-accept');
+    expect(
+      find.textContaining(
+        'Yes accepts it together with the analysis.\n\n'
+        "1 issue was changed since the analysis began. Yes writes the analysis's values over it:\n"
+        'I1: estimate 45 min, the analysis writes 60 min\n',
+        findRichText: true,
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Yes, accept 1 point'), findsOneWidget);
+    source.live.value = acceptance({
+      ...decided,
+      'changed': [change('c9', 'I1', 'ESTIMATE', '50', '60')],
+    });
+    await tester.pump();
+    await pressed(tester, 'analysis-accept-yes');
+    expect(source.calls, ['accept alpha/i1~1 over c1']);
+  });
+
   testWidgets('with every point decided the analysis is accepted without a question', (tester) async {
     final source = AcceptanceSource(
       acceptance({

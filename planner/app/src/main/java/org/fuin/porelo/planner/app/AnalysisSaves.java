@@ -12,9 +12,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.fuin.porelo.planner.analysis.IssueWrites;
+import org.fuin.porelo.planner.analysis.IssueWrites.Difference;
 import org.fuin.porelo.planner.analysis.IssueWrites.Fate;
 import org.fuin.porelo.planner.analysis.IssueWrites.Outcome;
+import org.fuin.porelo.planner.analysis.IssueWrites.Part;
 import org.fuin.porelo.planner.analysis.IssueWrites.Saved;
+import org.fuin.porelo.planner.analysis.IssueWrites.Shown;
 import org.fuin.porelo.planner.analysis.IssueWrites.Write;
 import org.fuin.porelo.planner.analysis.Quote;
 import org.fuin.porelo.planner.analysis.Result;
@@ -74,6 +78,7 @@ final class AnalysisSaves {
 
         private final Map<String, Outcome> outcomes = new HashMap<>();
         private @Nullable RuntimeException refusal;
+        private List<Difference> differences = List.of();
 
         void saved(final String write, final @Nullable String filed) {
             outcomes.put(write, new Outcome(write, Fate.SAVED, filed, null));
@@ -95,9 +100,10 @@ final class AnalysisSaves {
      *
      * @param save the save's id, which becomes the group's
      * @param writes the writes, the blockers taken out before those added
+     * @param shown what the save may write over, or null to ask nothing
      * @return what became of each
      */
-    Saved save(final String save, final List<Write> writes) {
+    Saved save(final String save, final List<Write> writes, final @Nullable Shown shown) {
         final Ends ends = new Ends();
         given.saves()
                 .inTurn(
@@ -105,14 +111,15 @@ final class AnalysisSaves {
                         turn ->
                                 turn.free(
                                         () -> {
-                                            written(save, writes, ends);
+                                            written(save, writes, shown, ends);
                                             return Boolean.TRUE;
                                         }));
         return new Saved(
                 writes.stream()
                         .map(write -> Objects.requireNonNull(ends.outcomes.get(write.id())))
                         .toList(),
-                ends.refusal);
+                ends.refusal,
+                ends.differences);
     }
 
     private static SaveOrder.Names names(final Board board, final List<Write> writes) {
@@ -138,11 +145,15 @@ final class AnalysisSaves {
         return SaveNames.all(parts);
     }
 
-    private void written(final String save, final List<Write> writes, final Ends ends) {
+    private void written(
+            final String save,
+            final List<Write> writes,
+            final @Nullable Shown shown,
+            final Ends ends) {
         final Set<String> again = new HashSet<>();
         List<Write> left = writes;
         for (int part = 0; !left.isEmpty(); part++) {
-            left = sent(part == 0 ? save : save + "+" + part, left, ends, again);
+            left = sent(part == 0 ? save : save + "+" + part, left, shown, ends, again);
         }
     }
 
@@ -152,10 +163,12 @@ final class AnalysisSaves {
      */
     private List<Write> sent(
             final String group,
-            final List<Write> writes,
+            final List<Write> all,
+            final @Nullable Shown shown,
             final Ends ends,
             final Set<String> again) {
         final Board board = store.board();
+        final List<Write> writes = unchanged(board, all, shown, ends);
         final Map<String, List<String>> needs = needs(writes);
         final Map<String, Command> commands = commands(board, writes, needs, ends);
         if (commands.isEmpty()) {
@@ -191,6 +204,58 @@ final class AnalysisSaves {
             }
         }
         return List.of();
+    }
+
+    /**
+     * The writes that write over nothing the person did not say yes to, by the board they are built
+     * on. Where one of the first group does, nothing goes out at all; behind it that write alone.
+     */
+    private static List<Write> unchanged(
+            final Board board,
+            final List<Write> writes,
+            final @Nullable Shown shown,
+            final Ends ends) {
+        if (shown == null) {
+            return writes;
+        }
+        final boolean first = ends.outcomes.isEmpty();
+        final List<Write> left = new ArrayList<>();
+        final List<Difference> found = new ArrayList<>();
+        for (final Write write : writes) {
+            final List<Difference> over =
+                    shown.unnamed(Differences.of(board, parts(write), shown.known()));
+            found.addAll(over);
+            if (over.isEmpty()) {
+                left.add(write);
+            } else {
+                ends.open(
+                        write.id(),
+                        Fate.REFUSED,
+                        over.stream().map(Difference::words).collect(Collectors.joining("; ")));
+            }
+        }
+        if (!first || found.isEmpty()) {
+            return left;
+        }
+        ends.differences = found;
+        left.forEach(write -> ends.open(write.id(), Fate.REFUSED, ""));
+        return List.of();
+    }
+
+    /** The compared parts a write writes, by its issue. */
+    private static Map<String, Map<Part, String>> parts(final Write write) {
+        return switch (write) {
+            case Write.Text text -> {
+                final Result.IssueAnalysis analysis = text.analysis();
+                yield analysis == null
+                        ? Map.of()
+                        : Map.of(text.issue(), IssueWrites.sections(analysis));
+            }
+            case Write.Sizes sizes ->
+                    Map.of(sizes.issue(), IssueWrites.sizes(sizes.size(), sizes.estimate()));
+            case Write.Blockers each -> Map.of();
+            case Write.NewIssue made -> Map.of();
+        };
     }
 
     /** The commands of what does not stand yet; what the board refuses ends here. */
@@ -534,18 +599,10 @@ final class AnalysisSaves {
             final List<String> answered) {
         final Map<TextEdit.Part, String> parts = new HashMap<>();
         if (analysis != null) {
-            parts.put(TextEdit.Part.PLAN, analysis.plan());
-            if (!analysis.toCheck().isEmpty()) {
-                parts.put(
-                        TextEdit.Part.TO_BE_CHECKED,
-                        analysis.toCheck().stream()
-                                .map(line -> "- " + line)
-                                .collect(Collectors.joining("\n")));
-            }
-            final String acceptance = analysis.acceptance();
-            if (acceptance != null) {
-                parts.put(TextEdit.Part.ACCEPTANCE, acceptance);
-            }
+            IssueWrites.sections(analysis)
+                    .forEach(
+                            (part, written) ->
+                                    parts.put(TextEdit.Part.valueOf(part.name()), written));
         }
         final BodySections body = BodySections.read(text);
         final List<String> settled = answered.stream().filter(body::takesAnswered).toList();

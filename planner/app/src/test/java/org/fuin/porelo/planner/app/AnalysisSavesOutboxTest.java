@@ -294,7 +294,7 @@ class AnalysisSavesOutboxTest {
     private void lost(final boolean written, final List<Write> writes) {
         stands = written;
         answer = new StoreException.Unreachable("alpha", "timed out");
-        saves().save(SAVE, writes);
+        saves().save(SAVE, writes, null);
         answer = null;
         stands = true;
         now = now.plus(Duration.ofHours(1));
@@ -392,7 +392,7 @@ class AnalysisSavesOutboxTest {
         stands = false;
         answer = new StoreException.Changed(List.of("ST1"));
 
-        final Outcome refused = saves().save(SAVE, split()).outcomes().getFirst();
+        final Outcome refused = saves().save(SAVE, split(), null).outcomes().getFirst();
         answer = null;
         restarted();
 

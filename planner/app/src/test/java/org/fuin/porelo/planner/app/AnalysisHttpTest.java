@@ -702,6 +702,40 @@ class AnalysisHttpTest {
     }
 
     @Test
+    void aPlanWrittenMeanwhileIsNamedByTheAnswerAndWrittenOverOnlyOnceItsKeyIsSent()
+            throws Exception {
+        // Harm: a person's own plan is replaced without a word.
+        store.place(List.of("AA1"), Map.of());
+        final String id = started();
+        giveAll(id, analysisOf("i1", "AA1"));
+        assertThat(json(get(ANALYSES + "/" + id), 200).path("changed")).isEmpty();
+        store.text("AA1", "## Plan\n\nMine.\n");
+
+        final JsonNode changed = json(get(ANALYSES + "/" + id), 200).path("changed");
+        final JsonNode refused = json(accepting(id), 409);
+
+        assertThat(changed).hasSize(1);
+        assertThat(changed.get(0).path("issue").asString()).isEqualTo("AA1");
+        assertThat(changed.get(0).path("part").asString()).isEqualTo("PLAN");
+        assertThat(changed.get(0).has("now")).as("its text stands in the issue").isFalse();
+        assertThat(refused.path("parameters").path("code").asString()).isEqualTo("NOT_ACCEPTABLE");
+        assertThat(refused.path("detail").asString())
+                .isEqualTo(
+                        "Not accepted, and nothing was saved: 1 issue was changed since the"
+                                + " analysis began.");
+        assertThat(reasons(refused)).containsExactly("AA1: its plan");
+        assertThat(store.texts).isEmpty();
+        assertThat(store.fields).isEmpty();
+
+        final JsonNode accepted =
+                json(accepting(id, List.of(changed.get(0).path("key").asString())), 200);
+
+        assertThat(accepted.path("state").asString()).isEqualTo("ACCEPTED");
+        assertThat(accepted.path("changed")).isEmpty();
+        assertThat(store.texts).hasSize(1);
+    }
+
+    @Test
     void anIssueWhoseTextCannotTakeItsAnalysisRefusesTheAcceptWithNothingWritten()
             throws Exception {
         // Harm: the accept writes the first issue's analysis and fails at the second, so half of
@@ -2197,14 +2231,15 @@ class AnalysisHttpTest {
         // Harm: a running analysis nobody sees, since its project's board is not open; or one that
         // stands in the menu for good once the person accepted it.
         final String id = acceptableOfAStart();
-        final int before = store.reads.get();
+        // By this call alone: the change just told is read aside for the streams, whenever that is.
+        final int before = store.readsHere.get();
 
         final List<OpenAnalysis> open =
                 java.util.Objects.requireNonNull(service.openAnalyses("project")).stream()
                         .map(AnalysisAnswers::open)
                         .toList();
 
-        assertThat(store.reads.get() - before).as("boards read for the list").isZero();
+        assertThat(store.readsHere.get() - before).as("boards read for the list").isZero();
         assertThat(open)
                 .as("the one open analysis")
                 .singleElement()
@@ -2321,6 +2356,12 @@ class AnalysisHttpTest {
     /** Accepts the analysis with each point the person has not decided, as they are shown it. */
     private org.springframework.test.web.servlet.RequestBuilder accepting(final String id)
             throws Exception {
+        return accepting(id, List.of());
+    }
+
+    /** Accepts it as above, with the keys of the changed parts the person said yes to. */
+    private org.springframework.test.web.servlet.RequestBuilder accepting(
+            final String id, final List<String> changed) throws Exception {
         final List<String> undecided = new ArrayList<>();
         for (final JsonNode point : json(get(ANALYSES + "/" + id), 200).path("points")) {
             final String standing = point.path("standing").asString();
@@ -2331,7 +2372,10 @@ class AnalysisHttpTest {
         }
         return post(
                 ANALYSES + "/" + id + "/accept",
-                JSON.writeValueAsString(Map.of("undecided", undecided)));
+                JSON.writeValueAsString(
+                        changed.isEmpty()
+                                ? Map.of("undecided", undecided)
+                                : Map.of("undecided", undecided, "changed", changed)));
     }
 
     /** Answers each point of the id, which both agents may give. */
@@ -2600,6 +2644,9 @@ class AnalysisHttpTest {
         final java.util.concurrent.atomic.AtomicInteger reads =
                 new java.util.concurrent.atomic.AtomicInteger();
 
+        /** How often the calling thread read it. */
+        final ThreadLocal<Integer> readsHere = ThreadLocal.withInitial(() -> 0);
+
         Store(final List<String> ids) {
             this.ids = ids;
             current = built();
@@ -2695,6 +2742,7 @@ class AnalysisHttpTest {
         @Override
         public Board board() {
             reads.incrementAndGet();
+            readsHere.set(readsHere.get() + 1);
             final Board read = current;
             synchronized (this) {
                 if (readsLeft > 0 && --readsLeft == 0) {
@@ -2750,6 +2798,17 @@ class AnalysisHttpTest {
                 throw new org.fuin.porelo.planner.store.StoreException.Changed(List.of(id));
             }
             texts.add(edit);
+            // As the store does, the board holds the save's own change at once.
+            final StringBuilder body = new StringBuilder(bodies.getOrDefault(id, ""));
+            edit.written()
+                    .forEach(
+                            (part, text) ->
+                                    body.append("\n## ")
+                                            .append(part.heading())
+                                            .append("\n\n")
+                                            .append(text)
+                                            .append('\n'));
+            text(id, body.toString());
             final Board saved = current;
             afterText.run();
             return saved;

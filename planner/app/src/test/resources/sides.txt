@@ -72,6 +72,7 @@ app.CommandQueues tracker
 app.CommandRunner tracker
 app.CorrectionService tracker
 app.DeputyReader planner
+app.Differences planner
 app.DescriptionController wiring
 app.DirectSaves tracker
 app.DraftAnalysesOver planner

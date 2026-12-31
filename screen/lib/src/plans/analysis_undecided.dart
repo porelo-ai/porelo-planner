@@ -56,10 +56,44 @@ bool _waitsInConsole(Analysis read, AnalysisAgent agent) =>
     !read.questions.any((question) => question.open && question.agent == agent.name) &&
     !read.between.any((question) => question.from == agent.name);
 
-/// Asks whether the analysis [read] is accepted together with [undecided], its points not decided yet, and answers
-/// true for yes; nothing is asked where there are none.
+/// What of an issue was changed, and for a size and an estimate what the analysis writes over it.
+String _changeWords(AnalysisOverwrite change) {
+  final now = change.now;
+  return switch (change.part) {
+    AnalysisOverwritePart.estimate =>
+      '${now == null ? 'no estimate' : 'estimate $now min'}, the analysis writes ${change.writes} min',
+    AnalysisOverwritePart.size => '${now == null ? 'no size' : 'size $now'}, the analysis writes ${change.writes}',
+    AnalysisOverwritePart.plan => 'its plan',
+    AnalysisOverwritePart.acceptance => 'its acceptance',
+    AnalysisOverwritePart.toBeChecked => 'its points to be checked',
+    _ => 'another part of it',
+  };
+}
+
+/// The paragraphs that name the issues [changed] since the analysis began.
+List<InlineSpan> _changedIssues(List<AnalysisOverwrite> changed) {
+  final issues = <String, List<String>>{};
+  for (final change in changed) {
+    (issues[change.issue] ??= []).add(_changeWords(change));
+  }
+  final one = issues.length == 1;
+  return [
+    TextSpan(
+      text:
+          '${_many(issues.length, 'issue')} ${one ? 'was' : 'were'} changed since the analysis began. '
+          "Yes writes the analysis's values over ${one ? 'it' : 'them'}:\n",
+      style: const TextStyle(fontWeight: FontWeight.bold),
+    ),
+    for (final MapEntry(key: issue, value: parts) in issues.entries)
+      TextSpan(text: '${planningShown('$issue: ${parts.join(' · ')}', multiline: false)}\n'),
+    const TextSpan(text: '\nTo keep an issue as it is, choose No and reject its analysis.'),
+  ];
+}
+
+/// Asks whether the analysis [read] is accepted together with [undecided], its points not decided yet, and written over
+/// what was changed in its issues since it began, and answers true for yes; nothing is asked where there is neither.
 Future<bool> _acceptAsked(BuildContext context, Analysis read, List<AnalysisPoint> undecided) async {
-  if (undecided.isEmpty) return true;
+  if (undecided.isEmpty && read.changed.isEmpty) return true;
   int of(String kind) => undecided.where((point) => point.kind == kind).length;
   final known = [
     (of(AnalysisPointKind.issue), 'issue plan'),
@@ -80,10 +114,22 @@ Future<bool> _acceptAsked(BuildContext context, Analysis read, List<AnalysisPoin
       title: const Text('Accept the analysis?'),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
-        child: Text(
-          '${_many(undecided.length, 'point')} ${one ? 'is' : 'are'} not decided yet: $kinds. '
-          'Yes accepts ${one ? 'it' : 'them all'} together with the analysis.'
-          '${rejected == 0 ? '' : '\n\n${_many(rejected, 'rejected point')} ${rejected == 1 ? 'stays' : 'stay'} rejected.'}',
+        child: SingleChildScrollView(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                if (undecided.isNotEmpty)
+                  TextSpan(
+                    text:
+                        '${_many(undecided.length, 'point')} ${one ? 'is' : 'are'} not decided yet: $kinds. '
+                        'Yes accepts ${one ? 'it' : 'them all'} together with the analysis.'
+                        '${rejected == 0 ? '' : '\n\n${_many(rejected, 'rejected point')} ${rejected == 1 ? 'stays' : 'stay'} rejected.'}'
+                        '${read.changed.isEmpty ? '' : '\n\n'}',
+                  ),
+                if (read.changed.isNotEmpty) ..._changedIssues(read.changed),
+              ],
+            ),
+          ),
         ),
       ),
       actions: [
@@ -95,7 +141,9 @@ Future<bool> _acceptAsked(BuildContext context, Analysis read, List<AnalysisPoin
         FilledButton(
           key: const Key('analysis-accept-yes'),
           onPressed: () => Navigator.pop(context, true),
-          child: Text('Yes, accept ${_many(undecided.length, 'point')}'),
+          child: Text(
+            undecided.isEmpty ? 'Yes, accept the analysis' : 'Yes, accept ${_many(undecided.length, 'point')}',
+          ),
         ),
       ],
     ),

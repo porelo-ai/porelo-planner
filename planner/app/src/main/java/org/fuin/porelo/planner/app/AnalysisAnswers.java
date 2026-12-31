@@ -9,6 +9,7 @@ import org.fuin.porelo.contracts.planner.AnalysisBetween;
 import org.fuin.porelo.contracts.planner.AnalysisChange;
 import org.fuin.porelo.contracts.planner.AnalysisChoice;
 import org.fuin.porelo.contracts.planner.AnalysisMade;
+import org.fuin.porelo.contracts.planner.AnalysisOverwrite;
 import org.fuin.porelo.contracts.planner.AnalysisPoint;
 import org.fuin.porelo.contracts.planner.AnalysisQuestion;
 import org.fuin.porelo.contracts.planner.AnalysisQuestionAnswer;
@@ -19,6 +20,7 @@ import org.fuin.porelo.contracts.planner.OpenAnalysis;
 import org.fuin.porelo.planner.analysis.Agent;
 import org.fuin.porelo.planner.analysis.AnalysisView;
 import org.fuin.porelo.planner.analysis.Event;
+import org.fuin.porelo.planner.analysis.IssueWrites;
 import org.fuin.porelo.planner.analysis.Made;
 import org.fuin.porelo.planner.analysis.Open;
 import org.fuin.porelo.planner.analysis.QuestionAnswer;
@@ -49,7 +51,8 @@ final class AnalysisAnswers {
             final AnalysisView view,
             final AnalysisRelease release,
             final @Nullable String movesTo,
-            final List<String> notAnalyzed) {
+            final List<String> notAnalyzed,
+            final List<IssueWrites.Difference> differences) {
         final Event.@Nullable Bound stopped = view.stoppedBy();
         return new Analysis(
                 view.id(),
@@ -77,8 +80,18 @@ final class AnalysisAnswers {
                 accepting(view.accepting()),
                 movesTo,
                 view.endable(),
-                List.of(),
+                differences.stream().map(AnalysisAnswers::overwrite).toList(),
                 notAnalyzed);
+    }
+
+    /** A changed part the acceptance would write over; a section's texts are not repeated. */
+    private static AnalysisOverwrite overwrite(final IssueWrites.Difference difference) {
+        return new AnalysisOverwrite(
+                difference.key(),
+                difference.issue(),
+                difference.part().name(),
+                difference.nowShown(),
+                difference.writesShown());
     }
 
     /** How far an acceptance is, or null while none runs. */

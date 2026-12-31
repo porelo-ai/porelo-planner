@@ -97,7 +97,12 @@ class _Source implements AnalysisSource {
   }
 
   @override
-  Future<Analysis> acceptAnalysis(String project, String analysis, {required List<String> undecided}) async {
+  Future<Analysis> acceptAnalysis(
+    String project,
+    String analysis, {
+    required List<String> undecided,
+    required List<String> changed,
+  }) async {
     calls.add('accept');
     await _through();
     if (acceptFail case final failure?) throw failure;

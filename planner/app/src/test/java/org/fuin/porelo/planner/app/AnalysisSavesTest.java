@@ -10,9 +10,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.fuin.porelo.planner.analysis.IssueWrites;
 import org.fuin.porelo.planner.analysis.IssueWrites.Fate;
+import org.fuin.porelo.planner.analysis.IssueWrites.Known;
 import org.fuin.porelo.planner.analysis.IssueWrites.Outcome;
 import org.fuin.porelo.planner.analysis.IssueWrites.Saved;
+import org.fuin.porelo.planner.analysis.IssueWrites.Shown;
 import org.fuin.porelo.planner.analysis.IssueWrites.Write;
 import org.fuin.porelo.planner.analysis.Result;
 import org.fuin.porelo.planner.core.ItemSaves;
@@ -132,11 +135,14 @@ class AnalysisSavesTest {
                 new Revision("r1"),
                 new Workflow(List.of("Backlog", "Done"), List.of(), List.of()),
                 List.of(new Story("ST1", "Story", "Backlog", "High", null, shown, "", null)),
-                shown.stream().map(AnalysisSavesTest::issue).toList(),
+                shown.stream().map(this::issue).toList(),
                 ProjectRepository.named(List.of("project", "alpha")));
     }
 
-    private static Issue issue(final String id) {
+    /** What the board holds as an issue's text, by issue. */
+    private final Map<String, String> texts = new HashMap<>();
+
+    private Issue issue(final String id) {
         return new Issue(
                 id,
                 "alpha",
@@ -146,7 +152,7 @@ class AnalysisSavesTest {
                 List.of(),
                 null,
                 null,
-                "",
+                texts.getOrDefault(id, ""),
                 Worker.AGENT,
                 Risk.ORDINARY,
                 id.equals("AA3") ? 30.0 : null,
@@ -283,7 +289,7 @@ class AnalysisSavesTest {
                 new CommandOutcome.Done(
                         null, Map.of("s1/0", new CommandOutcome.Created("AA3", List.of())));
 
-        final Saved saved = saves.save("s1", writes());
+        final Saved saved = saves.save("s1", writes(), null);
 
         assertThat(groups).as("one save").hasSize(1);
         final CommandGroup group = groups.getFirst();
@@ -305,11 +311,48 @@ class AnalysisSavesTest {
                 .startsWith(tuple(Fate.SAVED, "AA3"), tuple(Fate.SAVED, null));
     }
 
+    /** The issues as an analysis began with them, none with a text, a size or an estimate. */
+    private static Shown shown(final String... named) {
+        final Map<String, Known> known = new HashMap<>();
+        for (final String id : List.of("AA1", "AA2")) {
+            known.put(
+                    id,
+                    new Known(
+                            new org.fuin.porelo.planner.analysis.Story.Issue(
+                                    id, "Issue", "alpha", "", null, null, "v1"),
+                            Map.of()));
+        }
+        return new Shown(known, Set.of(named));
+    }
+
+    // Harm: a person's own plan is replaced without a word where it was written after the
+    // comparison the page showed, or half of the acceptance is saved before it is seen.
+    @Test
+    void aPlanWrittenMeanwhileKeepsTheWholeSaveBackUntilThePersonSaidYesToIt() {
+        saves.save("s1", writes(), shown());
+        assertThat(groups).as("nothing changed").hasSize(1);
+        groups.clear();
+        texts.put("AA2", "## Plan\n\nMine.\n");
+
+        final Saved refused = saves.save("s2", writes(), shown());
+
+        assertThat(groups).as("nothing sent").isEmpty();
+        assertThat(refused.outcomes())
+                .hasSameSizeAs(writes())
+                .allMatch(each -> each.fate() == Fate.REFUSED);
+        assertThat(refused.differences())
+                .extracting(IssueWrites.Difference::words)
+                .containsExactly("AA2: its plan");
+
+        saves.save("s3", writes(), shown(refused.differences().getFirst().key()));
+        assertThat(groups).as("after the yes").hasSize(1);
+    }
+
     // Harm: a write that stands is told as refused, or one the tracker may hold as unwritten.
     @Test
     void aRefusedSaveTellsOfEachWriteWhatTheQueueKnows() {
         final Map<String, Command> commands = new LinkedHashMap<>();
-        saves.save("s0", writes());
+        saves.save("s0", writes(), null);
         groups.getFirst().commands().forEach(each -> commands.put(each.id(), each));
         outcome =
                 new CommandOutcome.Refused(
@@ -325,7 +368,7 @@ class AnalysisSavesTest {
         fates.put("s1/3", fate(CommandFate.State.STANDS, ""));
         fates.put("s1/4", fate(CommandFate.State.WAITS, ""));
 
-        final Saved saved = saves.save("s1", writes());
+        final Saved saved = saves.save("s1", writes(), null);
 
         assertThat(saved.refusal()).isInstanceOf(StoreException.Changed.class);
         assertThat(saved.outcomes())

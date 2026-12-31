@@ -28,6 +28,7 @@ public record Story(String id, String title, String version, List<Issue> issues)
      * @param size its size, null when it has none
      * @param estimate its estimate in minutes, null when it has none
      * @param version the version the board shows
+     * @param exact its estimate as the board holds it where that is no whole number, else null
      */
     public record Issue(
             String id,
@@ -36,5 +37,29 @@ public record Story(String id, String title, String version, List<Issue> issues)
             String text,
             @Nullable String size,
             @Nullable Integer estimate,
-            String version) {}
+            String version,
+            @Nullable Double exact) {
+
+        /**
+         * An issue whose estimate is a whole number, or that has none.
+         *
+         * @param id the issue's id
+         * @param title its title
+         * @param repository the repository it is built in
+         * @param text its text
+         * @param size its size, null when it has none
+         * @param estimate its estimate in minutes, null when it has none
+         * @param version the version the board shows
+         */
+        public Issue(
+                final String id,
+                final String title,
+                final String repository,
+                final String text,
+                final @Nullable String size,
+                final @Nullable Integer estimate,
+                final String version) {
+            this(id, title, repository, text, size, estimate, version, null);
+        }
+    }
 }

@@ -1,11 +1,13 @@
 package org.fuin.porelo.planner.analysis;
 
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /** The port through which an analysis writes what the person accepted, implemented outside it. */
@@ -68,6 +70,197 @@ public interface IssueWrites {
      *     person does; empty where it takes all
      */
     List<String> check(Whole whole);
+
+    /** A part of an issue whose change since the analysis began is named before it is lost. */
+    enum Part {
+        /** The estimate. */
+        ESTIMATE,
+        /** The size. */
+        SIZE,
+        /** The section Plan. */
+        PLAN,
+        /** The section Acceptance. */
+        ACCEPTANCE,
+        /** The section To be checked. */
+        TO_BE_CHECKED
+    }
+
+    /**
+     * What an analysis writes into its issue, by part; a section it does not write is left out.
+     *
+     * @param analysis the analysis
+     * @return the texts of its sections, its size, and its estimate in digits
+     */
+    static Map<Part, String> parts(final Result.IssueAnalysis analysis) {
+        final Map<Part, String> parts = new EnumMap<>(sections(analysis));
+        parts.put(Part.SIZE, analysis.size());
+        parts.put(Part.ESTIMATE, String.valueOf(analysis.estimate()));
+        return parts;
+    }
+
+    /**
+     * The sections an analysis writes into its issue.
+     *
+     * @param analysis the analysis
+     * @return their texts
+     */
+    static Map<Part, String> sections(final Result.IssueAnalysis analysis) {
+        final Map<Part, String> parts = new EnumMap<>(Part.class);
+        parts.put(Part.PLAN, analysis.plan());
+        if (!analysis.toCheck().isEmpty()) {
+            parts.put(
+                    Part.TO_BE_CHECKED,
+                    analysis.toCheck().stream()
+                            .map(line -> "- " + line)
+                            .collect(Collectors.joining("\n")));
+        }
+        final String acceptance = analysis.acceptance();
+        if (acceptance != null) {
+            parts.put(Part.ACCEPTANCE, acceptance);
+        }
+        return parts;
+    }
+
+    /**
+     * The size and the estimate a write sets.
+     *
+     * @param size the size, or null to leave it
+     * @param estimate the estimate in minutes, or null to leave it
+     * @return them, by part
+     */
+    static Map<Part, String> sizes(final @Nullable String size, final @Nullable Integer estimate) {
+        final Map<Part, String> parts = new EnumMap<>(Part.class);
+        if (size != null) {
+            parts.put(Part.SIZE, size);
+        }
+        if (estimate != null) {
+            parts.put(Part.ESTIMATE, String.valueOf(estimate));
+        }
+        return parts;
+    }
+
+    /**
+     * What an issue may hold that is nobody's change since the analysis began.
+     *
+     * @param began the issue as the analysis began with it, or null where that is not known
+     * @param own what the analysis's own last save wrote, by part
+     */
+    record Known(Story.@Nullable Issue began, Map<Part, String> own) {
+
+        /** Keeps a copy. */
+        public Known {
+            own = Map.copyOf(own);
+        }
+    }
+
+    /**
+     * What an acceptance may write over.
+     *
+     * @param known what is known of each issue, by issue
+     * @param named the keys of the differences the person said yes to
+     */
+    record Shown(Map<String, Known> known, Set<String> named) {
+
+        /** Keeps copies. */
+        public Shown {
+            known = Map.copyOf(known);
+            named = Set.copyOf(named);
+        }
+
+        /**
+         * The differences the person did not say yes to.
+         *
+         * @param all the differences
+         * @return those of them
+         */
+        public List<Difference> unnamed(final List<Difference> all) {
+            return all.stream().filter(each -> !named.contains(each.key())).toList();
+        }
+    }
+
+    /**
+     * A part of an issue that changed since the analysis began and that a write would write over.
+     *
+     * @param issue the issue
+     * @param part the part
+     * @param now what the board holds, exactly; for a section its text; null where it has none
+     * @param writes what is written, in the same form
+     */
+    record Difference(String issue, Part part, @Nullable String now, String writes) {
+
+        /**
+         * Its key: another one where the issue, the part or one of the values differs.
+         *
+         * @return the key
+         */
+        public String key() {
+            return Analyses.marked(
+                    issue + "/" + part, (now == null ? "-" : now.length() + ":" + now) + writes);
+        }
+
+        /**
+         * The value on the board as the person is shown it: an estimate in whole minutes, but
+         * exactly where rounding would show both values alike.
+         *
+         * @return the value, or null for a section and where the issue has none
+         */
+        public @Nullable String nowShown() {
+            if (now == null || (part != Part.SIZE && part != Part.ESTIMATE)) {
+                return null;
+            }
+            if (part == Part.SIZE) {
+                return now;
+            }
+            final String rounded = String.valueOf(Math.round(Double.parseDouble(now)));
+            return rounded.equals(writes) ? now : rounded;
+        }
+
+        /**
+         * The value written as the person is shown it.
+         *
+         * @return the value, or null for a section
+         */
+        public @Nullable String writesShown() {
+            return part == Part.SIZE || part == Part.ESTIMATE ? writes : null;
+        }
+
+        /**
+         * The difference in words.
+         *
+         * @return the issue, the part, and for a size or an estimate both values
+         */
+        public String words() {
+            final String shown = nowShown();
+            return issue
+                    + ": "
+                    + switch (part) {
+                        case ESTIMATE ->
+                                (shown == null ? "no estimate" : "estimate " + shown + " min")
+                                        + ", the analysis writes "
+                                        + writes
+                                        + " min";
+                        case SIZE ->
+                                (shown == null ? "no size" : "size " + shown)
+                                        + ", the analysis writes "
+                                        + writes;
+                        case PLAN -> "its plan";
+                        case ACCEPTANCE -> "its acceptance";
+                        case TO_BE_CHECKED -> "its points to be checked";
+                    };
+        }
+    }
+
+    /**
+     * What writes would write over: each part whose value on the board is neither the one the
+     * analysis began with, nor the one its own last save wrote, nor the one to write. It asks the
+     * board the planner holds and costs no read of the tracker.
+     *
+     * @param writes what is written into each issue, by part
+     * @param known what is known of each issue, by issue; without it an issue differs wherever the
+     *     board does not hold what is written
+     * @return the differences, by issue and part in their order
+     */
+    List<Difference> differences(Map<String, Map<Part, String>> writes, Map<String, Known> known);
 
     /** One write of a save: one part of one issue, or a new issue. */
     sealed interface Write {
@@ -170,12 +363,28 @@ public interface IssueWrites {
      *
      * @param outcomes one for each write
      * @param refusal the board's own refusal of the first write refused, or null for none
+     * @param differences what it would have written over without the person's yes; where there is
+     *     any, nothing was sent
      */
-    record Saved(List<Outcome> outcomes, @Nullable RuntimeException refusal) {
+    record Saved(
+            List<Outcome> outcomes,
+            @Nullable RuntimeException refusal,
+            List<Difference> differences) {
 
-        /** Keeps a copy of the outcomes. */
+        /** Keeps copies. */
         public Saved {
             outcomes = List.copyOf(outcomes);
+            differences = List.copyOf(differences);
+        }
+
+        /**
+         * A save that would have written over nothing.
+         *
+         * @param outcomes one for each write
+         * @param refusal the board's own refusal of the first write refused, or null for none
+         */
+        public Saved(final List<Outcome> outcomes, final @Nullable RuntimeException refusal) {
+            this(outcomes, refusal, List.of());
         }
     }
 
@@ -184,11 +393,15 @@ public interface IssueWrites {
      * that need it: an issue's size and estimate need its text, and a blocker that is added needs
      * those taken out before it. What the board holds already is not written again.
      *
+     * <p>What the writes would write over is asked in the save's own turn, of the very board they
+     * are built on. Where that is anything the person did not say yes to, nothing is sent.
+     *
      * @param save the save's id
      * @param writes the writes, the blockers taken out before those added
+     * @param shown what the save may write over, or null to ask nothing
      * @return what became of each
      */
-    Saved save(String save, List<Write> writes);
+    Saved save(String save, List<Write> writes, @Nullable Shown shown);
 
     /**
      * Tells what became of writes of an earlier save whose end was not told, as after a stop. A

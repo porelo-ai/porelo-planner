@@ -54,8 +54,12 @@ class AcceptanceSource extends Fake implements AnalysisSource {
   ValueListenable<Analysis?> watchAnalysis(String project, String analysis) => live;
 
   @override
-  Future<Analysis> acceptAnalysis(String project, String analysis, {required List<String> undecided}) =>
-      _call('accept ${undecided.join(',')}'.trim());
+  Future<Analysis> acceptAnalysis(
+    String project,
+    String analysis, {
+    required List<String> undecided,
+    required List<String> changed,
+  }) => _call(['accept ${undecided.join(',')}'.trim(), if (changed.isNotEmpty) 'over ${changed.join(',')}'].join(' '));
 
   @override
   Future<Analysis> acceptAll(String project, String analysis) => _call('accept-all');

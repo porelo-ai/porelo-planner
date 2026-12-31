@@ -27,6 +27,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.fuin.porelo.planner.analysis.AnalysisRefusal.Code;
 import org.fuin.porelo.planner.analysis.AnalysisView.Live;
 import org.fuin.porelo.planner.analysis.AnalysisView.Standing;
@@ -865,8 +866,9 @@ public final class Analyses {
                     refusePoints(cannot, partly);
                 }
                 final PointSave save =
-                        new PointSave(open, Map.of(), state.stands, journal, Analyses::marked);
-                saved(state, save, open, true, judged, tells);
+                        new PointSave(
+                                open, Map.of(), state.stands, Set.of(), journal, Analyses::marked);
+                saved(state, save, open, null, true, judged, tells);
             }
         } catch (final RuntimeException failed) {
             failures.run(
@@ -911,6 +913,7 @@ public final class Analyses {
      * journaled with the id of each write before it goes out, so a stop at any moment leaves enough
      * to find out what became of it.
      *
+     * @param shown what the save may write over, or null to ask nothing
      * @param named whether a refusal names each write that does not stand; otherwise the board's
      *     own refusal is thrown
      */
@@ -918,6 +921,7 @@ public final class Analyses {
             final State state,
             final PointSave save,
             final List<Event.Taken> points,
+            final IssueWrites.@Nullable Shown shown,
             final boolean forming,
             final boolean named,
             final List<Runnable> tells) {
@@ -932,7 +936,15 @@ public final class Analyses {
         synchronized (this) {
             record(state, saving);
         }
-        final IssueWrites.Saved done = writes.save(save.id(), save.writes());
+        final IssueWrites.Saved done = writes.save(save.id(), save.writes(), shown);
+        if (!done.differences().isEmpty()) {
+            final boolean partly;
+            synchronized (this) {
+                record(state, new Event.Settled(now(), saving.save(), done.outcomes()));
+                partly = partly(state);
+            }
+            throw changed(done.differences(), partly);
+        }
         synchronized (this) {
             settled(state, saving, done.outcomes(), tells);
         }
@@ -1192,7 +1204,8 @@ public final class Analyses {
      * no finished result to the current revision or its newest one was refused, while an open issue
      * has no analysis, and while a blocking finding, a question between agents or a question to the
      * person is open; also where the undecided points are not the ones named, so a yes counts for
-     * exactly what the person was shown.
+     * exactly what the person was shown. For the same reason it is refused where a part it writes
+     * was changed since the analysis began and that change is not among the ones named.
      *
      * <p>Everything it writes is judged first as a whole, so a point that cannot be applied refuses
      * the acceptance with nothing written and no point accepted. Then all of it is written as one
@@ -1213,8 +1226,11 @@ public final class Analyses {
      * @param id the analysis
      * @param undecided the keys of the points the person had not decided when they said yes, as the
      *     view names them
+     * @param changed the keys of the differences the person was shown and said yes to write over; a
+     *     key that stands for none any more changes nothing
      */
-    public void accept(final String id, final Collection<String> undecided) {
+    public void accept(
+            final String id, final Collection<String> undecided, final Collection<String> changed) {
         final State state;
         synchronized (this) {
             state = open(id);
@@ -1227,7 +1243,7 @@ public final class Analyses {
         final Failures failures = new Failures();
         final List<Runnable> tells = new ArrayList<>();
         try {
-            accept(state, undecided, tells);
+            accept(state, undecided, Set.copyOf(changed), tells);
         } catch (final RuntimeException failed) {
             failures.run(
                     () -> {
@@ -1241,7 +1257,10 @@ public final class Analyses {
     }
 
     private void accept(
-            final State state, final Collection<String> undecided, final List<Runnable> tells) {
+            final State state,
+            final Collection<String> undecided,
+            final Set<String> changed,
+            final List<Runnable> tells) {
         final Set<String> named = new LinkedHashSet<>(undecided);
         final List<PointRef> before;
         synchronized (this) {
@@ -1264,6 +1283,8 @@ public final class Analyses {
         final List<Task> running;
         IssueWrites.Moving moving;
         final List<String> cannot;
+        final Map<String, Map<IssueWrites.Part, String>> parts;
+        final IssueWrites.Shown shown;
         synchronized (this) {
             state.closedIssues = closed;
             refuse(state.waiting());
@@ -1271,6 +1292,8 @@ public final class Analyses {
             refuse(unnamed(points, named));
             cannot = new ArrayList<>(conflicts(state, points));
             written = toWrite(state, points);
+            parts = state.parts(points);
+            shown = new IssueWrites.Shown(state.known(parts.keySet()), changed);
             taken =
                     points.stream()
                             .map(point -> new Event.Taken(point.key(), point.point()))
@@ -1282,11 +1305,26 @@ public final class Analyses {
         Map<String, String> moves;
         final List<AnalysisView.Step> steps = new ArrayList<>();
         synchronized (writing) {
+            final List<IssueWrites.Difference> differences =
+                    writes.differences(parts, shown.known());
+            final List<IssueWrites.Difference> unnamed = shown.unnamed(differences);
+            if (!unnamed.isEmpty()) {
+                throw changed(unnamed, partly);
+            }
             cannot.addAll(writes.check(whole(state, written, taken)));
             refusePoints(cannot, partly);
             moves = writes.moves(moving);
             final PointSave save =
-                    new PointSave(taken, written, state.stands, journal, Analyses::marked);
+                    new PointSave(
+                            taken,
+                            written,
+                            state.stands,
+                            // Whatever the board does not hold is written, though it was before.
+                            writes.differences(parts, Map.of()).stream()
+                                    .map(PointSave::place)
+                                    .collect(Collectors.toSet()),
+                            journal,
+                            Analyses::marked);
             steps.add(new AnalysisView.Step(AnalysisView.StepName.CHECK));
             if (!save.writes().isEmpty()) {
                 steps.add(save.step());
@@ -1306,7 +1344,7 @@ public final class Analyses {
             if (!save.writes().isEmpty()) {
                 at(state, steps, AnalysisView.StepName.SAVE);
             }
-            saved(state, save, taken, false, true, tells);
+            saved(state, save, taken, shown, false, true, tells);
             if (!save.writes().isEmpty()) {
                 // A new issue may move with the others.
                 synchronized (this) {
@@ -1357,12 +1395,47 @@ public final class Analyses {
                 reasons);
     }
 
+    /** The refusal that names what would be written over without the person's yes. */
+    private static AnalysisRefusal changed(
+            final List<IssueWrites.Difference> differences, final boolean partly) {
+        final long issues =
+                differences.stream().map(IssueWrites.Difference::issue).distinct().count();
+        final String said =
+                (issues == 1 ? "1 issue was" : issues + " issues were")
+                        + " changed since the analysis began.";
+        return new AnalysisRefusal(
+                Code.NOT_ACCEPTABLE,
+                partly
+                        ? "Not accepted: " + said + " What was saved before stands."
+                        : "Not accepted, and nothing was saved: " + said,
+                differences.stream().map(IssueWrites.Difference::words).toList());
+    }
+
+    /**
+     * What accepting an analysis now would write over that changed since it began.
+     *
+     * @param id the analysis
+     * @return the differences by the board the planner holds; none once it is accepted or ended
+     */
+    public List<IssueWrites.Difference> differences(final String id) {
+        final Map<String, Map<IssueWrites.Part, String>> parts;
+        final Map<String, IssueWrites.Known> known;
+        synchronized (this) {
+            final State state = state(id);
+            if (state.closed()) {
+                return List.of();
+            }
+            parts = state.parts(state.undecided());
+            known = state.known(parts.keySet());
+        }
+        return parts.isEmpty() ? List.of() : writes.differences(parts, known);
+    }
+
     /** Whether a try before that did not go through may have saved a part. */
     private synchronized boolean partly(final State state) {
         return state.saving != null
-                || !state.missing.isEmpty()
-                || state.stands.keySet().stream()
-                        .anyMatch(place -> place.part() == Event.Part.TEXT);
+                || state.acceptanceSaved
+                || state.lastSaved && !state.missing.isEmpty();
     }
 
     /** Journals a point as accepted. */
@@ -1573,12 +1646,7 @@ public final class Analyses {
     /** Everything the acceptance writes, by issue. */
     private static Map<String, IssueWrites.Accepted> toWrite(
             final State state, final List<PointRef> taken) {
-        final Map<String, Result.IssueAnalysis> analyses = new LinkedHashMap<>();
-        state.written().forEach((key, analysis) -> analyses.put(analysis.issue(), analysis));
-        for (final PointRef plan : state.plans(taken)) {
-            final Result.IssueAnalysis analysis = (Result.IssueAnalysis) plan.point();
-            analyses.put(analysis.issue(), analysis);
-        }
+        final Map<String, Result.IssueAnalysis> analyses = state.analyses(taken);
         final Map<String, List<String>> decisions = new LinkedHashMap<>();
         final Map<String, Set<String>> settled = new HashMap<>();
         for (final QuestionRef question : state.shownQuestions()) {
@@ -2000,7 +2068,7 @@ public final class Analyses {
         return marked(question.key(), journal.text(question.question()));
     }
 
-    private static String marked(final String key, final String content) {
+    static String marked(final String key, final String content) {
         try {
             final byte[] digest =
                     MessageDigest.getInstance("SHA-256")
@@ -2788,6 +2856,21 @@ public final class Analyses {
         /** Its writes whose end is not known, by their ids. */
         final Map<String, Event.Sent> unsettled = new LinkedHashMap<>();
 
+        /** The issues as the analysis began with them, one it filed as it was proposed. */
+        final Map<String, Story.Issue> began = new HashMap<>();
+
+        /** What its own saves wrote last, by issue and part. */
+        final Map<String, Map<IssueWrites.Part, String>> own = new HashMap<>();
+
+        /** What each write whose end is not known writes, by its id. */
+        final Map<String, Map<IssueWrites.Part, String>> sentParts = new HashMap<>();
+
+        /** Whether anything of the last save stands. */
+        boolean lastSaved;
+
+        /** Whether an acceptance that did not go through saved anything. */
+        boolean acceptanceSaved;
+
         /** The places of the last save's writes that do not stand. */
         final Set<PointSave.Place> missing = new HashSet<>();
 
@@ -2884,6 +2967,7 @@ public final class Analyses {
                     }
                     for (final Story story : stories) {
                         for (final Story.Issue issue : story.issues()) {
+                            began.put(issue.id(), issue);
                             sizes.put(issue.id(), issue.size());
                             estimates.put(issue.id(), issue.estimate());
                         }
@@ -2965,6 +3049,7 @@ public final class Analyses {
                         }
                         if (filedId != null) {
                             filed.add(filedId);
+                            began.put(filedId, made(filedId, proposal));
                             sizes.put(filedId, proposal.size());
                             estimates.put(filedId, proposal.estimate());
                         } else if (proposal.kind() == Result.ProposalKind.SIZE) {
@@ -3016,10 +3101,13 @@ public final class Analyses {
                 }
                 case Event.Saving sent -> {
                     saving = sent;
+                    lastSaved = false;
                     missing.clear();
+                    final Map<String, Map<IssueWrites.Part, String>> parts = parts(sent);
                     for (final Event.Sent each : sent.writes()) {
                         unsettled.put(each.id(), each);
                         missing.add(new PointSave.Place(each.part(), each.target()));
+                        sentParts.put(each.id(), parts(each, parts));
                     }
                 }
                 case Event.Settled settled -> settled.outcomes().forEach(this::settled);
@@ -3141,7 +3229,13 @@ public final class Analyses {
                 return;
             }
             unsettled.remove(outcome.write());
+            final Map<IssueWrites.Part, String> parts = sentParts.remove(outcome.write());
             if (outcome.fate() == IssueWrites.Fate.SAVED) {
+                lastSaved = true;
+                acceptanceSaved |= saving != null && !saving.forming();
+                if (parts != null && !parts.isEmpty()) {
+                    own.computeIfAbsent(sent.target(), any -> new HashMap<>()).putAll(parts);
+                }
                 final PointSave.Place place = new PointSave.Place(sent.part(), sent.target());
                 stands.put(place, new PointSave.Stand(sent.mark(), outcome.filed()));
                 missing.remove(place);
@@ -3345,6 +3439,101 @@ public final class Analyses {
                                                 && finding.blocks());
                             })
                     .toList();
+        }
+
+        /** The analyses an acceptance writes that also accepts the points given, by issue. */
+        Map<String, Result.IssueAnalysis> analyses(final List<PointRef> taken) {
+            final Map<String, Result.IssueAnalysis> analyses = new LinkedHashMap<>();
+            written().forEach((key, analysis) -> analyses.put(analysis.issue(), analysis));
+            for (final PointRef plan : plans(taken)) {
+                final Result.IssueAnalysis analysis = (Result.IssueAnalysis) plan.point();
+                analyses.put(analysis.issue(), analysis);
+            }
+            return analyses;
+        }
+
+        /**
+         * The compared parts an acceptance writes that also accepts the points given, by issue:
+         * those of each analysis, and a size or an estimate that a proposal alone writes.
+         */
+        Map<String, Map<IssueWrites.Part, String>> parts(final List<PointRef> taken) {
+            return parts(analyses(taken), taken.stream().map(PointRef::point).toList());
+        }
+
+        /** The compared parts a save writes, by issue. */
+        private Map<String, Map<IssueWrites.Part, String>> parts(final Event.Saving sent) {
+            final List<Result.Point> points =
+                    sent.points().stream().map(Event.Taken::point).toList();
+            final Map<String, Result.IssueAnalysis> analyses = new LinkedHashMap<>();
+            if (!sent.forming()) {
+                analyses.putAll(analyses(List.of()));
+                for (final Result.Point point : points) {
+                    if (point instanceof Result.IssueAnalysis analysis) {
+                        analyses.put(analysis.issue(), analysis);
+                    }
+                }
+            }
+            return parts(analyses, points);
+        }
+
+        private static Map<String, Map<IssueWrites.Part, String>> parts(
+                final Map<String, Result.IssueAnalysis> analyses,
+                final List<? extends Result.Point> points) {
+            final Map<String, Map<IssueWrites.Part, String>> parts = new LinkedHashMap<>();
+            analyses.forEach((issue, analysis) -> parts.put(issue, IssueWrites.parts(analysis)));
+            for (final Result.Point point : points) {
+                if (point instanceof Result.Proposal proposal
+                        && (proposal.kind() == Result.ProposalKind.SIZE
+                                || proposal.kind() == Result.ProposalKind.ESTIMATE)) {
+                    final String issue = Objects.requireNonNull(proposal.issue());
+                    if (!analyses.containsKey(issue)) {
+                        parts.computeIfAbsent(issue, any -> new HashMap<>())
+                                .putAll(
+                                        proposal.kind() == Result.ProposalKind.SIZE
+                                                ? IssueWrites.sizes(proposal.size(), null)
+                                                : IssueWrites.sizes(null, proposal.estimate()));
+                    }
+                }
+            }
+            return parts;
+        }
+
+        /** The compared parts one write of a save writes. */
+        private static Map<IssueWrites.Part, String> parts(
+                final Event.Sent sent, final Map<String, Map<IssueWrites.Part, String>> parts) {
+            final Map<IssueWrites.Part, String> own =
+                    new HashMap<>(parts.getOrDefault(sent.target(), Map.of()));
+            final Set<IssueWrites.Part> sizes =
+                    Set.of(IssueWrites.Part.SIZE, IssueWrites.Part.ESTIMATE);
+            switch (sent.part()) {
+                case TEXT -> own.keySet().removeAll(sizes);
+                case SIZES -> own.keySet().retainAll(sizes);
+                case BLOCKERS, NEW_ISSUE -> own.clear();
+            }
+            return own;
+        }
+
+        /** An issue the analysis filed, which begins with what its proposal says. */
+        private static Story.Issue made(final String id, final Result.Proposal proposal) {
+            return new Story.Issue(
+                    id,
+                    Objects.requireNonNullElse(proposal.title(), ""),
+                    Objects.requireNonNullElse(proposal.repository(), ""),
+                    Objects.requireNonNullElse(proposal.text(), ""),
+                    proposal.size(),
+                    proposal.estimate(),
+                    "");
+        }
+
+        /** What each of the issues may hold that is nobody's change. */
+        Map<String, IssueWrites.Known> known(final Set<String> issues) {
+            final Map<String, IssueWrites.Known> known = new HashMap<>();
+            for (final String issue : issues) {
+                known.put(
+                        issue,
+                        new IssueWrites.Known(began.get(issue), own.getOrDefault(issue, Map.of())));
+            }
+            return known;
         }
 
         /**

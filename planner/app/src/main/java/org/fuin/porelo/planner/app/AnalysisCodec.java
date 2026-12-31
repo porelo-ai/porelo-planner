@@ -390,6 +390,9 @@ final class AnalysisCodec {
                 each.put("estimate", issue.estimate());
             }
             each.put("version", issue.version());
+            if (issue.exact() != null) {
+                each.put("exact", issue.exact());
+            }
         }
     }
 
@@ -408,7 +411,10 @@ final class AnalysisCodec {
                                                 issue.has("estimate")
                                                         ? issue.get("estimate").asInt()
                                                         : null,
-                                                text(issue, "version"))));
+                                                text(issue, "version"),
+                                                issue.has("exact")
+                                                        ? issue.get("exact").asDouble()
+                                                        : null)));
         return new Story(text(node, "id"), text(node, "title"), text(node, "version"), issues);
     }
 

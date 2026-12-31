@@ -250,7 +250,7 @@ final class Fakes {
 
     /** Accepts the analysis with every point the person has not decided. */
     static void acceptWhole(final Analyses analyses, final String id) {
-        analyses.accept(id, undecided(analyses, id));
+        analyses.accept(id, undecided(analyses, id), List.of());
     }
 
     /** Waits until a held call may go on. */
@@ -560,8 +560,86 @@ final class Fakes {
         /** Run as the issues are moved on. */
         Runnable onMove = () -> {};
 
+        /** What the board holds of an issue's parts where somebody changed them, by issue. */
+        final Map<String, Map<Part, String>> now = new HashMap<>();
+
+        /** Run in a save's own turn, before it compares anything. */
+        Runnable atTurn = () -> {};
+
         @Override
-        public Saved save(final String save, final List<Write> writes) {
+        public List<Difference> differences(
+                final Map<String, Map<Part, String>> writes, final Map<String, Known> known) {
+            final List<Difference> differences = new ArrayList<>();
+            writes.forEach(
+                    (issue, parts) ->
+                            now.getOrDefault(issue, Map.of())
+                                    .forEach(
+                                            (part, held) -> {
+                                                final String written = parts.get(part);
+                                                final Known of =
+                                                        known.getOrDefault(
+                                                                issue, new Known(null, Map.of()));
+                                                if (written != null
+                                                        && !held.equals(written)
+                                                        && !held.equals(of.own().get(part))
+                                                        && !held.equals(began(of, part))) {
+                                                    differences.add(
+                                                            new Difference(
+                                                                    issue, part, held, written));
+                                                }
+                                            }));
+            return differences;
+        }
+
+        private static @Nullable String began(final Known known, final Part part) {
+            final Story.Issue began = known.began();
+            return switch (part) {
+                case SIZE -> began == null ? null : began.size();
+                case ESTIMATE -> began == null ? null : String.valueOf(began.estimate());
+                case PLAN, ACCEPTANCE, TO_BE_CHECKED -> null;
+            };
+        }
+
+        private static Map<Part, String> parts(final Write write) {
+            return switch (write) {
+                case Write.Text text ->
+                        text.analysis() == null ? Map.of() : IssueWrites.sections(text.analysis());
+                case Write.Sizes sizes -> IssueWrites.sizes(sizes.size(), sizes.estimate());
+                case Write.Blockers blockers -> Map.of();
+                case Write.NewIssue made -> Map.of();
+            };
+        }
+
+        private static String issue(final Write write) {
+            return switch (write) {
+                case Write.Text text -> text.issue();
+                case Write.Sizes sizes -> sizes.issue();
+                case Write.Blockers blockers -> blockers.issue();
+                case Write.NewIssue made -> made.point();
+            };
+        }
+
+        @Override
+        public Saved save(
+                final String save, final List<Write> writes, final @Nullable Shown shown) {
+            atTurn.run();
+            if (shown != null) {
+                final List<Difference> over = new ArrayList<>();
+                for (final Write write : writes) {
+                    over.addAll(
+                            shown.unnamed(
+                                    differences(
+                                            Map.of(issue(write), parts(write)), shown.known())));
+                }
+                if (!over.isEmpty()) {
+                    return new Saved(
+                            writes.stream()
+                                    .map(each -> new Outcome(each.id(), Fate.REFUSED, null, null))
+                                    .toList(),
+                            null,
+                            over);
+                }
+            }
             saves.add(List.copyOf(writes));
             mostAtOnce.accumulateAndGet(atOnce.incrementAndGet(), Math::max);
             try {

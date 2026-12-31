@@ -314,15 +314,19 @@ public class AnalysisService implements OpenAnalysesOf {
      * @param project the project's checked name
      * @param id the analysis's id
      * @param undecided the keys of the undecided points the person said yes to
+     * @param changed the keys of the changed parts the person said yes to write over
      * @return the analysis accepted
      */
     public Analysis accept(
-            final String project, final String id, final Collection<String> undecided) {
+            final String project,
+            final String id,
+            final Collection<String> undecided,
+            final Collection<String> changed) {
         refused(
                 project,
                 id,
                 () -> {
-                    analyses(project).accept(id, undecided);
+                    analyses(project).accept(id, undecided, changed);
                     return null;
                 });
         endStock(project, id);
@@ -587,7 +591,8 @@ public class AnalysisService implements OpenAnalysesOf {
                 view,
                 release(id, agents(view), fromNow(project, id), () -> keys(project)),
                 movesTo(project, view),
-                notAnalyzed(project, view));
+                notAnalyzed(project, view),
+                analyses(project).differences(id));
     }
 
     /**
@@ -1086,26 +1091,27 @@ public class AnalysisService implements OpenAnalysesOf {
                                                     List.of(id)));
             final List<Story.Issue> issues = new ArrayList<>();
             for (final String issueId : story.issues()) {
-                now.issue(issueId)
-                        .ifPresent(
-                                issue ->
-                                        issues.add(
-                                                new Story.Issue(
-                                                        issue.id(),
-                                                        issue.title(),
-                                                        issue.repository(),
-                                                        issue.text(),
-                                                        issue.size(),
-                                                        issue.estimate() == null
-                                                                ? null
-                                                                : (int)
-                                                                        Math.round(
-                                                                                issue.estimate()),
-                                                        issue.version().value())));
+                now.issue(issueId).map(AnalysisService::given).ifPresent(issues::add);
             }
             stories.add(new Story(story.id(), story.title(), story.version().value(), issues));
         }
         return stories;
+    }
+
+    /** An issue as an analysis is given it: its estimate in whole minutes. */
+    private static Story.Issue given(final Issue issue) {
+        final Double held = issue.estimate();
+        final Integer estimate = held == null ? null : (int) Math.round(held);
+        final Double exact = held == null || held == Math.rint(held) ? null : held;
+        return new Story.Issue(
+                issue.id(),
+                issue.title(),
+                issue.repository(),
+                issue.text(),
+                issue.size(),
+                estimate,
+                issue.version().value(),
+                exact);
     }
 
     /** The issues that stand in a closed state. */
@@ -1134,9 +1140,16 @@ public class AnalysisService implements OpenAnalysesOf {
         }
 
         @Override
-        public Saved save(final String save, final List<Write> writes) {
+        public List<Difference> differences(
+                final Map<String, Map<Part, String>> writes, final Map<String, Known> known) {
+            return Differences.of(projects.given(project).store().board(), writes, known);
+        }
+
+        @Override
+        public Saved save(
+                final String save, final List<Write> writes, final @Nullable Shown shown) {
             try {
-                return saves().save(save, writes);
+                return saves().save(save, writes, shown);
             } finally {
                 changes.saved(project);
             }

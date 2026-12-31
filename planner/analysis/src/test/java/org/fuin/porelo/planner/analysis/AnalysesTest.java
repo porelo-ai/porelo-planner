@@ -3785,16 +3785,16 @@ class AnalysesTest {
                         "DONE",
                         "\"proposals\":[{\"id\":\"s1\",\"kind\":\"SIZE\",\"issue\":\"o/porelo-frontend#12\",\"size\":\"M\",\"text\":\"t\"}]"));
 
-        assertThat(refused(() -> analyses.accept(id, shown)))
+        assertThat(refused(() -> analyses.accept(id, shown, List.of())))
                 .as("a point came in between")
                 .containsExactly("1 undecided point is not named by the acceptance.");
-        assertThat(refused(() -> analyses.accept(id, List.of())))
+        assertThat(refused(() -> analyses.accept(id, List.of(), List.of())))
                 .containsExactly("3 undecided points are not named by the acceptance.");
         assertThat(fakes.writes.done).as("nothing written").isEmpty();
 
         final List<String> now = Fakes.undecided(analyses, id);
         analyses.answer(id, Fakes.key(analyses, id, "porelo/a11"), new Answer.Discuss());
-        analyses.accept(id, now);
+        analyses.accept(id, now, List.of());
 
         assertThat(fakes.writes.done)
                 .as("each undecided point, the rejected one not")
@@ -3817,7 +3817,7 @@ class AnalysesTest {
         final List<String> shown = Fakes.undecided(analyses, id);
         analyses.answer(id, Fakes.key(analyses, id, "porelo/a13"), new Answer.Reject("No."));
 
-        assertThat(refused(() -> analyses.accept(id, shown)))
+        assertThat(refused(() -> analyses.accept(id, shown, List.of())))
                 .containsExactly("1 point the acceptance names is no undecided one any more.");
         assertThat(fakes.writes.done).as("nothing written").isEmpty();
     }
@@ -4029,13 +4029,14 @@ class AnalysesTest {
         final String id = withANewIssue();
         final List<String> named = Fakes.undecided(analyses, id);
         fakes.writes.cutOff = true;
-        assertThatThrownBy(() -> analyses.accept(id, named)).hasMessage("the planner stopped");
+        assertThatThrownBy(() -> analyses.accept(id, named, List.of()))
+                .hasMessage("the planner stopped");
         fakes.writes.cutOff = false;
         final String lost = fakes.writes.saves.getFirst().getLast().id();
         fakes.writes.found.remove(lost);
 
         final Analyses restarted = fakes.analyses();
-        restarted.accept(id, named);
+        restarted.accept(id, named, List.of());
 
         assertThat(restarted.accepted(id)).as("accepted by the same yes").isTrue();
         assertThat(fakes.writes.saves).hasSize(2);
@@ -4384,5 +4385,167 @@ class AnalysesTest {
         }
         assertThat(first).succeedsWithin(Duration.ofSeconds(10));
         assertThat(second).succeedsWithin(Duration.ofSeconds(10));
+    }
+
+    private static final String CORE = "o/porelo#11";
+
+    /** The keys of what accepting now would write over. */
+    private List<String> changed(final String id) {
+        return analyses.differences(id).stream().map(IssueWrites.Difference::key).toList();
+    }
+
+    // Harm: the person's estimate is gone and nobody said so, or a yes counts for a value the
+    // person was not shown.
+    @Test
+    void aChangedEstimateIsNamedWithBothValuesAndWrittenOverOnlyAfterTheYes() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        final List<String> undecided = Fakes.undecided(analyses, id);
+        assertThat(changed(id)).as("nothing changed").isEmpty();
+        fakes.writes.now.put(CORE, Map.of(IssueWrites.Part.ESTIMATE, "45"));
+        final List<String> shown = changed(id);
+
+        assertThatThrownBy(() -> analyses.accept(id, undecided, List.of()))
+                .hasMessage(
+                        "Not accepted, and nothing was saved: 1 issue was changed since the"
+                                + " analysis began.")
+                .satisfies(
+                        thrown ->
+                                assertThat(((AnalysisRefusal) thrown).reasons())
+                                        .containsExactly(
+                                                "o/porelo#11: estimate 45 min, the analysis writes"
+                                                        + " 90 min"));
+        fakes.writes.now.put(CORE, Map.of(IssueWrites.Part.ESTIMATE, "46"));
+        assertThatThrownBy(() -> analyses.accept(id, undecided, shown))
+                .as("the yes to another value")
+                .isInstanceOf(AnalysisRefusal.class);
+        assertThat(fakes.writes.saves).as("nothing sent").isEmpty();
+
+        analyses.accept(id, undecided, changed(id));
+
+        assertThat(analyses.accepted(id)).isTrue();
+        assertThat(fakes.writes.done).contains("analysis o/porelo#11 M 90");
+        assertThat(changed(id)).as("none once accepted").isEmpty();
+    }
+
+    // Harm: a change that comes after the comparison and before the save is written over, or the
+    // person reads that something was saved.
+    @Test
+    void aChangeInTheSavesOwnTurnRefusesItWithNothingSavedAndNoPointAccepted() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        final List<String> undecided = Fakes.undecided(analyses, id);
+        fakes.writes.atTurn =
+                () -> fakes.writes.now.put(CORE, Map.of(IssueWrites.Part.PLAN, "Mine."));
+
+        for (int time = 0; time < 2; time++) {
+            assertThatThrownBy(() -> analyses.accept(id, undecided, List.of()))
+                    .hasMessage(
+                            "Not accepted, and nothing was saved: 1 issue was changed since the"
+                                    + " analysis began.")
+                    .satisfies(
+                            thrown ->
+                                    assertThat(((AnalysisRefusal) thrown).reasons())
+                                            .containsExactly("o/porelo#11: its plan"));
+        }
+
+        assertThat(fakes.writes.done).isEmpty();
+        assertThat(Fakes.undecided(analyses, id)).as("still to decide").isEqualTo(undecided);
+        assertThat(fakes.analyses().view(id)).as("a restart reads it").isEqualTo(analyses.view(id));
+        analyses.accept(id, undecided, changed(id));
+        assertThat(analyses.accepted(id)).isTrue();
+    }
+
+    // Harm: the analysis reads as accepted, though the issue lacks what the person accepted.
+    @Test
+    void aValueSetBackToItsStartAfterAFirstTryIsWrittenAgain() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        fakes.writes.refusing = "o/porelo#13";
+        assertThat(refused(() -> Fakes.acceptWhole(analyses, id))).isNotEmpty();
+        fakes.writes.refusing = null;
+        assertThat(fakes.writes.done).as("the first try").contains("analysis o/porelo#11 M 90");
+        final Story.Issue began =
+                analyses.view(id).stories().stream()
+                        .flatMap(story -> story.issues().stream())
+                        .filter(issue -> issue.id().equals(CORE))
+                        .findFirst()
+                        .orElseThrow();
+        fakes.writes.now.put(
+                CORE, Map.of(IssueWrites.Part.ESTIMATE, String.valueOf(began.estimate())));
+        fakes.writes.saves.clear();
+
+        Fakes.acceptWhole(analyses, id);
+
+        assertThat(fakes.writes.saves.stream().flatMap(List::stream))
+                .anyMatch(
+                        write ->
+                                write instanceof IssueWrites.Write.Sizes sizes
+                                        && sizes.issue().equals(CORE));
+    }
+
+    // Harm: the person is asked about what the acceptance wrote itself, or a change made after it
+    // stays although the person said yes to write over it.
+    @Test
+    void whatAnEarlierTryWroteIsNoChangeAndAChangeOfThatIsWrittenOverAfterTheYes() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        fakes.writes.failing = "size";
+        assertThat(refused(() -> Fakes.acceptWhole(analyses, id))).isNotEmpty();
+        fakes.writes.failing = null;
+        fakes.writes.now.put(CORE, Map.of(IssueWrites.Part.PLAN, "Do it."));
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(1, "DONE", Fakes.analysesOf("porelo").replace("Do it.", "Do that.")));
+
+        assertThat(changed(id)).as("its own save").isEmpty();
+        assertThat(fakes.analyses().differences(id)).as("also after a restart").isEmpty();
+
+        fakes.allGive(analyses, id, 1);
+        fakes.writes.now.put(CORE, Map.of(IssueWrites.Part.PLAN, "Mine."));
+        final List<String> undecided = Fakes.undecided(analyses, id);
+        assertThatThrownBy(() -> analyses.accept(id, undecided, List.of()))
+                .hasMessage(
+                        "Not accepted: 1 issue was changed since the analysis began. What was saved"
+                                + " before stands.");
+        fakes.writes.saves.clear();
+        analyses.accept(id, undecided, changed(id));
+
+        assertThat(fakes.writes.saves.getFirst())
+                .as("the text again, though the same was written before")
+                .anyMatch(
+                        write ->
+                                write instanceof IssueWrites.Write.Text text
+                                        && text.issue().equals(CORE));
+    }
+
+    // Harm: a proposal writes over the size a person set, since the issue's analysis is rejected.
+    @Test
+    void aSizeAProposalAloneWritesIsComparedToo() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "DONE",
+                        Fakes.analysesOf("porelo"),
+                        "\"proposals\":[{\"id\":\"s1\",\"kind\":\"SIZE\","
+                                + "\"issue\":\"o/porelo#11\",\"size\":\"L\",\"text\":\"t\"}]"));
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/a11"), new Answer.Reject("Not this."));
+        fakes.writes.now.put(CORE, Map.of(IssueWrites.Part.SIZE, "S"));
+        final List<String> undecided = Fakes.undecided(analyses, id);
+
+        assertThatThrownBy(() -> analyses.accept(id, undecided, List.of()))
+                .satisfies(
+                        thrown ->
+                                assertThat(((AnalysisRefusal) thrown).reasons())
+                                        .containsExactly(
+                                                "o/porelo#11: size S, the analysis writes L"));
+
+        analyses.accept(id, undecided, changed(id));
+        assertThat(fakes.writes.done).contains("size o/porelo#11 L");
     }
 }

@@ -224,7 +224,8 @@ public class AnalysisController {
      *
      * @param project the project's name
      * @param analysis the analysis's id
-     * @param request the request, whose body names the points the person had not decided
+     * @param request the request, whose body names the points the person had not decided and the
+     *     changed parts it said yes to write over
      * @return the analysis accepted
      */
     @PostMapping("/projects/{project}/analyses/{analysis}/accept")
@@ -237,12 +238,14 @@ public class AnalysisController {
         final SentBody.Draft<AnalysisAcceptRequest.Draft> body =
                 SentBody.of(request, SentBody.MOST).as(AnalysisAcceptRequest::readDraft);
         final @Nullable List<String> undecided = body.read().undecided();
-        if (body.unknown("")
+        final @Nullable List<String> changed = body.read().changed();
+        if (!body.whole()
                 || undecided == null
-                || undecided.stream().anyMatch(java.util.Objects::isNull)) {
-            throw refused("An acceptance names the undecided points alone.");
+                || undecided.stream().anyMatch(java.util.Objects::isNull)
+                || changed != null && changed.stream().anyMatch(java.util.Objects::isNull)) {
+            throw refused("An acceptance names the undecided points and the changed parts alone.");
         }
-        return analyses.accept(name, id, undecided);
+        return analyses.accept(name, id, undecided, changed == null ? List.of() : changed);
     }
 
     /**

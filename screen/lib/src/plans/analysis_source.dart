@@ -44,7 +44,12 @@ abstract interface class AnalysisSource {
   Future<Analysis> acceptAll(String project, String analysis);
 
   /// Accepts the analysis as a whole.
-  Future<Analysis> acceptAnalysis(String project, String analysis, {required List<String> undecided});
+  Future<Analysis> acceptAnalysis(
+    String project,
+    String analysis, {
+    required List<String> undecided,
+    required List<String> changed,
+  });
 
   /// Ends the analysis without accepting it.
   Future<Analysis> endAnalysis(String project, String analysis);
@@ -210,8 +215,13 @@ class HttpAnalysisSource implements AnalysisSource {
       _read(project, analysis, _wire.ofProject(project, (client) => client.acceptAllAnalysisPoints(project, analysis)));
 
   @override
-  Future<Analysis> acceptAnalysis(String project, String analysis, {required List<String> undecided}) {
-    final request = AnalysisAcceptRequest(undecided: undecided);
+  Future<Analysis> acceptAnalysis(
+    String project,
+    String analysis, {
+    required List<String> undecided,
+    required List<String> changed,
+  }) {
+    final request = AnalysisAcceptRequest(undecided: undecided, changed: changed);
     return _read(
       project,
       analysis,
