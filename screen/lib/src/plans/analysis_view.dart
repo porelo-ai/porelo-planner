@@ -247,14 +247,17 @@ class _AnalysisViewState extends State<AnalysisView> {
     final before = _shown;
     final window = widget.window;
     if (before != null && window is PlanningConsole) {
-      // A task no agent runs any more closes the window's panel where it shows that task: its agent ended, has another
-      // task, as after Analyze again in another window, or is gone.
+      // A task no agent runs any more closes the window's panel where it shows that task: its agent was stopped, has
+      // another task, as after Analyze again in another window, or is gone. While the analysis itself runs, the task of
+      // an agent that ended by itself stays open, since the person may be reading what it wrote last.
+      bool open(Analysis read, AnalysisAgent agent) =>
+          read.state == AnalysisState.running || agent.live != AnalysisAgentLive.ended;
       final running = {
         for (final agent in now.agents)
-          if (agent.live != AnalysisAgentLive.ended) ?_taskOf(agent),
+          if (open(now, agent)) ?_taskOf(agent),
       };
       for (final agent in before.agents) {
-        if (agent.live == AnalysisAgentLive.ended) continue;
+        if (!open(before, agent)) continue;
         if (_taskOf(agent) case final task? when !running.contains(task)) {
           window.closeConsole(provider: widget.provider, project: task.project, task: task.name);
         }
@@ -726,6 +729,11 @@ class _AnalysisViewState extends State<AnalysisView> {
     // Made, the analysis shows its state only by Start analysis at the top right.
     final chip = switch (read.state) {
       AnalysisState.made => null,
+      AnalysisState.running when _endedByThemselves(read).isNotEmpty => (
+        'Stopped',
+        AnalysisColors.amberSoft,
+        AnalysisColors.waits,
+      ),
       AnalysisState.running => ('Analysis running', AnalysisColors.tealSoft, AnalysisColors.tealDeep),
       AnalysisState.stopped => ('Stopped', AnalysisColors.amberSoft, AnalysisColors.waits),
       AnalysisState.accepted => ('Accepted', AnalysisColors.greenSoft, AnalysisColors.green),
@@ -787,14 +795,14 @@ class _AnalysisViewState extends State<AnalysisView> {
               style: TextStyle(fontSize: 13, color: whyColor),
             ),
           ),
-        if (read.state == AnalysisState.stopped) ...[
+        if (_stopLine(read) case final stopLine?) ...[
           const SizedBox(height: 6),
           Container(
             key: const Key('analysis-stopped'),
             width: double.infinity,
             decoration: BoxDecoration(color: AnalysisColors.amberSoft, borderRadius: BorderRadius.circular(8)),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Text(_stopLine(read), style: const TextStyle(fontSize: 13, color: AnalysisColors.amberText)),
+            child: Text(stopLine, style: const TextStyle(fontSize: 13, color: AnalysisColors.amberText)),
           ),
         ],
       ],
@@ -883,7 +891,22 @@ class _AnalysisViewState extends State<AnalysisView> {
     );
   }
 
-  String _stopLine(Analysis read) {
+  /// The agents of [read] whose tasks ended by themselves without a finished result, while no bound stopped it and it
+  /// is not being started anew.
+  static List<String> _endedByThemselves(Analysis read) => [
+    if (read.state == AnalysisState.running && read.standing == AnalysisStanding.stopped)
+      for (final agent in read.agents)
+        if (agent.live == AnalysisAgentLive.ended) agent.name,
+  ];
+
+  /// Why [read] stands as stopped and what the person can do, or null where it does not.
+  String? _stopLine(Analysis read) {
+    if (_endedByThemselves(read) case final gone when gone.isNotEmpty) {
+      final names = gone.length == 1 ? gone.single : '${gone.sublist(0, gone.length - 1).join(', ')} and ${gone.last}';
+      return 'The task${gone.length == 1 ? '' : 's'} of $names ended without a finished result. '
+          'Analyze again starts every agent anew; your answers are kept.';
+    }
+    if (read.state != AnalysisState.stopped) return null;
     const kept = "every agent's task is stopped. Results, points and your answers are kept. Extend, or Analyze again.";
     if (read.stoppedBy == AnalysisStoppedBy.usage) {
       final issues = _issueCount(read);
@@ -1432,7 +1455,7 @@ class _AnalysisViewState extends State<AnalysisView> {
       };
       return ('Stopped', AnalysisColors.greySoft, AnalysisColors.grey, '$result · stopped at the $bound');
     }
-    if (agent.refused.isNotEmpty) {
+    if (agent.refused.isNotEmpty && agent.live != AnalysisAgentLive.ended) {
       return ('Result refused', AnalysisColors.amberSoft, AnalysisColors.waits, _refusedLine);
     }
     return switch (agent.live) {
@@ -1466,7 +1489,12 @@ class _AnalysisViewState extends State<AnalysisView> {
         AnalysisColors.waits,
         'result to revision ${agent.resultRevision} · reads revision ${read.revision}',
       ),
-      AnalysisAgentLive.ended => ('Ended', AnalysisColors.greySoft, AnalysisColors.grey, result),
+      AnalysisAgentLive.ended => (
+        'Ended',
+        AnalysisColors.greySoft,
+        AnalysisColors.grey,
+        read.state == AnalysisState.running ? '$result · its task ended without a finished result' : result,
+      ),
       final unknown => (planningUnknownWord(unknown), AnalysisColors.greySoft, AnalysisColors.grey, result),
     };
   }
@@ -1509,7 +1537,10 @@ class _AnalysisViewState extends State<AnalysisView> {
                   Text('$where · ${agent.model}', style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
                   Text(line, style: const TextStyle(fontSize: 13, color: AnalysisColors.heading)),
                   if (agent.refused.isNotEmpty && line != _refusedLine)
-                    const Text(_refusedLine, style: TextStyle(fontSize: 13, color: AnalysisColors.heading)),
+                    Text(
+                      agent.live == AnalysisAgentLive.ended ? 'its newest result was refused:' : _refusedLine,
+                      style: const TextStyle(fontSize: 13, color: AnalysisColors.heading),
+                    ),
                   for (final fault in agent.refused)
                     Text(
                       '• ${planningShown(fault, multiline: false)}',

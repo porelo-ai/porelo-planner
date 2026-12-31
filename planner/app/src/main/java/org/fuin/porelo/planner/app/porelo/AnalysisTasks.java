@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app.porelo;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -57,6 +58,9 @@ public final class AnalysisTasks implements AgentTasks {
 
     /** The outcomes of a Stop after which the task runs no more. */
     private static final Set<String> OVER = Set.of("STOPPED", "NOT_A_TASK", "NOTHING_TO_STOP");
+
+    /** The activity Porelo lists for a task whose agent ended. */
+    private static final String ENDED = "ENDED";
 
     private final PoreloCalls calls;
     private final ToolSupport support;
@@ -274,6 +278,22 @@ public final class AnalysisTasks implements AgentTasks {
                 "handed".equals(answer.state()) ? answer.content() : null,
                 answer.takenAt(),
                 answer.found());
+    }
+
+    @Override
+    public Set<Task> ended(final Collection<Task> tasks) {
+        if (tasks.isEmpty()) {
+            return Set.of();
+        }
+        // The agent's session can end while its container stays up.
+        final Set<String> run = new HashSet<>();
+        ListedTasks.list(calls, ListedTasks.LIMIT).tasks().stream()
+                .filter(listed -> project.equals(listed.project()))
+                .filter(listed -> listed.running() && !ENDED.equals(listed.activity()))
+                .forEach(listed -> run.add(listed.name()));
+        final Set<Task> ended = new HashSet<>(tasks);
+        ended.removeIf(task -> run.contains(task.name()));
+        return ended;
     }
 
     @Override

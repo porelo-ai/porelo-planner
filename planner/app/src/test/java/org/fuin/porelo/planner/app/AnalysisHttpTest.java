@@ -1975,6 +1975,21 @@ class AnalysisHttpTest {
                 }
                 yield Map.of();
             }
+            // Every task started goes on.
+            case "List" ->
+                    Map.of(
+                            "tasks",
+                            java.util.stream.IntStream.rangeClosed(1, containers.get())
+                                    .mapToObj(
+                                            number ->
+                                                    Map.of(
+                                                            "name",
+                                                            "task-" + number,
+                                                            "project",
+                                                            "project",
+                                                            "running",
+                                                            true))
+                                    .toList());
             case "Stop" -> {
                 if (failingStops.contains(String.valueOf(call.parameters().get("task")))) {
                     throw FakePorelo.refusal("Stop", "Unreachable", Map.of());

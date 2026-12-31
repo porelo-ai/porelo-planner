@@ -313,6 +313,12 @@ final class Fakes {
         /** The number of the start that fails, 0 for none. */
         int failStart;
 
+        /** The tasks that ended by themselves. */
+        final Set<Task> gone = new java.util.HashSet<>();
+
+        /** While true, which tasks ended cannot be read. */
+        boolean goneFails;
+
         /** Tasks whose stop, newest or tell fails. */
         final Set<String> failing = new java.util.HashSet<>();
 
@@ -391,6 +397,16 @@ final class Fakes {
             }
             fail(task);
             return newest.getOrDefault(task.name(), new Newest(null, null, null));
+        }
+
+        @Override
+        public Set<Task> ended(final java.util.Collection<Task> tasks) {
+            if (goneFails) {
+                throw new IllegalStateException("list failed");
+            }
+            return tasks.stream()
+                    .filter(gone::contains)
+                    .collect(java.util.stream.Collectors.toSet());
         }
 
         @Override

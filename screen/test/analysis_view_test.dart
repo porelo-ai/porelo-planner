@@ -185,8 +185,12 @@ Analysis _analysis({
   int revision = 1,
   List<AnalysisChange> changes = const [],
   List<AnalysisQuestion> questions = const [],
+  String? standing,
+  List<String> waiting = const [],
 }) => analysisOf(
   analysis: '7f3a',
+  standing: standing,
+  waiting: waiting,
   stories: const ['o/s#545'],
   chat: 'analysis-7f3a',
   revision: revision,
@@ -556,6 +560,7 @@ void main() {
 
     final before = source.live.value!;
     source.live.value = _analysis(
+      state: AnalysisState.stopped,
       agents: [
         before.agents.first,
         analysisAgent(
@@ -572,9 +577,87 @@ void main() {
     expect(window.closed, [('planner', 'porelo-planner', 'analysis-7f3a-b')]);
 
     // Told again, the agent that ended before closes nothing more.
-    source.live.value = _analysis(agents: source.live.value!.agents);
+    source.live.value = _analysis(state: AnalysisState.stopped, agents: source.live.value!.agents);
     await tester.pump();
     expect(window.closed, hasLength(1));
+  });
+
+  // Harm: the page does not say which agent is gone, or closes what the person is reading of it.
+  testWidgets('an agent whose task ended by itself is named, and its console stays until it is replaced', (
+    tester,
+  ) async {
+    final source = _Source(_analysis());
+    final window = _Window();
+    await _show(tester, source, window: window);
+    AnalysisAgent architect(String live, AnalysisTask task) =>
+        analysisAgent(name: 'Software architect', reviewer: true, live: live, resultRevision: 0, task: task);
+    final lane = source.live.value!.agents.first;
+
+    source.live.value = _analysis(
+      standing: AnalysisStanding.stopped,
+      agents: [lane, architect(AnalysisAgentLive.ended, _taskB)],
+      waiting: const [
+        'Agent Planner has no result to revision 1.',
+        'The task of Software architect ended without a finished result.',
+      ],
+    );
+    await tester.pump();
+
+    expect(
+      tester.widget<Text>(find.byKey(const Key('analysis-why'))).data,
+      'Accept analysis waits for Software architect, whose task ended without a finished result, the finished result of '
+      'Agent Planner to revision 1. Points not decided until then are accepted with it.',
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('analysis-stopped')),
+        matching: find.text(
+          'The task of Software architect ended without a finished result. Analyze again starts every agent anew; '
+          'your answers are kept.',
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Stopped'), findsOneWidget);
+    expect(find.byKey(const Key('analysis-extend')), findsNothing);
+    await _tap(tester, 'analysis-tab-agents');
+    await _tap(tester, 'analysis-agent Software architect');
+    expect(find.text('Ended'), findsOneWidget);
+    expect(find.text('no result yet · its task ended without a finished result'), findsOneWidget);
+
+    // Harm: the page says the agent was told of a refusal, though its task had ended.
+    source.live.value = _analysis(
+      standing: AnalysisStanding.stopped,
+      agents: [
+        lane,
+        analysisAgent(
+          name: 'Software architect',
+          reviewer: true,
+          live: AnalysisAgentLive.ended,
+          resultRevision: 0,
+          task: _taskB,
+          refused: const ['issues[0].id: It is missing.'],
+        ),
+      ],
+      waiting: const ['The task of Software architect ended without a finished result.'],
+    );
+    await tester.pump();
+    expect(find.text('its newest result was refused:'), findsOneWidget);
+    expect(find.textContaining('it was told why'), findsNothing);
+    expect(window.closed, isEmpty);
+
+    source.live.value = _analysis(
+      agents: [
+        lane,
+        architect(
+          AnalysisAgentLive.running,
+          const AnalysisTask(machine: 'here', project: 'porelo-planner', name: 'analysis-7f3a-c'),
+        ),
+      ],
+    );
+    await tester.pump();
+    expect(window.closed, [('planner', 'porelo-planner', 'analysis-7f3a-b')]);
+    expect(find.byKey(const Key('analysis-stopped')), findsNothing);
   });
 
   // Harm: after Analyze again in another window the person types to a task that is stopped.

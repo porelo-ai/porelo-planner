@@ -1123,6 +1123,152 @@ class AnalysesTest {
         assertThat(fakes.agents.usageOf).hasSize(6);
     }
 
+    // Harm: the person waits up to the time bound, 1 to 168 hours, for an agent that is gone.
+    @Test
+    void anAgentWhoseTaskEndedWithoutAFinishedResultIsNamedAndAsksThePerson() {
+        final String id = fakes.started(analyses);
+        fakes.clock.now = Fakes.START.plus(Duration.ofMinutes(5));
+        fakes.agents.gone.add(task(id, 1));
+        fakes.changed.clear();
+
+        analyses.poll(id);
+
+        final AnalysisView view = analyses.view(id);
+        assertThat(view.standing()).isEqualTo(AnalysisStanding.STOPPED);
+        assertThat(view.state()).as("no bound stopped it").isEqualTo(AnalysisView.State.RUNNING);
+        final String first = view.agents().getFirst().agent().name();
+        assertThat(view.agents())
+                .extracting(AnalysisView.AgentView::live)
+                .containsExactly(
+                        AnalysisView.Live.ENDED,
+                        AnalysisView.Live.RUNNING,
+                        AnalysisView.Live.RUNNING);
+        assertThat(view.waiting())
+                .contains("The task of " + first + " ended without a finished result.")
+                .doesNotContain(first + " has no result to revision 1.");
+        assertThat(analyses.open())
+                .extracting(Open::standing, Open::since)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(
+                                AnalysisStanding.STOPPED, fakes.clock.instant()));
+        assertThat(fakes.changed).as("the pages are told").containsExactly(id);
+
+        analyses.poll(id);
+        assertThat(fakes.changed).as("once").containsExactly(id);
+    }
+
+    // Harm: finished work is called lost, or an acceptance is held for an agent that is done.
+    @Test
+    void aTaskThatEndedAfterItsFinishedResultRaisesNothing() {
+        final String id = fakes.started(analyses);
+        analyses.poll(id);
+        for (final AnalysisView.AgentView agent : analyses.view(id).agents()) {
+            final String name = agent.agent().name();
+            final Task task = java.util.Objects.requireNonNull(agent.task());
+            fakes.agents.newest.put(
+                    task.name(),
+                    new AgentTasks.Newest(
+                            Fakes.result(1, "DONE", Fakes.analysesOf(name)), "now", null));
+            fakes.agents.gone.add(task);
+        }
+
+        analyses.poll(id);
+
+        assertThat(analyses.view(id).agents())
+                .as("handed in just before the end")
+                .extracting(AnalysisView.AgentView::live)
+                .containsOnly(AnalysisView.Live.RESULT_GIVEN);
+        assertThat(analyses.view(id).standing()).isEqualTo(AnalysisStanding.READY);
+        Fakes.acceptWhole(analyses, id);
+        assertThat(analyses.accepted(id)).isTrue();
+    }
+
+    // Harm: every agent is called ended while Porelo is away, or one that ended runs again.
+    @Test
+    void aPollThatCannotReadWhichTasksEndedChangesNothing() {
+        final String id = fakes.started(analyses);
+        fakes.agents.gone.add(task(id, 1));
+        fakes.agents.goneFails = true;
+        assertThatThrownBy(() -> analyses.poll(id)).hasMessage("list failed");
+        assertThat(analyses.view(id).standing()).isEqualTo(AnalysisStanding.RUNNING);
+
+        fakes.agents.goneFails = false;
+        analyses.poll(id);
+        fakes.agents.goneFails = true;
+        assertThatThrownBy(() -> analyses.poll(id)).hasMessage("list failed");
+        assertThat(analyses.view(id).standing()).isEqualTo(AnalysisStanding.STOPPED);
+
+        fakes.agents.goneFails = false;
+        fakes.agents.gone.clear();
+        analyses.poll(id);
+        assertThat(analyses.view(id).standing())
+                .as("brought back after a restart of the computer")
+                .isEqualTo(AnalysisStanding.RUNNING);
+    }
+
+    // Harm: the new agents stand as stopped, or a restart hides the ended one for good.
+    @Test
+    void analyzeAgainClearsAnEndedAgentAndARestartFindsItAgain() {
+        final String id = fakes.started(analyses);
+        fakes.agents.gone.add(task(id, 1));
+        analyses.poll(id);
+        analyses = fakes.analyses();
+        analyses.poll(id);
+        assertThat(analyses.view(id).standing())
+                .as("found again")
+                .isEqualTo(AnalysisStanding.STOPPED);
+
+        analyses.again(id);
+
+        assertThat(analyses.view(id).standing()).isEqualTo(AnalysisStanding.RUNNING);
+        assertThat(analyses.view(id).agents())
+                .extracting(AnalysisView.AgentView::live)
+                .containsOnly(AnalysisView.Live.RUNNING);
+    }
+
+    // Harm: an answer already kept is shown to the person as failed, since a dead task takes no
+    // words.
+    @Test
+    void anAnswerIsNotToldToATaskThatEnded() {
+        final String id = fakes.started(analyses);
+        final Task architect = architectTask(id);
+        analyses.resultGiven(id, "Architect", Fakes.result(1, "ASKING", Fakes.question("q1")));
+        fakes.agents.gone.add(architect);
+        fakes.agents.failing.add(architect.name());
+        assertThatThrownBy(() -> analyses.poll(id)).as("its result cannot be read").isNotNull();
+
+        analyses.answerQuestions(
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "Architect/q1"), "a", null)),
+                Fakes.ANY_DECISION);
+
+        assertThat(fakes.agents.toldTo(architect)).isEmpty();
+        assertThat(analyses.view(id).standing())
+                .as("no answer finishes it")
+                .isEqualTo(AnalysisStanding.STOPPED);
+
+        // Harm: a task a restart brings back waits for an answer the person gave long ago.
+        fakes.agents.gone.clear();
+        assertThatThrownBy(() -> analyses.poll(id)).as("back, but it takes no words").isNotNull();
+        fakes.agents.failing.clear();
+        analyses.poll(id);
+        analyses.poll(id);
+        assertThat(fakes.agents.toldTo(architect))
+                .as("told once it takes words, and once alone")
+                .singleElement()
+                .asString()
+                .startsWith("The person answered your questions:");
+    }
+
+    private Task architectTask(final String id) {
+        return analyses.view(id).agents().stream()
+                .filter(agent -> agent.agent().name().equals("Architect"))
+                .map(AnalysisView.AgentView::task)
+                .map(java.util.Objects::requireNonNull)
+                .findFirst()
+                .orElseThrow();
+    }
+
     private static Task task(final String id, final int number) {
         return new Task("box", "project", "analysis-" + id + "-" + number);
     }

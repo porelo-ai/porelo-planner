@@ -431,7 +431,8 @@ public final class Analyses {
      * what was read is taken only where the analysis's agents were neither replaced nor accepted
      * meanwhile. While an acceptance writes, a poll records and stops nothing of the analysis, but
      * a bound whose stops went out as the acceptance began is recorded. Each task whose Stop failed
-     * before is stopped again.
+     * before is stopped again. An agent whose task ended by itself without a finished result is no
+     * longer called running; a poll that cannot read which tasks ended changes nothing of that.
      *
      * @param id the analysis
      */
@@ -477,6 +478,11 @@ public final class Analyses {
             uncovered = state.uncovered();
         }
         settleLeft(id, failures);
+        // Before the results, so one handed in just before the end is taken in the same poll.
+        final Gone gone = new Gone();
+        if (bounded) {
+            failures.run(() -> gone.tasks = agents.ended(tasks.values()));
+        }
         final Map<String, AgentTasks.Newest> read = new LinkedHashMap<>();
         tasks.forEach((agent, task) -> failures.run(() -> read.put(agent, agents.newest(task))));
         final Closed closed = new Closed();
@@ -513,6 +519,17 @@ public final class Analyses {
                     if (content != null) {
                         failures.run(() -> taken(state, agent, content, tells));
                     }
+                }
+                final Set<Task> goneNow = gone.tasks;
+                if (goneNow != null && state.stoppedBy == null && !goneNow.equals(state.over)) {
+                    state.over = Set.copyOf(goneNow);
+                    state.stands(now());
+                    found = true;
+                }
+                if (state.stoppedBy == null) {
+                    state.missed.keySet().stream()
+                            .filter(task -> !state.over.contains(task))
+                            .forEach(back -> tells.add(() -> tellMissed(state, back)));
                 }
                 if (bounded && state.stoppedBy == null) {
                     // Porelo owes an answer while it restarts, or a record of a task just started,
@@ -764,7 +781,8 @@ public final class Analyses {
                                         final Task task =
                                                 Objects.requireNonNull(state.tasks.get(agent));
                                         state.untold.put(task, lines);
-                                        agents.tell(
+                                        tell(
+                                                state,
                                                 task,
                                                 "The person answered your questions:\n"
                                                         + String.join("\n", lines));
@@ -2213,7 +2231,7 @@ public final class Analyses {
                 final String words =
                         "Your newest result was refused; the planner keeps your earlier one:\n- "
                                 + String.join("\n- ", faults);
-                tells.add(() -> agents.tell(task, words));
+                tells.add(() -> tell(state, task, words));
             }
             return;
         }
@@ -2309,8 +2327,43 @@ public final class Analyses {
                         + "\n- "
                         + String.join("\n- ", lines);
         for (final Task task : List.copyOf(state.tasks.values())) {
-            tells.add(() -> agents.tell(task, notice));
+            tells.add(() -> tell(state, task, notice));
         }
+    }
+
+    /**
+     * Tells a task that came back what it missed, in its order; what fails stays for the next poll.
+     */
+    private void tellMissed(final State state, final Task task) {
+        while (true) {
+            final List<String> left;
+            final String words;
+            synchronized (this) {
+                left = state.missed.get(task);
+                if (left == null || state.over.contains(task)) {
+                    return;
+                }
+                words = left.getFirst();
+            }
+            agents.tell(task, words);
+            synchronized (this) {
+                left.removeFirst();
+                if (left.isEmpty()) {
+                    state.missed.remove(task, left);
+                }
+            }
+        }
+    }
+
+    /** Puts words into a task's inbox, or keeps them where the task is known to have ended. */
+    private void tell(final State state, final Task task, final String words) {
+        synchronized (this) {
+            if (state.over.contains(task)) {
+                state.missed.computeIfAbsent(task, any -> new ArrayList<>()).add(words);
+                return;
+            }
+        }
+        agents.tell(task, words);
     }
 
     /** The usage so far, from which new bounds count; refused where it cannot be read now. */
@@ -2464,6 +2517,12 @@ public final class Analyses {
     private static final class Closed {
 
         @Nullable Set<String> issues;
+    }
+
+    /** The tasks a poll found ended, null where that could not be read. */
+    private static final class Gone {
+
+        @Nullable Set<Task> tasks;
     }
 
     /** The usage a poll read, null where it could not be read. */
@@ -2659,6 +2718,15 @@ public final class Analyses {
         /** The tasks of the start going on now, which are no poll's to stop. */
         final Set<Task> provisional = new HashSet<>();
 
+        /**
+         * The agents' tasks the last poll found ended although nobody of the analysis stopped them.
+         * No event holds them: the next poll after a restart finds them again.
+         */
+        Set<Task> over = Set.of();
+
+        /** What those tasks were not told, for one that comes back, as a restart brings it. */
+        final Map<Task, List<String>> missed = new HashMap<>();
+
         /** The tasks whose Stop is under way now, so none is sent a second one beside it. */
         final Set<Task> beingStopped = new HashSet<>();
 
@@ -2711,6 +2779,8 @@ public final class Analyses {
                         lastContent.clear();
                     }
                     found.clear();
+                    over = Set.of();
+                    missed.clear();
                     unstopped.addAll(started.replaced());
                     tasks.clear();
                     tasks.putAll(started.tasks());
@@ -2801,6 +2871,7 @@ public final class Analyses {
                 }
                 case Event.BoundReached reached -> {
                     stoppedBy = reached.bound();
+                    over = Set.of();
                     usage = reached.usage();
                     unstopped.addAll(reached.unstopped());
                 }
@@ -2828,10 +2899,15 @@ public final class Analyses {
                     unstopped.addAll(done.unstopped());
                 }
             }
+            stands(event.at());
+        }
+
+        /** Notes since when it stands as it does now. */
+        void stands(final Instant at) {
             final AnalysisStanding now = journaled();
             if (now != stood) {
                 stood = now;
-                since = event.at();
+                since = at;
             }
         }
 
@@ -2874,7 +2950,8 @@ public final class Analyses {
             if (waiting().isEmpty()) {
                 return AnalysisStanding.READY;
             }
-            if (stoppedBy != null) {
+            // With an agent lost, no answer of the person finishes it.
+            if (stoppedBy != null || agents.stream().anyMatch(agent -> lost(agent.name()))) {
                 return AnalysisStanding.STOPPED;
             }
             final boolean asked =
@@ -3241,6 +3318,29 @@ public final class Analyses {
 
         /** Why an agent's work is not finished, or null where it is or an open question says it. */
         private @Nullable String unfinished(final String agent) {
+            return lost(agent)
+                    ? "The task of " + agent + " ended without a finished result."
+                    : open(agent);
+        }
+
+        /** Whether an agent's task ended by itself although its work is not finished. */
+        private boolean lost(final String agent) {
+            final Task task = tasks.get(agent);
+            return running() && task != null && over.contains(task) && !finished(agent);
+        }
+
+        /** Whether an agent's newest result finishes its work at this revision. */
+        private boolean finished(final String agent) {
+            final Result result = results.get(agent);
+            return result != null
+                    && open(agent) == null
+                    && !asks(agent, result)
+                    && result.agentQuestions().isEmpty()
+                    && !owes(agent);
+        }
+
+        /** What an agent's newest result lacks, whatever became of its task. */
+        private @Nullable String open(final String agent) {
             if (refused.containsKey(agent)) {
                 return "The newest result of " + agent + " was refused.";
             }
@@ -3317,6 +3417,9 @@ public final class Analyses {
             if (!running() && !unstopped.contains(tasks.get(agent))) {
                 return Live.ENDED;
             }
+            if (lost(agent)) {
+                return Live.ENDED;
+            }
             final Result result = results.get(agent);
             if (result == null) {
                 return Live.RUNNING;
@@ -3327,12 +3430,7 @@ public final class Analyses {
             if (result.state() == Result.AgentState.ASKING) {
                 return Live.ASKING;
             }
-            return unfinished(agent) == null
-                            && !asks(agent, result)
-                            && result.agentQuestions().isEmpty()
-                            && !owes(agent)
-                    ? Live.RESULT_GIVEN
-                    : Live.RUNNING;
+            return finished(agent) ? Live.RESULT_GIVEN : Live.RUNNING;
         }
 
         /** Whether an open issue of the lane's repositories still needs an analysis. */

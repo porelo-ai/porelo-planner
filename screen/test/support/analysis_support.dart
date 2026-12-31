@@ -79,6 +79,7 @@ AnalysisAgent analysisAgent({
   bool reviewer = false,
   List<String> repositories = const [],
   AnalysisTask? task,
+  List<String> refused = const [],
 }) => AnalysisAgent(
   name: name,
   kind: reviewer ? AnalysisAgentKind.reviewer : AnalysisAgentKind.lane,
@@ -90,7 +91,7 @@ AnalysisAgent analysisAgent({
   live: live,
   results: resultRevision == 0 ? 0 : 1,
   resultRevision: resultRevision,
-  refused: const [],
+  refused: refused,
 );
 
 /// A point whose id in its agent's result is its key.

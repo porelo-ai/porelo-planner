@@ -235,7 +235,7 @@ working state and makes the analysis, and answers its id; its agents start once 
 keys and starts it, so the run offers nothing and draws no key of its own or of its plan. A Start that fails on the way
 undoes what it did. While the analysis is open, another Start of the story and its proposal are refused.
 An open analysis asks the person once under Needs you, whoever made it, by where it stands: not started, with an open
-question, stopped by a bound or ready to be accepted; one that runs or is being accepted asks nothing. Its issues ask
+question, stopped by a bound or by the end of an agent's task, or ready to be accepted; one that runs or is being accepted asks nothing. Its issues ask
 nothing for it. *Seen* puts its card away for what it asks then: for the questions open at that moment, so a further
 question shows the card again.
 Only the acceptance moves the issues on to the rule's done state, so a story of a running plan stops there until then;
@@ -1251,6 +1251,11 @@ the person answers each point before the analysis is accepted and written to the
   `extendAnalysis` gives new hours (1 to 168) and tokens per issue and starts the agents anew in the same chat;
   `analyzeAgain` starts them anew at the current revision. The answer's `hours` is the time bound the analysis runs
   under: the work rules' hours at its start and at Analyze again, the hours entered at Extend.
+- **An agent that is gone.** Each poll also reads in Porelo's list which of the agents' tasks are gone, run no more or
+  hold an agent that ended. One that ended by itself without a finished result is `ENDED`, `waiting` names it, and the
+  analysis stands as `STOPPED`, also while others still work: no answer finishes it, and Analyze again starts every
+  agent anew. One that ended after its finished result changes nothing. While Porelo does not answer, no agent is called
+  ended.
 - **Results.** Every 15 seconds, scaled by the planner's limits, the planner takes each running agent's newest result
   through Porelo's `Result`, and Porelo's word where its latest take found no usable file (`missing`, `too-large`,
   `unreadable`). A

@@ -4,6 +4,7 @@ String _many(int count, String one) => '$count $one${count == 1 ? '' : 's'}';
 
 /// The planner's lines on what holds an acceptance, each one thing of the analysis.
 final _refusedResult = RegExp(r'^The newest result of (.+) was refused\.$');
+final _endedTask = RegExp(r'^The task of (.+) ended without a finished result\.$');
 final _noResult = RegExp(r'^(.+) has no (?:finished )?result (?:to revision \d+|since your answer)\.$');
 final _inConsole = RegExp(r'^(.+) asks without a question; it waits in its console\.$');
 final _noAnalysis = RegExp(r'^The issue \S+ has no analysis\.$');
@@ -24,6 +25,7 @@ List<String> analysisWaits(Analysis read) {
     return taken;
   }
 
+  final ended = take(_endedTask);
   final refused = take(_refusedResult);
   final working = take(_noResult);
   final console = take(_inConsole);
@@ -33,6 +35,7 @@ List<String> analysisWaits(Analysis read) {
   final between = take(_openBetween).length;
   return [
     for (final words in [
+      for (final agent in ended) '$agent, whose task ended without a finished result',
       if (working.isNotEmpty) 'the finished result of ${working.join(', ')} to revision ${read.revision}',
       if (refused.isNotEmpty) 'a corrected result of ${refused.join(', ')}, whose newest one was refused',
       for (final agent in console) '$agent, which waits in its console',

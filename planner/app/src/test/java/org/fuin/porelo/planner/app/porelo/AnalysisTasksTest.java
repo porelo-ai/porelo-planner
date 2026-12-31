@@ -374,6 +374,43 @@ class AnalysisTasksTest {
                 .isEqualTo(new AgentTasks.Became.None());
     }
 
+    // Harm: one form of an agent's end stays unseen, and the person waits for it until the bound.
+    @Test
+    void aTaskHasEndedWhereItIsGoneRunsNoMoreOrItsAgentEnded() {
+        final List<Task> asked =
+                java.util.stream.Stream.of("runs", "waits", "stopped", "ended", "gone", "other")
+                        .map(name -> new Task("machine-a", "project", name))
+                        .toList();
+        final List<Map<String, Object>> listed =
+                List.of(
+                        listed("project", "runs", true, "WORKING"),
+                        listed("project", "waits", true, "AT_REST"),
+                        listed("project", "stopped", false, "DEAD"),
+                        listed("project", "ended", true, "ENDED"),
+                        listed("another", "other", true, "WORKING"));
+
+        assertThat(tasks(Map.of("tasks", listed)).ended(asked))
+                .extracting(Task::name)
+                .containsExactlyInAnyOrder("stopped", "ended", "gone", "other");
+        assertThatThrownBy(
+                        () ->
+                                tasks(
+                                                new FakeCalls(
+                                                        method -> {
+                                                            throw new TaskRecords.Unanswered(
+                                                                    "away");
+                                                        }),
+                                                ROLE)
+                                        .ended(asked))
+                .as("silence says nothing of a task")
+                .isInstanceOf(TaskRecords.Unanswered.class);
+    }
+
+    private static Map<String, Object> listed(
+            final String project, final String name, final boolean running, final String activity) {
+        return Map.of("name", name, "project", project, "running", running, "activity", activity);
+    }
+
     private static final java.time.Instant AT = java.time.Instant.parse("2026-12-20T18:15:56Z");
 
     private static Map<String, Object> row(final String key, final boolean running) {

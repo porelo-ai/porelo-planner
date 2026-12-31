@@ -905,6 +905,21 @@ class DraftAnalysisHttpTest {
                         ? Map.of("state", "none")
                         : Map.of("state", "handed", "content", content);
             }
+            // Every task started goes on.
+            case "List" ->
+                    Map.of(
+                            "tasks",
+                            java.util.stream.IntStream.rangeClosed(1, containers.get())
+                                    .mapToObj(
+                                            number ->
+                                                    Map.of(
+                                                            "name",
+                                                            "task-" + number,
+                                                            "project",
+                                                            "project",
+                                                            "running",
+                                                            true))
+                                    .toList());
             case "Stop" -> {
                 yield Map.of("outcome", "STOPPED");
             }

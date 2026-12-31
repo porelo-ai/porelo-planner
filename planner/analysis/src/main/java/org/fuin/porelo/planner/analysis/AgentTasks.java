@@ -1,8 +1,10 @@
 package org.fuin.porelo.planner.analysis;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /** The port through which an analysis runs its agents' tasks, implemented outside the module. */
@@ -32,6 +34,15 @@ public interface AgentTasks {
      * @return the newest result
      */
     Newest newest(Task task);
+
+    /**
+     * Which of the tasks have ended, whoever or whatever ended them.
+     *
+     * @param tasks the tasks
+     * @return those that are gone, run no more, or whose agent ended; throws where Porelo cannot be
+     *     asked, so nothing is concluded from silence
+     */
+    Set<Task> ended(Collection<Task> tasks);
 
     /**
      * Puts words into a running task's inbox.
