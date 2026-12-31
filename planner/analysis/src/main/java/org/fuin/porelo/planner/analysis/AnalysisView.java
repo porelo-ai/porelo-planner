@@ -2,6 +2,8 @@ package org.fuin.porelo.planner.analysis;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -28,6 +30,9 @@ import org.jspecify.annotations.Nullable;
  * @param changes the changes the person's answers made since the analysis started
  * @param waiting why it cannot be accepted yet; empty when it can be
  * @param standing how it stands for the person, or null once accepted or ended
+ * @param accepting how far its acceptance is, null while none runs
+ * @param movesTo the one state its acceptance moved its issues to; null while it is not accepted,
+ *     or where it moved none or to different states
  */
 public record AnalysisView(
         String id,
@@ -48,7 +53,9 @@ public record AnalysisView(
         List<BetweenView> between,
         List<Change> changes,
         List<String> waiting,
-        @Nullable AnalysisStanding standing) {
+        @Nullable AnalysisStanding standing,
+        @Nullable Accepting accepting,
+        @Nullable String movesTo) {
 
     /** Keeps its lists as they are. */
     public AnalysisView {
@@ -59,6 +66,96 @@ public record AnalysisView(
         between = List.copyOf(between);
         changes = List.copyOf(changes);
         waiting = List.copyOf(waiting);
+    }
+
+    /**
+     * The same view while points are written or it is accepted.
+     *
+     * @param progress how far the acceptance is, or null for points alone
+     * @param to the one state an acceptance that stands moves the issues to, or null
+     */
+    AnalysisView at(final @Nullable Accepting progress, final @Nullable String to) {
+        return new AnalysisView(
+                id,
+                stories,
+                chat,
+                extension,
+                revision,
+                state,
+                stoppedBy,
+                end,
+                hours,
+                bound,
+                usage,
+                tasksStarted,
+                agents,
+                points,
+                questions,
+                between,
+                changes,
+                waiting,
+                AnalysisStanding.RUNNING,
+                progress,
+                to);
+    }
+
+    /**
+     * The one state all the moves go to.
+     *
+     * @param moves the state each issue goes to, by issue
+     * @return the state, or null for no move or several states
+     */
+    public static @Nullable String oneState(final Map<String, String> moves) {
+        final Set<String> states = Set.copyOf(moves.values());
+        return states.size() == 1 ? states.iterator().next() : null;
+    }
+
+    /** A step of an acceptance, in their order. */
+    public enum StepName {
+        /** All it writes is judged together. */
+        CHECK,
+        /** The points, the issues' texts and the new issues are written as one save. */
+        SAVE,
+        /** The issues are moved on. */
+        MOVE,
+        /** The agents are stopped. */
+        STOP
+    }
+
+    /**
+     * A step of an acceptance with what it does.
+     *
+     * @param name the step
+     * @param points with SAVE, how many points it writes, else null
+     * @param issues with SAVE, how many standing issues it writes, with MOVE how many it moves
+     * @param newIssues with SAVE, how many new issues it makes, else null
+     * @param to with MOVE, the one state the issues go to, null for several
+     */
+    public record Step(
+            StepName name,
+            @Nullable Integer points,
+            @Nullable Integer issues,
+            @Nullable Integer newIssues,
+            @Nullable String to) {
+
+        /** A step that counts nothing. */
+        Step(final StepName name) {
+            this(name, null, null, null, null);
+        }
+    }
+
+    /**
+     * How far an acceptance is.
+     *
+     * @param steps the steps it has work for, in order
+     * @param at the step it is at
+     */
+    public record Accepting(List<Step> steps, StepName at) {
+
+        /** Keeps its list as it is. */
+        public Accepting {
+            steps = List.copyOf(steps);
+        }
     }
 
     /** Where an analysis stands. */
@@ -87,7 +184,7 @@ public record AnalysisView(
         RESULT_GIVEN,
         /** Its newest result is to an older revision. */
         REVISING,
-        /** Its task was stopped. */
+        /** Its task was stopped; until then it stays as it was, also once all is accepted. */
         ENDED
     }
 

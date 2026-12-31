@@ -14,6 +14,9 @@ public sealed interface Event
                 Event.QuestionsAnswered,
                 Event.Revised,
                 Event.BoundReached,
+                Event.Saving,
+                Event.Settled,
+                Event.EndAsked,
                 Event.Accepted,
                 Event.Stopped,
                 Event.Ended {
@@ -211,27 +214,103 @@ public sealed interface Event
      */
     record BoundReached(Instant at, Bound bound, long usage) implements Event {}
 
+    /** The part of an issue a write of a save changes. */
+    enum Part {
+        /** Its text. */
+        TEXT,
+        /** Its size and estimate. */
+        SIZES,
+        /** Its blockers. */
+        BLOCKERS,
+        /** A new issue. */
+        NEW_ISSUE
+    }
+
     /**
-     * The person accepted the analysis; its agents were stopped but those whose Stop failed.
+     * A write of a save, as it is journaled before it goes out.
+     *
+     * @param id its own id, by which the board's queue knows it
+     * @param part the part it writes
+     * @param target the issue it writes, or the point that proposes a new one
+     * @param mark a short mark of what it writes, so the same is not written again
+     */
+    record Sent(String id, Part part, String target, String mark) {}
+
+    /**
+     * A point a save writes.
+     *
+     * @param key the point's key
+     * @param point the point
+     */
+    record Taken(String key, Result.Point point) {}
+
+    /**
+     * A save of accepted points goes out.
      *
      * @param at when
-     * @param unstopped the tasks whose Stop failed, stopped again at each poll until they stop
-     * @param kept the issues whose analysis the person rejected, which stay in their states
+     * @param save the save's id
+     * @param forming whether its points form a revision, as they do before the acceptance
+     * @param writes its writes
+     * @param points the points it writes
      */
-    record Accepted(Instant at, List<Task> unstopped, List<String> kept) implements Event {
-        /** Keeps the tasks and issues. */
+    record Saving(Instant at, String save, boolean forming, List<Sent> writes, List<Taken> points)
+            implements Event {
+
+        /** Keeps its lists as they are. */
+        public Saving {
+            writes = List.copyOf(writes);
+            points = List.copyOf(points);
+        }
+    }
+
+    /**
+     * What became of writes of a save; those held or unknown are asked about again.
+     *
+     * @param at when
+     * @param save the save's id
+     * @param outcomes what became of each
+     */
+    record Settled(Instant at, String save, List<IssueWrites.Outcome> outcomes) implements Event {
+
+        /** Keeps its list as it is. */
+        public Settled {
+            outcomes = List.copyOf(outcomes);
+        }
+    }
+
+    /**
+     * The analysis's end was asked while points of it were being written or its agents were being
+     * started; it is ended after that.
+     *
+     * @param at when
+     */
+    record EndAsked(Instant at) implements Event {}
+
+    /**
+     * The person accepted the analysis and all of it is written; what is left to do is to move its
+     * issues on and to stop its agents.
+     *
+     * @param at when
+     * @param unstopped the tasks still to stop, stopped again at each poll until they stop
+     * @param kept the issues whose analysis the person rejected, which stay in their states
+     * @param moves the state each issue it moves goes to, by issue
+     */
+    record Accepted(Instant at, List<Task> unstopped, List<String> kept, Map<String, String> moves)
+            implements Event {
+        /** Keeps the tasks, the issues and the moves in their order. */
         public Accepted {
             unstopped = List.copyOf(unstopped);
             kept = List.copyOf(kept);
+            moves = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(moves));
         }
 
         /**
-         * Every agent stopped.
+         * With no task left to stop and nothing to move.
          *
          * @param at when
          */
         public Accepted(final Instant at) {
-            this(at, List.of(), List.of());
+            this(at, List.of(), List.of(), Map.of());
         }
     }
 

@@ -5,7 +5,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +31,7 @@ import org.fuin.porelo.planner.analysis.Made;
 import org.fuin.porelo.planner.analysis.Open;
 import org.fuin.porelo.planner.analysis.Proposed;
 import org.fuin.porelo.planner.analysis.QuestionAnswer;
+import org.fuin.porelo.planner.analysis.Result;
 import org.fuin.porelo.planner.analysis.Rules;
 import org.fuin.porelo.planner.analysis.Scope;
 import org.fuin.porelo.planner.analysis.Seen;
@@ -52,9 +52,7 @@ import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.porelo.TaskNames;
 import org.fuin.porelo.planner.core.work.StartRefusal;
-import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.StoreException;
@@ -308,36 +306,7 @@ public class AnalysisService implements OpenAnalysesOf {
                     analyses(project).accept(id, undecided);
                     return null;
                 });
-        // The acceptance stands: its stock ends whatever the moves below do.
         endStock(project, id);
-        // The runs whose working state asked for this analysis move their issues on; moves that
-        // fail are tried again on the analyses' poll and at the project's opening.
-        try {
-            for (final Story story : view(project, id).stories()) {
-                projects.work(project).analysisAccepted(story.id());
-            }
-        } catch (final RuntimeException unmoved) {
-            LOG.warn(
-                    "The issues of the accepted analysis {} of {} were not moved on yet: {}",
-                    LogText.of(id),
-                    LogText.of(project),
-                    LogText.of(String.valueOf(unmoved.getMessage())));
-        }
-        // A draft's analysis moves on its issues that wait where an analysis takes from; a failure
-        // is told and leaves the acceptance standing. One ended meanwhile has no draft any more, so
-        // its issues stay, and no later poll moves them.
-        try {
-            final AnalysisView accepted = view(project, id);
-            if (accepted.extension() != null && accepted.state() == AnalysisView.State.ACCEPTED) {
-                projects.work(project).draftAnalysisAccepted(id, issues(accepted));
-            }
-        } catch (final RuntimeException unmoved) {
-            LOG.warn(
-                    "The issues of the accepted draft analysis {} of {} were not moved on: {}",
-                    LogText.of(id),
-                    LogText.of(project),
-                    LogText.of(String.valueOf(unmoved.getMessage())));
-        }
         return answer(project, id);
     }
 
@@ -587,15 +556,20 @@ public class AnalysisService implements OpenAnalysesOf {
     }
 
     /**
-     * The state an open analysis's acceptance would move its issues to. It asks the board the store
-     * holds and the record's last state alone, so an answer costs no read of the tracker.
+     * The state the acceptance moved the issues to, or would move those of an open analysis to now.
+     * It asks the board the store holds and the record's last state alone, so an answer costs no
+     * read of the tracker.
      */
     private @Nullable String movesTo(final String project, final AnalysisView view) {
-        if (view.standing() == null) {
-            return null;
+        if (view.standing() == null || view.movesTo() != null) {
+            return view.movesTo();
         }
-        return projects.work(project)
-                .analysisMovesTo(view.id(), view.extension() == null ? null : issues(view));
+        return AnalysisView.oneState(
+                projects.work(project)
+                        .acceptedMoves(
+                                view.id(),
+                                view.extension() == null ? List.of() : issues(view),
+                                analyses(project).staying(view.id())));
     }
 
     private static List<String> issues(final AnalysisView view) {
@@ -1079,101 +1053,78 @@ public class AnalysisService implements OpenAnalysesOf {
             this.project = project;
         }
 
-        /** The edit an accepted analysis writes into the issue's sections. */
-        private static TextEdit analysisEdit(
-                final String plan, final List<String> toCheck, final @Nullable String acceptance) {
-            final Map<TextEdit.Part, String> parts = new HashMap<>();
-            parts.put(TextEdit.Part.PLAN, plan);
-            if (!toCheck.isEmpty()) {
-                parts.put(
-                        TextEdit.Part.TO_BE_CHECKED,
-                        String.join("\n", toCheck.stream().map(line -> "- " + line).toList()));
-            }
-            if (acceptance != null) {
-                parts.put(TextEdit.Part.ACCEPTANCE, acceptance);
-            }
-            return new TextEdit(TextEdit.Kind.ISSUE, null, parts, java.util.Set.of());
-        }
-
-        /** Whether the text's Operator decisions hold this decision word for word already. */
-        private static boolean stands(final String text, final String decision) {
-            final String held = BodySections.read(text).section(OPERATOR_DECISIONS).orElse("");
-            return ("\n" + held + "\n").contains("\n- " + decision + "\n");
-        }
-
-        /** The edit that adds a decision under the Operator decisions the text holds. */
-        private static TextEdit decisionEdit(final String text, final String decision) {
-            final String held = BodySections.read(text).section(OPERATOR_DECISIONS).orElse("");
-            final String line = "- " + decision;
-            return new TextEdit(
-                    TextEdit.Kind.ISSUE,
-                    null,
-                    Map.of(),
-                    java.util.Set.of(),
-                    null,
-                    List.of(
-                            new TextEdit.Section(
-                                    OPERATOR_DECISIONS,
-                                    held.isEmpty() ? line : held + "\n" + line)));
+        private AnalysisSaves saves() {
+            final BoardProjects.Given given = projects.given(project).board();
+            return new AnalysisSaves(given, board.queue(project, given.store()), Writes::said);
         }
 
         @Override
-        public void analysis(
-                final String issue,
-                final String plan,
-                final String size,
-                final int estimate,
-                final List<String> toCheck,
-                final @Nullable String acceptance) {
-            final BoardService.Saved saved =
-                    written(
-                            issue,
-                            "",
-                            () ->
-                                    board.setText(
-                                            project,
-                                            issue,
-                                            basis(issue),
-                                            analysisEdit(plan, toCheck, acceptance),
-                                            true));
-            // Against the version the text's save left: a change since then is never written over.
-            final @Nullable String left = saved.versions().get(issue);
-            final Basis seen =
-                    left == null
-                            ? Basis.none()
-                            : new Basis(
-                                    Map.of(issue, new org.fuin.porelo.planner.store.Version(left)));
-            written(
-                    issue,
-                    "its text is written, its size and estimate are not: ",
-                    () -> board.setFields(project, issue, seen, analysisFields(size, estimate)));
-        }
-
-        /** The size and estimate an accepted analysis sets. */
-        private static Fields analysisFields(final String size, final int estimate) {
-            return new Fields(
-                    java.util.Set.of(Fields.Field.SIZE, Fields.Field.ESTIMATE),
-                    size,
-                    estimate,
-                    null,
-                    null);
-        }
-
-        /** Runs a write of the acceptance, its refusal naming the issue and what stands of it. */
-        private static <T> T written(
-                final String issue, final String standing, final Supplier<T> write) {
+        public Saved save(final String save, final List<Write> writes) {
             try {
-                return write.get();
-            } catch (final StoreException
-                    | Moves.Refused
-                    | Refusal
-                    | WorkRefusal
-                    | AnalysisRefusal refused) {
-                throw new AnalysisRefusal(
-                        AnalysisRefusal.Code.NOT_ACCEPTABLE,
-                        "The board refused a write of the acceptance.",
-                        List.of(issue + ": " + standing + words(refused)));
+                return saves().save(save, writes);
+            } finally {
+                changes.saved(project);
             }
+        }
+
+        @Override
+        public List<Outcome> settled(
+                final String save,
+                final Map<String, java.util.Optional<Result.Proposal>> writes,
+                final java.util.Set<String> others) {
+            return saves().settled(save, writes, others);
+        }
+
+        @Override
+        public Map<String, String> moves(final Moving moving) {
+            try {
+                return projects.work(project)
+                        .acceptedMoves(
+                                moving.analysis(),
+                                moving.extension() == null ? List.of() : moving.issues(),
+                                moving.kept());
+            } catch (final RuntimeException unread) {
+                unmoved(moving, unread);
+                return Map.of();
+            }
+        }
+
+        /**
+         * Moves on the issues of the runs whose working state asked for the analysis, and those of
+         * a draft's analysis that wait where an analysis takes from. Moves that fail are told and
+         * tried again on the analyses' poll and at the project's opening.
+         */
+        @Override
+        public void move(final Moving moving) {
+            try {
+                for (final String story : moving.stories()) {
+                    projects.work(project).analysisAccepted(story);
+                }
+                if (moving.extension() != null) {
+                    projects.work(project)
+                            .draftAnalysisAccepted(moving.analysis(), moving.issues());
+                }
+            } catch (final RuntimeException unmoved) {
+                unmoved(moving, unmoved);
+            }
+        }
+
+        private void unmoved(final Moving moving, final RuntimeException why) {
+            LOG.warn(
+                    "The issues of the accepted analysis {} of {} were not moved on yet: {}",
+                    LogText.of(moving.analysis()),
+                    LogText.of(project),
+                    LogText.of(String.valueOf(why.getMessage())));
+        }
+
+        /** The words of a refusal of the board, or that the save failed. */
+        private static String said(final Throwable refused) {
+            return refused instanceof StoreException
+                            || refused instanceof Moves.Refused
+                            || refused instanceof Refusal
+                            || refused instanceof WorkRefusal
+                    ? words((RuntimeException) refused)
+                    : HeldReasons.of("NotOffered", "", refused.getClass().getSimpleName());
         }
 
         /** The code and words of the board's refusal, with the line or part it names. */
@@ -1208,176 +1159,71 @@ public class AnalysisService implements OpenAnalysesOf {
          * acceptance, one reason for each issue and each proposal.
          */
         @Override
-        public void check(final IssueWrites.Whole whole) {
+        public List<String> check(final IssueWrites.Whole whole) {
             final Board now = projects.given(project).store().board();
             final List<String> refused = new ArrayList<>();
             whole.issues()
                     .forEach(
                             (issue, accepted) -> {
-                                try {
-                                    judge(now, issue, accepted);
-                                } catch (final Moves.Refused | Refusal cannot) {
-                                    refused.add(issue + ": " + words(cannot));
+                                final String why = refusal(now, issue, accepted);
+                                if (why != null) {
+                                    refused.add(issue + ": " + why);
                                 }
                             });
             refused.addAll(ProposalChecks.refused(now, whole, Writes::words));
-            if (!refused.isEmpty()) {
-                throw new AnalysisRefusal(
-                        AnalysisRefusal.Code.NOT_ACCEPTABLE,
-                        "The analysis cannot be accepted: the board refuses what it would write."
-                                + " Nothing is written.",
-                        refused);
-            }
-        }
-
-        private static void judge(
-                final Board now, final String issue, final IssueWrites.Accepted accepted) {
-            String text = now.issue(issue).map(Issue::text).orElse("");
-            final org.fuin.porelo.planner.analysis.Result.IssueAnalysis analysis =
-                    accepted.analysis();
-            if (analysis != null) {
-                text =
-                        after(
-                                now,
-                                issue,
-                                text,
-                                analysisEdit(
-                                        analysis.plan(),
-                                        analysis.toCheck(),
-                                        analysis.acceptance()));
-                Edits.fields(now, issue, analysisFields(analysis.size(), analysis.estimate()));
-            }
-            for (final String decision : accepted.decisions()) {
-                if (!stands(text, decision)) {
-                    text = after(now, issue, text, decisionEdit(text, decision));
-                }
-            }
-        }
-
-        /** The text an edit leaves, refused for all the board's own write of it is refused for. */
-        private static String after(
-                final Board now, final String issue, final String text, final TextEdit edit) {
-            final TextEdit checked = Edits.text(now, issue, edit);
-            BoardTextChecks.judge(BoardTextChecks.edit(issue, null, text, checked), true);
-            try {
-                return BodySections.edited(issue, text, checked, now.takes().mostText());
-            } catch (final TextEdit.Refused cannot) {
-                throw Edits.refused(cannot, "");
-            }
+            return refused;
         }
 
         /**
-         * Adds the decision as one line under the decisions the issue holds already; one that
-         * stands there, as after an acceptance that failed further on, is not written again.
+         * Why an issue does not take what the acceptance writes into it and what helps, or null.
          */
-        @Override
-        public void decision(final String issue, final String decision) {
-            written(
-                    issue,
-                    "a decision is not written: ",
-                    () -> {
-                        final Issue now = current(issue);
-                        final String text = now.text();
-                        if (!stands(text, decision)) {
-                            board.setText(
-                                    project, issue, basis(now), decisionEdit(text, decision), true);
-                        }
-                        return issue;
-                    });
-        }
-
-        @Override
-        public String file(
-                final String story,
-                final String repository,
-                final String title,
-                final String text,
-                final String size,
-                final int estimate) {
-            return board.createIssue(
-                            project,
-                            new TrackerRequests.IssueRequest(
-                                    repository,
-                                    title,
-                                    text,
-                                    size,
-                                    null,
-                                    basis(story),
-                                    null,
-                                    null,
-                                    story,
-                                    null,
-                                    true,
-                                    List.of(),
-                                    estimate),
-                            Caller.WINDOW)
-                    .id();
-        }
-
-        @Override
-        public void size(final String issue, final String size) {
-            board.setFields(
-                    project,
-                    issue,
-                    basis(issue),
-                    new Fields(java.util.Set.of(Fields.Field.SIZE), size, null, null, null));
-        }
-
-        @Override
-        public void estimate(final String issue, final int estimate) {
-            board.setFields(
-                    project,
-                    issue,
-                    basis(issue),
-                    new Fields(
-                            java.util.Set.of(Fields.Field.ESTIMATE), null, estimate, null, null));
-        }
-
-        @Override
-        public void blocker(final String issue, final String blocker, final boolean added) {
-            final Issue now = current(issue);
-            final List<String> blockedBy = new ArrayList<>(now.blockedBy());
-            if (added && !blockedBy.contains(blocker)) {
-                blockedBy.add(blocker);
+        private static @Nullable String refusal(
+                final Board now, final String issue, final IssueWrites.Accepted accepted) {
+            final Result.IssueAnalysis analysis = accepted.analysis();
+            if (analysis != null) {
+                try {
+                    judged(now, issue, analysis, List.of());
+                    Edits.fields(
+                            now, issue, AnalysisSaves.fields(analysis.size(), analysis.estimate()));
+                } catch (final Moves.Refused | Refusal cannot) {
+                    return "its analysis cannot be written into it. "
+                            + sentence(cannot)
+                            + " Reject this analysis, then accept the analysis again.";
+                }
             }
-            if (!added) {
-                blockedBy.remove(blocker);
+            try {
+                judged(now, issue, analysis, accepted.decisions());
+                return null;
+            } catch (final Moves.Refused | Refusal cannot) {
+                return "your decision cannot be written into it. "
+                        + sentence(cannot)
+                        + " Change the issue's text on the board, then accept the analysis again.";
             }
-            board.setBlockedBy(project, issue, basis(now), blockedBy);
         }
 
-        private Issue current(final String issue) {
-            return projects.given(project)
-                    .store()
-                    .board()
-                    .issue(issue)
-                    .orElseThrow(
-                            () ->
-                                    new AnalysisRefusal(
-                                            AnalysisRefusal.Code.UNKNOWN_POINT,
-                                            "The issue " + issue + " is not on the board.",
-                                            List.of(issue)));
+        private static String sentence(final RuntimeException cannot) {
+            final String words = words(cannot);
+            return words.endsWith(".") ? words : words + ".";
         }
 
-        /** The version of an issue as read, for a write whose content is built on that read. */
-        private static Basis basis(final Issue read) {
-            return new Basis(Map.of(read.id(), read.version()));
-        }
-
-        /** The item's version the board holds now, which the write is made against. */
-        private Basis basis(final String item) {
-            final Board now = projects.given(project).store().board();
-            final org.fuin.porelo.planner.store.@Nullable Version version =
-                    now.issue(item)
-                            .map(Issue::version)
-                            .orElseGet(
-                                    () ->
-                                            now.story(item)
-                                                    .map(
-                                                            org.fuin.porelo.planner.store.Story
-                                                                    ::version)
-                                                    .orElse(null));
-            return version == null ? Basis.none() : new Basis(Map.of(item, version));
+        /** Refuses an edit for all the board's own write of it is refused for. */
+        private static void judged(
+                final Board now,
+                final String issue,
+                final Result.@Nullable IssueAnalysis analysis,
+                final List<String> decisions) {
+            final String text = now.issue(issue).map(Issue::text).orElse("");
+            final TextEdit edit = AnalysisSaves.edit(text, analysis, decisions);
+            if (edit == null) {
+                return;
+            }
+            final TextEdit checked = Edits.text(now, issue, edit);
+            BoardTextChecks.judge(BoardTextChecks.edit(issue, null, text, checked), true);
+            try {
+                BodySections.edited(issue, text, checked, now.takes().mostText());
+            } catch (final TextEdit.Refused cannot) {
+                throw Edits.refused(cannot, "");
+            }
         }
     }
 

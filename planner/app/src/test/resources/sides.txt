@@ -19,6 +19,7 @@ app.AnalysisController planner
 app.AnalysisFrames planner
 app.AnalysisJournal planner
 app.AnalysisPorts planner
+app.AnalysisSaves planner
 app.AnalysisService planner
 app.AnswerArrays neutral
 app.AnswerConfiguration wiring
@@ -126,6 +127,7 @@ app.MoveService tracker
 app.NeedsYouAnswers planner
 app.OfferHandover planner
 app.OfferStarter planner
+app.OpenAnalysesOf planner
 app.OutboxFile tracker
 app.OutboxHeldSaves tracker
 app.OutboxRecovery tracker
@@ -181,6 +183,7 @@ app.ProjectQueues tracker
 app.ProjectWorks planner
 app.Projects planner
 app.ProjectsController wiring
+app.ProposalChecks planner
 app.QueryCalls neutral
 app.QueryRecords planner
 app.ReadingStates tracker
@@ -431,6 +434,7 @@ store.CallHold neutral
 store.CallPhases neutral
 store.CallTimes neutral
 store.Command tracker
+store.CommandFate tracker
 store.CommandGroup tracker
 store.CommandOutcome tracker
 store.CommandQueue tracker

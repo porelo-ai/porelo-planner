@@ -353,6 +353,7 @@ class WriteBlockingTest {
             all(
                     PATHS,
                     CALL,
+                    "acceptAllAnalysisPoints",
                     "acceptAnalysis",
                     "addUnlistedIssue (four: 4 calls)",
                     "applyBoardChange, at its target",

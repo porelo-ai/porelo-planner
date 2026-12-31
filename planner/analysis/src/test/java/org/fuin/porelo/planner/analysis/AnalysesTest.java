@@ -617,7 +617,8 @@ class AnalysesTest {
                         "RUNNING",
                         "\"proposals\":[{\"id\":\"s2\",\"kind\":\"SIZE\",\"issue\":\"o/porelo#11\",\"size\":\"XL\",\"text\":\"t\"}]"));
 
-        analyses.acceptAll(id);
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/s1"), new Answer.Accept());
+        analyses.answer(id, Fakes.key(analyses, id, "Architect/s2"), new Answer.Accept());
 
         assertThat(analyses.view(id).changes())
                 .extracting(AnalysisView.Change::line)
@@ -642,11 +643,11 @@ class AnalysesTest {
         fakes.writes.failing = "size";
 
         assertThatThrownBy(() -> analyses.acceptAll(id))
-                .as("the failed write is thrown")
-                .isInstanceOf(IllegalStateException.class);
+                .as("the refused write is named")
+                .isInstanceOf(AnalysisRefusal.class);
         assertThat(analyses.view(id).points())
                 .extracting(point -> Fakes.plain(point.key()), AnalysisView.PointView::standing)
-                .as("the issue filed before the failure is accepted")
+                .as("the issue filed beside the failure is accepted")
                 .containsExactly(
                         tuple("porelo/n1", Standing.ACCEPTED), tuple("porelo/s1", Standing.OPEN));
         assertThat(analyses.view(id).revision())
@@ -1700,6 +1701,7 @@ class AnalysesTest {
                         "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",\"plan\":\"A.\",\"size\":\"M\",\"estimate\":90},"
                                 + "{\"id\":\"p2\",\"issue\":\"o/porelo#13\",\"plan\":\"B.\",\"size\":\"S\",\"estimate\":10}]"));
         analyses.acceptAll(id);
+        fakes.writes.checked.clear();
         fakes.writes.unfit = "o/porelo#13";
 
         final AnalysisRefusal refused =
@@ -2322,7 +2324,7 @@ class AnalysesTest {
                 .as("the failed write is thrown on")
                 .failsWithin(Duration.ofSeconds(10))
                 .withThrowableOfType(java.util.concurrent.ExecutionException.class)
-                .withMessageContaining("analysis failed");
+                .withMessageContaining("Not all of it is saved");
 
         assertThat(analyses.view(id).points())
                 .extracting(point -> Fakes.plain(point.key()))
@@ -2342,7 +2344,6 @@ class AnalysesTest {
     void aResultGivenWhileAnAcceptanceWritesChangesNothingOnceAccepted() throws Exception {
         final String id = acceptable();
         final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
-        final int events = fakes.journal.events(id).size();
         try {
             assertThat(
                             beside(
@@ -2362,10 +2363,13 @@ class AnalysesTest {
         assertThat(accept).as("the acceptance ends").succeedsWithin(Duration.ofSeconds(10));
 
         assertThat(fakes.journal.events(id))
-                .as("the acceptance alone recorded")
-                .hasSize(events + 1)
-                .last()
-                .isInstanceOf(Event.Accepted.class);
+                .as("the result is not recorded")
+                .filteredOn(
+                        event ->
+                                event instanceof Event.ResultTaken taken
+                                        && taken.content().contains("f1"))
+                .isEmpty();
+        assertThat(analyses.accepted(id)).as("accepted").isTrue();
     }
 
     // Harm: a draft deleted while its analysis is being accepted leaves that analysis standing for
@@ -2393,10 +2397,10 @@ class AnalysesTest {
         }
         assertThat(accept).as("the acceptance ends").succeedsWithin(Duration.ofSeconds(10));
 
-        assertThat(fakes.journal.events(id).reversed().subList(0, 2))
+        assertThat(fakes.journal.events(id).reversed().subList(0, 3))
                 .extracting(Object::getClass)
-                .as("the end after the acceptance")
-                .isEqualTo(List.of(Event.Ended.class, Event.Accepted.class));
+                .as("the end after the acceptance and its stops")
+                .isEqualTo(List.of(Event.Ended.class, Event.Stopped.class, Event.Accepted.class));
         assertThat(analyses.view(id).state()).as("ended").isEqualTo(AnalysisView.State.ENDED);
         assertThat(fakes.agents.stopped).as("each agent stopped once").hasSize(3);
         assertThat(fakes.analyses().view(id))
@@ -2419,6 +2423,93 @@ class AnalysesTest {
         assertThat(accept).as("the failed write is thrown on").failsWithin(Duration.ofSeconds(10));
 
         assertThat(analyses.view(id).state()).as("ended").isEqualTo(AnalysisView.State.ENDED);
+        assertThat(fakes.agents.stopped).as("each agent stopped").hasSize(3);
+    }
+
+    // Harm: the list of projects waits until Porelo stopped the last agent of an analysis somebody
+    // ends, or the person starts or accepts one whose agents are being stopped.
+    @Test
+    void whileAnEndStopsTheAgentsTheOpenAnalysesAreAnsweredAndNothingElseIsTaken()
+            throws Exception {
+        final String id = acceptable();
+        final CountDownLatch stops = new CountDownLatch(1);
+        fakes.agents.stopsHeld = stops;
+        final CompletableFuture<Void> end = CompletableFuture.runAsync(() -> analyses.end(id));
+        try {
+            assertThat(fakes.agents.stopping.await(10, TimeUnit.SECONDS))
+                    .as("the agents are being stopped")
+                    .isTrue();
+            assertThat(CompletableFuture.supplyAsync(() -> analyses.open()))
+                    .as("the open analyses while a Stop waits")
+                    .succeedsWithin(Duration.ofSeconds(5));
+            for (final Runnable call :
+                    List.<Runnable>of(
+                            () -> analyses.again(id),
+                            () -> analyses.acceptAll(id),
+                            () -> Fakes.acceptWhole(analyses, id))) {
+                assertThat(code(java.util.Objects.requireNonNull(beside(call))))
+                        .as("a call while the agents are being stopped")
+                        .isEqualTo(AnalysisRefusal.Code.ENDED);
+            }
+            assertThat(beside(() -> analyses.end(id))).as("a second end").isNull();
+            assertThat(beside(() -> analyses.poll(id))).as("a poll").isNull();
+        } finally {
+            stops.countDown();
+        }
+        assertThat(end).as("the end is over").succeedsWithin(Duration.ofSeconds(10));
+        assertThat(analyses.open()).as("ended").isEmpty();
+        assertThat(fakes.agents.stopped).as("each agent stopped once").hasSize(3);
+        assertThat(fakes.writes.saves).as("nothing written").isEmpty();
+    }
+
+    // Harm: an end asked while an acceptance writes holds up the list of projects after it.
+    @Test
+    void whileAnEndAskedDuringAnAcceptanceStopsTheAgentsTheOpenAnalysesAreAnswered()
+            throws Exception {
+        final String id = acceptable();
+        fakes.writes.failing = "analysis";
+        final CountDownLatch stops = new CountDownLatch(1);
+        fakes.agents.stopsHeld = stops;
+        final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
+        try {
+            assertThat(beside(() -> analyses.end(id))).as("the end is taken").isNull();
+            fakes.writes.free();
+            assertThat(fakes.agents.stopping.await(10, TimeUnit.SECONDS))
+                    .as("the agents are being stopped")
+                    .isTrue();
+            assertThat(CompletableFuture.supplyAsync(() -> analyses.open()))
+                    .as("the open analyses while a Stop waits")
+                    .succeedsWithin(Duration.ofSeconds(5));
+        } finally {
+            fakes.writes.free();
+            stops.countDown();
+        }
+        assertThat(accept).as("the failed write is thrown on").failsWithin(Duration.ofSeconds(10));
+        assertThat(analyses.view(id).state()).as("ended").isEqualTo(AnalysisView.State.ENDED);
+        assertThat(fakes.agents.stopped).as("each agent stopped once").hasSize(3);
+    }
+
+    // Harm: after a stop of the planner in the middle of an end, the agents run on and the analysis
+    // is open again.
+    @Test
+    void anEndAStopCutOffWhileItStoppedTheAgentsIsFinishedByThePoll() throws Exception {
+        final String id = acceptable();
+        final CountDownLatch stops = new CountDownLatch(1);
+        fakes.agents.stopsHeld = stops;
+        final CompletableFuture<Void> end = CompletableFuture.runAsync(() -> analyses.end(id));
+        final Analyses restarted;
+        try {
+            assertThat(fakes.agents.stopping.await(10, TimeUnit.SECONDS)).isTrue();
+            restarted = fakes.analyses();
+        } finally {
+            stops.countDown();
+        }
+        assertThat(end).succeedsWithin(Duration.ofSeconds(10));
+        fakes.agents.stopped.clear();
+
+        restarted.poll(id);
+
+        assertThat(restarted.view(id).state()).isEqualTo(AnalysisView.State.ENDED);
         assertThat(fakes.agents.stopped).as("each agent stopped").hasSize(3);
     }
 
@@ -2520,10 +2611,14 @@ class AnalysesTest {
         }
         assertThat(accept).as("the acceptance ends").succeedsWithin(Duration.ofSeconds(10));
 
-        assertThat(fakes.journal.events(id).reversed().subList(0, 2))
+        assertThat(fakes.journal.events(id))
+                .filteredOn(
+                        event ->
+                                event instanceof Event.Accepted
+                                        || event instanceof Event.BoundReached)
                 .extracting(Object::getClass)
                 .as("the acceptance after the bound")
-                .isEqualTo(List.of(Event.Accepted.class, Event.BoundReached.class));
+                .isEqualTo(List.of(Event.BoundReached.class, Event.Accepted.class));
         final Analyses after = fakes.analyses();
         assertThat(after.view(id).state())
                 .as("accepted after a restart")
@@ -2578,12 +2673,63 @@ class AnalysesTest {
     // -- What may be accepted --
 
     private List<String> refused(final Runnable call) {
+        return refusal(call).reasons();
+    }
+
+    private AnalysisRefusal refusal(final Runnable call) {
         final AnalysisRefusal refused =
                 org.assertj.core.api.Assertions.catchThrowableOfType(
                         AnalysisRefusal.class, call::run);
         assertThat(refused).as("refused").isNotNull();
         assertThat(refused.code()).as("the code").isEqualTo(AnalysisRefusal.Code.NOT_ACCEPTABLE);
-        return refused.reasons();
+        return refused;
+    }
+
+    // Harm: the person reads that an analysis is not ready though a point stops it, or that nothing
+    // was saved though an earlier try left some of it on the board.
+    @Test
+    void aRefusalSaysWhetherPointsStopItAndWhetherNothingWasSaved() {
+        final String id = fakes.started(analyses);
+        assertThat(refusal(() -> Fakes.acceptWhole(analyses, id)))
+                .as("not ready")
+                .hasMessage("The analysis cannot be accepted yet.");
+
+        fakes.allGive(analyses, id, 1);
+        fakes.writes.unfit = "o/porelo#13";
+        assertThat(refusal(() -> Fakes.acceptWhole(analyses, id)))
+                .as("one point")
+                .hasMessage("Not accepted, and nothing was saved: 1 point cannot be taken over.");
+
+        analyses.resultGiven(
+                id,
+                "Architect",
+                Fakes.result(
+                        1,
+                        "DONE",
+                        Fakes.newIssue("n1")
+                                .replace(
+                                        "]",
+                                        ",{\"id\":\"s1\",\"kind\":\"SIZE\",\"issue\":\"o/porelo#11\",\"size\":\"L\",\"text\":\"t\"},"
+                                                + "{\"id\":\"s2\",\"kind\":\"SIZE\",\"issue\":\"o/porelo#11\",\"size\":\"XL\",\"text\":\"t\"}]")));
+        fakes.writes.unfitPoint = "Architect/n1";
+        assertThat(refusal(() -> analyses.acceptAll(id)))
+                .as("Accept all: an analysis, the new issue, and two sizes against an analysis")
+                .hasMessage("Not accepted, and nothing was saved: 4 points cannot be taken over.");
+
+        analyses.resultGiven(id, "Architect", Fakes.result(1, "DONE"));
+        fakes.writes.unfit = null;
+        fakes.writes.refusing = "o/porelo#13";
+        assertThat(refusal(() -> Fakes.acceptWhole(analyses, id)))
+                .as("a save the board refused in part")
+                .hasMessage(
+                        "Not all of it is saved; accept again, and only what is missing is"
+                                + " written.");
+        fakes.writes.unfit = "o/porelo#13";
+        assertThat(refusal(() -> Fakes.acceptWhole(analyses, id)))
+                .as("the next try, after a part was saved")
+                .hasMessage(
+                        "Not accepted: 1 point cannot be taken over. What was saved before"
+                                + " stands.");
     }
 
     // Harm: an analysis whose agents still work is accepted, and its issues move on unanalyzed.
@@ -2620,6 +2766,27 @@ class AnalysesTest {
         fakes.allGive(analyses, id, 1);
         Fakes.acceptWhole(analyses, id);
         assertThat(analyses.accepted(id)).as("accepted once corrected").isTrue();
+    }
+
+    // Harm: the person accepts an earlier result while the agent's later one could not be used.
+    @Test
+    void aLaterResultThatCannotBeUsedHoldsTheAcceptanceUntilAUsableOne() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        final String porelo = analyses.view(id).agents().get(1).task().name();
+        final String earlier = Fakes.result(1, "DONE", Fakes.analysesOf("porelo"));
+        fakes.agents.newest.put(
+                porelo, new AgentTasks.Newest(earlier, Fakes.START.toString(), "too-large"));
+        analyses.poll(id);
+
+        assertThat(refused(() -> Fakes.acceptWhole(analyses, id)))
+                .containsExactly("The newest result of porelo cannot be used: too-large.");
+
+        fakes.agents.newest.put(
+                porelo, new AgentTasks.Newest(earlier, Fakes.START.toString(), null));
+        analyses.poll(id);
+        Fakes.acceptWhole(analyses, id);
+        assertThat(analyses.accepted(id)).as("accepted once usable").isTrue();
     }
 
     // Harm: an issue no agent analyzed is moved on without a plan, or a closed one, or one in a
@@ -2816,9 +2983,7 @@ class AnalysesTest {
         assertThat(fakes.writes.done)
                 .as("each undecided point, the rejected one not")
                 .containsExactlyInAnyOrder(
-                        "size o/porelo-frontend#12 M",
-                        "analysis o/porelo-frontend#12 M 90",
-                        "analysis o/porelo#11 M 90");
+                        "analysis o/porelo-frontend#12 M 90", "analysis o/porelo#11 M 90");
         assertThat(analyses.view(id).points())
                 .extracting(AnalysisView.PointView::standing)
                 .containsExactly(
@@ -2899,8 +3064,8 @@ class AnalysesTest {
         assertThat(refused(() -> Fakes.acceptWhole(analyses, id)))
                 .as("the sizes, not the equal estimates")
                 .containsExactly(
-                        "porelo/a11 and Architect/s1 set different sizes for o/porelo#11: M and L;"
-                                + " reject one of them.");
+                        "o/porelo#11: its size is set to M by porelo and to L by Architect. Reject"
+                                + " one of them, then accept the analysis again.");
         assertThat(fakes.writes.done).as("nothing written").isEmpty();
     }
 
@@ -2919,8 +3084,8 @@ class AnalysesTest {
 
         assertThat(refused(() -> Fakes.acceptWhole(analyses, id)))
                 .containsExactly(
-                        "porelo/a11 and Architect/x give different analyses of o/porelo#11;"
-                                + " reject one of them.");
+                        "o/porelo#11: porelo and Architect give different analyses of it. Reject"
+                                + " one of them, then accept the analysis again.");
     }
 
     // Harm: the page shows points as accepted that a failing write may leave undone.
@@ -2934,7 +3099,8 @@ class AnalysesTest {
                 CompletableFuture.runAsync(() -> Fakes.acceptWhole(analyses, id));
         try {
             assertThat(fakes.writes.entered.await(10, TimeUnit.SECONDS)).as("it writes").isTrue();
-            assertThat(analyses.view(id)).isEqualTo(before);
+            assertThat(analyses.view(id).standing()).isEqualTo(AnalysisStanding.RUNNING);
+            assertThat(analyses.view(id).at(null, null)).isEqualTo(before.at(null, null));
         } finally {
             fakes.writes.free();
         }
@@ -2953,7 +3119,7 @@ class AnalysesTest {
         analyses.resultGiven(id, "Architect", Fakes.result(1, "DONE", Fakes.newIssue("n1")));
         fakes.writes.failing = "analysis";
         assertThatThrownBy(() -> Fakes.acceptWhole(analyses, id))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(AnalysisRefusal.class);
         fakes.writes.failing = null;
 
         final Analyses restarted = fakes.analyses();
@@ -2964,5 +3130,443 @@ class AnalysesTest {
                 .as("filed once")
                 .hasSize(1);
         assertThat(restarted.view(id).revision()).as("and formed no revision").isEqualTo(1);
+    }
+
+    // -- One save, and what is left of one that did not go through --
+
+    /** Every agent's finished result, and a new issue proposed beside. */
+    private String withANewIssue() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(id, "Architect", Fakes.result(1, "DONE", Fakes.newIssue("n1")));
+        return id;
+    }
+
+    /** What the last save wrote, by the issue or the point. */
+    private List<String> lastSaved() {
+        return fakes.writes.saves.getLast().stream()
+                .map(
+                        write ->
+                                switch (write) {
+                                    case IssueWrites.Write.Text text -> "text " + text.issue();
+                                    case IssueWrites.Write.Sizes sizes -> "sizes " + sizes.issue();
+                                    case IssueWrites.Write.Blockers each ->
+                                            "blockers " + each.issue();
+                                    case IssueWrites.Write.NewIssue made -> "new " + made.point();
+                                })
+                .toList();
+    }
+
+    // Harm: an acceptance of several issues waits for two saves of each, one after another.
+    @Test
+    void anAcceptanceWritesAllItsPointsAsOneSave() {
+        final String id = withANewIssue();
+
+        Fakes.acceptWhole(analyses, id);
+
+        assertThat(fakes.writes.saves).as("one save").hasSize(1);
+        assertThat(lastSaved())
+                .as("the new issue, and the text and the sizes of each issue")
+                .hasSize(7)
+                .startsWith("new Architect/n1");
+    }
+
+    // Harm: one issue the tracker refuses undoes the others, moves issues or stops the agents, or
+    // the next try writes everything again and makes the new issue twice.
+    @Test
+    void aRefusedIssueKeepsTheOthersAndTheNextTryWritesThatOneAlone() {
+        final String id = withANewIssue();
+        fakes.writes.to = "Ready";
+        fakes.writes.refusing = "o/porelo#13";
+
+        assertThat(refused(() -> Fakes.acceptWhole(analyses, id)))
+                .as("the issue, its parts and why, then what stands")
+                .containsExactly(
+                        "o/porelo#13: its text is not saved: The tracker refused it.",
+                        "o/porelo#13: its size and estimate are not saved: The tracker refused it.",
+                        "Written already: o/porelo#101, o/porelo-frontend#12, o/porelo#11.");
+        assertThat(analyses.view(id).points())
+                .extracting(point -> Fakes.plain(point.key()), AnalysisView.PointView::standing)
+                .containsExactlyInAnyOrder(
+                        tuple("porelo/a11", Standing.ACCEPTED),
+                        tuple("porelo/a13", Standing.OPEN),
+                        tuple("Frontend/a12", Standing.ACCEPTED),
+                        tuple("Architect/n1", Standing.ACCEPTED));
+        assertThat(analyses.view(id).state()).isEqualTo(AnalysisView.State.RUNNING);
+        assertThat(fakes.writes.moved).as("no issue moves").isEmpty();
+        assertThat(fakes.agents.stopped).as("the agents run on").isEmpty();
+
+        fakes.writes.refusing = null;
+        final Analyses restarted = fakes.analyses();
+        Fakes.acceptWhole(restarted, id);
+
+        assertThat(lastSaved())
+                .as("the missing issue alone")
+                .containsExactly("text o/porelo#13", "sizes o/porelo#13");
+        assertThat(restarted.accepted(id)).isTrue();
+    }
+
+    // Harm: after a stop in the middle of an acceptance the next one makes the new issue again, or
+    // writes over what stands.
+    @Test
+    void anAcceptanceAStopCutOffIsFinishedByTheNextTryWithWhatIsMissing() {
+        final String id = withANewIssue();
+        final List<String> named = Fakes.undecided(analyses, id);
+        fakes.writes.cutOff = true;
+        assertThatThrownBy(() -> analyses.accept(id, named)).hasMessage("the planner stopped");
+        fakes.writes.cutOff = false;
+        final String lost = fakes.writes.saves.getFirst().getLast().id();
+        fakes.writes.found.remove(lost);
+
+        final Analyses restarted = fakes.analyses();
+        restarted.accept(id, named);
+
+        assertThat(restarted.accepted(id)).as("accepted by the same yes").isTrue();
+        assertThat(fakes.writes.saves).hasSize(2);
+        assertThat(lastSaved()).as("only what was not there").hasSize(1);
+        assertThat(fakes.writes.done)
+                .filteredOn(line -> line.startsWith("file"))
+                .as("filed once")
+                .hasSize(1);
+        assertThat(restarted.view(id).points())
+                .filteredOn(point -> Fakes.plain(point.key()).equals("Architect/n1"))
+                .extracting(AnalysisView.PointView::filed)
+                .containsExactly("o/porelo#101");
+    }
+
+    // Harm: a new issue nobody can tell of is made a second time, or its point is rejected while
+    // the tracker may hold it.
+    @Test
+    void whileNobodyCanTellWhatASaveDidTheAcceptanceStaysOpenAndSaysSo() {
+        final String id = withANewIssue();
+        fakes.writes.cutOff = true;
+        assertThatThrownBy(() -> Fakes.acceptWhole(analyses, id)).isNotNull();
+        fakes.writes.cutOff = false;
+        fakes.writes.found.clear();
+        fakes.writes.unseen = IssueWrites.Fate.UNKNOWN;
+
+        assertThat(refused(() -> Fakes.acceptWhole(analyses, id)))
+                .contains(
+                        "New issue \"Split\" in o/p#1: nobody can tell yet whether the tracker saved"
+                                + " it");
+        assertThat(
+                        code(
+                                org.assertj.core.api.Assertions.catchThrowable(
+                                        () ->
+                                                analyses.answer(
+                                                        id,
+                                                        Fakes.key(analyses, id, "Architect/n1"),
+                                                        new Answer.Reject("No.")))))
+                .isEqualTo(AnalysisRefusal.Code.NOT_ACCEPTABLE);
+        assertThat(fakes.writes.saves).as("nothing sent again").hasSize(1);
+    }
+
+    // Harm: a point a stop left without an answer stays open though the tracker holds it, until
+    // the person accepts again.
+    @Test
+    void aPollTakesWhatACutOffAcceptAllWroteAndFormsItsRevision() {
+        final String id = withANewIssue();
+        fakes.writes.cutOff = true;
+        assertThatThrownBy(() -> analyses.acceptAll(id)).hasMessage("the planner stopped");
+        fakes.writes.cutOff = false;
+
+        final Analyses restarted = fakes.analyses();
+        restarted.poll(id);
+
+        assertThat(restarted.view(id).changes())
+                .extracting(AnalysisView.Change::line)
+                .containsExactly("New issue o/porelo#101 \"Split\" in o/p#1, S, 30 min");
+        assertThat(fakes.writes.saves).as("nothing sent again").hasSize(1);
+    }
+
+    // Harm: accept-all writes point after point and tells every agent of each, or writes a part of
+    // points that cannot stand together.
+    @Test
+    void acceptAllJudgesItsPointsTogetherAndWritesThemAsOneSaveAndOneRevision() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"proposals\":["
+                                + "{\"id\":\"s1\",\"kind\":\"SIZE\",\"issue\":\"o/porelo#11\","
+                                + "\"size\":\"L\",\"text\":\"t\"},"
+                                + "{\"id\":\"e1\",\"kind\":\"ESTIMATE\",\"issue\":\"o/porelo#11\","
+                                + "\"estimate\":240,\"text\":\"t\"},"
+                                + "{\"id\":\"b1\",\"kind\":\"BLOCKER_ADDED\","
+                                + "\"issue\":\"o/porelo#13\",\"blocker\":\"o/porelo#11\","
+                                + "\"text\":\"t\"}]"));
+        fakes.writes.unfitPoint = "porelo/b1";
+        assertThat(refused(() -> analyses.acceptAll(id))).containsExactly("porelo/b1");
+        assertThat(fakes.writes.saves).as("nothing written").isEmpty();
+        fakes.writes.unfitPoint = null;
+
+        analyses.acceptAll(id);
+
+        assertThat(fakes.writes.saves).as("one save").hasSize(1);
+        assertThat(lastSaved()).containsExactly("sizes o/porelo#11", "blockers o/porelo#13");
+        assertThat(analyses.view(id).revision()).as("one revision").isEqualTo(2);
+        assertThat(fakes.agents.told).as("one notice to each agent").hasSize(3);
+    }
+
+    // Harm: accept-all takes a plan the board cannot take, and only the acceptance refuses it.
+    @Test
+    void acceptAllRefusesAPlanTheBoardCannotTakeAndWritesOnlyTheProposals() {
+        final String id = withANewIssue();
+        fakes.writes.unfit = "o/porelo#11";
+
+        assertThat(refused(() -> analyses.acceptAll(id))).containsExactly("o/porelo#11");
+        assertThat(fakes.writes.saves).as("nothing written").isEmpty();
+        assertThat(analyses.view(id).points())
+                .extracting(AnalysisView.PointView::standing)
+                .as("no point accepted")
+                .containsOnly(Standing.OPEN);
+
+        fakes.writes.unfit = null;
+        analyses.acceptAll(id);
+
+        assertThat(lastSaved()).as("no plan").containsExactly("new Architect/n1");
+    }
+
+    // Harm: the planner stops after the changes stand and before their revision, so the agents
+    // work on the old state and nobody ever tells them.
+    @Test
+    void aRevisionThatOnlyAnswersNameIsFormedAndToldOnceAtTheRestart() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"proposals\":["
+                                + "{\"id\":\"b1\",\"kind\":\"BLOCKER_ADDED\","
+                                + "\"issue\":\"o/porelo#13\",\"blocker\":\"o/porelo#11\","
+                                + "\"text\":\"t\"},"
+                                + "{\"id\":\"e1\",\"kind\":\"ESTIMATE\",\"issue\":\"o/porelo#11\","
+                                + "\"estimate\":240,\"text\":\"t\"}]"));
+        fakes.journal.failingKind = Event.Revised.class;
+        assertThatThrownBy(() -> analyses.acceptAll(id)).isNotNull();
+        fakes.journal.failingKind = null;
+        assertThat(fakes.agents.told).as("nobody told before the stop").isEmpty();
+
+        final Analyses restarted = fakes.analyses();
+        restarted.resume();
+
+        assertThat(restarted.view(id).revision()).as("its revision formed").isEqualTo(2);
+        assertThat(restarted.view(id).changes())
+                .extracting(AnalysisView.Change::line)
+                .as("the lines as the answers changed them")
+                .containsExactly(
+                        "o/porelo#13 waits on o/porelo#11", "o/porelo#11: estimate 120 -> 240 min");
+        assertThat(fakes.agents.told).as("one notice to each agent").hasSize(3);
+
+        restarted.resume();
+        fakes.analyses().resume();
+
+        assertThat(fakes.agents.told).as("not told again").hasSize(3);
+        assertThat(fakes.analyses().view(id).revision()).isEqualTo(2);
+    }
+
+    // Harm: a slow tracker read keeps every analysis from being read, since a poll and an
+    // acceptance asked at once what became of a save and the second asks again under the lock.
+    @Test
+    void whatIsAskedAnewAfterAnotherCallSettledAPartIsAskedWhileNothingIsHeld() {
+        final String id = withANewIssue();
+        fakes.writes.cutOff = true;
+        assertThatThrownBy(() -> Fakes.acceptWhole(analyses, id)).isNotNull();
+        fakes.writes.cutOff = false;
+        fakes.writes.found.remove(fakes.writes.saves.getLast().getLast().id());
+        fakes.writes.unseen = IssueWrites.Fate.UNKNOWN;
+        final Analyses restarted = fakes.analyses();
+        final List<Boolean> held = new java.util.ArrayList<>();
+        fakes.writes.atSettled =
+                () -> {
+                    held.add(Thread.holdsLock(restarted));
+                    if (held.size() == 1) {
+                        // The acceptance comes back first, with a part still open.
+                        assertThat(refused(() -> Fakes.acceptWhole(restarted, id))).isNotEmpty();
+                    }
+                };
+
+        restarted.poll(id);
+
+        assertThat(held)
+                .as("the poll, the acceptance and the poll once more, none holding the analyses")
+                .containsExactly(false, false, false);
+    }
+
+    // Harm: the page says that 0 points are saved while the text of every issue is written.
+    @Test
+    void theSaveStepCountsTheAcceptedAnalysesItWritesAndNoFinding() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(id, "Architect", Fakes.result(1, "DONE", Fakes.finding("f1", false)));
+        analyses.view(id).points().stream()
+                .filter(point -> !Fakes.plain(point.key()).equals("Architect/f1"))
+                .forEach(point -> analyses.answer(id, point.key(), new Answer.Accept()));
+        fakes.writes.to = "Ready";
+        final List<AnalysisView.Step> seen = new java.util.ArrayList<>();
+        fakes.writes.onMove =
+                () ->
+                        seen.addAll(
+                                java.util.Objects.requireNonNull(analyses.view(id).accepting())
+                                        .steps());
+
+        Fakes.acceptWhole(analyses, id);
+
+        assertThat(seen)
+                .filteredOn(step -> step.name() == AnalysisView.StepName.SAVE)
+                .containsExactly(new AnalysisView.Step(AnalysisView.StepName.SAVE, 3, 3, 0, null));
+    }
+
+    // Harm: the page says that the agents have ended while the task of one still runs and uses
+    // tokens, or is never told that the last one was stopped.
+    @Test
+    void anAgentOfAnAcceptedAnalysisHasEndedOnlyOnceItsTaskWasStopped() {
+        final String id = withANewIssue();
+        endedOnlyOnceStopped(id, () -> Fakes.acceptWhole(analyses, id));
+    }
+
+    // Harm: the page of an analysis that was ended says so of an agent that still runs.
+    @Test
+    void anAgentOfAnEndedAnalysisHasEndedOnlyOnceItsTaskWasStopped() {
+        final String id = withANewIssue();
+        endedOnlyOnceStopped(id, () -> analyses.end(id));
+    }
+
+    private void endedOnlyOnceStopped(final String id, final Runnable closing) {
+        final AnalysisView.AgentView first = analyses.view(id).agents().getFirst();
+        fakes.agents.failing.add(java.util.Objects.requireNonNull(first.task()).name());
+        closing.run();
+
+        assertThat(analyses.view(id).agents())
+                .extracting(AnalysisView.AgentView::live)
+                .as("the one whose stop failed as it was, the others ended")
+                .containsExactly(first.live(), AnalysisView.Live.ENDED, AnalysisView.Live.ENDED);
+        assertThat(fakes.analyses().view(id).agents().getFirst().live())
+                .as("also after a restart")
+                .isEqualTo(first.live());
+
+        fakes.agents.failing.clear();
+        fakes.changed.clear();
+        analyses.poll(id);
+
+        assertThat(analyses.view(id).agents())
+                .extracting(AnalysisView.AgentView::live)
+                .as("all ended")
+                .containsOnly(AnalysisView.Live.ENDED);
+        assertThat(fakes.changed).as("the change told").containsExactly(id);
+    }
+
+    // Harm: the issues move or the agents stop before all is written and journaled, so a stop
+    // between them loses the acceptance; or the page cannot say where it is.
+    @Test
+    void anAcceptanceSavesThenMovesThenStopsAndTellsEachStep() {
+        final String id = withANewIssue();
+        fakes.writes.to = "Ready";
+        final List<Object> seen = new java.util.ArrayList<>();
+        fakes.writes.onMove =
+                () -> {
+                    seen.add(analyses.view(id).accepting());
+                    seen.add(fakes.journal.events(id).getLast().getClass());
+                    seen.add(fakes.agents.stopped.size());
+                };
+
+        Fakes.acceptWhole(analyses, id);
+
+        assertThat(seen)
+                .as("at the move: its step, the acceptance journaled, no agent stopped")
+                .containsExactly(
+                        new AnalysisView.Accepting(
+                                List.of(
+                                        new AnalysisView.Step(AnalysisView.StepName.CHECK),
+                                        new AnalysisView.Step(
+                                                AnalysisView.StepName.SAVE, 4, 3, 1, null),
+                                        new AnalysisView.Step(
+                                                AnalysisView.StepName.MOVE, null, 3, null, "Ready"),
+                                        new AnalysisView.Step(AnalysisView.StepName.STOP)),
+                                AnalysisView.StepName.MOVE),
+                        Event.Accepted.class,
+                        0);
+        assertThat(fakes.agents.stopped).hasSize(3);
+        assertThat(analyses.view(id).accepting()).as("over").isNull();
+        assertThat(analyses.view(id).movesTo()).isEqualTo("Ready");
+        assertThat(fakes.analyses().view(id).movesTo())
+                .as("also after a restart")
+                .isEqualTo("Ready");
+    }
+
+    // Harm: a stop after the acceptance is journaled leaves its agents running for good.
+    @Test
+    void aPollStopsTheAgentsAStopLeftRunningAfterTheAcceptance() {
+        final String id = withANewIssue();
+        fakes.writes.onMove =
+                () -> {
+                    throw new IllegalStateException("the planner stopped");
+                };
+        assertThatThrownBy(() -> Fakes.acceptWhole(analyses, id)).isNotNull();
+        assertThat(fakes.agents.stopped).isEmpty();
+
+        final Analyses restarted = fakes.analyses();
+        assertThat(restarted.accepted(id)).isTrue();
+        restarted.poll(id);
+
+        assertThat(fakes.agents.stopped).hasSize(3);
+    }
+
+    // Harm: a draft deleted while its analysis was being accepted leaves its agents running when
+    // the planner stopped before the acceptance went through.
+    @Test
+    void anEndAskedDuringAnAcceptanceAStopCutOffIsMadeUpAfterTheRestart() throws Exception {
+        final String id = acceptable();
+        fakes.writes.cutOff = true;
+        final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
+        final List<Event> atTheStop;
+        try {
+            assertThat(beside(() -> analyses.end(id))).isNull();
+            atTheStop = fakes.journal.events(id);
+        } finally {
+            fakes.writes.free();
+        }
+        assertThat(accept).failsWithin(Duration.ofSeconds(10));
+        fakes.journal.events.put(id, new java.util.ArrayList<>(atTheStop));
+        fakes.agents.stopped.clear();
+
+        final Analyses restarted = fakes.analyses();
+        restarted.poll(id);
+
+        assertThat(restarted.view(id).state()).isEqualTo(AnalysisView.State.ENDED);
+        assertThat(fakes.agents.stopped).as("each agent").hasSize(3);
+    }
+
+    // Harm: two points accepted right after each other are written side by side, or the second is
+    // refused though the person did nothing wrong.
+    @Test
+    void anAnswerThatComesWhileAPointIsWrittenWaitsForIt() throws Exception {
+        final String id = withANewIssue();
+        fakes.writes.hold();
+        final String proposal = Fakes.key(analyses, id, "Architect/n1");
+        final String analysis = Fakes.key(analyses, id, "porelo/a11");
+        final CompletableFuture<Void> first =
+                CompletableFuture.runAsync(
+                        () -> analyses.answer(id, proposal, new Answer.Accept()));
+        assertThat(fakes.writes.entered.await(10, TimeUnit.SECONDS)).isTrue();
+        final CompletableFuture<Void> second =
+                CompletableFuture.runAsync(
+                        () -> analyses.answer(id, analysis, new Answer.Accept()));
+        try {
+            assertThat(CompletableFuture.supplyAsync(() -> analyses.view(id).accepting()))
+                    .as("read meanwhile, and no acceptance")
+                    .succeedsWithin(Duration.ofSeconds(5))
+                    .isNull();
+            assertThat(second).isNotDone();
+        } finally {
+            fakes.writes.free();
+        }
+        assertThat(first).succeedsWithin(Duration.ofSeconds(10));
+        assertThat(second).succeedsWithin(Duration.ofSeconds(10));
     }
 }

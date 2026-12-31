@@ -182,6 +182,9 @@ class _Source extends MockPlanningSource implements AnalysesOffered {
   @override
   final _Analyses analyses = _Analyses();
 
+  /// Whether the proposal is of the other kind than the state's rule says.
+  bool turned = false;
+
   final requests = <StoryWorkRequest>[];
 
   /// The run standing on the story as the planner answers it.
@@ -195,7 +198,7 @@ class _Source extends MockPlanningSource implements AnalysesOffered {
 
   @override
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) async =>
-      StoryWorkProposal.fromJson(_proposal(to, agents))..check();
+      StoryWorkProposal.fromJson(_proposal(turned == (to == 'Building') ? 'In analysis' : 'Building', agents))..check();
 
   /// The agents proposed for an analysis.
   List<Map<String, Object>> agents = _agents;
@@ -235,8 +238,10 @@ void main() {
   late ProjectBoard board;
   late FakeKeyCertifier certifier;
   late PlanKeys keys;
+  late MockWizards wizards;
 
   setUp(() async {
+    wizards = MockWizards();
     source = _Source();
     certifier = FakeKeyCertifier();
     keys = PlanKeys(certifier, machineOf: (_, _) => 'laptop', now: () => _now);
@@ -268,7 +273,7 @@ void main() {
         agents: FakeAgents(),
         machines: (board) => machines ?? {board: 'laptop'},
         unavailableMachines: (_) => const [],
-        wizards: MockWizards(),
+        wizards: wizards,
       ),
       host: host,
       machine: 'local',
@@ -298,6 +303,22 @@ void main() {
   Future<void> next(WidgetTester tester) async {
     await tester.tap(find.byKey(const Key('mock-wizard-next')));
     await settle(tester);
+  }
+
+  // Harm: a start of tasks stays for good in the steps of an analysis, or the other way round, because the planner
+  // answered before the wizard was drawn.
+  for (final (target, steps) in const [
+    ('In analysis', ['Where', 'How', 'Who', 'Reading', 'Limits']),
+    ('Building', ['Who', 'Limits']),
+  ]) {
+    testWidgets('a proposal that comes before the first step is drawn opens its own steps, toward $target', (
+      tester,
+    ) async {
+      source.turned = true;
+      await opened(tester, target: target);
+      expect(wizards.steps.map((step) => step.title), steps);
+      expect(find.byType(AlertDialog), findsOneWidget, reason: 'the wizard of the other steps is closed');
+    });
   }
 
   // Harm: the wizard stays open though the planner took the start, and a second press signs the keys again.

@@ -106,6 +106,12 @@ final class CallerQueue implements CommandQueue {
     }
 
     @Override
+    public java.util.Map<String, org.fuin.porelo.planner.store.CommandFate> fates(
+            final String group, final java.util.List<String> commands) {
+        return queue.fates(group, commands);
+    }
+
+    @Override
     public boolean settling(final java.util.Set<String> issues) {
         return queue.settling(issues);
     }

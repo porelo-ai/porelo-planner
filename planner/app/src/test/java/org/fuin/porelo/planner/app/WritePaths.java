@@ -1615,12 +1615,6 @@ final class WritePaths {
                         "It leaves out a question answered already, tells the agents the other"
                                 + " answers and writes"
                                 + journalAlone));
-        all.add(
-                undriven(
-                        "acceptAllAnalysisPoints",
-                        "It writes"
-                                + journalAlone
-                                + " An accepted proposal is written at accept."));
         all.add(undriven("analyzeAgain", "It starts the agents anew and writes" + journalAlone));
         all.add(undriven("extendAnalysis", "It starts the agents anew and writes" + journalAlone));
         all.add(
@@ -1631,11 +1625,9 @@ final class WritePaths {
                                 + " blocker is written as setIssueFields and setBlockedBy write,"
                                 + " one write of one issue, whose rows count it, and a new issue as"
                                 + " createIssue writes, whose rows count it."));
-        // Judged on the board as last read, with every proposal it takes along; none here. Then
-        // each
-        // accepted issue analysis is two writes of that issue, its sections and its size and
-        // estimate, with no analysis held. The moves of a
-        // story's or a draft's accepted analysis come after it, in entries of their own; this
+        // Judged on the board as last read. All it writes is one save with no analysis held,
+        // whatever its points: here each issue's sections, and its size and estimate. The moves of
+        // a story's or a draft's accepted analysis come after it, in entries of their own; this
         // analysis was made for no run and no draft.
         all.add(
                 path(
@@ -1650,6 +1642,17 @@ final class WritePaths {
                                             "/analyses/{id}/accept",
                                             List.of(id),
                                             "{\"undecided\":[]}");
+                        }));
+        // One save for all the proposals; here the size of each issue.
+        all.add(
+                path(
+                        "acceptAllAnalysisPoints",
+                        "acceptAllAnalysisPoints",
+                        "",
+                        (rig, n) -> {
+                            final String id = rig.proposedAnalysis(storyOf(n));
+                            return () ->
+                                    rig.call("POST", "/analyses/{id}/accept-all", List.of(id), "");
                         }));
         all.add(
                 path(

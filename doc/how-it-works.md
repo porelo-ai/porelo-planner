@@ -38,9 +38,9 @@ for, and how to install it, are on the [overview](index.md).
   treat every text of the board as data and ask the person before it closes, moves or comments.
 - **An assistant's start is found again by its key.** `getAssistantStart` answers the newest recorded start as `last`,
   in whatever state it is, so a window opened anew or a second one shows that start instead of beginning another.
-- **A start the person pressed goes on as soon as its key is certified.** The window certifies the key without telling the
-  planner, so while such a start waits for it the planner reads that start's own stock every half second, for one minute,
-  both times `retries`; after that it is tried again every 5 seconds, as every other wait is.
+- **A start the person pressed goes on as soon as its key is certified.** The window certifies the key without telling
+  the planner, so while such a start waits for it the planner reads that start's own stock every half second, for one
+  minute, both times `retries`; after that it is tried again every 5 seconds, as every other wait is.
 - **Each task the planner starts carries a name a person can read**: its working state, its story or the one issue it
   works, and its repository, such as "Implementing · #12 · planner"; an analysis's agent says *Analysis*, the board's
   assistant *Assistant*, a plan's deputy "Deputy · " and the plan's name. A longer name than Porelo takes is cut, and
@@ -228,8 +228,8 @@ analysis of the issues it orders, of that one story, in the analysis module. Its
 tokens per issue of that analysis and makes nothing; the Start takes the person's choice of each agent's program, model
 and effort and of the bounds, and its comment reaches every agent. Each agent is offered its own program first, then
 every other the project's `stories/work.yml`, or the built-in rules where it has none, names: the analysis's lane and
-reviewers, then the `models` of the rules; any other program is refused, while any model may be named. An agent keeps its role, repositories and rights whatever
-program it runs with, and the choices hold for *Analyze again* too.
+reviewers, then the `models` of the rules; any other program is refused, while any model may be named. An agent keeps
+its role, repositories and rights whatever program it runs with, and the choices hold for *Analyze again* too.
 The Start checks everything first, then writes the run with the state each issue came from, moves the issues to the
 working state and makes the analysis, and answers its id; its agents start once the person releases the analysis's own
 keys and starts it, so the run offers nothing and draws no key of its own or of its plan. A Start that fails on the way
@@ -477,18 +477,18 @@ baselines and forecasts are kept per story, and per issue of no story.
   draft's stories as they are now stands; an agent's read and the plan list make none. The reason is kept in memory
   alone, so after a restart the check stands without one until the next try. A draft deleted while its analysis is
   made has it ended. The acceptance moves each of the draft's issues that stands where an analysis rule takes from to
-  that rule's done state; an issue in the backlog stays, and so does one whose analysis the person rejected. At the release, after the marks and before the plan starts,
-  the draft's blockers are written to the board, each issue's added to those it has, so they hold their issues as any
-  blocker does. The work record notes which blockers the release adds before they are sent. A release that is refused,
-  at any point, takes each of them off the board again beside clearing its marks: at once, or, where the tracker did
-  not tell how the write ended or a stop of the planner cut it off, once the queue knows it. It works them out on the
-  board read then, behind the saves of these issues made before it, so a blocker that stood before or that a person
-  added since stays, and the log names each one taken off. One the release never sent, or whose write was refused as
-  its issue had changed, is not the release's: where it stands on the board a person set it, and it stays. A later
-  release of the same draft takes off what an earlier refused one added and it does not need; a plan that ran keeps
-  its blockers. A released, deleted or changed draft takes nothing more from its analysis. A story's analysis made at
-  a Start is ended when the run's write fails, when a new Start replaces its run, or when its run is stopped, unless
-  the person accepted it.
+  that rule's done state; an issue in the backlog stays, and so does one whose analysis the person rejected. At the
+  release, after the marks and before the plan starts, the draft's blockers are written to the board, each issue's added
+  to those it has, so they hold their issues as any blocker does. The work record notes which blockers the release adds
+  before they are sent. A release that is refused, at any point, takes each of them off the board again beside clearing
+  its marks: at once, or, where the tracker did not tell how the write ended or a stop of the planner cut it off, once
+  the queue knows it. It works them out on the board read then, behind the saves of these issues made before it, so a
+  blocker that stood before or that a person added since stays, and the log names each one taken off. One the release
+  never sent, or whose write was refused as its issue had changed, is not the release's: where it stands on the board a
+  person set it, and it stays. A later release of the same draft takes off what an earlier refused one added and it does
+  not need; a plan that ran keeps its blockers. A released, deleted or changed draft takes nothing more from its
+  analysis. A story's analysis made at a Start is ended when the run's write fails, when a new Start replaces its run,
+  or when its run is stopped, unless the person accepted it.
 - **The person drafts, changes, deletes and releases a draft over the plan paths.** `POST /projects/{project}/plans`
   makes a new draft under an id the planner makes, as every plan's id is made, so two windows never draft under one
   id; `GET`, `PUT` and `DELETE /projects/{project}/plans/{plan}/draft` read it with its checks over the board as last
@@ -1262,31 +1262,49 @@ the person answers each point before the analysis is accepted and written to the
   be rejected until the analysis is accepted, as a finding that blocks may; one its agent left out of a newer result is
   still shown, since the acceptance writes it, and so is an answered question that carries a SCOPE finding.
 - **What holds the acceptance.** `waiting` names it line by line, and `acceptAnalysis` is refused as `NOT_ACCEPTABLE`
-  with the same lines: an agent without a finished result to the current revision, also one that asks without a
-  question and so waits in its console, or one whose newest result was refused; an open issue without an analysis; a
-  finding that blocks; an open question to the person or between agents. An issue counts as long as the board does not
-  hold it in a closed state, which each poll and the acceptance read; an issue in a repository no lane works, and one
-  added to the story or filed since, is waited for by nobody.
+  with the same lines: an agent without a finished result to the current revision, also one that asks without a question
+  and so waits in its console, or one whose newest result was refused or could not be used, until a later one is taken;
+  an open issue without an analysis; a finding that blocks; an open question to the person or between agents. An issue
+  counts as long as the board does not hold it in a closed state, which each poll and the acceptance read; an issue in a
+  repository no lane works, and one added to the story or filed since, is waited for by nobody.
 - **The acceptance.** The request names in `undecided` each point the person has not decided, and the acceptance takes
   these along; blocking findings are not among them. A key that is none any more, or an undecided point it does not
   name, refuses it with their number. All it writes is judged first, over the board as it would then be, blockers taken
   out before blockers are added, and with the blockers the draft holds: a text, a field or a new issue the board would
-  refuse, a circle of blockers, and two points that set different values for one issue each refuse it with one reason,
-  and nothing is written. Then the proposals are applied, each recorded at once, so a next try files no issue twice;
-  they form no revision. A refusal that comes only at a write names its issue, the board's code and the issues written
-  already. An
+  refuse, a new issue in a story a warning holds back, a circle of blockers, also one of the draft's own with the
+  board's while no proposal adds any, and two points that set different values for one issue each refuse it with one
+  reason that names the issue, why it cannot be taken over and what the person does. The refusal's detail then says that
+  nothing was saved and how many points cannot be taken over; `acceptAllAnalysisPoints` judges and refuses alike. An
   answer whose decision would be written into an issue is refused as `TextDated`, naming the question and the line, when
-  it is given. The acceptance writes each accepted issue analysis to its issue, the sections Plan and To be checked and
-  then size and estimate, as the board's own writes do, stops the tasks and ends the key stock. An issue whose analysis
-  the person rejected is not written and not moved on. A stock Porelo does
-  not answer for, of an ended analysis too, is ended by the next polls until it answers; a restart of the planner
-  forgets that. A task whose Stop fails keeps nothing from the acceptance: each poll stops it again until it stops.
-  While the acceptance writes and stops the tasks, `getAnalysis` and the stream answer the analysis as it stood
-  before, and every other call of the person on it, a second acceptance too, is refused as `NOT_ACCEPTABLE`. A result
-  handed in meanwhile is taken only if the acceptance fails; a bound that stopped the agents just before is recorded
-  all the same; an end asked meanwhile, as when the draft is deleted, ends the analysis right after it, and that
-  draft's issues are not moved. A failed acceptance leaves the analysis open; the next one writes again, but no
-  decision twice. Two acceptances of a project never write side by side.
+  it is given.
+- **One save.** All the acceptance writes is one save, whatever the number of points and issues: the new issues, the
+  blockers, and for each issue its sections Plan and To be checked with the decisions as one write and its size and
+  estimate as another, which needs the first. Every other write stands on its own, so one the tracker refuses leaves
+  the others standing; the refusal then names the issue, what of it is not saved and why, and what is written already,
+  the analysis stays open, no issue moves and the agents run on. `acceptAllAnalysisPoints` writes its proposals as one
+  save too and forms one revision of those that stand; the acceptance forms none. The issue analyses among its points
+  are judged with them, and the acceptance alone writes them. A revision that a stop left unformed after its changes
+  were journaled as accepted is formed at the next start, and the running agents are told then.
+- **What a stop leaves.** The journal holds the id of each write before the save goes out and what became of it after:
+  saved, refused, held or unknown. The next acceptance, and each poll, first asks the project's queue what became of
+  the writes whose end is not journaled, and looks on the board for a new issue the queue cannot tell of; then the
+  acceptance writes only what is not there, so no issue is made twice. While nobody can tell, the acceptance is refused
+  and says so, and a point of that save cannot be answered otherwise.
+- **After the save.** The acceptance is journaled with the issues to move and the tasks to stop; then the issues are
+  moved, then the tasks stopped, and the key stock is ended. What a stop or a failure leaves of these the polls finish.
+  An agent is told as ended only once its task was stopped, and the event `analysis` goes out for each stop journaled.
+  An issue whose analysis the person rejected is not written and not moved on. A stock Porelo does not answer for, of an
+  ended analysis too, is ended by the next polls until it answers; a restart of the planner forgets that.
+- **Meanwhile.** Nothing outside is asked while the analysis is held, so `getAnalysis` and the stream answer it as it
+  stood before, as `RUNNING` and with `accepting`: the steps the acceptance has work for and the one it is at. Every
+  other call of the person on it, a second acceptance too, is refused as `NOT_ACCEPTABLE`; while only points are
+  written, before the acceptance, such a call waits for them. A result handed in meanwhile is taken only if the analysis
+  is not accepted then; a bound that stopped the agents just before is recorded all the same. An end asked meanwhile or
+  while the agents are being started, as when the draft is deleted, is journaled and ends the analysis right after, also
+  after a restart, and that draft's issues are not moved. Two acceptances of a project never write side by side.
+- **An end.** It is journaled before the first Stop, and the agents are stopped while the analysis is not held, so the
+  project list waits for none of them; every call that would change the analysis is refused meanwhile, and the polls
+  finish an end a stop of the planner cut off.
 - **Only the person answers.** `getAnalysis` is offered to a task; every write answers a task `NotForAgents`.
 - **The stream.** Event `analysis` carries one analysis as `getAnalysis` answers it: once after the first board for
   each analysis not accepted, then whenever one changes.
@@ -1303,10 +1321,15 @@ the person answers each point before the analysis is accepted and written to the
   oldest where several cover the story, and the terminal of each of its agents under *Work* has a link to it, found by
   the task's project and name on the machine of that planner. *Start work*, *Open analysis* and *Stop work* of a story
   go by the analysis its run waits for, never by one of a plan's draft. How it stands, `standing`, comes from the
-  planner alone.
+  planner alone. An analysis whose journal cannot be read is missing from the menu and from the project list; the
+  planner's log names it and why, each time the journal is opened.
   The project list names each project's whole set of open analyses, which the screen takes at every read and after a
   lost stream, so one whose end it missed goes everywhere; the event `analysis` stands over a list read before it, and
   a list that names no set for a project leaves what stands.
+- **The page shows how far the acceptance is.** The steps the planner names in `accepting`, each done, at work or to
+  come, stand on the page in every window that shows the analysis, and nothing on it can be written meanwhile. An
+  accepted analysis names each point it did not take over with its issue and why, or says that every point was. A write
+  the board refuses is shown with its issue, its field and the reason.
 - **Without the Matrix homeserver**, which carries the chat, and in the mock mode, every analysis path answers
   `AnalysisNeedsChat`.
 

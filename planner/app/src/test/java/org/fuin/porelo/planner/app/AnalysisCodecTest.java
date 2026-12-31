@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.analysis.Agent;
 import org.fuin.porelo.planner.analysis.Event;
+import org.fuin.porelo.planner.analysis.IssueWrites;
 import org.fuin.porelo.planner.analysis.QuestionAnswer;
 import org.fuin.porelo.planner.analysis.Result;
 import org.fuin.porelo.planner.analysis.Story;
@@ -151,7 +152,41 @@ class AnalysisCodecTest {
                 new Event.Revised(AT, 3, List.of("o/porelo#11: size M"), true),
                 new Event.BoundReached(AT, Event.Bound.USAGE, 7000L),
                 new Event.Accepted(AT),
-                new Event.Accepted(AT, List.of(TASK), List.of("o/porelo#11")),
+                new Event.Accepted(
+                        AT,
+                        List.of(TASK),
+                        List.of("o/porelo#11"),
+                        Map.of("o/porelo#12", "Estimated")),
+                new Event.Saving(
+                        AT,
+                        "s1",
+                        true,
+                        List.of(
+                                new Event.Sent("s1/0", Event.Part.NEW_ISSUE, "porelo/n1", "m1"),
+                                new Event.Sent("s1/1", Event.Part.TEXT, "o/porelo#11", "m2")),
+                        List.of(
+                                new Event.Taken(
+                                        "porelo/s1",
+                                        new Result.Proposal(
+                                                "s1",
+                                                Result.ProposalKind.SIZE,
+                                                "o/porelo#11",
+                                                null,
+                                                null,
+                                                null,
+                                                "Bigger.",
+                                                "L",
+                                                null,
+                                                null)))),
+                new Event.Settled(
+                        AT,
+                        "s1",
+                        List.of(
+                                new IssueWrites.Outcome(
+                                        "s1/0", IssueWrites.Fate.SAVED, "o/porelo#14", null),
+                                new IssueWrites.Outcome(
+                                        "s1/1", IssueWrites.Fate.REFUSED, null, "Refused."))),
+                new Event.EndAsked(AT),
                 new Event.Stopped(AT, List.of(TASK)),
                 new Event.Ended(AT, List.of(TASK)));
     }

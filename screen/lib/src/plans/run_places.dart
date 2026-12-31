@@ -341,6 +341,7 @@ class RunPlaces implements BoardPlaces {
   Future<void> start(BuildContext context, Story story, {planner.State? target, List<String>? issues}) async {
     final named = target != null;
     target ??=
+        _runs.workingStateFrom(story.state) ??
         board.states.where((state) => state.kind == 'WORKING' && state.name != story.state).firstOrNull ??
         board.states.where((state) => state.kind == 'WORKING').firstOrNull;
     final hooks = this.hooks;

@@ -111,7 +111,8 @@ final class OutboxFile {
                 || format.intValue() < 12 && holdsResult(tree)
                 || format.intValue() < 13 && !plansRead(tree)
                 || format.intValue() < 14 && !settled(tree)
-                || format.intValue() < FORMAT && !unmade(tree)) {
+                || format.intValue() < 15 && !unmade(tree)
+                || format.intValue() < FORMAT && !numberless(tree)) {
             throw unavailable("The outbox does not have its form.");
         }
         landed(tree);
@@ -269,6 +270,26 @@ final class OutboxFile {
                 return false;
             }
             saved.putObject("made");
+        }
+        return true;
+    }
+
+    /**
+     * Gives each ended group of form 15 or earlier, which kept no item by the create that made it,
+     * none.
+     *
+     * @return false when a group holds what its form did not keep
+     */
+    static boolean numberless(final JsonNode tree) {
+        final JsonNode written = tree.get("written");
+        if (written == null || !written.isArray()) {
+            return false;
+        }
+        for (final JsonNode each : written.values()) {
+            if (!(each instanceof ObjectNode saved) || saved.has("numbers")) {
+                return false;
+            }
+            saved.putObject("numbers");
         }
         return true;
     }
@@ -622,6 +643,10 @@ final class OutboxFile {
             if (!each.items().containsAll(each.made().keySet())
                     || !each.made().values().stream().allMatch(OutboxFile::item)) {
                 throw new IllegalArgumentException("an issue made that its group did not write");
+            }
+            if (!each.numbers().keySet().stream().allMatch(OutboxFile::item)
+                    || !each.items().containsAll(each.numbers().values())) {
+                throw new IllegalArgumentException("a create that made no item of its group");
             }
             for (final Entry refused : each.refused()) {
                 if (!refused.group().equals(each.group()) || !refused.stopped()) {

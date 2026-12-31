@@ -299,6 +299,12 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         @Override
+        public Map<String, org.fuin.porelo.planner.store.CommandFate> fates(
+                final String group, final List<String> commands) {
+            return runner.fates(group, commands);
+        }
+
+        @Override
         public boolean settling(final Set<String> issues) {
             return runner.settling(issues);
         }

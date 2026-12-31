@@ -3,6 +3,9 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -16,6 +19,7 @@ import org.fuin.porelo.planner.store.files.DiskForce;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 
 /** The analyses' journal files in a project's state directory. */
 class AnalysisJournalTest {
@@ -106,6 +110,39 @@ class AnalysisJournalTest {
         assertThatThrownBy(() -> journal.events("a1"))
                 .as("refused, not read past")
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // Harm: an analysis is missing from the person's list and nothing says why, or the log shows
+    // what stands in the journal.
+    @Test
+    void aJournalThatCannotBeReadIsNamedInTheLogWithItsLineAndNothingOfIt() throws IOException {
+        final AnalysisJournal journal = journal();
+        journal.append("a1", new Event.Accepted(AT));
+        Files.writeString(
+                file("a1"),
+                "{\"at\":\"a word of the person\",\"kind\":\"accepted\"}\n",
+                StandardOpenOption.APPEND);
+        final Logger logger = (Logger) LoggerFactory.getLogger(AnalysisJournal.class);
+        final ListAppender<ILoggingEvent> lines = new ListAppender<>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            assertThatThrownBy(() -> journal.events("a1"))
+                    .isInstanceOf(IllegalArgumentException.class);
+        } finally {
+            logger.detachAppender(lines);
+        }
+
+        assertThat(lines.list)
+                .as("one line for each time it is opened")
+                .singleElement()
+                .satisfies(
+                        line -> {
+                            assertThat(line.getFormattedMessage())
+                                    .contains("The analysis a1 cannot be read", "line 2")
+                                    .doesNotContain("a word of the person");
+                            assertThat(line.getThrowableProxy()).as("no trace").isNull();
+                        });
     }
 
     // Harm: an append a stop cut short makes the whole analysis unreadable, or its half event is

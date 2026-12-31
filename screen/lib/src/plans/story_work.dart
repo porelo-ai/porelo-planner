@@ -886,7 +886,7 @@ class StoryWork extends ChangeNotifier {
         );
     final working = next.states.where((state) => state.kind == 'WORKING');
     if (!working.any((state) => state.name == to) && working.isNotEmpty) {
-      to = working.first.name;
+      to = (next.runs.workingStateFrom(story.state) ?? working.first).name;
       analyzes = _rulesAnalysis(board, to);
     }
     busy = false;

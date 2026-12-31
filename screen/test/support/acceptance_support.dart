@@ -78,6 +78,13 @@ class AcceptanceSource extends Fake implements AnalysisSource {
 }
 
 class _Board extends Fake implements AnalysisBoard {
+  _Board(this.analyzing);
+
+  final Set<String> analyzing;
+
+  @override
+  bool inAnalysis(String issue) => analyzing.contains(issue);
+
   @override
   String? storyTitle(String story) => 'A story';
 
@@ -142,8 +149,13 @@ Map<String, Object?> acceptanceQuestion(String key, [Map<String, Object?> more =
   ...more,
 };
 
-/// Shows the page of the analysis of [source].
-Future<void> showAcceptance(WidgetTester tester, AcceptanceSource source, {double width = 1280}) async {
+/// Shows the page of the analysis of [source], the issues of [inAnalysis] still standing in a state of an analysis.
+Future<void> showAcceptance(
+  WidgetTester tester,
+  AcceptanceSource source, {
+  double width = 1280,
+  Set<String> inAnalysis = const {},
+}) async {
   tester.view
     ..physicalSize = Size(width, 1600)
     ..devicePixelRatio = 1;
@@ -156,7 +168,7 @@ Future<void> showAcceptance(WidgetTester tester, AcceptanceSource source, {doubl
             source: source,
             project: 'demo',
             analysis: 'a1',
-            board: _Board(),
+            board: _Board(inAnalysis),
             machine: 'here',
             provider: 'planner',
           ),

@@ -302,32 +302,30 @@ final class StartOrders {
     }
 
     /**
-     * The one state the acceptance of an open analysis would move issues to now, by the rules the
-     * moves themselves take, or null where it would move none or to different states.
+     * What the acceptance of an analysis moves by the board as it stands, writing nothing and
+     * holding no lock: by the rules the moves themselves take, so what is told is what is done.
      *
      * @param analysis the analysis
-     * @param ofDraft the issues of a plan draft's analysis, or null for any other
+     * @param ofDraft the issues of a plan draft's analysis, none for any other
+     * @param kept the issues that stay in their states
+     * @return the state each issue goes to, by issue
      */
-    @Nullable String movesTo(final String analysis, final @Nullable List<String> ofDraft) {
-        final Map<String, String> moves;
-        if (ofDraft != null) {
-            moves = targets(ofDraft, store.board());
-        } else {
-            final @Nullable Run run =
-                    record.latest().runs().values().stream()
-                            .filter(each -> analysis.equals(each.analysis()))
-                            .filter(each -> !each.stopped() && !analysisWaits(each).isEmpty())
-                            .findFirst()
-                            .orElse(null);
-            final @Nullable WorkRule rule =
-                    run == null ? null : rules.current().rules().get(run.to());
-            if (run == null || rule == null || !StoryAnalyses.asks(rule)) {
-                return null;
+    Map<String, String> acceptedMoves(
+            final String analysis, final List<String> ofDraft, final Set<String> kept) {
+        final Board board = store.board();
+        final Map<String, String> moves = new LinkedHashMap<>();
+        for (final Run run : record.latest().runs().values()) {
+            final WorkRule rule = rules.current().rules().get(run.to());
+            if (analysis.equals(run.analysis())
+                    && !analysisWaits(run).isEmpty()
+                    && rule != null
+                    && StoryAnalyses.asks(rule)) {
+                moves.putAll(targets(run, rule, board));
             }
-            moves = targets(run, rule, store.board());
         }
-        final Set<String> states = Set.copyOf(moves.values());
-        return states.size() == 1 ? states.iterator().next() : null;
+        targets(ofDraft, board).forEach(moves::putIfAbsent);
+        moves.keySet().removeAll(kept);
+        return moves;
     }
 
     /** Returns a proposal using recorded activity and refusing lost runs. */

@@ -465,20 +465,36 @@ final class Fakes {
             }
         }
 
-        private void fail(final String kind) {
-            if (kind.equals(failing)) {
-                throw new IllegalStateException(kind + " failed");
-            }
-        }
+        /** The writes of each save that went out. */
+        final List<List<Write>> saves = new ArrayList<>();
+
+        /** The issue or point whose writes the board refuses, or null for none. */
+        @Nullable String refusing;
+
+        /** While true, every save writes and then throws, as a stop before its end was told. */
+        boolean cutOff;
+
+        /** Run whenever it is asked what became of writes, before the answer. */
+        Runnable atSettled = () -> {};
+
+        /** What {@link #settled} answers, by the write's id. */
+        final Map<String, Outcome> found = new HashMap<>();
+
+        /** What a write asked about became, where {@link #found} does not say. */
+        Fate unseen = Fate.REFUSED;
+
+        /** The state each issue of an accepted analysis goes to, none to move nothing. */
+        @Nullable String to;
+
+        /** What was moved on. */
+        final List<Moving> moved = new ArrayList<>();
+
+        /** Run as the issues are moved on. */
+        Runnable onMove = () -> {};
 
         @Override
-        public void analysis(
-                final String issue,
-                final String plan,
-                final String size,
-                final int estimate,
-                final List<String> toCheck,
-                final @Nullable String acceptance) {
+        public Saved save(final String save, final List<Write> writes) {
+            saves.add(List.copyOf(writes));
             mostAtOnce.accumulateAndGet(atOnce.incrementAndGet(), Math::max);
             try {
                 final CountDownLatch latch = held;
@@ -489,67 +505,160 @@ final class Fakes {
             } finally {
                 atOnce.decrementAndGet();
             }
-            fail("analysis");
-            acceptances.put(issue, acceptance == null ? "missing" : acceptance);
-            done.add("analysis " + issue + " " + size + " " + estimate);
+            final List<Outcome> outcomes = new ArrayList<>();
+            for (final Write write : writes) {
+                final Outcome outcome = written(write, writes);
+                outcomes.add(outcome);
+                if (cutOff && outcome.fate() == Fate.SAVED) {
+                    found.put(write.id(), outcome);
+                }
+            }
+            if (cutOff) {
+                throw new IllegalStateException("the planner stopped");
+            }
+            return new Saved(
+                    outcomes,
+                    outcomes.stream().allMatch(each -> each.fate() == Fate.SAVED)
+                            ? null
+                            : new IllegalStateException(
+                                    (failing == null ? "write" : failing) + " failed"));
+        }
+
+        private Outcome written(final Write write, final List<Write> all) {
+            final String target =
+                    switch (write) {
+                        case Write.Text text -> text.issue();
+                        case Write.Sizes sizes -> sizes.issue();
+                        case Write.Blockers blockers -> blockers.issue();
+                        case Write.NewIssue made -> made.point();
+                    };
+            // An issue's sizes need its text.
+            final boolean behind =
+                    write instanceof Write.Sizes
+                            && "analysis".equals(failing)
+                            && all.stream()
+                                    .anyMatch(
+                                            each ->
+                                                    each instanceof Write.Text text
+                                                            && text.issue().equals(target));
+            if (target.equals(refusing) || fails(write) || behind) {
+                return new Outcome(write.id(), Fate.REFUSED, null, "The tracker refused it.");
+            }
+            String made = null;
+            switch (write) {
+                case Write.Text text -> {
+                    final Result.IssueAnalysis analysis = text.analysis();
+                    if (analysis != null) {
+                        acceptances.put(
+                                target,
+                                analysis.acceptance() == null ? "missing" : analysis.acceptance());
+                        done.add(
+                                "analysis "
+                                        + target
+                                        + " "
+                                        + analysis.size()
+                                        + " "
+                                        + analysis.estimate());
+                    }
+                    text.decisions().forEach(each -> done.add("decision " + target + " " + each));
+                }
+                case Write.Sizes sizes -> {
+                    if (!planned(target, all)) {
+                        if (sizes.size() != null) {
+                            done.add("size " + target + " " + sizes.size());
+                        }
+                        if (sizes.estimate() != null) {
+                            done.add("estimate " + target + " " + sizes.estimate());
+                        }
+                    }
+                }
+                case Write.Blockers blockers -> {
+                    blockers.removed().forEach(each -> done.add("blocker- " + target + " " + each));
+                    blockers.added().forEach(each -> done.add("blocker+ " + target + " " + each));
+                }
+                case Write.NewIssue each -> {
+                    made = "o/" + each.proposal().repository() + "#" + ++filed;
+                    done.add("file " + made + " " + each.proposal().title());
+                }
+            }
+            return new Outcome(write.id(), Fate.SAVED, made, null);
+        }
+
+        /** Whether the save writes the issue's analysis, whose size and estimate it names. */
+        private static boolean planned(final String issue, final List<Write> all) {
+            return all.stream()
+                    .anyMatch(
+                            each ->
+                                    each instanceof Write.Text text
+                                            && text.issue().equals(issue)
+                                            && text.analysis() != null);
+        }
+
+        private boolean fails(final Write write) {
+            final String kind = failing;
+            return kind != null && kinds(write).contains(kind);
+        }
+
+        private static List<String> kinds(final Write write) {
+            return switch (write) {
+                case Write.Text text ->
+                        text.decisions().isEmpty()
+                                ? List.of("analysis")
+                                : List.of("analysis", "decision");
+                case Write.Sizes sizes ->
+                        sizes.size() == null
+                                ? List.of("estimate")
+                                : sizes.estimate() == null
+                                        ? List.of("size")
+                                        : List.of("size", "estimate");
+                case Write.Blockers blockers -> List.of("blocker");
+                case Write.NewIssue made -> List.of("file");
+            };
         }
 
         @Override
-        public void check(final IssueWrites.Whole whole) {
+        public List<Outcome> settled(
+                final String save,
+                final Map<String, java.util.Optional<Result.Proposal>> writes,
+                final Set<String> others) {
+            atSettled.run();
+            return writes.keySet().stream()
+                    .map(id -> found.getOrDefault(id, new Outcome(id, unseen, null, null)))
+                    .toList();
+        }
+
+        @Override
+        public Map<String, String> moves(final Moving moving) {
+            final String state = to;
+            final Map<String, String> moves = new LinkedHashMap<>();
+            if (state != null) {
+                moving.issues().stream()
+                        .filter(issue -> !moving.kept().contains(issue))
+                        .forEach(issue -> moves.put(issue, state));
+            }
+            return moves;
+        }
+
+        @Override
+        public void move(final Moving moving) {
+            onMove.run();
+            moved.add(moving);
+        }
+
+        @Override
+        public List<String> check(final IssueWrites.Whole whole) {
             checked.add(whole);
+            final List<String> reasons = new ArrayList<>();
             final String point = unfitPoint;
             if (point != null
                     && whole.changes().stream().anyMatch(change -> change.point().equals(point))) {
-                throw new AnalysisRefusal(
-                        AnalysisRefusal.Code.NOT_ACCEPTABLE,
-                        "A proposal cannot be applied.",
-                        List.of(point));
+                reasons.add(point);
             }
             final String refused = unfit;
             if (refused != null && whole.issues().containsKey(refused)) {
-                throw new AnalysisRefusal(
-                        AnalysisRefusal.Code.NOT_ACCEPTABLE,
-                        "An issue's text cannot take the analysis.",
-                        List.of(refused));
+                reasons.add(refused);
             }
-        }
-
-        @Override
-        public void decision(final String issue, final String decision) {
-            fail("decision");
-            done.add("decision " + issue + " " + decision);
-        }
-
-        @Override
-        public String file(
-                final String story,
-                final String repository,
-                final String title,
-                final String text,
-                final String size,
-                final int estimate) {
-            fail("file");
-            final String id = "o/" + repository + "#" + ++filed;
-            done.add("file " + id + " " + title);
-            return id;
-        }
-
-        @Override
-        public void size(final String issue, final String size) {
-            fail("size");
-            done.add("size " + issue + " " + size);
-        }
-
-        @Override
-        public void estimate(final String issue, final int estimate) {
-            fail("estimate");
-            done.add("estimate " + issue + " " + estimate);
-        }
-
-        @Override
-        public void blocker(final String issue, final String blocker, final boolean added) {
-            fail("blocker");
-            done.add((added ? "blocker+ " : "blocker- ") + issue + " " + blocker);
+            return reasons;
         }
     }
 

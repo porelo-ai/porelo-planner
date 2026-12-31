@@ -141,7 +141,8 @@ final class AnalysisJournal implements Journal {
      *
      * <p>A last line without its line break is an append a stop cut short, whose event was never
      * applied: it is left out with a warning and cut back, so the next append follows the last
-     * whole line. Any other line that cannot be read fails the whole analysis.
+     * whole line. Any other line that cannot be read fails the whole analysis, which the log names
+     * with its line, and never what stands in it.
      */
     @Override
     public List<Event> events(final String analysis) {
@@ -162,18 +163,48 @@ final class AnalysisJournal implements Journal {
                         bytes.length - whole);
                 cut(path, whole);
             }
+            int number = 0;
             for (final String line :
                     new String(bytes, 0, whole, StandardCharsets.UTF_8).split("\n")) {
+                number++;
                 if (!line.isBlank()) {
-                    events.add(AnalysisCodec.read(line));
+                    events.add(event(analysis, number, line));
                 }
             }
+        } catch (final IllegalStateException refused) {
+            unread(analysis, String.valueOf(refused.getMessage()));
+            throw refused;
         } catch (final IOException failed) {
+            unread(analysis, failed.getClass().getSimpleName() + ": " + failed.getMessage());
             throw new UncheckedIOException(
                     "The analysis " + analysis + " could not be read: " + failed.getMessage(),
                     failed);
         }
         return events;
+    }
+
+    private static Event event(final String analysis, final int number, final String line) {
+        try {
+            return AnalysisCodec.read(line);
+        } catch (final RuntimeException broken) {
+            // The words of the failure may quote the line, which holds the person's own.
+            final Throwable cause = broken.getCause() == null ? broken : broken.getCause();
+            unread(
+                    analysis,
+                    "line "
+                            + number
+                            + " is no event this planner reads ("
+                            + cause.getClass().getSimpleName()
+                            + ")");
+            throw broken;
+        }
+    }
+
+    private static void unread(final String analysis, final String why) {
+        LOG.warn(
+                "The analysis {} cannot be read, so no list shows it: {}",
+                LogText.of(analysis),
+                LogText.of(why));
     }
 
     /**

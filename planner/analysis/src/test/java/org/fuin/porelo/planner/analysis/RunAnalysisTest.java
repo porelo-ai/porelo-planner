@@ -297,6 +297,7 @@ class RunAnalysisTest {
 
         analyses.end(id);
         assertThat(analyses.standing(id)).as("not over yet").isNotNull();
+        final List<Event> atAStop = fakes.journal.events(id);
         fakes.agents.freeStarts();
 
         assertThatThrownBy(() -> start.get(30, TimeUnit.SECONDS))
@@ -305,6 +306,11 @@ class RunAnalysisTest {
         assertThat(fakes.agents.stopped).as("and it is stopped").hasSize(1);
         assertThat(analyses.standing(id)).as("ended").isNull();
         assertThat(analyses.accepted(id)).isFalse();
+
+        fakes.journal.events.put(id, new java.util.ArrayList<>(atAStop));
+        final Analyses restarted = fakes.analyses();
+        restarted.poll(id);
+        assertThat(restarted.standing(id)).as("ended also after a stop of the planner").isNull();
     }
 
     // Harm: the person is asked for something while the agents work, or never told that the

@@ -671,13 +671,14 @@ class AnalysisHttpTest {
                         .replace(
                                 "}]",
                                 "},{\"id\":\"i2\",\"issue\":\"AA2\",\"plan\":\"Do it.\",\"size\":\"S\",\"estimate\":30,\"toCheck\":[]}]"));
-        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+        final JsonNode all = json(post(ANALYSES + "/" + id + "/accept-all", ""), 409);
 
         final JsonNode refused = json(accepting(id), 409);
 
         assertThat(refused.path("title").asString()).isEqualTo("AnalysisRefused");
         assertThat(refused.path("parameters").path("code").asString()).isEqualTo("NOT_ACCEPTABLE");
         assertThat(refused.path("parameters").path("reasons").toString()).contains("AA2");
+        assertThat(reasons(all)).as("Accept all alike").isEqualTo(reasons(refused));
         assertThat(store.texts).as("no section written").isEmpty();
         assertThat(store.fields).as("no field written").isEmpty();
         assertThat(json(get(ANALYSES + "/" + id), 200).path("state").asString())
@@ -693,7 +694,7 @@ class AnalysisHttpTest {
         giveAll(
                 id,
                 analysesOf("Do it.", "First.\nShip on 2026-12-24.", "Due December 24, at noon."));
-        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+        final JsonNode all = json(post(ANALYSES + "/" + id + "/accept-all", ""), 409);
 
         final JsonNode refused = json(accepting(id), 409);
 
@@ -710,6 +711,7 @@ class AnalysisHttpTest {
                                 assertThat(reason)
                                         .contains("AA3", "TextDated", "Plan line 1")
                                         .contains("Due December 24, at noon."));
+        assertThat(reasons(all)).as("Accept all alike").isEqualTo(reasons(refused));
         assertThat(store.texts).as("no section written").isEmpty();
         assertThat(store.fields).as("no field written").isEmpty();
     }
@@ -719,7 +721,7 @@ class AnalysisHttpTest {
         // Harm: one analysis the board refuses holds every other one back for good.
         final String id = started();
         giveAll(id, analysesOf("Do it.", "Ship on 2026-12-24.", "Do that."));
-        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+        json(post(ANALYSES + "/" + id + "/accept-all", ""), 409);
         json(accepting(id), 409);
 
         // Both agents gave the same points, so each one's analysis of the issue is rejected.
@@ -734,6 +736,7 @@ class AnalysisHttpTest {
                         200);
             }
         }
+        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
         final JsonNode accepted = json(accepting(id), 200);
 
         assertThat(accepted.path("state").asString()).isEqualTo("ACCEPTED");
@@ -749,7 +752,7 @@ class AnalysisHttpTest {
         store.place(List.of("AA1", "AA2", "AA3"), Map.of());
         final String id = started();
         giveAll(id, analysesOf("Do it.", "Do this.", "Do that."));
-        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+        final JsonNode all = json(post(ANALYSES + "/" + id + "/accept-all", ""), 409);
 
         final JsonNode refused = json(accepting(id), 409);
 
@@ -758,6 +761,7 @@ class AnalysisHttpTest {
                 .as("the issue held back")
                 .singleElement()
                 .satisfies(reason -> assertThat(reason).contains("AA2", "EditNotAllowed"));
+        assertThat(reasons(all)).as("Accept all alike").isEqualTo(reasons(refused));
         assertThat(store.texts).as("no section written").isEmpty();
     }
 
@@ -774,16 +778,25 @@ class AnalysisHttpTest {
         assertThat(refused.path("title").asString()).isEqualTo("AnalysisRefused");
         assertThat(refused.path("parameters").path("code").asString()).isEqualTo("NOT_ACCEPTABLE");
         assertThat(reasons(refused))
-                .as("the issue refused with its code, then what stands")
+                .as("the issue refused with its code, its other part, then what stands")
                 .satisfiesExactly(
-                        reason -> assertThat(reason).contains("AA2", "ItemChanged"),
+                        reason -> assertThat(reason).contains("AA2: its text", "ItemChanged"),
+                        reason -> assertThat(reason).contains("AA2: its size and estimate"),
                         reason ->
                                 assertThat(reason)
-                                        .contains("written already", "AA1")
-                                        .doesNotContain("AA2", "AA3"));
+                                        .contains("Written already", "AA1", "AA3")
+                                        .doesNotContain("AA2"));
         assertThat(json(get(ANALYSES + "/" + id), 200).path("state").asString())
                 .as("the analysis stays open")
                 .isNotEqualTo("ACCEPTED");
+
+        store.refusedText = null;
+        json(accepting(id), 200);
+
+        assertThat(store.texts)
+                .extracting(edit -> edit.written().get(TextEdit.Part.PLAN))
+                .as("the next try writes the refused one alone")
+                .containsExactly("Do it.", "Do that.", "Do this.");
     }
 
     @Test
@@ -914,11 +927,11 @@ class AnalysisHttpTest {
         assertThat(refused.path("title").asString()).isEqualTo("AnalysisRefused");
         assertThat(reasons(refused))
                 .as("the issue, the code and that its text stands")
-                .singleElement()
-                .satisfies(
+                .satisfiesExactly(
                         reason ->
                                 assertThat(reason)
-                                        .contains("AA1", "ItemChanged", "its text is written"));
+                                        .contains("AA1: its size and estimate", "ItemChanged"),
+                        reason -> assertThat(reason).isEqualTo("Written already: AA1 (its text)."));
         assertThat(store.fields).as("the change not written over").isEmpty();
     }
 
@@ -953,9 +966,9 @@ class AnalysisHttpTest {
                                 + "\",\"choice\":\"a\"}]}"),
                 200);
         finished();
-        // The first read judges the acceptance, the second is the one the decision is built on.
-        store.afterRead(
-                2, () -> store.text("AA1", "## Operator decisions\n\n- Earlier.\n- Another's.\n"));
+        // Once the decision is built on the text read, before it is written.
+        store.atEdit =
+                () -> store.text("AA1", "## Operator decisions\n\n- Earlier.\n- Another's.\n");
 
         final JsonNode refused = json(accepting(id), 409);
 
@@ -976,6 +989,7 @@ class AnalysisHttpTest {
                 "\"proposals\":[{\"id\":\"b1\",\"kind\":\"BLOCKER_ADDED\",\"issue\":\"AA2\","
                         + "\"blocker\":\"AA1\",\"text\":\"After.\"}]");
         final String point = key(id, "b1");
+        // The first read is the one the blockers are built on.
         store.afterRead(1, () -> store.blockedBy("AA2", List.of("AA3")));
 
         json(
@@ -1073,12 +1087,17 @@ class AnalysisHttpTest {
         final JsonNode refused = json(accepting(id), 409);
 
         assertThat(refused.path("parameters").path("code").asString()).isEqualTo("NOT_ACCEPTABLE");
+        assertThat(refused.path("detail").asString())
+                .isEqualTo("Not accepted, and nothing was saved: 1 point cannot be taken over.");
         assertThat(reasons(refused))
                 .as("the issue, its blocker and the circle")
                 .containsExactly(
-                        "alpha/b1: AA1 waits on AA2: AA2 waits on AA3 on the board, AA3 waits on"
-                                + " AA1 on the board, so each would wait for the other. Reject"
+                        "AA1 waits on AA2: on the board AA2 already waits on AA3, on the board AA3"
+                                + " already waits on AA1, so each would wait for the other. Reject"
                                 + " this proposal, then accept the analysis again.");
+        final JsonNode all = json(post(ANALYSES + "/" + id + "/accept-all", ""), 409);
+        assertThat(all.path("detail")).as("Accept all alike").isEqualTo(refused.path("detail"));
+        assertThat(reasons(all)).isEqualTo(reasons(refused));
         assertThat(store.texts).as("no section written").isEmpty();
         assertThat(
                         json(get(ANALYSES + "/" + id), 200)
@@ -1119,9 +1138,15 @@ class AnalysisHttpTest {
         assertThat(reasons(json(accepting(id), 409)))
                 .as("the three that close it")
                 .satisfiesExactly(
-                        reason -> assertThat(reason).contains("AA1 waits on AA2", "alpha/b3"),
-                        reason -> assertThat(reason).contains("AA2 waits on AA3", "alpha/b4"),
-                        reason -> assertThat(reason).contains("AA3 waits on AA1", "alpha/b1"));
+                        reason ->
+                                assertThat(reason)
+                                        .contains("AA1 waits on AA2: by another proposal"),
+                        reason ->
+                                assertThat(reason)
+                                        .contains("AA2 waits on AA3: by another proposal"),
+                        reason ->
+                                assertThat(reason)
+                                        .contains("AA3 waits on AA1: by another proposal"));
         assertThat(store.blockers).as("nothing written").isEmpty();
 
         rejected(id, "b4");
@@ -1144,7 +1169,35 @@ class AnalysisHttpTest {
 
         assertThat(reasons(json(accepting(id), 409)))
                 .singleElement()
-                .satisfies(reason -> assertThat(reason).contains("alpha/n1", "TextDated"));
+                .satisfies(
+                        reason ->
+                                assertThat(reason)
+                                        .contains("New issue \"Split\" in ST1", "TextDated"));
+        assertThat(store.texts).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void aNewIssueInAStoryAWarningHoldsBackRefusesTheAcceptWithNothingWritten() throws Exception {
+        // Harm: the accept writes the board halfway and fails at the new issue.
+        rules = withoutReviewers();
+        final String id = started();
+        giveAll(
+                id,
+                analysesOf("Do it.", "Do this.", "Do that.")
+                        + ",\"proposals\":[{\"id\":\"n1\",\"kind\":\"NEW_ISSUE\",\"story\":\"ST1\","
+                        + "\"repository\":\"alpha\",\"title\":\"Split\","
+                        + "\"text\":\"A part.\",\"size\":\"S\",\"estimate\":30}]");
+        store.storyHeld = true;
+        store.text("AA1", "");
+
+        assertThat(reasons(json(accepting(id), 409)))
+                .singleElement()
+                .satisfies(
+                        reason ->
+                                assertThat(reason)
+                                        .contains(
+                                                "New issue \"Split\" in ST1",
+                                                "its worker is unknown"));
         assertThat(store.texts).as("nothing written").isEmpty();
     }
 
@@ -1155,7 +1208,8 @@ class AnalysisHttpTest {
         final String id = acceptableOfAStart();
         store.refuseSave = true;
 
-        json(accepting(id), 200);
+        final JsonNode accepted = json(accepting(id), 200);
+        assertThat(accepted.path("movesTo").asString()).as("where they go").isEqualTo("Done");
         assertThat(states()).as("the moves refused").containsOnly("In analysis");
 
         service.tick(List.of("project"));
@@ -2299,11 +2353,17 @@ class AnalysisHttpTest {
         /** The issue a warning holds back, shown from the next place on. */
         volatile @Nullable String held;
 
+        /** Whether a warning holds the story back, as one of an unknown state does. */
+        volatile boolean storyHeld;
+
         /** The issue whose text is refused as changed since. */
         volatile @Nullable String refusedText;
 
         /** What happens right after a text is written. */
         volatile Runnable afterText = () -> {};
+
+        /** What happens once, after a text edit is built on the board read and before its write. */
+        volatile Runnable atEdit = () -> {};
 
         /** Whether the next save is refused as changed since, once. */
         volatile boolean refuseSave;
@@ -2401,7 +2461,18 @@ class AnalysisHttpTest {
                     new Revision("r" + states.hashCode() + "-" + bodies.hashCode()),
                     new Workflow(List.of("Backlog", "In analysis", "Done"), List.of(), List.of())
                             .marked(List.of("In analysis"), null),
-                    List.of(new Story("ST1", "Story", "Backlog", "High", null, ids, "", null)),
+                    List.of(
+                            new Story("ST1", "Story", "Backlog", "High", null, ids, "", null)
+                                    .withWarnings(
+                                            storyHeld
+                                                    ? List.of(
+                                                            new Warning(
+                                                                    Warning.UNKNOWN_WORKER,
+                                                                    "its worker is unknown",
+                                                                    java.util.Set.of(
+                                                                            Warning.Concern
+                                                                                    .WORKER)))
+                                                    : List.of())),
                     issues,
                     named);
         }
@@ -2448,6 +2519,14 @@ class AnalysisHttpTest {
             blockers.add(blockedBy);
             blockedBy(issue, blockedBy);
             return current;
+        }
+
+        @Override
+        public boolean textChanges(final String id, final TextEdit edit) {
+            final Runnable step = atEdit;
+            atEdit = () -> {};
+            step.run();
+            return true;
         }
 
         @Override

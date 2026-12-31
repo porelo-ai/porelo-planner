@@ -134,8 +134,8 @@ abstract interface class BoardPlaces {
   /// The actions of [story]'s menu before the board's own; [open] opens the story's page.
   List<BoardAction> actions(BuildContext Function() context, Story story, {required VoidCallback open});
 
-  /// Starts work on [story], toward [target] or the workflow's first working state; on [issues] of it alone where
-  /// given.
+  /// Starts work on [story], toward [target] or the first working state whose rule takes the story; on [issues] of it
+  /// alone where given.
   Future<void> start(BuildContext context, Story story, {planner.State? target, List<String>? issues});
 
   /// Whether [issue] stands in a working state that nothing here works, which its row marks.

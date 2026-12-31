@@ -1,0 +1,285 @@
+package org.fuin.porelo.planner.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.fuin.porelo.planner.analysis.IssueWrites.Fate;
+import org.fuin.porelo.planner.analysis.IssueWrites.Outcome;
+import org.fuin.porelo.planner.analysis.IssueWrites.Saved;
+import org.fuin.porelo.planner.analysis.IssueWrites.Write;
+import org.fuin.porelo.planner.analysis.Result;
+import org.fuin.porelo.planner.core.ItemSaves;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandFate;
+import org.fuin.porelo.planner.store.CommandGroup;
+import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.CommandQueue;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.ProjectRepository;
+import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.TextEdit;
+import org.fuin.porelo.planner.store.Worker;
+import org.fuin.porelo.planner.store.Workflow;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+/** What an accepted analysis's one save writes, and what is found out about one a stop cut off. */
+class AnalysisSavesTest {
+
+    private static final Result.Proposal SPLIT =
+            new Result.Proposal(
+                    "n1",
+                    Result.ProposalKind.NEW_ISSUE,
+                    null,
+                    "ST1",
+                    "alpha",
+                    "Split",
+                    "Needed.",
+                    "S",
+                    30,
+                    null);
+
+    private final List<String> ids = new ArrayList<>(List.of("AA1", "AA2"));
+    private final Map<String, CommandFate> fates = new HashMap<>();
+    private final List<CommandGroup> groups = new ArrayList<>();
+    private final List<String> forgotten = new ArrayList<>();
+    private @Nullable CommandOutcome outcome;
+
+    private final PlanningStore store =
+            new PlanningStore() {
+                @Override
+                public Board board() {
+                    return AnalysisSavesTest.this.board(List.of("AA1", "AA2"));
+                }
+
+                @Override
+                public Board refresh() {
+                    return AnalysisSavesTest.this.board(ids);
+                }
+
+                @Override
+                public boolean textChanges(final String issue, final TextEdit edit) {
+                    return true;
+                }
+            };
+
+    private final CommandQueue queue =
+            new CommandQueue() {
+                @Override
+                public CommandOutcome submit(final CommandGroup group) {
+                    groups.add(group);
+                    return outcome == null ? new CommandOutcome.Done(null, Map.of()) : outcome;
+                }
+
+                @Override
+                public Map<String, CommandFate> fates(
+                        final String group, final List<String> commands) {
+                    return fates;
+                }
+
+                @Override
+                public void forget(final String group) {
+                    forgotten.add(group);
+                }
+            };
+
+    private final AnalysisSaves saves =
+            new AnalysisSaves(
+                    new BoardProjects.Given() {
+                        @Override
+                        public String repository() {
+                            return "file:///alpha";
+                        }
+
+                        @Override
+                        public @Nullable String branch() {
+                            return null;
+                        }
+
+                        @Override
+                        public PlanningStore store() {
+                            return store;
+                        }
+
+                        @Override
+                        public ItemSaves saves() {
+                            return new ItemSaves(store, queue);
+                        }
+
+                        @Override
+                        public ProjectFileLacks projectFile() {
+                            throw new UnsupportedOperationException();
+                        }
+                    },
+                    queue,
+                    refused -> refused.getClass().getSimpleName());
+
+    /** The issues named; the third one is the new issue the proposal makes. */
+    private Board board(final List<String> shown) {
+        return new Board(
+                new Revision("r1"),
+                new Workflow(List.of("Backlog", "Done"), List.of(), List.of()),
+                List.of(new Story("ST1", "Story", "Backlog", "High", null, shown, "", null)),
+                shown.stream().map(AnalysisSavesTest::issue).toList(),
+                ProjectRepository.named(List.of("project", "alpha")));
+    }
+
+    private static Issue issue(final String id) {
+        return new Issue(
+                id,
+                "alpha",
+                id.equals("AA3") ? "Split" : "Issue " + id,
+                "Backlog",
+                null,
+                List.of(),
+                null,
+                null,
+                "",
+                Worker.AGENT,
+                Risk.ORDINARY,
+                id.equals("AA3") ? 30.0 : null,
+                null);
+    }
+
+    private static CommandFate fate(final CommandFate.State state, final String made) {
+        return new CommandFate(state, made, "");
+    }
+
+    private Outcome settled(final Set<String> others) {
+        return saves.settled("s1", Map.of("s1/0", Optional.of(SPLIT)), others).getFirst();
+    }
+
+    // Harm: after a stop the new issue is made a second time, though the tracker holds it.
+    @Test
+    void aNewIssueTheQueueKeepsNothingOfIsLookedForOnTheTrackerBeforeItIsMadeAgain() {
+        assertThat(settled(Set.of()))
+                .as("not there")
+                .extracting(Outcome::fate, Outcome::filed)
+                .containsExactly(Fate.REFUSED, null);
+        ids.add("AA3");
+        assertThat(settled(Set.of()))
+                .as("found")
+                .extracting(Outcome::fate, Outcome::filed)
+                .containsExactly(Fate.SAVED, "AA3");
+        assertThat(settled(Set.of("AA3")).fate())
+                .as("an issue that was there before is not taken for it")
+                .isEqualTo(Fate.REFUSED);
+    }
+
+    // Harm: a write that may stand is told as refused and written a second time, or an issue
+    // somebody else made is taken for the one of the save.
+    @Test
+    void aWriteTheQueueHoldsStaysOpenWhateverTheBoardShows() {
+        fates.put("s1/0", new CommandFate(CommandFate.State.HELD, "", "It was not told."));
+        fates.put("s1/1", fate(CommandFate.State.HELD, ""));
+        ids.add("AA3");
+
+        final Map<String, Optional<Result.Proposal>> asked = new LinkedHashMap<>();
+        asked.put("s1/0", Optional.of(SPLIT));
+        asked.put("s1/1", Optional.empty());
+        final List<Outcome> told = saves.settled("s1", asked, Set.of());
+
+        assertThat(told).extracting(Outcome::fate).containsExactly(Fate.UNKNOWN, Fate.UNKNOWN);
+        assertThat(told.getFirst().words()).as("with its reason").isEqualTo("It was not told.");
+        assertThat(forgotten).as("the queue keeps it").isEmpty();
+    }
+
+    // Harm: a save still under way is taken as lost and sent a second time beside it.
+    @Test
+    void aSaveUnderWayOrNotShownYetIsNeitherSavedNorRefusedAndIsKept() {
+        fates.put("s1/0", fate(CommandFate.State.WAITS, ""));
+        assertThat(settled(Set.of()).fate()).isEqualTo(Fate.HELD);
+        fates.put("s1/0", fate(CommandFate.State.UNSEEN, ""));
+        assertThat(settled(Set.of()).fate()).isEqualTo(Fate.UNKNOWN);
+        assertThat(forgotten).as("the queue keeps it").isEmpty();
+
+        fates.put("s1/0", fate(CommandFate.State.STANDS, "AA9"));
+        assertThat(settled(Set.of()).filed()).as("as the queue tells it").isEqualTo("AA9");
+        assertThat(forgotten).as("settled for good").containsExactly("s1");
+    }
+
+    private static Result.IssueAnalysis analysis(final String issue) {
+        return new Result.IssueAnalysis("i1", issue, "Do it.", "M", 90, List.of("x"), null);
+    }
+
+    private static List<Write> writes() {
+        return List.of(
+                new Write.NewIssue("s1/0", "alpha/n1", SPLIT),
+                new Write.Text("s1/1", "AA1", analysis("AA1"), List.of("Which? First.")),
+                new Write.Sizes("s1/2", "AA1", "M", 90),
+                new Write.Text("s1/3", "AA2", analysis("AA2"), List.of()),
+                new Write.Sizes("s1/4", "AA2", "M", 90));
+    }
+
+    // Harm: four issues wait for eight saves, or one refused write holds back all behind it.
+    @Test
+    void allOfItGoesOutAsOneGroupWhoseWritesNeedOnlyTheirOwnIssuesText() {
+        outcome =
+                new CommandOutcome.Done(
+                        null, Map.of("s1/0", new CommandOutcome.Created("AA3", List.of())));
+
+        final Saved saved = saves.save("s1", writes());
+
+        assertThat(groups).as("one save").hasSize(1);
+        final CommandGroup group = groups.getFirst();
+        assertThat(group.commands())
+                .extracting(Command::id)
+                .as("each write by its own id")
+                .containsExactly("s1/0", "s1/1", "s1/2", "s1/3", "s1/4");
+        assertThat(group.needs())
+                .containsExactlyInAnyOrderEntriesOf(
+                        Map.of(
+                                "s1/0", List.of(),
+                                "s1/1", List.of(),
+                                "s1/2", List.of("s1/1"),
+                                "s1/3", List.of(),
+                                "s1/4", List.of("s1/3")));
+        assertThat(saved.refusal()).isNull();
+        assertThat(saved.outcomes())
+                .extracting(Outcome::fate, Outcome::filed)
+                .startsWith(tuple(Fate.SAVED, "AA3"), tuple(Fate.SAVED, null));
+    }
+
+    // Harm: a write that stands is told as refused, or one the tracker may hold as unwritten.
+    @Test
+    void aRefusedSaveTellsOfEachWriteWhatTheQueueKnows() {
+        final Map<String, Command> commands = new LinkedHashMap<>();
+        saves.save("s0", writes());
+        groups.getFirst().commands().forEach(each -> commands.put(each.id(), each));
+        outcome =
+                new CommandOutcome.Refused(
+                        java.util.Objects.requireNonNull(commands.get("s1/1")),
+                        new StoreException.Changed(List.of("AA1")),
+                        false,
+                        List.of(),
+                        List.of(java.util.Objects.requireNonNull(commands.get("s1/2"))),
+                        Map.of());
+        fates.put("s1/0", fate(CommandFate.State.HELD, ""));
+        fates.put("s1/1", fate(CommandFate.State.REFUSED, ""));
+        fates.put("s1/2", fate(CommandFate.State.REFUSED, ""));
+        fates.put("s1/3", fate(CommandFate.State.STANDS, ""));
+        fates.put("s1/4", fate(CommandFate.State.WAITS, ""));
+
+        final Saved saved = saves.save("s1", writes());
+
+        assertThat(saved.refusal()).isInstanceOf(StoreException.Changed.class);
+        assertThat(saved.outcomes())
+                .extracting(Outcome::fate)
+                .as("one refused is sent with the rest while the queue holds any of the save")
+                .containsExactly(Fate.UNKNOWN, Fate.HELD, Fate.HELD, Fate.SAVED, Fate.HELD);
+        assertThat(saved.outcomes().get(1).words()).isEqualTo("Changed");
+        assertThat(forgotten).as("the queue keeps what still waits").doesNotContain("s1");
+    }
+}

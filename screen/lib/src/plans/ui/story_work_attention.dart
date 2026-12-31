@@ -402,7 +402,8 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
     final story = board.stories.where((each) => each.id == row.story.id).firstOrNull;
     final target = board.state(issue.state)?.kind == 'WORKING'
         ? board.state(issue.state)
-        : board.states.where((state) => state.kind == 'WORKING').firstOrNull;
+        : board.runs.workingStateFrom(issue.state) ??
+              board.states.where((state) => state.kind == 'WORKING').firstOrNull;
     final passOver = run == null ? null : PassOver(issue: issue.id, reason: row.reason, run: run);
     final left = _unpushedLeft();
     return BoardAction(

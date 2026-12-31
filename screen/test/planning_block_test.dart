@@ -525,7 +525,7 @@ void main() {
     await pumpEventQueue();
     final board = block.boards.sources.single;
     final story = board.stories.firstWhere((each) => each.issues.isNotEmpty && board.runs.workOf(each) == null);
-    final working = board.states.firstWhere((state) => state.kind == 'WORKING');
+    final working = board.states.firstWhere((state) => state.name == 'Implementing');
     final work = planningStoryWork(board, story, working.name, press: board.runs.startHooks?.press);
     addTearDown(work.dispose);
     await work.load();
@@ -553,7 +553,7 @@ void main() {
         await pumpEventQueue();
         final board = block.boards.sources.single;
         final story = board.stories.firstWhere((each) => each.issues.isNotEmpty && board.runs.workOf(each) == null);
-        final working = board.states.firstWhere((state) => state.kind == 'WORKING');
+        final working = board.states.firstWhere((state) => state.name == 'Implementing');
         final work = planningStoryWork(board, story, working.name, press: board.runs.startHooks?.press);
         addTearDown(work.dispose);
         await work.load();
@@ -590,7 +590,7 @@ void main() {
         await pumpEventQueue();
         final board = block.boards.sources.single;
         final story = board.stories.firstWhere((each) => each.issues.isNotEmpty && board.runs.workOf(each) == null);
-        final working = board.states.firstWhere((state) => state.kind == 'WORKING');
+        final working = board.states.firstWhere((state) => state.name == 'Implementing');
         final work = planningStoryWork(board, story, working.name, keys: block.keys);
         addTearDown(work.dispose);
         await work.load();

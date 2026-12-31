@@ -1375,15 +1375,17 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * The state the acceptance of an open analysis would move its issues to now.
+     * What the acceptance of an analysis moves by the board as it stands, as {@link
+     * #analysisAccepted} and {@link #draftAnalysisAccepted} do it, writing nothing.
      *
      * @param analysis the analysis's id
-     * @param ofDraft the issues of a plan draft's analysis, or null for any other
-     * @return the state, or null where nothing would move or the issues would go to different ones
+     * @param ofDraft the issues of a plan draft's analysis, none for any other
+     * @param kept the issues whose analysis the person rejected
+     * @return the state each issue goes to, by issue
      */
-    public @Nullable String analysisMovesTo(
-            final String analysis, final @Nullable List<String> ofDraft) {
-        return parts.orders.movesTo(analysis, ofDraft);
+    public Map<String, String> acceptedMoves(
+            final String analysis, final List<String> ofDraft, final Set<String> kept) {
+        return parts.orders.acceptedMoves(analysis, ofDraft, kept);
     }
 
     /**

@@ -4,6 +4,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /** The port through which an analysis writes what the person accepted, implemented outside it. */
@@ -57,77 +59,176 @@ public interface IssueWrites {
      * everything the board is known to refuse refuses the acceptance with nothing written.
      *
      * @param whole what the acceptance writes
-     * @throws AnalysisRefusal NOT_ACCEPTABLE, with one reason for each issue and each proposal the
-     *     board refuses
+     * @return for each point the board refuses, its issue, why it cannot be taken over and what the
+     *     person does; empty where it takes all
      */
-    void check(Whole whole);
+    List<String> check(Whole whole);
+
+    /** One write of a save: one part of one issue, or a new issue. */
+    sealed interface Write {
+
+        /**
+         * The write's own id, journaled before the save goes out.
+         *
+         * @return the id
+         */
+        String id();
+
+        /**
+         * An issue's analysis and the decisions under its Operator decisions, as one text.
+         *
+         * @param id the write's own id
+         * @param issue the issue
+         * @param analysis its analysis, or null for the decisions alone
+         * @param decisions the decisions, one line each; one that stands there already stays once
+         */
+        record Text(
+                String id,
+                String issue,
+                Result.@Nullable IssueAnalysis analysis,
+                List<String> decisions)
+                implements Write {
+
+            /** Keeps a copy of the decisions. */
+            public Text {
+                decisions = List.copyOf(decisions);
+            }
+        }
+
+        /**
+         * An issue's size and estimate.
+         *
+         * @param id the write's own id
+         * @param issue the issue
+         * @param size the size, or null to leave it
+         * @param estimate the estimate in minutes, or null to leave it
+         */
+        record Sizes(String id, String issue, @Nullable String size, @Nullable Integer estimate)
+                implements Write {}
+
+        /**
+         * An issue's blockers.
+         *
+         * @param id the write's own id
+         * @param issue the issue that waits
+         * @param removed the blockers taken out
+         * @param added the blockers added
+         */
+        record Blockers(String id, String issue, List<String> removed, List<String> added)
+                implements Write {
+
+            /** Keeps copies. */
+            public Blockers {
+                removed = List.copyOf(removed);
+                added = List.copyOf(added);
+            }
+        }
+
+        /**
+         * A new issue in a story.
+         *
+         * @param id the write's own id
+         * @param point the point that proposes it
+         * @param proposal the proposal
+         */
+        record NewIssue(String id, String point, Result.Proposal proposal) implements Write {}
+    }
+
+    /** What became of one write. */
+    enum Fate {
+        /** It stands. */
+        SAVED,
+        /** Surely nothing of it is written, and nothing sends it later. */
+        REFUSED,
+        /** It is not written yet, and may still be sent. */
+        HELD,
+        /** Nobody can tell yet whether it stands. */
+        UNKNOWN
+    }
 
     /**
-     * Writes an issue's analysis into its sections: its plan, size, estimate and what is still to
-     * be checked.
+     * What became of one write of a save.
      *
-     * @param issue the issue
-     * @param plan the plan
-     * @param size the size
-     * @param estimate the estimate in minutes
-     * @param toCheck what is still to be checked
-     * @param acceptance the issue's Acceptance, written into its Acceptance section; null where the
-     *     analysis gave none, which leaves the section as it is
-     * @throws AnalysisRefusal NOT_ACCEPTABLE, naming the issue and why the board refused it
+     * @param write the write's id
+     * @param fate what became of it
+     * @param filed the id of the issue it made, else null
+     * @param words why it does not stand, else null
      */
-    void analysis(
-            String issue,
-            String plan,
-            String size,
-            int estimate,
-            List<String> toCheck,
-            @Nullable String acceptance);
+    record Outcome(String write, Fate fate, @Nullable String filed, @Nullable String words) {}
 
     /**
-     * Writes one decision of the person under the issue's Operator decisions.
+     * What became of a whole save.
      *
-     * @param issue the issue
-     * @param decision the decision, one line
-     * @throws AnalysisRefusal NOT_ACCEPTABLE, naming the issue and why the board refused it
+     * @param outcomes one for each write
+     * @param refusal the board's own refusal of the first write refused, or null for none
      */
-    void decision(String issue, String decision);
+    record Saved(List<Outcome> outcomes, @Nullable RuntimeException refusal) {
+
+        /** Keeps a copy of the outcomes. */
+        public Saved {
+            outcomes = List.copyOf(outcomes);
+        }
+    }
 
     /**
-     * Files a new issue in a story.
+     * Writes everything given as one save. A write the board refuses keeps back only the writes
+     * that need it: an issue's size and estimate need its text, and a blocker that is added needs
+     * those taken out before it. What the board holds already is not written again.
      *
-     * @param story the story
-     * @param repository the repository
-     * @param title the title
-     * @param text the text
-     * @param size the size
-     * @param estimate the estimate in minutes
-     * @return the new issue's id
+     * @param save the save's id
+     * @param writes the writes, the blockers taken out before those added
+     * @return what became of each
      */
-    String file(
-            String story, String repository, String title, String text, String size, int estimate);
+    Saved save(String save, List<Write> writes);
 
     /**
-     * Changes an issue's size.
+     * Tells what became of writes of an earlier save whose end was not told, as after a stop. A
+     * write told as refused is surely sent by nobody later.
      *
-     * @param issue the issue
-     * @param size the new size
+     * @param save the save's id
+     * @param writes the ids of the writes asked about, each with the new issue it makes, or empty
+     * @param others the issues that stood before the save, none of which it made
+     * @return what became of each
      */
-    void size(String issue, String size);
+    List<Outcome> settled(
+            String save, Map<String, Optional<Result.Proposal>> writes, Set<String> others);
 
     /**
-     * Changes an issue's estimate.
+     * An accepted analysis, as its moves are judged.
      *
-     * @param issue the issue
-     * @param estimate the new estimate in minutes
+     * @param analysis its id
+     * @param stories its stories
+     * @param issues the issues of its stories
+     * @param extension the key of its extension, or null for none
+     * @param kept the issues that stay in their states
      */
-    void estimate(String issue, int estimate);
+    record Moving(
+            String analysis,
+            List<String> stories,
+            List<String> issues,
+            @Nullable String extension,
+            Set<String> kept) {
+
+        /** Keeps copies. */
+        public Moving {
+            stories = List.copyOf(stories);
+            issues = List.copyOf(issues);
+            kept = Set.copyOf(kept);
+        }
+    }
 
     /**
-     * Adds or removes a blocker of an issue.
+     * The moves the acceptance makes once it stands, writing nothing.
      *
-     * @param issue the issue that waits
-     * @param blocker the issue it waits on
-     * @param added true to add the blocker, false to remove it
+     * @param moving the analysis
+     * @return the state each issue it moves goes to, by issue; none where they cannot be told
      */
-    void blocker(String issue, String blocker, boolean added);
+    Map<String, String> moves(Moving moving);
+
+    /**
+     * Moves the issues on. Moves that fail are told and tried again later, and fail nothing here.
+     *
+     * @param moving the analysis
+     */
+    void move(Moving moving);
 }

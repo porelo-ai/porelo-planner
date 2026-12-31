@@ -141,6 +141,8 @@ class _StoryWorkSteps {
       (_) => Builder(
         builder: (context) {
           _drawn = context;
+          // The proposal may have come before anything was drawn that could be closed.
+          if (work.analyzes != analyzes) WidgetsBinding.instance.addPostFrameCallback((_) => closeWhenOther());
           return panel(context);
         },
       );

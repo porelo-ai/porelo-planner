@@ -1024,14 +1024,7 @@ final class WritePathRig implements AutoCloseable {
      * @return the analysis's id
      */
     String answeredAnalysis(final int story) throws Exception {
-        final ObjectNode asked = JSON.createObjectNode();
-        asked.putArray("stories").add(story(story));
-        asked.putObject("seen");
-        final String id =
-                call("POST", "/analyses", List.of(), asked.toString()).path("analysis").asString();
-        call("POST", "/analyses/{id}/start", List.of(id), "");
-        final ObjectNode result = JSON.createObjectNode();
-        result.put("format", "porelo-analysis-result-1").put("revision", 1).put("state", "DONE");
+        final ObjectNode result = result();
         for (final String issue : issuesOf(story)) {
             result.withArray("issues")
                     .addObject()
@@ -1042,12 +1035,45 @@ final class WritePathRig implements AutoCloseable {
                     .put("estimate", 90)
                     .putArray("toCheck");
         }
+        final String id = analyzed(story, result);
+        call("POST", "/analyses/{id}/accept-all", List.of(id), "");
+        return id;
+    }
+
+    /** An analysis of a story whose agents propose another size of each of its issues. */
+    String proposedAnalysis(final int story) throws Exception {
+        final ObjectNode result = result();
+        for (final String issue : issuesOf(story)) {
+            result.withArray("proposals")
+                    .addObject()
+                    .put("id", "s" + result.withArray("proposals").size())
+                    .put("kind", "SIZE")
+                    .put("issue", issue)
+                    .put("size", "XL")
+                    .put("text", "It is bigger.");
+        }
+        return analyzed(story, result);
+    }
+
+    private static ObjectNode result() {
+        final ObjectNode result = JSON.createObjectNode();
+        result.put("format", "porelo-analysis-result-1").put("revision", 1).put("state", "DONE");
+        return result;
+    }
+
+    /** An analysis of a story whose every agent handed in the result. */
+    private String analyzed(final int story, final ObjectNode result) throws Exception {
+        final ObjectNode asked = JSON.createObjectNode();
+        asked.putArray("stories").add(story(story));
+        asked.putObject("seen");
+        final String id =
+                call("POST", "/analyses", List.of(), asked.toString()).path("analysis").asString();
+        call("POST", "/analyses/{id}/start", List.of(id), "");
         final org.fuin.porelo.planner.analysis.Analyses opened =
                 Objects.requireNonNull(analyses.opened(PROJECT));
         for (final var agent : opened.view(id).agents()) {
             opened.resultGiven(id, agent.agent().name(), result.toString());
         }
-        call("POST", "/analyses/{id}/accept-all", List.of(id), "");
         return id;
     }
 

@@ -67,7 +67,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * whose run settles a command, and one of form 14 or earlier with no issue made in a story on
      * an ended group.
      */
-    static final int FORMAT = 15;
+    static final int FORMAT = 16;
 
     /** The fixed id a Labels correction's command once had, before each had one of its own. */
     static final String LEGACY_LABELS_ID = "labels";
@@ -893,6 +893,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * @param made the story of each issue it made in one, by the issue's id
      * @param refused the commands of a refused group that do not stand, as they were refused, so
      *     what it would have written can still be read
+     * @param numbers the item each create of it that stands made, by the command's id
      */
     record Saved(
             String group,
@@ -908,7 +909,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             Map<String, String> before,
             Map<String, String> after,
             Map<String, String> made,
-            List<Entry> refused) {
+            List<Entry> refused,
+            Map<String, String> numbers) {
 
         /** Copies the items, the versions, the states and the commands. */
         Saved {
@@ -918,6 +920,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             after = Map.copyOf(after);
             made = Map.copyOf(made);
             refused = List.copyOf(refused);
+            numbers = Map.copyOf(numbers);
         }
 
         /** A group written by the window, not numbered yet. */
@@ -931,7 +934,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 final Note note) {
             this(
                     group, window, at, revision, items, left, note, 0, "", Why.NONE, Map.of(),
-                    Map.of(), Map.of(), List.of());
+                    Map.of(), Map.of(), List.of(), Map.of());
         }
 
         /** Whether the group was refused rather than written. */
@@ -956,7 +959,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                     ? this
                     : new Saved(
                             group, window, at, revision, items, Map.of(), note, number, caller, why,
-                            before, after, made, refused);
+                            before, after, made, refused, numbers);
         }
     }
 
@@ -1698,7 +1701,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                             moved.before(),
                             moved.after(),
                             madeInStories(of, made),
-                            List.of()));
+                            List.of(),
+                            numbers(of, made)));
         }
         return new Ending(List.copyOf(all), count, refused);
     }
@@ -1737,25 +1741,40 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
         return stories;
     }
 
+    /** The item each create of the commands given made, by the command's id. */
+    private static Map<String, String> numbers(final List<Entry> of, final Map<String, Made> made) {
+        final Map<String, String> numbers = new HashMap<>();
+        for (final Entry entry : of) {
+            final @Nullable Made one = made.get(entry.id());
+            if (one != null) {
+                numbers.put(entry.id(), one.item());
+            }
+        }
+        return numbers;
+    }
+
     /**
-     * The story of each issue a held group made in one, a create the board was found to show among
-     * them: what it made is the one item found that no command of the group names.
+     * What each create of a held group made, those the board was found to show among them: they
+     * made the items found that no command of the group names, given in the order of the commands.
      */
-    private Map<String, String> madeAsFound(
+    private Map<String, Made> madeAsFound(
             final List<Entry> of, final List<String> items, final Note note) {
         final Map<String, Made> made = new HashMap<>(part(parts, of.getFirst().group()).made());
         final List<Entry> open =
                 of.stream()
-                        .filter(e -> e.kind().equals("createIssue") && !made.containsKey(e.id()))
+                        .filter(e -> HeldSaveLines.makes(e.kind()) && !made.containsKey(e.id()))
                         .toList();
-        if (note == Note.FOUND && open.size() == 1) {
+        // A new idea makes its story and any number of issues, so only issues are told apart.
+        if (note == Note.FOUND && open.stream().allMatch(e -> e.kind().equals("createIssue"))) {
             final Set<String> named = new HashSet<>(items(of, made));
             final List<String> found = items.stream().filter(i -> !named.contains(i)).toList();
-            if (found.size() == 1) {
-                made.put(open.getFirst().id(), new Made(found.getFirst(), List.of()));
+            if (found.size() == open.size()) {
+                for (int at = 0; at < found.size(); at++) {
+                    made.put(open.get(at).id(), new Made(found.get(at), List.of()));
+                }
             }
         }
-        return madeInStories(of, made);
+        return made;
     }
 
     /**
@@ -1930,7 +1949,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         known == null ? Map.of() : known.before(),
                         known == null ? Map.of() : known.after(),
                         known == null ? Map.of() : known.made(),
-                        List.of()),
+                        List.of(),
+                        known == null ? Map.of() : known.numbers()),
                 entries,
                 recordsDue);
     }
@@ -1962,7 +1982,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         Map.of(),
                         Map.of(),
                         Map.of(),
-                        List.of()),
+                        List.of(),
+                        Map.of()),
                 entries,
                 recordsDue);
     }
@@ -2215,6 +2236,83 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         .collect(
                                 java.util.stream.Collectors.toMap(
                                         Entry::target, e -> e.why().places(), (one, two) -> one)));
+    }
+
+    /** A command still to be sent. */
+    static final org.fuin.porelo.planner.store.CommandFate WAITS =
+            new org.fuin.porelo.planner.store.CommandFate(
+                    org.fuin.porelo.planner.store.CommandFate.State.WAITS, "", "");
+
+    /**
+     * Tells what became of each command of a group of this source, waiting, refused, held or kept
+     * as ended.
+     *
+     * @param group the group's id
+     * @param commands the ids of the group's commands
+     * @return by id what is known, none for a command given up while it may stand; empty when
+     *     nothing of the group is kept
+     */
+    synchronized Map<String, org.fuin.porelo.planner.store.CommandFate> fates(
+            final String group, final List<String> commands) {
+        final Map<String, org.fuin.porelo.planner.store.CommandFate> fates = new HashMap<>();
+        final Saved saved = saved(group).orElse(null);
+        if (saved != null) {
+            if (saved.stopped() && saved.refused().isEmpty()) {
+                // Stopped on the call: which of its commands stand was not kept.
+                return fates;
+            }
+            // Kept as ended: it names those that do not stand, and every other command of it does.
+            commands.forEach(
+                    id ->
+                            fates.put(
+                                    id,
+                                    new org.fuin.porelo.planner.store.CommandFate(
+                                            org.fuin.porelo.planner.store.CommandFate.State.STANDS,
+                                            saved.numbers().getOrDefault(id, ""),
+                                            "")));
+            for (final Entry entry : saved.refused()) {
+                if (surelyUnwritten(entry)) {
+                    fates.put(entry.id(), fate(entry, Map.of()));
+                } else {
+                    // Given up while it may stand: nobody sends it, and only the tracker can tell.
+                    fates.remove(entry.id());
+                }
+            }
+            return fates;
+        }
+        final Map<String, Made> made = part(parts, group).made();
+        entries.stream()
+                .filter(entry -> entry.group().equals(group))
+                .forEach(entry -> fates.put(entry.id(), fate(entry, made)));
+        return fates;
+    }
+
+    private org.fuin.porelo.planner.store.CommandFate fate(
+            final Entry entry, final Map<String, Made> made) {
+        if (entry.goes()) {
+            return WAITS;
+        }
+        final Made one = made.get(entry.id());
+        final Instant now = clock.instant();
+        final org.fuin.porelo.planner.store.CommandFate.State state;
+        if (entry.state() == State.DONE) {
+            state = org.fuin.porelo.planner.store.CommandFate.State.STANDS;
+        } else if (surelyUnwritten(entry)) {
+            state = org.fuin.porelo.planner.store.CommandFate.State.REFUSED;
+        } else if (entry.tries().stream()
+                .filter(UnknownOutcomes::untold)
+                .anyMatch(each -> now.isBefore(each.at().plus(untoldWait)))) {
+            state = org.fuin.porelo.planner.store.CommandFate.State.UNSEEN;
+        } else {
+            state = org.fuin.porelo.planner.store.CommandFate.State.HELD;
+        }
+        return new org.fuin.porelo.planner.store.CommandFate(
+                state,
+                one == null ? "" : one.item(),
+                entry.why().equals(Why.NONE)
+                        ? ""
+                        : HeldReasons.of(
+                                entry.why().name(), entry.why().subject(), entry.why().thrown()));
     }
 
     /**
@@ -2805,7 +2903,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 moved.before(),
                 moved.after(),
                 madeInStories(stand, made),
-                of.stream().filter(Entry::stopped).toList());
+                of.stream().filter(Entry::stopped).toList(),
+                numbers(stand, made));
     }
 
     /**
@@ -3275,8 +3374,9 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
         }
         final List<Entry> own = entries.stream().filter(e -> e.group().equals(group)).toList();
         final List<Entry> stand = own.stream().filter(e -> e.state() == State.DONE).toList();
-        if (stand.stream().anyMatch(e -> !e.settles()) && !Moved.by(stand).after().isEmpty()) {
-            // What of it stands moved items: it ends as refused part way, so its moves are told.
+        if (stand.stream().anyMatch(e -> !e.settles())) {
+            // It ends as refused part way, so what of it stands is still told, its moves and the
+            // items it made, and is not written a second time.
             final Set<String> ids = new HashSet<>();
             own.forEach(e -> ids.add(e.id()));
             final Part known = part(parts, group);
@@ -3432,6 +3532,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         note == Note.FOUND
                                 ? of
                                 : of.stream().filter(e -> e.state() == State.DONE).toList());
+        final Map<String, Made> made = madeAsFound(of, items, note);
         // What an answered create of the group made was judged by no board, as it stands: it is
         // named with what was.
         final Set<String> wrote = new java.util.LinkedHashSet<>();
@@ -3458,8 +3559,9 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         Why.NONE,
                         moved.before(),
                         moved.after(),
-                        madeAsFound(of, items, note),
-                        List.of()),
+                        madeInStories(of, made),
+                        List.of(),
+                        numbers(of, made)),
                 left,
                 due);
         LOG.info(

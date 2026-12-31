@@ -3131,11 +3131,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
       "state": "In analysis",
       "from": [
         "New",
-        "Accepted",
-        "Analyzed",
-        "Estimated",
-        "Backlog",
-        "Review"
+        "Accepted"
       ],
       "done": "Review",
       "result": "ANALYSIS",
@@ -3154,12 +3150,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
     {
       "state": "Under estimation",
       "from": [
-        "New",
-        "Accepted",
-        "Analyzed",
-        "Estimated",
-        "Backlog",
-        "Review"
+        "Analyzed"
       ],
       "done": "Review",
       "result": "ESTIMATE",

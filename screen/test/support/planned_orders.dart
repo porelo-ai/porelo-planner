@@ -86,15 +86,15 @@ PlanningStartTask assistantOrder({String offer = '00000000-0000-4000-8000-000000
   }),
 );
 
-/// The tasks a planner orders for ST291's analysis, each with an offer and a prompt of its own.
+/// The tasks a planner orders for ST291's building, each with an offer and a prompt of its own.
 Future<List<PlanningStartTask>> plannedOrders() async {
   final source = MockPlanningSource('planner');
-  final proposal = await source.proposeStoryWork('demo', 'ST291', 'In analysis');
+  final proposal = await source.proposeStoryWork('demo', 'ST291', 'Implementing');
   final board = await source.watchStories('demo').first;
   final request = chosenRequest(
     project: 'demo',
     story: 'ST291',
-    to: 'In analysis',
+    to: 'Implementing',
     mode: proposal.modes.first,
     seen: board.versionsOf({'ST291'}),
     repositories: [

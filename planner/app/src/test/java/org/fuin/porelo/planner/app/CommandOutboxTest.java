@@ -21,6 +21,7 @@ import org.fuin.porelo.planner.store.AttachmentEdit;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
+import org.fuin.porelo.planner.store.CommandFate;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.DirectQueue;
@@ -661,11 +662,11 @@ class CommandOutboxTest {
                 .isInstanceOf(IllegalStateException.class);
         other.close();
 
-        edit("\"format\":15", "\"format\":16");
+        edit("\"format\":16", "\"format\":17");
         assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("a newer form")
                 .isInstanceOf(WorkRefusal.class);
-        edit("\"format\":16", "\"format\":15");
+        edit("\"format\":17", "\"format\":16");
         edit("\"project\":\"planning\"", "\"project\":\"another\"");
         assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("another project's")
@@ -736,10 +737,10 @@ class CommandOutboxTest {
         final List<String> forged =
                 List.of(
                         good.substring(0, good.length() / 2),
-                        good.replace("\"format\":15", "\"format\":15,\"extra\":1"),
-                        good.replace("\"format\":15", "\"format\":15,\"format\":15"),
+                        good.replace("\"format\":16", "\"format\":16,\"extra\":1"),
+                        good.replace("\"format\":16", "\"format\":16,\"format\":16"),
                         good.replace("\"tries\":[]", "\"tries\":null"),
-                        good.replace("\"format\":15", "\"format\":1"),
+                        good.replace("\"format\":16", "\"format\":1"),
                         good.replace("\"text\":\"\"", "\"text\":null"),
                         good.replace("\"AA1\":\"Building\"", "\"AA1\":null"),
                         good.replace("\"kind\":\"write\"", "\"kind\":\"comment\""),
@@ -853,6 +854,46 @@ class CommandOutboxTest {
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("c1", "AA1", State.DONE),
                         org.assertj.core.groups.Tuple.tuple("c2", "AB2", State.HELD));
+    }
+
+    @Test
+    void whatBecameOfEachCommandOfAGroupIsToldByItsIdAlsoAfterARestart() {
+        // Harm: a write that stands is sent again, or one nobody can tell of is taken as unwritten.
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(
+                new CommandGroup(
+                                "g1",
+                                List.of(
+                                        move("c1", "AA1", "Building"),
+                                        move("c2", "AB2", "Building"),
+                                        move("c3", "AC3", "Building")))
+                        .needing(Map.of("c1", List.of(), "c2", List.of(), "c3", List.of())));
+        outbox.begin("c1");
+        outbox.done(List.of("c1"), Map.of("c1", new CommandOutcome.Created("AD4", List.of())));
+        outbox.begin("c2");
+        outbox.refused("c2", new StoreException.Changed(List.of("AB2")), false, BEFORE);
+
+        final List<String> asked = List.of("c1", "c2", "c3", "other");
+        final Map<String, CommandFate> told = outbox.fates("g1", asked);
+        assertThat(told.keySet()).as("none of another group").containsOnly("c1", "c2", "c3");
+        assertThat(told.get("c1")).isEqualTo(new CommandFate(CommandFate.State.STANDS, "AD4", ""));
+        assertThat(told.get("c2").state()).isEqualTo(CommandFate.State.REFUSED);
+        assertThat(told.get("c2").words()).as("why, in words").isNotEmpty();
+        assertThat(told.get("c3").state()).isEqualTo(CommandFate.State.WAITS);
+        outbox.begin("c3");
+        outbox.refused("c3", new StoreException.Unreachable("porelo-lib", "timed out"), true, null);
+        outbox.close();
+
+        final CommandOutbox again = outbox();
+        again.open(ids -> BEFORE);
+        final Map<String, CommandFate> after = again.fates("g1", asked);
+        assertThat(after.get("c1")).as("with what it made").isEqualTo(told.get("c1"));
+        assertThat(after.get("c2")).isEqualTo(told.get("c2"));
+        assertThat(after.get("c3").state())
+                .as("it may stand, so it is never told unwritten")
+                .isIn(CommandFate.State.UNSEEN, CommandFate.State.HELD);
+        assertThat(again.fates("g2", asked)).as("a group it never took").isEmpty();
     }
 
     @Test
@@ -1752,7 +1793,7 @@ class CommandOutboxTest {
         upgraded.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":15", "\"untold\":false");
+                .contains("\"format\":16", "\"untold\":false");
     }
 
     @Test
@@ -1936,7 +1977,7 @@ class CommandOutboxTest {
                 .containsExactly(State.REFUSED);
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":15", "\"tries\":[]", "\"caller\":\"\"", "\"recordsDue\":[]");
+                .contains("\"format\":16", "\"tries\":[]", "\"caller\":\"\"", "\"recordsDue\":[]");
     }
 
     @Test
@@ -2177,10 +2218,10 @@ class CommandOutboxTest {
         again.close();
 
         final String text = Files.readString(file());
-        assertThat(text).as("written in the new form").contains("\"format\":15");
+        assertThat(text).as("written in the new form").contains("\"format\":16");
         for (final String forged :
                 List.of(
-                        text.replace("\"format\":15", "\"format\":2"),
+                        text.replace("\"format\":16", "\"format\":2"),
                         text.replace(
                                 "\"answer\":{\"status\":0,\"text\":\"\"",
                                 "\"answer\":{\"status\":0,\"text\":\"\\u0007\""),
@@ -2253,7 +2294,7 @@ class CommandOutboxTest {
         named.close();
         assertThat(Files.readString(file()))
                 .as("the written group left the file")
-                .doesNotContain("\"c1\"");
+                .doesNotContain("\"id\":\"c1\"");
     }
 
     @Test
@@ -2394,7 +2435,7 @@ class CommandOutboxTest {
         final tools.jackson.databind.node.ObjectNode former =
                 (tools.jackson.databind.node.ObjectNode)
                         WorkRecord.JSON.readTree(Files.readString(file()));
-        assertThat(former.get("format").asInt()).as("written in this form").isEqualTo(15);
+        assertThat(former.get("format").asInt()).as("written in this form").isEqualTo(16);
         former.put("format", 4);
         former.remove("recordsDue");
         planless(former);
@@ -2413,7 +2454,7 @@ class CommandOutboxTest {
         assertThat(again.waiting()).containsExactly("g1");
         final CommandOutbox.Document written =
                 WorkRecord.JSON.readValue(Files.readAllBytes(file()), CommandOutbox.Document.class);
-        assertThat(written.format()).as("written in the new form").isEqualTo(15);
+        assertThat(written.format()).as("written in the new form").isEqualTo(16);
         assertThat(written.recordsDue()).as("with no record due").isEmpty();
         assertThat(Files.readString(file())).contains("\"recordsDue\":[]");
     }
@@ -2668,7 +2709,7 @@ class CommandOutboxTest {
         again.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":15");
+                .contains("\"format\":16");
 
         for (final String forged : List.of(waited, refusedWaiting())) {
             Files.writeString(file(), forged);
@@ -2708,8 +2749,21 @@ class CommandOutboxTest {
                         });
     }
 
+    /** Takes a file back to form 15: no number of a create on an ended group. */
+    static void formFifteen(final tools.jackson.databind.node.ObjectNode document) {
+        final tools.jackson.databind.JsonNode written = document.get("written");
+        if (written != null) {
+            written.values()
+                    .forEach(
+                            each ->
+                                    ((tools.jackson.databind.node.ObjectNode) each)
+                                            .remove("numbers"));
+        }
+    }
+
     /** Takes a file back to form 14: no issue made in a story on an ended group. */
     static void formFourteen(final tools.jackson.databind.node.ObjectNode document) {
+        formFifteen(document);
         final tools.jackson.databind.JsonNode written = document.get("written");
         if (written != null) {
             written.values()
@@ -2949,6 +3003,83 @@ class CommandOutboxTest {
                 .singleElement()
                 .satisfies(
                         save -> assertThat(save.made()).as("the issues it made").isEqualTo(made));
+        again.close();
+    }
+
+    @Test
+    void anEndedSaveTellsTheIssueEachOfItsCreatesMadeAlsoAfterARestart() {
+        // Harm: whoever asks for its new issue after a stop is told of none, looks for it on the
+        // board and makes it again once somebody changed it.
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(
+                new CommandGroup("g1", List.of(create("c1"), move("c2", "AA1", "Building"))));
+        outbox.begin(List.of("c1"), Map.of());
+        outbox.done(List.of("c1"), Map.of("c1", new CommandOutcome.Created("AA9", List.of())));
+        outbox.begin(List.of("c2"), READY);
+        outbox.done(List.of("c2"));
+        outbox.enqueue(new CommandGroup("g2", List.of(create("d1"), create("d2"))));
+        outbox.begin(List.of("d1"), Map.of());
+        outbox.refused("d1", new StoreException.Unreachable("porelo-lib", "timed out"), true, null);
+        outbox.landed("g2", "r2", List.of("AA8", "AA7"));
+        outbox.close();
+
+        final CommandOutbox again = outbox();
+        again.open(ids -> BEFORE);
+
+        assertThat(again.fates("g1", List.of("c1", "c2")))
+                .as("as the tracker answered")
+                .isEqualTo(Map.of("c1", stands("AA9"), "c2", stands("")));
+        assertThat(again.fates("g2", List.of("d1", "d2")))
+                .as("as the board showed them, in the order of the commands")
+                .isEqualTo(Map.of("d1", stands("AA8"), "d2", stands("AA7")));
+        again.close();
+    }
+
+    private static CommandFate stands(final String made) {
+        return new CommandFate(CommandFate.State.STANDS, made, "");
+    }
+
+    @Test
+    void aSaveGivenUpInPartStillTellsWhatOfItStandsAndNothingOfWhatMayStand() {
+        // Harm: a write that stands is made a second time once the rest of its save is given up,
+        // or the caller waits for ever for one nobody sends any more.
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", List.of(create("c1"), create("c2"))));
+        outbox.begin(List.of("c1"), Map.of());
+        outbox.done(List.of("c1"), Map.of("c1", new CommandOutcome.Created("AA9", List.of())));
+        outbox.begin(List.of("c2"), Map.of());
+        outbox.refused("c2", new StoreException.Unreachable("porelo-lib", "timed out"), true, null);
+        outbox.drop("g1");
+        outbox.close();
+
+        final CommandOutbox again = outbox();
+        again.open(ids -> BEFORE);
+
+        assertThat(again.fates("g1", List.of("c1", "c2"))).isEqualTo(Map.of("c1", stands("AA9")));
+        again.close();
+    }
+
+    @Test
+    void aFileOfForm15OpensWithItsEndedSavesTellingNoNumberOfACreate() throws IOException {
+        // Harm: the outbox kept before the update cannot be opened, and every save held in it is
+        // lost to the person.
+        final CommandOutbox first = outbox();
+        first.open(ids -> BEFORE);
+        first.keep("g1", "", "r1", List.of("AA1"), Map.of());
+        first.close();
+        final tools.jackson.databind.node.ObjectNode former =
+                (tools.jackson.databind.node.ObjectNode)
+                        WorkRecord.JSON.readTree(Files.readString(file()));
+        former.put("format", 15);
+        formFifteen(former);
+        Files.writeString(file(), WorkRecord.JSON.writeValueAsString(former));
+
+        final CommandOutbox again = outbox();
+        again.open(ids -> BEFORE);
+
+        assertThat(again.fates("g1", List.of("c1"))).isEqualTo(Map.of("c1", stands("")));
         again.close();
     }
 
@@ -3193,7 +3324,7 @@ class CommandOutboxTest {
         assertThat(again.settles("g1")).as("the run's").isTrue();
         assertThat(again.settles("g2")).as("the window's").isFalse();
         again.close();
-        former.put("format", 15);
+        former.put("format", 16);
         Files.writeString(file(), WorkRecord.JSON.writeValueAsString(former));
         assertThatThrownBy(() -> outbox().open(ids -> BEFORE))
                 .as("this form never names a story")
@@ -3267,7 +3398,7 @@ class CommandOutboxTest {
         again.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":15")
+                .contains("\"format\":16")
                 .doesNotContain("\"name\":true");
     }
 

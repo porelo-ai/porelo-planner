@@ -519,17 +519,19 @@ class StoryAnalysisTest {
         s.store.work = readiness;
         s.order();
         s.store.work = analyzing;
-        assertThat(s.run.analysisMovesTo("separate", null)).as("another run's rule").isNull();
+        assertThat(s.run.acceptedMoves("separate", List.of(), Set.of()))
+                .as("another run's rule")
+                .isEmpty();
 
         s.run.stop("ST1");
         moved("Backlog");
-        assertThat(s.run.analysisMovesTo("of a draft", List.of("AA1")))
+        assertThat(s.run.acceptedMoves("of a draft", List.of("AA1"), Set.of()))
                 .as("a draft's analysis, no run asking for it")
-                .isEqualTo(HandedResultsTest.DONE);
+                .containsExactly(Map.entry("AA1", HandedResultsTest.DONE));
         moved(HandedResultsTest.DONE);
-        assertThat(s.run.analysisMovesTo("of a draft", List.of("AA1")))
+        assertThat(s.run.acceptedMoves("of a draft", List.of("AA1"), Set.of()))
                 .as("a draft's issue no rule takes")
-                .isNull();
+                .isEmpty();
     }
 
     @Test
@@ -537,10 +539,16 @@ class StoryAnalysisTest {
         // Harm: the person is told of moves for issues that somebody took away since, or for an
         // analysis whose work was stopped.
         s.order();
-        assertThat(s.run.analysisMovesTo("analysis-1", null)).isEqualTo(HandedResultsTest.DONE);
+        assertThat(s.run.acceptedMoves("analysis-1", List.of(), Set.of()))
+                .containsExactly(Map.entry("AA1", HandedResultsTest.DONE));
+        assertThat(s.run.acceptedMoves("analysis-1", List.of(), Set.of("AA1")))
+                .as("its analysis rejected")
+                .isEmpty();
 
         moved("Backlog");
-        assertThat(s.run.analysisMovesTo("analysis-1", null)).as("taken away").isNull();
+        assertThat(s.run.acceptedMoves("analysis-1", List.of(), Set.of()))
+                .as("taken away")
+                .isEmpty();
     }
 
     @Test

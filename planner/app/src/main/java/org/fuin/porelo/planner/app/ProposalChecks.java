@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -27,6 +28,11 @@ import org.jspecify.annotations.Nullable;
  */
 final class ProposalChecks {
 
+    /** What the person does about a circle the draft's own blockers close. */
+    private static final String REORDER =
+            " Take one of these blockers out of the plan or off the board, then accept the analysis"
+                    + " again.";
+
     /** What the person does about a proposal that cannot be applied. */
     private static final String REJECT = " Reject this proposal, then accept the analysis again.";
 
@@ -40,7 +46,13 @@ final class ProposalChecks {
     /** Every wait there would be, by the issue that waits, each with where it stands. */
     private final Map<String, Map<String, String>> waits = new HashMap<>();
 
+    /** The blockers the analysis's draft holds, by the issue that waits. */
+    private final Map<String, List<String>> draft;
+
     private final List<String> refused = new ArrayList<>();
+
+    /** The issues of each circle a proposal closes, so the draft is not told of it again. */
+    private final Set<Set<String>> circles = new HashSet<>();
 
     private ProposalChecks(
             final Board now,
@@ -49,6 +61,7 @@ final class ProposalChecks {
         this.now = now;
         this.changes = whole.changes();
         this.words = words;
+        this.draft = whole.blockers();
         for (final IssueWrites.Change change : changes) {
             final Result.Proposal proposal = change.proposal();
             if (proposal.kind() == Result.ProposalKind.BLOCKER_REMOVED) {
@@ -71,7 +84,7 @@ final class ProposalChecks {
                     held.add(blocker);
                 }
                 waits.computeIfAbsent(issue(proposal), any -> new LinkedHashMap<>())
-                        .putIfAbsent(blocker, "by the proposal " + change.point());
+                        .putIfAbsent(blocker, "by another proposal");
             }
         }
     }
@@ -82,7 +95,7 @@ final class ProposalChecks {
      * @param now the board
      * @param whole what the acceptance writes
      * @param words the words of a refusal of the board
-     * @return one reason for each proposal that cannot, naming it, its issue and why
+     * @return one reason for each proposal that cannot: its issue, why and what the person does
      */
     static List<String> refused(
             final Board now,
@@ -120,12 +133,23 @@ final class ProposalChecks {
                     final String circle = circle(proposal);
                     if (circle != null) {
                         circling.add(issue(proposal));
-                        refused.add(change.point() + ": " + circle + REJECT);
+                        refused.add(circle + REJECT);
                     }
                 }
                 case BLOCKER_REMOVED -> {}
             }
         }
+        // The draft's release writes its blockers beside the board's, so they are judged with it,
+        // whether or not a proposal adds one.
+        draft.forEach(
+                (issue, by) ->
+                        by.forEach(
+                                blocker -> {
+                                    final List<String> way = way(issue, blocker);
+                                    if (!way.isEmpty() && circles.add(Set.copyOf(way))) {
+                                        refused.add(circle(issue, "In the plan ", way) + REORDER);
+                                    }
+                                }));
         final Set<String> judged = new LinkedHashSet<>(circling);
         for (final IssueWrites.Change change : changes) {
             final Result.Proposal proposal = change.proposal();
@@ -142,19 +166,35 @@ final class ProposalChecks {
         try {
             check.run();
         } catch (final Moves.Refused | Refusal cannot) {
-            final String issue = change.proposal().issue();
+            final String why = words.apply(cannot);
             refused.add(
-                    change.point()
+                    named(change.proposal())
                             + ": "
-                            + (issue == null ? "" : issue + ": ")
-                            + words.apply(cannot)
+                            + why
+                            + (why.endsWith(".") ? "" : ".")
                             + REJECT);
         }
+    }
+
+    /** The issue a proposal is about and what it changes. */
+    private static String named(final Result.Proposal proposal) {
+        return switch (proposal.kind()) {
+            case NEW_ISSUE -> "New issue \"" + proposal.title() + "\" in " + proposal.story();
+            case SIZE -> proposal.issue() + " to size " + proposal.size();
+            case ESTIMATE -> proposal.issue() + " to " + proposal.estimate() + " min";
+            case BLOCKER_ADDED -> proposal.issue() + " waits on " + proposal.blocker();
+            case BLOCKER_REMOVED -> proposal.issue() + " no longer waits on " + proposal.blocker();
+        };
     }
 
     /** Refuses a new issue the board does not take, counting those the acceptance files before. */
     private void filed(final Result.Proposal proposal, final Map<String, Integer> joined) {
         final String story = Objects.requireNonNull(proposal.story());
+        now.holdsWork(story)
+                .ifPresent(
+                        why -> {
+                            throw NewIssues.refused("story", why);
+                        });
         BoardTextChecks.judge(
                 BoardTextChecks.newIssue(
                         NewIssues.check(
@@ -182,8 +222,20 @@ final class ProposalChecks {
 
     /** Why the blocker a proposal adds closes a circle, or null where it closes none. */
     private @Nullable String circle(final Result.Proposal proposal) {
-        final String issue = issue(proposal);
-        final String blocker = Objects.requireNonNull(proposal.blocker());
+        final List<String> way = way(issue(proposal), Objects.requireNonNull(proposal.blocker()));
+        if (way.isEmpty()) {
+            return null;
+        }
+        circles.add(Set.copyOf(way));
+        return circle(issue(proposal), "", way);
+    }
+
+    /**
+     * The shortest way of waits from a blocker back to the issue that waits on it, both named;
+     * empty where there is none, and where an issue blocks itself, which the board refuses in its
+     * own words.
+     */
+    private List<String> way(final String issue, final String blocker) {
         final Map<String, String> from = new HashMap<>();
         final Deque<String> open = new ArrayDeque<>(List.of(blocker));
         while (!open.isEmpty() && !from.containsKey(issue)) {
@@ -195,29 +247,52 @@ final class ProposalChecks {
             }
         }
         if (issue.equals(blocker) || !from.containsKey(issue)) {
-            // An issue that would block itself is refused by the board's own words.
-            return null;
+            return List.of();
         }
         final List<String> way = new ArrayList<>();
-        for (String to = issue; !to.equals(blocker); to = from.get(to)) {
-            final String waiting = Objects.requireNonNull(from.get(to));
-            way.addFirst(
-                    waiting
-                            + " waits on "
-                            + to
-                            + " "
-                            + Objects.requireNonNull(waits.get(waiting)).get(to));
+        for (String to = issue; !to.equals(blocker); to = Objects.requireNonNull(from.get(to))) {
+            way.addFirst(to);
         }
-        return issue
+        way.addFirst(blocker);
+        return way;
+    }
+
+    /** Tells a circle: the wait that closes it, where that stands, and the way back. */
+    private String circle(final String issue, final String where, final List<String> way) {
+        final List<String> told = new ArrayList<>();
+        for (int at = 1; at < way.size(); at++) {
+            final String waiting = way.get(at - 1);
+            final String to = way.get(at);
+            told.add(
+                    Objects.requireNonNull(Objects.requireNonNull(waits.get(waiting)).get(to))
+                            + " "
+                            + waiting
+                            + " already waits on "
+                            + to);
+        }
+        return where
+                + issue
                 + " waits on "
-                + blocker
+                + way.getFirst()
                 + ": "
-                + String.join(", ", way)
+                + String.join(", ", told)
                 + ", so each would wait for the other.";
     }
 
     /** The board as it would then be, but for the proposal's own issue. */
     private Board others(final Result.Proposal proposal) {
+        return with(now, after, issue(proposal));
+    }
+
+    /**
+     * A board with other blockers.
+     *
+     * @param now the board
+     * @param after the blockers each issue then has, by issue
+     * @param but the issue that keeps those it has
+     * @return the board
+     */
+    static Board with(final Board now, final Map<String, List<String>> after, final String but) {
         return new Board(
                 now.revision(),
                 now.workflow(),
@@ -226,7 +301,7 @@ final class ProposalChecks {
                         .map(
                                 issue -> {
                                     final List<String> blockers = after.get(issue.id());
-                                    return blockers == null || issue.id().equals(proposal.issue())
+                                    return blockers == null || issue.id().equals(but)
                                             ? issue
                                             : issue.withBlockedBy(blockers);
                                 })

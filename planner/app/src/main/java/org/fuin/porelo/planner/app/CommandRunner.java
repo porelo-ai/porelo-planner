@@ -1149,6 +1149,20 @@ final class CommandRunner implements CommandQueue {
     }
 
     @Override
+    public Map<String, org.fuin.porelo.planner.store.CommandFate> fates(
+            final String group, final List<String> commands) {
+        synchronized (gate) {
+            if (running.contains(group)) {
+                final Map<String, org.fuin.porelo.planner.store.CommandFate> waits =
+                        new HashMap<>();
+                commands.forEach(id -> waits.put(id, CommandOutbox.WAITS));
+                return waits;
+            }
+        }
+        return outbox.fates(group, commands);
+    }
+
+    @Override
     public boolean settling(final Set<String> issues) {
         return outbox.settling(issues);
     }

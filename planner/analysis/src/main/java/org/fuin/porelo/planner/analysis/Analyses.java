@@ -52,7 +52,9 @@ public final class Analyses {
     private static final int UNREAD_POLLS = 3;
 
     /** What the person does about two points that cannot stand together. */
-    private static final String ONE_OF = "; reject one of them.";
+    private static final String AGAIN = ", then accept the analysis again.";
+
+    private static final String ONE_OF = " Reject one of them" + AGAIN;
 
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,38}");
 
@@ -433,6 +435,7 @@ public final class Analyses {
      * @param id the analysis
      */
     public void poll(final String id) {
+        finishEnd(id);
         final boolean accepted;
         synchronized (this) {
             accepted = state(id).closed();
@@ -449,7 +452,11 @@ public final class Analyses {
         final Set<String> uncovered;
         synchronized (this) {
             final State state = state(id);
-            if (!state.started || state.closed() || state.accepting || state.starting) {
+            if (!state.started
+                    || state.closed()
+                    || state.accepting
+                    || state.starting
+                    || state.stopping) {
                 return;
             }
             tasks = new LinkedHashMap<>(state.tasks);
@@ -460,6 +467,7 @@ public final class Analyses {
             uncovered = state.uncovered();
         }
         final Failures failures = new Failures();
+        settleLeft(id, failures);
         final Map<String, AgentTasks.Newest> read = new LinkedHashMap<>();
         tasks.forEach((agent, task) -> failures.run(() -> read.put(agent, agents.newest(task))));
         final Closed closed = new Closed();
@@ -473,7 +481,11 @@ public final class Analyses {
         long reachedAt = 0;
         synchronized (this) {
             final State state = state(id);
-            if (state.starts == starts && !state.closed() && !state.accepting && !state.starting) {
+            if (state.starts == starts
+                    && !state.closed()
+                    && !state.accepting
+                    && !state.starting
+                    && !state.stopping) {
                 final Set<String> closedNow = closed.issues;
                 boolean found = closedNow != null && !closedNow.equals(state.closedIssues);
                 if (closedNow != null) {
@@ -567,7 +579,7 @@ public final class Analyses {
         if (!state.started) {
             throw new AnalysisRefusal(Code.NOT_STARTED, "The analysis's agents are not started.");
         }
-        if (state.closed()) {
+        if (state.closed() || state.stopping) {
             return;
         }
         if (state.accepting) {
@@ -585,15 +597,24 @@ public final class Analyses {
     /**
      * The person's answer to one point; Discuss also takes a question to the person. A blocking
      * finding once accepted may still be rejected, which lifts it, and so may an issue's analysis,
-     * also one its agent left out of a newer result, which the acceptance then leaves out.
+     * also one its agent left out of a newer result, which the acceptance then leaves out. An
+     * accepted proposal is written while the analysis is not held.
      *
      * @param id the analysis
      * @param key the point's or question's key, as the view names it
      * @param answer the answer
      */
-    public synchronized void answer(final String id, final String key, final Answer answer) {
-        final State state = state(id);
-        state.open();
+    public void answer(final String id, final String key, final Answer answer) {
+        final PointRef proposal = answered(id, key, answer);
+        if (proposal != null) {
+            savePoints(id, List.of(proposal), false);
+        }
+    }
+
+    /** Takes an answer; one that accepts a proposal is answered with it, to be written. */
+    private synchronized @Nullable PointRef answered(
+            final String id, final String key, final Answer answer) {
+        final State state = open(id);
         final PointRef point = point(state, key);
         if (point == null) {
             final QuestionRef question = question(state, key);
@@ -605,7 +626,7 @@ public final class Analyses {
                 throw new AnalysisRefusal(Code.ANSWERED, "The question was answered already.");
             }
             discuss(state, question.agent(), question.key(), question(question), null);
-            return;
+            return null;
         }
         final Event.Answered earlier = state.answerOf(point);
         final boolean liftable =
@@ -618,16 +639,18 @@ public final class Analyses {
         if (earlier != null && earlier.kind() != Kind.DISCUSSED && !liftable) {
             throw new AnalysisRefusal(Code.ANSWERED, "The point was answered already.");
         }
+        if (state.saves(point.key())) {
+            throw new AnalysisRefusal(
+                    Code.NOT_ACCEPTABLE,
+                    "The point was accepted, and nobody can tell yet whether it is saved.");
+        }
         switch (answer) {
             case Answer.Accept accept -> {
-                final List<String> lines = new ArrayList<>();
-                try {
-                    acceptOne(state, point, lines);
-                } finally {
-                    if (!lines.isEmpty()) {
-                        revise(state, lines, true);
-                    }
+                if (point.point() instanceof Result.Proposal) {
+                    begin(state, null);
+                    return point;
                 }
+                accepted(state, new Event.Taken(point.key(), point.point()), null, null);
             }
             case Answer.Reject reject ->
                     record(
@@ -643,6 +666,7 @@ public final class Analyses {
             case Answer.Discuss discuss ->
                     discuss(state, point.agent(), point.key(), words(point.point()), point.point());
         }
+        return null;
     }
 
     /**
@@ -662,8 +686,7 @@ public final class Analyses {
             final String id,
             final List<QuestionAnswer> answers,
             final BiConsumer<String, String> judge) {
-        final State state = state(id);
-        state.open();
+        final State state = open(id);
         final Set<String> keys = new HashSet<>();
         final List<String> already = new ArrayList<>();
         final List<QuestionAnswer> taken = new ArrayList<>();
@@ -745,28 +768,337 @@ public final class Analyses {
     }
 
     /**
-     * Accepts every point not yet accepted or rejected, of the issues and across issues; the
-     * changes it applies form one new revision. Each point is journaled as soon as it is applied,
-     * so a failure midway leaves the points before it accepted and applies none of them twice.
+     * Accepts every point not yet accepted or rejected, of the issues and across issues. They are
+     * judged together first, the issue analyses among them, and one that cannot be applied refuses
+     * the call with nothing written; then the proposals are written as one save, and those that
+     * stand form one new revision. A next try writes only what is missing.
      *
      * @param id the analysis
      */
-    public synchronized void acceptAll(final String id) {
-        final State state = state(id);
-        state.open();
-        final List<String> lines = new ArrayList<>();
+    public void acceptAll(final String id) {
+        final List<PointRef> points;
+        synchronized (this) {
+            final State state = open(id);
+            points =
+                    state.points().stream()
+                            .filter(
+                                    point -> {
+                                        final Event.Answered earlier = state.answerOf(point);
+                                        return earlier == null || earlier.kind() == Kind.DISCUSSED;
+                                    })
+                            .toList();
+            begin(state, null);
+        }
+        savePoints(id, points, true);
+    }
+
+    /**
+     * Writes accepted points as one save, before the acceptance, while the analysis is marked and
+     * not held.
+     */
+    private void savePoints(final String id, final List<PointRef> points, final boolean judged) {
+        final State state;
+        synchronized (this) {
+            state = state(id);
+        }
+        final Failures failures = new Failures();
+        final List<Runnable> tells = new ArrayList<>();
         try {
-            for (final PointRef point : state.points()) {
-                final Event.Answered earlier = state.answerOf(point);
-                if (earlier == null || earlier.kind() == Kind.DISCUSSED) {
-                    acceptOne(state, point, lines);
+            final boolean partly = partly(state);
+            settledFirst(state, tells);
+            final List<Event.Taken> open;
+            final Map<String, IssueWrites.Accepted> plans = new LinkedHashMap<>();
+            final List<String> cannot = new ArrayList<>();
+            synchronized (this) {
+                open =
+                        points.stream()
+                                .filter(point -> !accepted(state, point))
+                                .map(point -> new Event.Taken(point.key(), point.point()))
+                                .toList();
+                if (judged) {
+                    cannot.addAll(conflicts(state, points));
+                    // Only the acceptance writes an analysis; one it could not is refused here.
+                    for (final Event.Taken point : open) {
+                        if (point.point() instanceof Result.IssueAnalysis plan) {
+                            plans.put(plan.issue(), new IssueWrites.Accepted(plan, List.of()));
+                        }
+                    }
                 }
             }
+            synchronized (writing) {
+                if (judged) {
+                    final IssueWrites.Whole whole = whole(state, plans, open);
+                    if (!whole.changes().isEmpty() || !plans.isEmpty()) {
+                        cannot.addAll(writes.check(whole));
+                    }
+                    refusePoints(cannot, partly);
+                }
+                final PointSave save =
+                        new PointSave(open, Map.of(), state.stands, journal, Analyses::marked);
+                saved(state, save, open, true, judged, tells);
+            }
+        } catch (final RuntimeException failed) {
+            failures.run(
+                    () -> {
+                        throw failed;
+                    });
         } finally {
-            if (!lines.isEmpty()) {
-                revise(state, lines, true);
+            settle(state, failures, tells);
+        }
+        tells.forEach(failures::run);
+        failures.throwFirst();
+    }
+
+    private static boolean accepted(final State state, final PointRef point) {
+        final Event.Answered answer = state.answers.get(point.key());
+        return answer != null
+                && answer.kind() == Kind.ACCEPTED
+                && point.point().equals(answer.point());
+    }
+
+    /** What is judged before a save: the proposals, blockers taken out before those added. */
+    private static IssueWrites.Whole whole(
+            final State state,
+            final Map<String, IssueWrites.Accepted> issues,
+            final List<Event.Taken> points) {
+        final Extension extension = state.extension;
+        return new IssueWrites.Whole(
+                issues,
+                points.stream()
+                        .filter(point -> point.point() instanceof Result.Proposal)
+                        .sorted(Comparator.comparingInt(Analyses::order))
+                        .map(
+                                point ->
+                                        new IssueWrites.Change(
+                                                point.key(), (Result.Proposal) point.point()))
+                        .toList(),
+                extension == null ? Map.of() : extension.blockers());
+    }
+
+    /**
+     * Writes a save and takes each point as accepted of which nothing is missing. The save is
+     * journaled with the id of each write before it goes out, so a stop at any moment leaves enough
+     * to find out what became of it.
+     *
+     * @param named whether a refusal names each write that does not stand; otherwise the board's
+     *     own refusal is thrown
+     */
+    private void saved(
+            final State state,
+            final PointSave save,
+            final List<Event.Taken> points,
+            final boolean forming,
+            final boolean named,
+            final List<Runnable> tells) {
+        if (save.writes().isEmpty()) {
+            synchronized (this) {
+                state.missing.clear();
+                stand(state, points, forming, tells);
+            }
+            return;
+        }
+        final Event.Saving saving = save.saving(now(), forming);
+        synchronized (this) {
+            record(state, saving);
+        }
+        final IssueWrites.Saved done = writes.save(save.id(), save.writes());
+        synchronized (this) {
+            settled(state, saving, done.outcomes(), tells);
+        }
+        final RuntimeException refusal = done.refusal();
+        if (done.outcomes().stream().allMatch(each -> each.fate() == IssueWrites.Fate.SAVED)) {
+            return;
+        }
+        if (!named && refusal != null) {
+            throw refusal;
+        }
+        throw new AnalysisRefusal(
+                Code.NOT_ACCEPTABLE,
+                "Not all of it is saved; accept again, and only what is missing is written.",
+                PointSave.reasons(saving, saving.writes(), done.outcomes()));
+    }
+
+    /** Journals what became of writes, then takes the points of which nothing is missing. */
+    private void settled(
+            final State state,
+            final Event.Saving saving,
+            final List<IssueWrites.Outcome> outcomes,
+            final List<Runnable> tells) {
+        record(state, new Event.Settled(now(), saving.save(), outcomes));
+        stand(state, saving.points(), saving.forming(), tells);
+    }
+
+    /** Journals each point as accepted of which every write stands; their changes form one. */
+    private void stand(
+            final State state,
+            final List<Event.Taken> points,
+            final boolean forming,
+            final List<Runnable> tells) {
+        boolean changed = false;
+        try {
+            for (final Event.Taken point : points) {
+                final List<PointSave.Place> places = PointSave.places(point, forming);
+                if (accepted(state, new PointRef(point.key(), "", point.point()))
+                        || places.stream().anyMatch(state.missing::contains)) {
+                    continue;
+                }
+                final PointSave.Stand made =
+                        places.isEmpty() ? null : state.stands.get(places.getFirst());
+                final String filed = made == null ? null : made.filed();
+                final boolean change = forming && point.point() instanceof Result.Proposal;
+                accepted(state, point, change ? state.revision + 1 : null, filed);
+                changed |= change;
+            }
+        } finally {
+            if (changed) {
+                formAnswered(state, tells);
             }
         }
+    }
+
+    /** Forms the revision that answers name and that is not formed yet, if there is one. */
+    private void formAnswered(final State state, final List<Runnable> tells) {
+        if (!state.unformed.isEmpty() && !state.closed()) {
+            revise(state, List.copyOf(state.unformed), true, tells);
+        }
+    }
+
+    /** Finds out first what became of an earlier save, and refuses while nobody can tell. */
+    private void settledFirst(final State state, final List<Runnable> tells) {
+        final List<String> reasons = settleLeft(state, tells);
+        if (!reasons.isEmpty()) {
+            throw new AnalysisRefusal(
+                    Code.NOT_ACCEPTABLE,
+                    "An earlier save of this analysis has not ended yet; try again in a moment.",
+                    reasons);
+        }
+    }
+
+    /** Asks what became of the writes of an earlier save; answers why any of them is open. */
+    private List<String> settleLeft(final State state, final List<Runnable> tells) {
+        // A poll and an acceptance may both ask; what the first to come back left open is asked
+        // anew, while nothing is held.
+        List<String> reasons = null;
+        while (reasons == null) {
+            reasons = settleOnce(state, tells);
+        }
+        return reasons;
+    }
+
+    /**
+     * Asks once what became of the writes of an earlier save; answers why any of them is open, or
+     * null where another call settled a part meanwhile and the rest is to be asked anew.
+     */
+    private @Nullable List<String> settleOnce(final State state, final List<Runnable> tells) {
+        final Event.Saving left;
+        final Map<String, java.util.Optional<Result.Proposal>> asked = new LinkedHashMap<>();
+        final Set<String> others = new HashSet<>();
+        synchronized (this) {
+            left = state.saving;
+            if (left == null) {
+                return List.of();
+            }
+            for (final Event.Sent sent : state.unsettled.values()) {
+                asked.put(
+                        sent.id(),
+                        left.points().stream()
+                                .filter(point -> sent.part() == Event.Part.NEW_ISSUE)
+                                .filter(point -> point.key().equals(sent.target()))
+                                .map(point -> (Result.Proposal) point.point())
+                                .findFirst());
+            }
+            state.stories.forEach(story -> story.issues().forEach(issue -> others.add(issue.id())));
+            others.addAll(state.filed);
+        }
+        final List<IssueWrites.Outcome> found = writes.settled(left.save(), asked, others);
+        synchronized (this) {
+            final boolean told =
+                    state.saving != left || !state.unsettled.keySet().equals(asked.keySet());
+            if (told) {
+                return state.saving == null ? List.of() : null;
+            }
+            final boolean news =
+                    found.stream()
+                            .anyMatch(
+                                    each ->
+                                            each.fate() == IssueWrites.Fate.SAVED
+                                                    || each.fate() == IssueWrites.Fate.REFUSED);
+            if (news) {
+                settled(state, left, found, tells);
+            }
+            return state.saving == null
+                    ? List.of()
+                    : PointSave.reasons(
+                            left,
+                            List.copyOf(state.unsettled.values()),
+                            found.stream()
+                                    .filter(each -> state.unsettled.containsKey(each.write()))
+                                    .toList());
+        }
+    }
+
+    /** A poll's look for what became of a save a stop cut off, while no call writes. */
+    private void settleLeft(final String id, final Failures failures) {
+        final State state;
+        synchronized (this) {
+            state = state(id);
+            if (state.accepting || state.starting || state.saving == null) {
+                return;
+            }
+        }
+        final List<Runnable> tells = new ArrayList<>();
+        failures.run(() -> settleLeft(state, tells));
+        tells.forEach(failures::run);
+    }
+
+    /** Ends an analysis whose end was asked before a stop, while points of it were written. */
+    private void finishEnd(final String id) {
+        synchronized (this) {
+            if (!state(id).ending) {
+                return;
+            }
+        }
+        end(id);
+    }
+
+    /**
+     * The analysis for a call of the person. One that comes while points are being written waits
+     * for them, holding nothing; one that comes while the analysis is being accepted is refused.
+     */
+    private State open(final String id) {
+        final State state = state(id);
+        // Refuses it at once where it is accepted, ended or being accepted.
+        state.open();
+        while (state.accepting) {
+            try {
+                wait();
+            } catch (final InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AnalysisRefusal(
+                        Code.NOT_ACCEPTABLE, "The call was stopped before it was taken.");
+            }
+            state.open();
+        }
+        return state;
+    }
+
+    /** Marks the analysis, so no second call writes it, and keeps its view as it stands. */
+    private void begin(final State state, final AnalysisView.@Nullable Accepting progress) {
+        state.before = view(state.id);
+        state.accepting = true;
+        state.progress = progress;
+        if (progress != null) {
+            changes.accept(state.id);
+        }
+    }
+
+    /** Tells the step an acceptance is at. */
+    private synchronized void at(
+            final State state,
+            final List<AnalysisView.Step> steps,
+            final AnalysisView.StepName name) {
+        state.progress = new AnalysisView.Accepting(steps, name);
+        changes.accept(state.id);
     }
 
     /**
@@ -807,93 +1139,148 @@ public final class Analyses {
      * exactly what the person was shown.
      *
      * <p>Everything it writes is judged first as a whole, so a point that cannot be applied refuses
-     * the acceptance with nothing written and no point accepted. Then each proposal taken along is
-     * applied, blockers taken out before blockers are added, and journaled at once, so a next try
-     * applies none twice; they form no revision, since no agent reads one any more. Each issue's
-     * analysis as the person accepted it is written into the issue, and the agents are stopped. A
-     * write the board refuses all the same ends the acceptance there, and the refusal names the
-     * issues written already. A task whose Stop fails keeps nothing from the acceptance: each poll
-     * stops it again until it stops.
+     * the acceptance with nothing written and no point accepted. Then all of it is written as one
+     * save: the proposals, and each issue's analysis as the person accepted it. A write the board
+     * refuses all the same leaves the others standing and the analysis open, its issues where they
+     * are and its agents running; the refusal names it, and the next acceptance writes only what is
+     * missing, after it found out what became of a save a stop cut off. The points form no
+     * revision, since no agent reads one any more.
      *
-     * <p>The board is read, the writes and the stops are made while the analysis is not held, so it
-     * is read meanwhile; the person's other calls are refused until they are done, and what an
-     * agent hands in and an end are kept until then. Two acceptances never write side by side.
+     * <p>Once all is written the acceptance is journaled with what is left to do: the issues are
+     * moved on, then the agents are stopped. A task whose Stop fails keeps nothing from the
+     * acceptance: each poll stops it again until it stops.
+     *
+     * <p>Every call outside is made while the analysis is not held, so it is read meanwhile, with
+     * the step it is at; the person's other calls are refused until it is done, and what an agent
+     * hands in and an end are kept until then. Two acceptances never write side by side.
      *
      * @param id the analysis
      * @param undecided the keys of the points the person had not decided when they said yes, as the
      *     view names them
      */
     public void accept(final String id, final Collection<String> undecided) {
-        final Set<String> uncovered;
-        synchronized (this) {
-            final State judged = state(id);
-            judged.open();
-            uncovered = judged.uncovered();
-        }
-        final Set<String> closed = closed(uncovered);
         final State state;
-        final List<PointRef> taken;
-        final Map<String, IssueWrites.Accepted> written;
-        final List<String> kept;
-        final List<Task> running;
         synchronized (this) {
-            state = state(id);
-            state.open();
-            state.closedIssues = closed;
-            refuse(state.waiting());
-            taken = state.undecided();
-            refuse(unnamed(taken, undecided));
-            refuse(conflicts(state, taken));
-            written = toWrite(state, taken);
-            kept = state.rejected(written);
-            running = state.running() ? List.copyOf(state.tasks.values()) : List.of();
-            state.before = view(id);
-            state.accepting = true;
+            state = open(id);
+            begin(
+                    state,
+                    new AnalysisView.Accepting(
+                            List.of(new AnalysisView.Step(AnalysisView.StepName.CHECK)),
+                            AnalysisView.StepName.CHECK));
         }
-        final List<PointRef> proposals =
-                taken.stream()
-                        .filter(point -> point.point() instanceof Result.Proposal)
-                        .sorted(Comparator.comparingInt(Analyses::order))
-                        .toList();
         final Failures failures = new Failures();
         final List<Runnable> tells = new ArrayList<>();
-        Event.@Nullable Accepted done = null;
         try {
-            synchronized (writing) {
-                final Extension extension = state.extension;
-                writes.check(
-                        new IssueWrites.Whole(
-                                written,
-                                proposals.stream()
-                                        .map(
-                                                point ->
-                                                        new IssueWrites.Change(
-                                                                point.key(),
-                                                                (Result.Proposal) point.point()))
-                                        .toList(),
-                                extension == null ? Map.of() : extension.blockers()));
-                for (final PointRef proposal : proposals) {
-                    final String filed = apply(state, proposal, new ArrayList<>());
-                    taken(state, proposal, filed);
-                }
-                for (final PointRef point : taken) {
-                    if (!(point.point() instanceof Result.Proposal)) {
-                        taken(state, point, null);
-                    }
-                }
-                write(written);
-            }
-            done = new Event.Accepted(now(), stopEach(running), kept);
+            accept(state, undecided, tells);
         } catch (final RuntimeException failed) {
             failures.run(
                     () -> {
                         throw failed;
                     });
         } finally {
-            settle(state, done, failures, tells);
+            settle(state, failures, tells);
         }
         tells.forEach(failures::run);
         failures.throwFirst();
+    }
+
+    private void accept(
+            final State state, final Collection<String> undecided, final List<Runnable> tells) {
+        final Set<String> named = new LinkedHashSet<>(undecided);
+        final List<PointRef> before;
+        synchronized (this) {
+            before = state.undecided();
+        }
+        final boolean partly = partly(state);
+        settledFirst(state, tells);
+        final Set<String> uncovered;
+        synchronized (this) {
+            // The person's yes counted for what an earlier save wrote after all, too.
+            before.stream()
+                    .filter(point -> accepted(state, point))
+                    .forEach(point -> named.remove(marked(point)));
+            uncovered = state.uncovered();
+        }
+        final Set<String> closed = closed(uncovered);
+        final List<Event.Taken> taken;
+        final Map<String, IssueWrites.Accepted> written;
+        final List<String> kept;
+        final List<Task> running;
+        IssueWrites.Moving moving;
+        final List<String> cannot;
+        synchronized (this) {
+            state.closedIssues = closed;
+            refuse(state.waiting());
+            final List<PointRef> points = state.undecided();
+            refuse(unnamed(points, named));
+            cannot = new ArrayList<>(conflicts(state, points));
+            written = toWrite(state, points);
+            taken =
+                    points.stream()
+                            .map(point -> new Event.Taken(point.key(), point.point()))
+                            .toList();
+            kept = state.rejected(written);
+            running = state.running() ? List.copyOf(state.tasks.values()) : List.of();
+            moving = state.moving(kept);
+        }
+        Map<String, String> moves;
+        final List<AnalysisView.Step> steps = new ArrayList<>();
+        synchronized (writing) {
+            cannot.addAll(writes.check(whole(state, written, taken)));
+            refusePoints(cannot, partly);
+            moves = writes.moves(moving);
+            final PointSave save =
+                    new PointSave(taken, written, state.stands, journal, Analyses::marked);
+            steps.add(new AnalysisView.Step(AnalysisView.StepName.CHECK));
+            if (!save.writes().isEmpty()) {
+                steps.add(save.step());
+            }
+            if (!moves.isEmpty()) {
+                steps.add(
+                        new AnalysisView.Step(
+                                AnalysisView.StepName.MOVE,
+                                null,
+                                moves.size(),
+                                null,
+                                AnalysisView.oneState(moves)));
+            }
+            if (!running.isEmpty()) {
+                steps.add(new AnalysisView.Step(AnalysisView.StepName.STOP));
+            }
+            if (!save.writes().isEmpty()) {
+                at(state, steps, AnalysisView.StepName.SAVE);
+            }
+            saved(state, save, taken, false, true, tells);
+            if (!save.writes().isEmpty()) {
+                // A new issue may move with the others.
+                synchronized (this) {
+                    moving = state.moving(kept);
+                }
+                moves = writes.moves(moving);
+            }
+        }
+        final boolean moved;
+        synchronized (this) {
+            record(state, new Event.Accepted(now(), running, kept, moves));
+            // A draft whose analysis is to be ended is gone, so its issues stay.
+            moved = !state.ending || state.extension == null;
+        }
+        if (moved) {
+            if (steps.stream().anyMatch(step -> step.name() == AnalysisView.StepName.MOVE)) {
+                at(state, steps, AnalysisView.StepName.MOVE);
+            }
+            writes.move(moving);
+        }
+        if (!running.isEmpty()) {
+            at(state, steps, AnalysisView.StepName.STOP);
+            final List<Task> stopped = new ArrayList<>(running);
+            stopped.removeAll(stopEach(running));
+            if (!stopped.isEmpty()) {
+                synchronized (this) {
+                    record(state, new Event.Stopped(now(), stopped));
+                }
+            }
+        }
     }
 
     private static void refuse(final List<String> reasons) {
@@ -903,17 +1290,44 @@ public final class Analyses {
         }
     }
 
-    /** Journals a point the acceptance takes along as accepted. */
-    private synchronized void taken(
-            final State state, final PointRef point, final @Nullable String filed) {
+    /** Refuses where points cannot be taken over, one reason for each; nothing is written. */
+    private static void refusePoints(final List<String> reasons, final boolean partly) {
+        if (reasons.isEmpty()) {
+            return;
+        }
+        final String points =
+                (reasons.size() == 1 ? "1 point" : reasons.size() + " points")
+                        + " cannot be taken over.";
+        throw new AnalysisRefusal(
+                Code.NOT_ACCEPTABLE,
+                partly
+                        ? "Not accepted: " + points + " What was saved before stands."
+                        : "Not accepted, and nothing was saved: " + points,
+                reasons);
+    }
+
+    /** Whether a try before that did not go through may have saved a part. */
+    private synchronized boolean partly(final State state) {
+        return state.saving != null
+                || !state.missing.isEmpty()
+                || state.stands.keySet().stream()
+                        .anyMatch(place -> place.part() == Event.Part.TEXT);
+    }
+
+    /** Journals a point as accepted. */
+    private void accepted(
+            final State state,
+            final Event.Taken point,
+            final @Nullable Integer revision,
+            final @Nullable String filed) {
         record(
                 state,
                 new Event.Answered(
-                        now(), point.key(), Kind.ACCEPTED, null, null, filed, point.point()));
+                        now(), point.key(), Kind.ACCEPTED, null, revision, filed, point.point()));
     }
 
     /** Blockers are taken out first and added last, so a turned one closes no circle between. */
-    private static int order(final PointRef point) {
+    private static int order(final Event.Taken point) {
         return switch (((Result.Proposal) point.point()).kind()) {
             case BLOCKER_REMOVED -> 0;
             case NEW_ISSUE, SIZE, ESTIMATE -> 1;
@@ -959,7 +1373,14 @@ public final class Analyses {
             final String issue = ((Result.IssueAnalysis) plan.point()).issue();
             final PointRef first = plans.putIfAbsent(issue, plan);
             if (first != null && !sameButId(first, plan)) {
-                reasons.add(both(first, plan) + " give different analyses of " + issue + ONE_OF);
+                reasons.add(
+                        issue
+                                + ": "
+                                + first.agent()
+                                + " and "
+                                + plan.agent()
+                                + " give different analyses of it."
+                                + ONE_OF);
             }
         }
         for (final Result.ProposalKind kind :
@@ -980,7 +1401,12 @@ public final class Analyses {
                         if (now != null) {
                             differ(reasons, kind, plan, now, ONE_OF);
                         } else if (before != null) {
-                            differ(reasons, kind, plan, before, "; reject " + plan.key() + ".");
+                            differ(
+                                    reasons,
+                                    kind,
+                                    plan,
+                                    before,
+                                    " Reject the analysis of " + plan.agent() + AGAIN);
                         }
                     });
         }
@@ -990,11 +1416,14 @@ public final class Analyses {
                 if (issue(added).equals(issue(removed))
                         && Objects.equals(blocker, ((Result.Proposal) removed.point()).blocker())) {
                     reasons.add(
-                            both(added, removed)
-                                    + " add and take out the blocker "
+                            issue(added)
+                                    + " waits on "
                                     + blocker
-                                    + " of "
-                                    + issue(added)
+                                    + ": "
+                                    + added.agent()
+                                    + " adds this blocker and "
+                                    + removed.agent()
+                                    + " takes it out."
                                     + ONE_OF);
                 }
             }
@@ -1037,15 +1466,18 @@ public final class Analyses {
         final String second = value(kind, other);
         if (!first.equals(second)) {
             reasons.add(
-                    both(one, other)
+                    issue(other)
                             + (kind == Result.ProposalKind.SIZE
-                                    ? " set different sizes for "
-                                    : " set different estimates for ")
-                            + issue(other)
-                            + ": "
+                                    ? ": its size is set to "
+                                    : ": its estimate is set to ")
                             + first
-                            + " and "
+                            + " by "
+                            + one.agent()
+                            + " and to "
                             + second
+                            + " by "
+                            + other.agent()
+                            + "."
                             + advice);
         }
     }
@@ -1061,33 +1493,28 @@ public final class Analyses {
         };
     }
 
-    private static String both(final PointRef one, final PointRef other) {
-        return one.key() + " and " + other.key();
-    }
-
     /**
-     * Ends an acceptance's writing: records it once all is written, else takes what the agents
-     * handed in meanwhile, and ends the analysis where that was asked meanwhile.
+     * Ends the writing of points: where the analysis is not accepted, takes what the agents handed
+     * in meanwhile, and ends the analysis where that was asked meanwhile.
      */
-    private synchronized void settle(
-            final State state,
-            final Event.@Nullable Accepted done,
-            final Failures failures,
-            final List<Runnable> tells) {
-        state.accepting = false;
-        state.before = null;
-        if (done != null) {
-            failures.run(() -> record(state, done));
+    private void settle(final State state, final Failures failures, final List<Runnable> tells) {
+        final boolean ending;
+        synchronized (this) {
+            state.accepting = false;
+            state.before = null;
+            state.progress = null;
+            notifyAll();
+            changes.accept(state.id);
+            final Map<String, String> meanwhile = new LinkedHashMap<>(state.meanwhile);
+            state.meanwhile.clear();
+            if (!state.accepted) {
+                failures.run(() -> formPending(state, tells));
+                meanwhile.forEach(
+                        (agent, file) -> failures.run(() -> taken(state, agent, file, tells)));
+            }
+            ending = state.ending;
         }
-        final Map<String, String> meanwhile = new LinkedHashMap<>(state.meanwhile);
-        state.meanwhile.clear();
-        if (!state.accepted) {
-            failures.run(() -> formPending(state, tells));
-            meanwhile.forEach(
-                    (agent, file) -> failures.run(() -> taken(state, agent, file, tells)));
-        }
-        if (state.ending) {
-            state.ending = false;
+        if (ending) {
             failures.run(() -> end(state.id));
         }
     }
@@ -1125,40 +1552,6 @@ public final class Analyses {
                             analyses.get(issue), decisions.getOrDefault(issue, List.of())));
         }
         return written;
-    }
-
-    /** Writes what the acceptance writes; a refusal names what stands on the board already. */
-    private void write(final Map<String, IssueWrites.Accepted> issues) {
-        final Set<String> standing = new LinkedHashSet<>();
-        try {
-            issues.forEach(
-                    (issue, accepted) -> {
-                        final Result.IssueAnalysis analysis = accepted.analysis();
-                        if (analysis != null) {
-                            writes.analysis(
-                                    issue,
-                                    analysis.plan(),
-                                    analysis.size(),
-                                    analysis.estimate(),
-                                    analysis.toCheck(),
-                                    analysis.acceptance());
-                            standing.add(issue);
-                        }
-                        for (final String decision : accepted.decisions()) {
-                            writes.decision(issue, decision);
-                            standing.add(issue);
-                        }
-                    });
-        } catch (final AnalysisRefusal refused) {
-            if (standing.isEmpty()) {
-                throw refused;
-            }
-            final List<String> reasons = new ArrayList<>(refused.reasons());
-            reasons.add(
-                    "The acceptance is written already into " + String.join(", ", standing) + ".");
-            throw new AnalysisRefusal(
-                    refused.code(), String.valueOf(refused.getMessage()), reasons);
-        }
     }
 
     /**
@@ -1234,24 +1627,57 @@ public final class Analyses {
     }
 
     /**
+     * The issues that stay in their states at the acceptance: those an accepted analysis kept, or
+     * those an acceptance would keep now, since the person rejected their analysis.
+     *
+     * @param id the analysis
+     * @return the issues' ids
+     */
+    public synchronized Set<String> staying(final String id) {
+        final State state = state(id);
+        return state.accepted
+                ? Set.copyOf(state.kept)
+                : Set.copyOf(state.rejected(toWrite(state, state.undecided())));
+    }
+
+    /**
      * Ends an analysis that is no longer wanted: each agent is stopped as an acceptance stops it,
-     * the end is journaled, and the analysis takes no more answers. Ending an ended one changes
-     * nothing. One asked while an acceptance writes or the agents are started is kept, and ends the
-     * analysis after it; no further agent is started then.
+     * the end is journaled, and the analysis takes no more answers. The agents are stopped while
+     * the analysis is not held, so nobody waits for Porelo to read one; every call that would
+     * change it is refused as ended meanwhile. Ending an ended one, or one being ended, changes
+     * nothing. One asked while points are being written or the agents are started is journaled, and
+     * ends the analysis after it, also after a restart; no further agent is started then.
      *
      * @param id the analysis
      */
-    public synchronized void end(final String id) {
-        final State state = state(id);
-        if (state.ended) {
-            return;
+    public void end(final String id) {
+        final State state;
+        final List<Task> running;
+        synchronized (this) {
+            state = state(id);
+            if (state.ended || state.stopping) {
+                return;
+            }
+            final boolean busy = state.accepting || state.starting;
+            running = state.running() ? List.copyOf(state.tasks.values()) : List.of();
+            // Journaled before the first Stop, so a stop of the planner leaves no agent running.
+            if (!state.ending && (busy || !running.isEmpty())) {
+                record(state, new Event.EndAsked(now()));
+            }
+            if (busy) {
+                return;
+            }
+            state.stopping = true;
         }
-        if (state.accepting || state.starting) {
-            state.ending = true;
-            return;
+        List<Task> unstopped = running;
+        try {
+            unstopped = stopEach(running);
+        } finally {
+            synchronized (this) {
+                state.stopping = false;
+                record(state, new Event.Ended(now(), unstopped));
+            }
         }
-        final List<Task> unstopped = state.running() ? stopEach(state.tasks.values()) : List.of();
-        record(state, new Event.Ended(now(), unstopped));
     }
 
     /**
@@ -1274,15 +1700,19 @@ public final class Analyses {
      * Forms the revision a stop left unformed: a result taken whose extension members were applied,
      * or not yet, before its revision was journaled. Each such member is applied again, which the
      * extension takes as the one application it may already have written, and the revision is
-     * formed. Called once the analyses are read, outside the extension's own hold.
+     * formed. So is one that only the person's answers name, as their changes stand on the board;
+     * its notice goes to each running agent then. Called once the analyses are read, outside the
+     * extension's own hold.
      */
     public void resume() {
         final Failures failures = new Failures();
         for (final String id : ids()) {
             failures.run(
                     () -> {
+                        finishEnd(id);
                         final List<Runnable> tells = new ArrayList<>();
                         synchronized (this) {
+                            formAnswered(state(id), tells);
                             formPending(state(id), tells);
                         }
                         tells.forEach(Runnable::run);
@@ -1304,7 +1734,8 @@ public final class Analyses {
                 || result == null
                 || state.closed()
                 || state.accepting
-                || state.starting) {
+                || state.starting
+                || state.stopping) {
             return;
         }
         final List<String> lines = new ArrayList<>();
@@ -1340,7 +1771,7 @@ public final class Analyses {
     public synchronized AnalysisView view(final String id) {
         final State state = state(id);
         if (state.before != null) {
-            return state.before;
+            return state.before.at(state.progress, movedTo(state));
         }
         final List<AnalysisView.AgentView> agentViews = new ArrayList<>();
         for (final Agent agent : state.agents) {
@@ -1429,7 +1860,14 @@ public final class Analyses {
                 between,
                 state.changes,
                 state.closed() ? List.of() : state.waiting(),
-                state.standing());
+                state.standing(),
+                null,
+                movedTo(state));
+    }
+
+    /** The one state the acceptance moved the issues to, or null for one that does not stand. */
+    private static @Nullable String movedTo(final State state) {
+        return state.accepted && !state.ended ? AnalysisView.oneState(state.moves) : null;
     }
 
     // -- What the calls share --
@@ -1497,8 +1935,7 @@ public final class Analyses {
         final Bounds bounds;
         final long bound;
         synchronized (this) {
-            state = state(id);
-            state.open();
+            state = open(id);
             bounds = judge.apply(state);
             bound = bound(bounds.tokensPerIssue(), state.issueCount());
             state.starting = true;
@@ -1591,6 +2028,7 @@ public final class Analyses {
     private Failures startOver(final State state, final boolean anew) {
         final Failures failures = new Failures();
         final List<Runnable> tells = new ArrayList<>();
+        final boolean ending;
         synchronized (this) {
             state.starting = false;
             changes.accept(state.id);
@@ -1601,16 +2039,15 @@ public final class Analyses {
                 meanwhile.forEach(
                         (agent, file) -> failures.run(() -> taken(state, agent, file, tells)));
             }
-            if (state.ending) {
-                state.ending = false;
-                failures.run(() -> end(state.id));
-            }
+            ending = state.ending;
+        }
+        if (ending) {
+            failures.run(() -> end(state.id));
         }
         tells.forEach(failures::run);
         return failures;
     }
 
-    /** Stops each task, each tried even where an earlier one failed. */
     /** Stops each task; answers those whose Stop failed. */
     private List<Task> stopEach(final Collection<Task> tasks) {
         final List<Task> failed = new ArrayList<>();
@@ -1653,6 +2090,7 @@ public final class Analyses {
         failures.throwFirst();
     }
 
+    /** Stops each task, each tried even where an earlier one failed. */
     private Failures stopAll(final Collection<Task> tasks) {
         final Failures failures = new Failures();
         for (final Task task : List.copyOf(tasks)) {
@@ -1723,85 +2161,38 @@ public final class Analyses {
         }
     }
 
-    /**
-     * Accepts one point: a proposal is applied through the issue writes and journaled at once, so a
-     * failure further on never applies it twice.
-     */
-    private void acceptOne(final State state, final PointRef point, final List<String> lines) {
-        final int before = lines.size();
-        final String filed = apply(state, point, lines);
-        record(
-                state,
-                new Event.Answered(
-                        now(),
-                        point.key(),
-                        Kind.ACCEPTED,
-                        null,
-                        lines.size() > before ? state.revision + 1 : null,
-                        filed,
-                        point.point()));
-    }
-
-    private @Nullable String apply(
-            final State state, final PointRef point, final List<String> lines) {
-        if (!(point.point() instanceof Result.Proposal proposal)) {
-            return null;
-        }
+    /** What a proposal that stands changed, as the revision it forms tells it. */
+    private static String line(
+            final State state, final Result.Proposal proposal, final @Nullable String filed) {
         final String issue = proposal.issue();
         return switch (proposal.kind()) {
-            case NEW_ISSUE -> {
-                final String filed =
-                        writes.file(
-                                Objects.requireNonNull(proposal.story()),
-                                Objects.requireNonNull(proposal.repository()),
-                                Objects.requireNonNull(proposal.title()),
-                                proposal.text(),
-                                Objects.requireNonNull(proposal.size()),
-                                Objects.requireNonNull(proposal.estimate()));
-                lines.add(
-                        "New issue "
-                                + filed
-                                + " \""
-                                + proposal.title()
-                                + "\" in "
-                                + proposal.story()
-                                + ", "
-                                + proposal.size()
-                                + ", "
-                                + proposal.estimate()
-                                + " min");
-                yield filed;
-            }
-            case SIZE -> {
-                final String size = Objects.requireNonNull(proposal.size());
-                writes.size(Objects.requireNonNull(issue), size);
-                lines.add(issue + ": size " + state.sizeOf(issue) + " -> " + size);
-                yield null;
-            }
-            case ESTIMATE -> {
-                final int estimate = Objects.requireNonNull(proposal.estimate());
-                writes.estimate(Objects.requireNonNull(issue), estimate);
-                lines.add(
-                        issue
-                                + ": estimate "
-                                + state.estimateOf(issue)
-                                + " -> "
-                                + estimate
-                                + " min");
-                yield null;
-            }
-            case BLOCKER_ADDED, BLOCKER_REMOVED -> {
-                final boolean added = proposal.kind() == Result.ProposalKind.BLOCKER_ADDED;
-                writes.blocker(
-                        Objects.requireNonNull(issue),
-                        Objects.requireNonNull(proposal.blocker()),
-                        added);
-                lines.add(
-                        issue
-                                + (added ? " waits on " : " no longer waits on ")
-                                + proposal.blocker());
-                yield null;
-            }
+            case NEW_ISSUE ->
+                    "New issue "
+                            + filed
+                            + " \""
+                            + proposal.title()
+                            + "\" in "
+                            + proposal.story()
+                            + ", "
+                            + proposal.size()
+                            + ", "
+                            + proposal.estimate()
+                            + " min";
+            case SIZE ->
+                    issue
+                            + ": size "
+                            + state.sizeOf(Objects.requireNonNull(issue))
+                            + " -> "
+                            + proposal.size();
+            case ESTIMATE ->
+                    issue
+                            + ": estimate "
+                            + state.estimateOf(Objects.requireNonNull(issue))
+                            + " -> "
+                            + proposal.estimate()
+                            + " min";
+            case BLOCKER_ADDED -> issue + " waits on " + proposal.blocker();
+            case BLOCKER_REMOVED -> issue + " no longer waits on " + proposal.blocker();
         };
     }
 
@@ -1823,14 +2214,6 @@ public final class Analyses {
                 Objects.requireNonNull(state.tasks.get(agent)),
                 "The person wants to discuss this with you in your console:\n" + words);
         record(state, new Event.Answered(now(), key, Kind.DISCUSSED, null, null, null, point));
-    }
-
-    private void revise(final State state, final List<String> lines, final boolean byPerson) {
-        final List<Runnable> tells = new ArrayList<>();
-        revise(state, lines, byPerson, tells);
-        final Failures failures = new Failures();
-        tells.forEach(failures::run);
-        failures.throwFirst();
     }
 
     /** Forms a revision; the notice to each running agent goes into tells. */
@@ -2118,6 +2501,10 @@ public final class Analyses {
         final Map<String, Event.Answered> answers = new LinkedHashMap<>();
         final Map<String, QuestionAnswer> questionAnswers = new LinkedHashMap<>();
         final List<AnalysisView.Change> changes = new ArrayList<>();
+
+        /** The lines of accepted changes whose revision is not formed yet. */
+        final List<String> unformed = new ArrayList<>();
+
         final Set<String> filed = new LinkedHashSet<>();
         final Map<String, @Nullable String> sizes = new HashMap<>();
         final Map<String, @Nullable Integer> estimates = new HashMap<>();
@@ -2131,13 +2518,37 @@ public final class Analyses {
         /** Its view as it stood when the acceptance that writes now began, or null for none. */
         @Nullable AnalysisView before;
 
+        /** How far the acceptance under way is, or null for none. */
+        AnalysisView.@Nullable Accepting progress;
+
+        /** The last save of points, while anybody can still ask what became of it. */
+        Event.@Nullable Saving saving;
+
+        /** Its writes whose end is not known, by their ids. */
+        final Map<String, Event.Sent> unsettled = new LinkedHashMap<>();
+
+        /** The places of the last save's writes that do not stand. */
+        final Set<PointSave.Place> missing = new HashSet<>();
+
+        /** What saves wrote, by place. */
+        final Map<PointSave.Place, PointSave.Stand> stands = new HashMap<>();
+
+        /** The state each issue goes to that the acceptance moves. */
+        final Map<String, String> moves = new LinkedHashMap<>();
+
         /**
          * Each agent's newest result given while an acceptance writes or the agents are started.
          */
         final Map<String, String> meanwhile = new LinkedHashMap<>();
 
-        /** Whether its end was asked while an acceptance writes or the agents are started. */
+        /**
+         * Whether its end was asked while points were written or the agents were started, and it is
+         * not ended yet.
+         */
         boolean ending;
+
+        /** Whether its agents are being stopped for its end, while it is not held. */
+        boolean stopping;
 
         /** The questions as they read when the person answered them, by their keys. */
         final Map<String, QuestionRef> asked = new LinkedHashMap<>();
@@ -2239,6 +2650,11 @@ public final class Analyses {
                     if (answered.kind() == Kind.ACCEPTED
                             && answered.point() instanceof Result.Proposal proposal) {
                         final String filedId = answered.filed();
+                        final Integer formed = answered.revision();
+                        if (formed != null && formed > revision) {
+                            // Before the change is taken, as its line names the old value.
+                            unformed.add(line(this, proposal, filedId));
+                        }
                         if (filedId != null) {
                             filed.add(filedId);
                             sizes.put(filedId, proposal.size());
@@ -2264,6 +2680,7 @@ public final class Analyses {
                                         });
                 case Event.Revised revised -> {
                     pendingAgent = null;
+                    unformed.clear();
                     revision = revised.revision();
                     if (revised.byPerson()) {
                         revised.lines()
@@ -2277,14 +2694,26 @@ public final class Analyses {
                     stoppedBy = reached.bound();
                     usage = reached.usage();
                 }
+                case Event.Saving sent -> {
+                    saving = sent;
+                    missing.clear();
+                    for (final Event.Sent each : sent.writes()) {
+                        unsettled.put(each.id(), each);
+                        missing.add(new PointSave.Place(each.part(), each.target()));
+                    }
+                }
+                case Event.Settled settled -> settled.outcomes().forEach(this::settled);
+                case Event.EndAsked asked -> ending = true;
                 case Event.Accepted done -> {
                     accepted = true;
+                    moves.putAll(done.moves());
                     kept.addAll(done.kept());
                     unstopped.addAll(done.unstopped());
                 }
                 case Event.Stopped stopped -> stopped.tasks().forEach(unstopped::remove);
                 case Event.Ended done -> {
                     ended = true;
+                    ending = false;
                     pendingAgent = null;
                     unstopped.addAll(done.unstopped());
                 }
@@ -2357,6 +2786,45 @@ public final class Analyses {
                             });
         }
 
+        /** Takes what became of a write; one held or unknown is asked about again. */
+        private void settled(final IssueWrites.Outcome outcome) {
+            final Event.Sent sent = unsettled.get(outcome.write());
+            if (sent == null
+                    || outcome.fate() == IssueWrites.Fate.HELD
+                    || outcome.fate() == IssueWrites.Fate.UNKNOWN) {
+                return;
+            }
+            unsettled.remove(outcome.write());
+            if (outcome.fate() == IssueWrites.Fate.SAVED) {
+                final PointSave.Place place = new PointSave.Place(sent.part(), sent.target());
+                stands.put(place, new PointSave.Stand(sent.mark(), outcome.filed()));
+                missing.remove(place);
+            }
+            if (unsettled.isEmpty()) {
+                saving = null;
+            }
+        }
+
+        /** Whether a save whose end is not known writes a point. */
+        boolean saves(final String key) {
+            final Event.Saving open = saving;
+            return open != null
+                    && open.points().stream().anyMatch(point -> point.key().equals(key));
+        }
+
+        /** What the acceptance moves on, as the board's rules judge it. */
+        IssueWrites.Moving moving(final List<String> staying) {
+            return new IssueWrites.Moving(
+                    id,
+                    storyIds(),
+                    stories.stream()
+                            .flatMap(story -> story.issues().stream())
+                            .map(Story.Issue::id)
+                            .toList(),
+                    extensionKey,
+                    Set.copyOf(staying));
+        }
+
         ResultReader.Reading read(final String agent, final String content) {
             final Set<String> storyIds = new HashSet<>();
             final Set<String> issueIds = new HashSet<>(filed);
@@ -2404,13 +2872,14 @@ public final class Analyses {
 
         /** Refuses a call of the person on an analysis that takes none, now or for good. */
         void open() {
-            if (ended) {
+            // An end asked for is never taken back, so nothing begins before it is made up.
+            if (ended || stopping || ending && !accepting && !starting) {
                 throw new AnalysisRefusal(Code.ENDED, "The analysis was ended.");
             }
             if (accepted) {
                 throw new AnalysisRefusal(Code.ACCEPTED, "The analysis was accepted.");
             }
-            if (accepting) {
+            if (progress != null) {
                 throw new AnalysisRefusal(
                         Code.NOT_ACCEPTABLE,
                         "The analysis is being accepted; try again in a moment.");
@@ -2658,6 +3127,10 @@ public final class Analyses {
             if (refused.containsKey(agent)) {
                 return "The newest result of " + agent + " was refused.";
             }
+            final String unusable = found.get(agent);
+            if (unusable != null) {
+                return "The newest result of " + agent + " cannot be used: " + unusable + ".";
+            }
             final Result result = results.get(agent);
             if (result == null || result.revision() != revision) {
                 return agent + " has no result to revision " + revision + ".";
@@ -2723,7 +3196,8 @@ public final class Analyses {
             if (!started) {
                 return Live.WAITING;
             }
-            if (!running()) {
+            // Accepted or ended, an agent is as it was until its own task was stopped.
+            if (closed() ? !unstopped.contains(tasks.get(agent)) : !running()) {
                 return Live.ENDED;
             }
             final Result result = results.get(agent);

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' hide Size, State;
 
+import '../board/planning_board.dart' show planningChangedItems;
 import '../shared/client.dart';
 import '../shared/hooks.dart';
 import '../shared/reading.dart';
@@ -15,6 +16,7 @@ import 'analysis_starts.dart';
 import 'plan_keys.dart' show KeyCertifier;
 import 'ui/run_widgets.dart' show planningUnknownWord;
 
+part 'analysis_accepting.dart';
 part 'analysis_questions.dart';
 part 'analysis_undecided.dart';
 
@@ -31,6 +33,9 @@ abstract interface class AnalysisBoard {
 
   /// The issue's title, or null where the board does not hold it.
   String? issueTitle(String issue);
+
+  /// Whether the issue stands in a state whose work is an analysis or an estimate.
+  bool inAnalysis(String issue);
 
   /// What [refusal] of an agent's start says to the person, never by its name.
   String refusedStartWords(TaskRefusal refusal);
@@ -170,6 +175,16 @@ class _AnalysisViewState extends State<AnalysisView> {
   /// The questions of the block sent last that were answered already, in words; shown until the next step.
   String? _notice;
   bool _busy = false;
+
+  /// Whether this page's own acceptance is under way.
+  bool _accepting = false;
+
+  /// Whether nothing may be sent now: a step of this page is under way, or the analysis is being accepted, here or in
+  /// another window.
+  bool get _held => _busy || _shown?.accepting != null;
+
+  /// Whether the page shows how far the acceptance of [read] is: from the press on, here or in another window.
+  bool _saving(Analysis read) => read.state != AnalysisState.accepted && (_accepting || read.accepting != null);
 
   AnalysisTab _tab = AnalysisTab.issues;
   final _open = <String>{};
@@ -330,15 +345,28 @@ class _AnalysisViewState extends State<AnalysisView> {
     if (error.name == 'AnalysisRefused') {
       return [for (final reason in readStrings(named['reasons'])) planningShown(reason, multiline: false)];
     }
-    if (error.name != 'TextDated') return const [];
     final question = _shown?.questions.where((each) => each.key == named['item']).firstOrNull;
-    if (question == null) return const [];
+    if (error.name != 'TextDated' || question == null) return _itemOf(error);
     return [
       planningShown(
         'The question "${question.text}", line ${named['line']} of its answer: ${named['text']}',
         multiline: false,
       ),
     ];
+  }
+
+  /// The issue a [refusal] of the board names, with the field and the reason as far as it gives them; empty where it
+  /// names no issue.
+  static List<String> _itemOf(PlanningRefusal refusal) {
+    String? named(String key) => switch (refusal.parameters[key]) {
+      final String value when value.trim().isNotEmpty => value,
+      _ => null,
+    };
+    final item = named('item');
+    if (item == null) return planningChangedItems(refusal);
+    final where = [item, ?named('field')].join(', ');
+    final why = named('reason') ?? named('text');
+    return [planningShown('$where${why == null ? '' : ': $why'}', multiline: false)];
   }
 
   /// Releases the keys the analysis's release names until [wanted], kept within the window's latest end, and runs
@@ -491,7 +519,7 @@ class _AnalysisViewState extends State<AnalysisView> {
     board: widget.board,
     walk: _walk,
     narrow: narrow,
-    busy: _busy,
+    busy: _held,
     // A stopped analysis's agents have no task to discuss in; the planner refuses it then.
     canDiscuss: _console != null && read.state != AnalysisState.stopped,
     ended: read.over,
@@ -572,10 +600,14 @@ class _AnalysisViewState extends State<AnalysisView> {
                 if (read.changes.isNotEmpty) ...[const SizedBox(height: 14), _changes(read)],
                 if (problem != null) ...[
                   const SizedBox(height: 10),
-                  Text(
-                    problem,
-                    key: const Key('analysis-problem'),
-                    style: TextStyle(color: Colors.red.shade800),
+                  Semantics(
+                    container: true,
+                    liveRegion: true,
+                    child: Text(
+                      problem,
+                      key: const Key('analysis-problem'),
+                      style: TextStyle(color: Colors.red.shade800),
+                    ),
                   ),
                   if (reasons.isNotEmpty)
                     Padding(
@@ -592,6 +624,11 @@ class _AnalysisViewState extends State<AnalysisView> {
                         ],
                       ),
                     ),
+                ],
+                if (_saving(read)) ...[const SizedBox(height: 14), _Accepting(read.accepting)],
+                if (read.state == AnalysisState.accepted) ...[
+                  const SizedBox(height: 14),
+                  _NotTakenOver(read, headOf: _pointHead),
                 ],
                 if (_notice case final notice?) ...[
                   const SizedBox(height: 10),
@@ -653,14 +690,35 @@ class _AnalysisViewState extends State<AnalysisView> {
   Future<void> _accept(Analysis read) async {
     final undecided = read.undecided;
     if (!await _acceptAsked(context, read, undecided) || !mounted) return;
-    await _act(
-      () async => widget.source.acceptAnalysis(
-        widget.project,
-        read.analysis,
-        undecided: [for (final point in undecided) point.key],
-      ),
-    );
+    await _act(() async {
+      setState(() => _accepting = true);
+      try {
+        await widget.source.acceptAnalysis(
+          widget.project,
+          read.analysis,
+          undecided: [for (final point in undecided) point.key],
+        );
+      } finally {
+        _accepting = false;
+      }
+    });
   }
+
+  /// Whether an issue the acceptance of [read] moves still stands where it was analyzed: the planner tries a move the
+  /// tracker refused again, and leaves an issue whose plan the person rejected.
+  bool _moving(Analysis read) {
+    final left = {
+      for (final point in read.points)
+        if (point.kind == AnalysisPointKind.issue && point.standing == AnalysisPointStanding.rejected) point.issue,
+    };
+    return read.stories
+        .expand(widget.board.issuesOf)
+        .any((issue) => !left.contains(issue) && widget.board.inAnalysis(issue));
+  }
+
+  /// Whether an agent of the accepted [read] is not stopped yet; one that waits was never started.
+  static bool _stopping(Analysis read) =>
+      read.agents.any((agent) => !const {AnalysisAgentLive.ended, AnalysisAgentLive.waiting}.contains(agent.live));
 
   Widget _head(Analysis read, bool narrow) {
     final waits = analysisWaits(read);
@@ -676,18 +734,25 @@ class _AnalysisViewState extends State<AnalysisView> {
       final unknown => (planningUnknownWord(unknown), AnalysisColors.greySoft, AnalysisColors.grey),
     };
     final movesTo = read.movesTo;
+    final to = movesTo == null ? '' : planningShown(movesTo, multiline: false);
     final (String? why, Color whyColor) = switch (read.state) {
       AnalysisState.made => (null, AnalysisColors.muted),
+      // The steps below say how far the acceptance is.
+      _ when _saving(read) => (null, AnalysisColors.muted),
       _ when read.over => (null, AnalysisColors.muted),
       AnalysisState.accepted => (
         'Accepted. The accepted points are written into the issues'
-            '${movesTo == null ? '' : ', the issues stand in ${planningShown(movesTo, multiline: false)}'}'
-            ', and the agents have ended.',
+            '${movesTo == null
+                ? ''
+                : _moving(read)
+                ? ', the issues go to $to'
+                : ', the issues stand in $to'}'
+            ', and the agents ${_stopping(read) ? 'are being stopped' : 'have ended'}.',
         AnalysisColors.green,
       ),
       _ when _acceptable(read) => (
         'Ready. Accepting writes the points into the issues'
-            '${movesTo == null ? '' : ', moves the issues to ${planningShown(movesTo, multiline: false)}'}'
+            '${movesTo == null ? '' : ', moves the issues to $to'}'
             ' and stops the agents.'
             '${undecided == 0 ? '' : ' ${_many(undecided, 'point')} not decided yet ${undecided == 1 ? 'is' : 'are'} accepted with it.'}',
         AnalysisColors.green,
@@ -713,10 +778,14 @@ class _AnalysisViewState extends State<AnalysisView> {
         const SizedBox(height: 6),
         Text(_sub(read), style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
         if (why != null)
-          Text(
-            why,
-            key: const Key('analysis-why'),
-            style: TextStyle(fontSize: 13, color: whyColor),
+          Semantics(
+            container: true,
+            liveRegion: read.state == AnalysisState.accepted,
+            child: Text(
+              why,
+              key: const Key('analysis-why'),
+              style: TextStyle(fontSize: 13, color: whyColor),
+            ),
           ),
         if (read.state == AnalysisState.stopped) ...[
           const SizedBox(height: 6),
@@ -748,13 +817,13 @@ class _AnalysisViewState extends State<AnalysisView> {
             'Extend',
             icon: Icons.schedule,
             key: const Key('analysis-extend'),
-            onPressed: _busy ? null : () => setState(() => _extending = true),
+            onPressed: _held ? null : () => setState(() => _extending = true),
           ),
         if (read.state != AnalysisState.made && !ended)
           _outlined(
             'Analyze again',
             key: const Key('analysis-again'),
-            onPressed: _busy || read.state == AnalysisState.accepted ? null : () => _again(read),
+            onPressed: _held || read.state == AnalysisState.accepted ? null : () => _again(read),
           ),
         if (widget.window is PlanningConversation && !ended)
           _outlined(
@@ -767,13 +836,13 @@ class _AnalysisViewState extends State<AnalysisView> {
           _filled(
             'Start analysis',
             key: const Key('analysis-start'),
-            onPressed: _busy || widget.certifier == null ? null : () => _start(read),
+            onPressed: _held || widget.certifier == null ? null : () => _start(read),
           )
         else if (read.state != AnalysisState.made && !ended)
           _filled(
             'Accept analysis',
             key: const Key('analysis-accept'),
-            onPressed: _busy || !_acceptable(read) ? null : () => _accept(read),
+            onPressed: _held || !_acceptable(read) ? null : () => _accept(read),
           ),
       ],
     );
@@ -876,7 +945,7 @@ class _AnalysisViewState extends State<AnalysisView> {
               _filled(
                 'Extend and start the agents',
                 key: const Key('analysis-extend-go'),
-                onPressed: _busy || !ready || widget.certifier == null ? null : () => _extend(read),
+                onPressed: _held || !ready || widget.certifier == null ? null : () => _extend(read),
               ),
             ],
           ),
@@ -1024,7 +1093,7 @@ class _AnalysisViewState extends State<AnalysisView> {
             'Accept all',
             icon: Icons.done_all,
             key: const Key('analysis-accept-all'),
-            onPressed: _busy || decide == 0 || !answering
+            onPressed: _held || decide == 0 || !answering
                 ? null
                 : () => _act(() async => widget.source.acceptAll(widget.project, read.analysis)),
           ),
@@ -1201,7 +1270,7 @@ class _AnalysisViewState extends State<AnalysisView> {
       'Reject',
       Icons.close,
       key: Key('analysis-point-reject ${point.key}'),
-      onPressed: _busy
+      onPressed: _held
           ? null
           : () => setState(() {
               _rejecting = point.key;
@@ -1223,7 +1292,7 @@ class _AnalysisViewState extends State<AnalysisView> {
                 'Accept',
                 Icons.check,
                 key: Key('analysis-point-accept ${point.key}'),
-                onPressed: _busy ? null : () => _answer(point, AnalysisAnswerKind.accept),
+                onPressed: _held ? null : () => _answer(point, AnalysisAnswerKind.accept),
               ),
               reject,
               if (console != null &&
@@ -1234,7 +1303,7 @@ class _AnalysisViewState extends State<AnalysisView> {
                   'Discuss in console',
                   Icons.terminal,
                   key: Key('analysis-point-discuss ${point.key}'),
-                  onPressed: _busy ? null : () => _discuss(point),
+                  onPressed: _held ? null : () => _discuss(point),
                 ),
             ],
           ),
@@ -1280,7 +1349,7 @@ class _AnalysisViewState extends State<AnalysisView> {
               _filled(
                 'Reject',
                 key: Key('analysis-reject-confirm ${point.key}'),
-                onPressed: _busy || _reason.text.trim().isEmpty || _reason.text.trim().length > analysisReasonMost
+                onPressed: _held || _reason.text.trim().isEmpty || _reason.text.trim().length > analysisReasonMost
                     ? null
                     : () => _answer(point, AnalysisAnswerKind.reject, reason: _reason.text.trim()),
               ),

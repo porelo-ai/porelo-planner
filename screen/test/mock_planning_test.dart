@@ -305,6 +305,18 @@ void main() {
     );
   });
 
+  // Harm: the window's tests drive a start into an analysis through the steps of tasks, which no planner proposes.
+  test('the stand-in proposes an analysis toward a state whose rule makes one, and tasks toward the others', () async {
+    final source = MockPlanningSource();
+    addTearDown(source.end);
+    for (final (to, analyzes) in [('In analysis', true), ('Under estimation', true), ('Implementing', false)]) {
+      final proposal = await source.proposeStoryWork('demo', 'ST291', to);
+      proposal.check();
+      expect(proposal.analysis != null, analyzes, reason: to);
+      expect(proposal.repositories.isEmpty, analyzes, reason: to);
+    }
+  });
+
   // Harm: a rule changed on the stand-in never reaches the screen, so the window's tests pass over the old rules.
   test('a rule changed in a board the stand-in pushes reaches the screen\'s board', () async {
     final source = MockPlanningSource();
@@ -424,7 +436,7 @@ void main() {
       (story) => (story['issues'] as List? ?? const []).isNotEmpty && story['work'] == null,
     );
     final working = (board['states'] as List).cast<Map<String, dynamic>>().firstWhere(
-      (state) => state['kind'] == 'WORKING',
+      (state) => state['name'] == 'Implementing',
     );
 
     final order = await source.startStoryWork(
@@ -474,7 +486,7 @@ void main() {
               1,
     );
     final working = (board['states'] as List).cast<Map<String, dynamic>>().firstWhere(
-      (state) => state['kind'] == 'WORKING',
+      (state) => state['name'] == 'Implementing',
     );
     Future<StoryWorkOrder> order(Map<String, dynamic> board) => source.startStoryWork(
       chosenRequest(
@@ -759,7 +771,7 @@ void main() {
       (story) => (story['issues'] as List? ?? const []).isNotEmpty && story['work'] == null,
     );
     final working = (board['states'] as List).cast<Map<String, dynamic>>().firstWhere(
-      (state) => state['kind'] == 'WORKING',
+      (state) => state['name'] == 'Implementing',
     );
     final order = await source.startStoryWork(
       chosenRequest(

@@ -128,8 +128,8 @@ class DraftAnalysisHttpTest {
     /** Refuses the next blocker write while set, as a tracker that is down. */
     private volatile boolean refuseBlockers;
 
-    /** What happens while Porelo stops a task. */
-    private volatile Runnable atStop = () -> {};
+    /** What happens as an issue's text is written. */
+    private volatile Runnable atText = () -> {};
 
     private Projects projects;
 
@@ -175,6 +175,7 @@ class DraftAnalysisHttpTest {
                             final Revision revision,
                             final String id,
                             final org.fuin.porelo.planner.store.TextEdit edit) {
+                        atText.run();
                         return board;
                     }
 
@@ -408,8 +409,37 @@ class DraftAnalysisHttpTest {
         final JsonNode refused = json(accepting(analysis), 409);
 
         assertThat(refused.path("parameters").path("reasons").get(0).asString())
-                .contains("AA2 waits on AA1: AA1 waits on AA2 in the plan");
+                .isEqualTo(
+                        "AA2 waits on AA1: in the plan AA1 already waits on AA2, so each would wait"
+                                + " for the other. Reject this proposal, then accept the analysis"
+                                + " again.");
         assertThat(blockersSet).as("nothing written").isEmpty();
+    }
+
+    @Test
+    void aCircleOfTheDraftsBlockersWithTheBoardsRefusesTheAcceptWithoutAnyProposal()
+            throws Exception {
+        // Harm: the analysis is accepted though its draft can never be released, since the board
+        // got a blocker the other way round meanwhile.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+        giveAll(ORDER);
+        hand(2, plans(json(read(ANALYSES + "/" + analysis), 200)));
+        service.tick(List.of("project"));
+        board = ProposalChecks.with(board, Map.of("AA2", List.of("AA1")), "");
+
+        final JsonNode refused = json(accepting(analysis), 409);
+
+        assertThat(refused.path("parameters").path("reasons"))
+                .extracting(JsonNode::asString)
+                .containsExactly(
+                        "In the plan AA1 waits on AA2: on the board AA2 already waits on AA1, so"
+                                + " each would wait for the other. Take one of these blockers out"
+                                + " of the plan or off the board, then accept the analysis again.");
+        assertThat(json(read(ANALYSES + "/" + analysis), 200).path("state").asString())
+                .as("the analysis is still open")
+                .isEqualTo("RUNNING");
     }
 
     @Test
@@ -563,9 +593,9 @@ class DraftAnalysisHttpTest {
 
         accepted(analysis);
 
-        assertThat(json(read(ANALYSES + "/" + analysis), 200).has("movesTo"))
-                .as("nothing left to move")
-                .isFalse();
+        assertThat(json(read(ANALYSES + "/" + analysis), 200).path("movesTo").asString())
+                .as("where it moved them")
+                .isEqualTo("Analyzed");
         assertThat(board.issue("AA1").orElseThrow().state()).isEqualTo("Backlog");
         assertThat(board.issue("AA3").orElseThrow().state()).isEqualTo("Analyzed");
     }
@@ -581,9 +611,9 @@ class DraftAnalysisHttpTest {
         final String plan = draft.path("id").asString();
         final String analysis = draft.path("draftAnalysis").asString();
         final AtomicInteger deleted = new AtomicInteger();
-        atStop =
+        atText =
                 () -> {
-                    atStop = () -> {};
+                    atText = () -> {};
                     final Thread person =
                             Thread.ofVirtual()
                                     .start(
@@ -876,7 +906,6 @@ class DraftAnalysisHttpTest {
                         : Map.of("state", "handed", "content", content);
             }
             case "Stop" -> {
-                atStop.run();
                 yield Map.of("outcome", "STOPPED");
             }
             default -> Map.of();

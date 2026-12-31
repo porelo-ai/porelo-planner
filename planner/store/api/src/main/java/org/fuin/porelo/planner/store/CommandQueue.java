@@ -177,6 +177,18 @@ public interface CommandQueue {
     }
 
     /**
+     * Tells what became of each command of a group it took, by the command's id.
+     *
+     * @param group the group's id
+     * @param commands the ids of the group's commands
+     * @return by id what is known; empty where the queue keeps nothing of the group, so what the
+     *     tracker shows tells
+     */
+    default Map<String, CommandFate> fates(final String group, final List<String> commands) {
+        return Map.of();
+    }
+
+    /**
      * Whether a stage's result of one of the issues was sent, its end was not told, and the tracker
      * may still not show what that try wrote: until it must, the result is neither looked up nor
      * sent again, or what it adds would stand twice. A queue that keeps no groups knows of none.

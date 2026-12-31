@@ -2,6 +2,8 @@ package org.fuin.porelo.planner.app;
 
 import java.util.List;
 import org.fuin.porelo.contracts.planner.Analysis;
+import org.fuin.porelo.contracts.planner.AnalysisAcceptStep;
+import org.fuin.porelo.contracts.planner.AnalysisAccepting;
 import org.fuin.porelo.contracts.planner.AnalysisAgent;
 import org.fuin.porelo.contracts.planner.AnalysisBetween;
 import org.fuin.porelo.contracts.planner.AnalysisChange;
@@ -71,8 +73,27 @@ final class AnalysisAnswers {
                         .toList(),
                 view.waiting(),
                 view.standing() == null ? null : view.standing().name(),
-                null,
+                accepting(view.accepting()),
                 movesTo);
+    }
+
+    /** How far an acceptance is, or null while none runs. */
+    private static @Nullable AnalysisAccepting accepting(
+            final AnalysisView.@Nullable Accepting accepting) {
+        return accepting == null
+                ? null
+                : new AnalysisAccepting(
+                        accepting.steps().stream()
+                                .map(
+                                        step ->
+                                                new AnalysisAcceptStep(
+                                                        step.name().name(),
+                                                        AnswerValues.whole(step.points()),
+                                                        AnswerValues.whole(step.issues()),
+                                                        AnswerValues.whole(step.newIssues()),
+                                                        step.to()))
+                                .toList(),
+                        accepting.at().name());
     }
 
     private static AnalysisAgent agent(final AnalysisView.AgentView view) {

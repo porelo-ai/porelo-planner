@@ -136,6 +136,9 @@ class _Board implements AnalysisBoard {
   String? issueTitle(String issue) => 'Issue $issue';
 
   @override
+  bool inAnalysis(String issue) => false;
+
+  @override
   String refusedStartWords(TaskRefusal refusal) => 'The words of ${refusal.name}.';
 }
 

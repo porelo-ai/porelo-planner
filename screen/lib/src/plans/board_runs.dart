@@ -22,7 +22,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         TaskRefusal,
         WorkRules;
 
-import 'package:porelo_contracts_planner/planner.dart' as planner_answer show AssistantStart;
+import 'package:porelo_contracts_planner/planner.dart' as planner_answer show AssistantStart, State;
 
 import '../board/board_models.dart';
 import '../board/board_work.dart';
@@ -211,6 +211,11 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
 
   /// The project's work rules as the planner answered them last; null while they are not known.
   WorkRules? get rules => _rulesTold?.rules;
+
+  /// The first working state whose rule takes what stands in [state]; null where none does or no rules are known.
+  planner_answer.State? workingStateFrom(String state) => board.states
+      .where((each) => each.kind == 'WORKING' && (rules?.of(each.name)?.from.contains(state) ?? false))
+      .firstOrNull;
 
   /// What the planner's last answer of the work rules was, a failed read among them.
   WorkRulesRead? get _rulesTold => identical(_bound, planner) && _boundProject == project ? _ruled?.value : null;

@@ -480,6 +480,11 @@ class MockStoryWork {
       }
       final repositories = issues.map((issue) => issue['repository'] as String).toSet();
       if (repositories.isEmpty) repositories.add('porelo-project');
+      final rule = (board['work'] as List? ?? const [])
+          .cast<Map<String, dynamic>>()
+          .where((rule) => rule['state'] == parameters['to'])
+          .firstOrNull;
+      final analyzes = const {'ANALYSIS', 'ESTIMATE'}.contains(rule?['result']);
       return {
         'manual': manual,
         // The proposal's own repositories are those of the release; the mock holds no issue back.
@@ -502,8 +507,28 @@ class MockStoryWork {
             )
             ? 'TELL'
             : 'START',
+        // A state whose rule makes an analysis is proposed the agents of one, a lane for each repository, and no task.
+        if (analyzes)
+          'analysis': {
+            'agents': [
+              for (final repo in repositories)
+                {
+                  'name': repo,
+                  'kind': 'LANE',
+                  'repositories': [repo],
+                  'wholeProject': false,
+                  'agent': 'codex',
+                  'model': 'proposed-model',
+                  'offered': [
+                    {'agent': 'codex', 'model': 'proposed-model'},
+                  ],
+                },
+            ],
+            'hours': 1,
+            'tokensPerIssue': 40000000,
+          },
         'repositories': [
-          for (final repo in repositories)
+          for (final repo in analyzes ? const <String>{} : repositories)
             {
               'repository': repo,
               'issues': [

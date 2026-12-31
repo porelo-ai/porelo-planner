@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.analysis.Agent;
 import org.fuin.porelo.planner.analysis.Event;
+import org.fuin.porelo.planner.analysis.IssueWrites;
 import org.fuin.porelo.planner.analysis.QuestionAnswer;
 import org.fuin.porelo.planner.analysis.Result;
 import org.fuin.porelo.planner.analysis.Story;
@@ -117,7 +118,41 @@ final class AnalysisCodec {
                 final ArrayNode unstopped = node.putArray("unstopped");
                 accepted.unstopped().forEach(task -> task(unstopped.addObject(), task));
                 strings(node.putArray("kept"), accepted.kept());
+                final ObjectNode moves = node.putObject("moves");
+                accepted.moves().forEach(moves::put);
             }
+            case Event.Saving saving -> {
+                node.put("kind", "saving");
+                node.put("save", saving.save());
+                node.put("forming", saving.forming());
+                final ArrayNode writes = node.putArray("writes");
+                for (final Event.Sent sent : saving.writes()) {
+                    final ObjectNode each = writes.addObject();
+                    each.put("id", sent.id());
+                    each.put("part", sent.part().name());
+                    each.put("target", sent.target());
+                    each.put("mark", sent.mark());
+                }
+                final ArrayNode points = node.putArray("points");
+                for (final Event.Taken taken : saving.points()) {
+                    final ObjectNode each = points.addObject();
+                    each.put("key", taken.key());
+                    point(each.putObject("point"), taken.point());
+                }
+            }
+            case Event.Settled settled -> {
+                node.put("kind", "settled");
+                node.put("save", settled.save());
+                final ArrayNode outcomes = node.putArray("outcomes");
+                for (final IssueWrites.Outcome outcome : settled.outcomes()) {
+                    final ObjectNode each = outcomes.addObject();
+                    each.put("write", outcome.write());
+                    each.put("fate", outcome.fate().name());
+                    putIf(each, "filed", outcome.filed());
+                    putIf(each, "words", outcome.words());
+                }
+            }
+            case Event.EndAsked asked -> node.put("kind", "endAsked");
             case Event.Stopped stopped -> {
                 node.put("kind", "stopped");
                 final ArrayNode tasks = node.putArray("tasks");
@@ -221,7 +256,13 @@ final class AnalysisCodec {
                                 number(node, "usage"));
                 case "accepted" ->
                         new Event.Accepted(
-                                at, tasks(node.path("unstopped")), strings(node.path("kept")));
+                                at,
+                                tasks(node.path("unstopped")),
+                                strings(node.path("kept")),
+                                moves(node.path("moves")));
+                case "saving" -> saving(at, node);
+                case "settled" -> settled(at, node);
+                case "endAsked" -> new Event.EndAsked(at);
                 case "stopped" -> new Event.Stopped(at, tasks(node.path("tasks")));
                 case "ended" -> new Event.Ended(at, tasks(node.path("unstopped")));
                 default ->
@@ -232,6 +273,48 @@ final class AnalysisCodec {
             throw new IllegalArgumentException(
                     "An analysis's event cannot be read: " + unread.getMessage(), unread);
         }
+    }
+
+    private static Map<String, String> moves(final JsonNode node) {
+        final Map<String, String> moves = new LinkedHashMap<>();
+        node.properties().forEach(each -> moves.put(each.getKey(), each.getValue().asString()));
+        return moves;
+    }
+
+    private static Event.Saving saving(final Instant at, final JsonNode node) {
+        final List<Event.Sent> writes = new ArrayList<>();
+        node.path("writes")
+                .forEach(
+                        each ->
+                                writes.add(
+                                        new Event.Sent(
+                                                text(each, "id"),
+                                                Event.Part.valueOf(text(each, "part")),
+                                                text(each, "target"),
+                                                text(each, "mark"))));
+        final List<Event.Taken> points = new ArrayList<>();
+        node.path("points")
+                .forEach(
+                        each ->
+                                points.add(
+                                        new Event.Taken(
+                                                text(each, "key"), point(each.path("point")))));
+        return new Event.Saving(
+                at, text(node, "save"), node.path("forming").asBoolean(), writes, points);
+    }
+
+    private static Event.Settled settled(final Instant at, final JsonNode node) {
+        final List<IssueWrites.Outcome> outcomes = new ArrayList<>();
+        node.path("outcomes")
+                .forEach(
+                        each ->
+                                outcomes.add(
+                                        new IssueWrites.Outcome(
+                                                text(each, "write"),
+                                                IssueWrites.Fate.valueOf(text(each, "fate")),
+                                                optional(each, "filed"),
+                                                optional(each, "words"))));
+        return new Event.Settled(at, text(node, "save"), outcomes);
     }
 
     /** A point's content as an event holds it. */

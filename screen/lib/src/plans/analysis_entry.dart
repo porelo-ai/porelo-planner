@@ -153,5 +153,11 @@ class _Board implements AnalysisBoard {
       board.stories.expand((story) => story.issues).where((each) => each.id == issue).firstOrNull?.title;
 
   @override
+  bool inAnalysis(String issue) {
+    final held = board.stories.expand((story) => story.issues).where((each) => each.id == issue).firstOrNull;
+    return board.runs.rules?.of(held?.state)?.analyzes ?? false;
+  }
+
+  @override
   String refusedStartWords(TaskRefusal refusal) => board.runs.refusedStartWords(refusal);
 }

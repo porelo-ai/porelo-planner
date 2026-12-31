@@ -157,11 +157,7 @@
     "In analysis": {
       "from": [
         "New",
-        "Accepted",
-        "Analyzed",
-        "Estimated",
-        "Backlog",
-        "Review"
+        "Accepted"
       ],
       "done": "Review",
       "then": null,
@@ -182,12 +178,7 @@
     },
     "Under estimation": {
       "from": [
-        "New",
-        "Accepted",
-        "Analyzed",
-        "Estimated",
-        "Backlog",
-        "Review"
+        "Analyzed"
       ],
       "done": "Review",
       "then": null,

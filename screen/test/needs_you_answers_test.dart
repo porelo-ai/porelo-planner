@@ -202,6 +202,23 @@ void main() {
     }, reason: 'the Start passes over exactly the failure the row showed');
   });
 
+  // Harm: an issue moved back to wait is started again into a state no rule lets it go to.
+  testWidgets('a row whose issue stands in no working state starts again in the one a rule takes it to', (
+    tester,
+  ) async {
+    final served = _board('STOPPED', state: 'Backlog');
+    ((served['work'] as List).first as Map)['from'] = ['Reading'];
+    await tester.runAsync(() => open('STOPPED', hooks: _hooks(), changes: const NoTasks(), served: served));
+    await show(tester);
+
+    await tester.tap(find.byKey(const Key('story-work-start AA1')));
+    await settle(tester);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(tester);
+
+    expect(backend.work.calls.where((call) => call.$1 == 'ProposeStoryWork').map((call) => call.$2['to']), ['Reading']);
+  });
+
   // Harm: a task the person works with, started again from a Needs you row, waits for a key that nothing certifies, so
   // the planner waits for ever.
   testWidgets('a failed builder\'s row starts again With you and has the window certify the key its start waits for', (
