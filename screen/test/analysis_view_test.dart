@@ -187,11 +187,13 @@ Analysis _analysis({
   List<AnalysisQuestion> questions = const [],
   String? standing,
   List<String> waiting = const [],
+  List<String> stories = const ['o/s#545'],
+  List<String> notAnalyzed = const [],
 }) => analysisOf(
   analysis: '7f3a',
   standing: standing,
   waiting: waiting,
-  stories: const ['o/s#545'],
+  stories: stories,
   chat: 'analysis-7f3a',
   revision: revision,
   state: state,
@@ -253,6 +255,7 @@ Analysis _analysis({
       ],
   questions: questions,
   changes: changes,
+  notAnalyzed: notAnalyzed,
 );
 
 final _blocking = analysisPoint(
@@ -384,6 +387,34 @@ void main() {
     expect(find.byKey(const Key('analysis-start')), findsOneWidget);
     expect(find.byKey(const Key('analysis-state')), findsNothing);
     expect(find.text('Not started'), findsNothing);
+  });
+
+  // Harm: the planner knows that nobody analyzes an issue, and the person accepts the analysis unaware.
+  testWidgets('the page names each issue nobody analyzes, and shows no box where there is none', (tester) async {
+    List<String?> box() => [
+      for (final text in tester.widgetList<Text>(
+        find.descendant(of: find.byKey(const Key('analysis-not-analyzed')), matching: find.byType(Text)),
+      ))
+        text.data,
+    ];
+    final source = _Source(_analysis(state: AnalysisState.made, notAnalyzed: const ['o/p#8', 'o/p#9']));
+    await _show(tester, source);
+    expect(box(), [
+      '2 issues of this story are not analyzed. No agent is given them, so they get no plan and keep their state.',
+      'o/p#8  Issue o/p#8',
+      'o/p#9  Issue o/p#9',
+    ]);
+
+    source.live.value = _analysis(stories: const ['o/s#545', 'o/s#546'], notAnalyzed: const ['o/p#8']);
+    await tester.pump();
+    expect(box(), [
+      '1 issue of these stories is not analyzed. No agent is given it, so it gets no plan and keeps its state.',
+      'o/p#8  Issue o/p#8',
+    ]);
+
+    source.live.value = _analysis();
+    await tester.pump();
+    expect(find.byKey(const Key('analysis-not-analyzed')), findsNothing);
   });
 
   testWidgets('the stop line by time names the hours the planner gave the analysis, none where it gave none', (

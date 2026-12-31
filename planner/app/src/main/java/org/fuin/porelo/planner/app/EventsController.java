@@ -96,6 +96,14 @@ public class EventsController {
         return service != null && frames.send(emitter, service.all(name));
     }
 
+    /** Sends each open analysis that changed since the stream sent it. */
+    private boolean openAnalyses(
+            final SseEmitter emitter, final AnalysisFrames frames, final String name)
+            throws IOException {
+        final @Nullable AnalysisService service = analyses;
+        return service != null && frames.send(emitter, service.allOpen(name));
+    }
+
     /**
      * Streams the project's board, first at once and then on every change.
      *
@@ -399,6 +407,10 @@ public class EventsController {
                     shown = next.get().board();
                     working = answer.working();
                     if (works.send(emitter, follow.work(shown, working))) {
+                        lastSent = Instant.now();
+                    }
+                    // The board decides which issues an open analysis names as not analyzed.
+                    if (openAnalyses(emitter, analysisFrames, name)) {
                         lastSent = Instant.now();
                     }
                 }

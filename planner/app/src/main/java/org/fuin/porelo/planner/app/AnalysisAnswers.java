@@ -48,7 +48,8 @@ final class AnalysisAnswers {
     static Analysis analysis(
             final AnalysisView view,
             final AnalysisRelease release,
-            final @Nullable String movesTo) {
+            final @Nullable String movesTo,
+            final List<String> notAnalyzed) {
         final Event.@Nullable Bound stopped = view.stoppedBy();
         return new Analysis(
                 view.id(),
@@ -77,7 +78,7 @@ final class AnalysisAnswers {
                 movesTo,
                 false,
                 List.of(),
-                List.of());
+                notAnalyzed);
     }
 
     /** How far an acceptance is, or null while none runs. */

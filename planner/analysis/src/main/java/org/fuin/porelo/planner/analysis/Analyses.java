@@ -1245,7 +1245,7 @@ public final class Analyses {
                     points.stream()
                             .map(point -> new Event.Taken(point.key(), point.point()))
                             .toList();
-            kept = state.rejected(written);
+            kept = state.staying(written);
             running = state.running() ? List.copyOf(state.tasks.values()) : List.of();
             moving = state.moving(kept);
         }
@@ -1635,7 +1635,7 @@ public final class Analyses {
 
     /**
      * The issues an accepted analysis leaves in their states, since the person rejected their
-     * analysis.
+     * analysis, or no lane covered them and nobody gave them one.
      *
      * @param id the analysis
      * @return the issues' ids; none before the acceptance
@@ -1646,7 +1646,7 @@ public final class Analyses {
 
     /**
      * The issues that stay in their states at the acceptance: those an accepted analysis kept, or
-     * those an acceptance would keep now, since the person rejected their analysis.
+     * those an acceptance would keep now, as {@link #kept} names them.
      *
      * @param id the analysis
      * @return the issues' ids
@@ -1655,7 +1655,34 @@ public final class Analyses {
         final State state = state(id);
         return state.accepted
                 ? Set.copyOf(state.kept)
-                : Set.copyOf(state.rejected(toWrite(state, state.undecided())));
+                : Set.copyOf(state.staying(toWrite(state, state.undecided())));
+    }
+
+    /**
+     * The open issues of the analysis's stories nobody analyzes in it, in the stories' order: those
+     * that are not part of it, and those in a repository no lane works that no result gave an
+     * analysis. One an accepted proposal of the analysis filed is never named.
+     *
+     * @param id the analysis
+     * @param stories the analysis's stories as the board holds them now, those gone left out
+     * @param closed which of their issues the board holds as closed
+     * @return the issues' ids, none once the analysis is accepted or ended
+     */
+    public synchronized List<String> notAnalyzed(
+            final String id, final List<Story> stories, final Set<String> closed) {
+        final State state = state(id);
+        if (state.closed()) {
+            return List.of();
+        }
+        final Set<String> issues = state.issueIds();
+        final Set<String> inNoLane = state.inNoLane();
+        return stories.stream()
+                .flatMap(story -> story.issues().stream())
+                .map(Story.Issue::id)
+                .filter(issue -> !closed.contains(issue))
+                .filter(issue -> !issues.contains(issue) || inNoLane.contains(issue))
+                .distinct()
+                .toList();
     }
 
     /**
@@ -2094,11 +2121,8 @@ public final class Analyses {
     private Map<String, String> given(final State state) {
         final List<Story> read = board.stories(state.storyIds());
         final Map<String, String> given = new LinkedHashMap<>();
-        given.put(
-                "stories.md",
-                Prompts.stories(
-                        state.order == null ? read : ordered(read, state.issueIds()),
-                        state.revision));
+        // An issue added since the start is none an agent may give an analysis.
+        given.put("stories.md", Prompts.stories(ordered(read, state.issueIds()), state.revision));
         given.put("answers.md", Prompts.answers(state));
         given.put("format.md", Prompts.FORMAT_GUIDE);
         if (state.extension != null) {
@@ -3242,21 +3266,31 @@ public final class Analyses {
             return applied;
         }
 
-        /** The issues whose analysis the person rejected and for which none is written. */
-        List<String> rejected(final Map<String, IssueWrites.Accepted> written) {
-            final Set<String> rejected = new LinkedHashSet<>();
+        /**
+         * The issues an acceptance leaves in their states: those whose analysis the person rejected
+         * and those no lane covers, where it writes no analysis of them.
+         */
+        List<String> staying(final Map<String, IssueWrites.Accepted> written) {
+            final Set<String> staying = new LinkedHashSet<>();
             for (final Event.Answered answer : answers.values()) {
                 if (answer.kind() == Kind.REJECTED
                         && answer.point() instanceof Result.IssueAnalysis analysis) {
-                    final IssueWrites.Accepted instead = written.get(analysis.issue());
                     final PointRef now = point(answer.key());
-                    if ((instead == null || instead.analysis() == null)
+                    if (!planned(written, analysis.issue())
                             && (now == null || now.point().equals(analysis))) {
-                        rejected.add(analysis.issue());
+                        staying.add(analysis.issue());
                     }
                 }
             }
-            return List.copyOf(rejected);
+            inNoLane().stream().filter(issue -> !planned(written, issue)).forEach(staying::add);
+            return List.copyOf(staying);
+        }
+
+        /** Whether an acceptance writes an analysis of the issue, not its decisions alone. */
+        private static boolean planned(
+                final Map<String, IssueWrites.Accepted> written, final String issue) {
+            final IssueWrites.Accepted accepted = written.get(issue);
+            return accepted != null && accepted.analysis() != null;
         }
 
         /**
@@ -3266,36 +3300,46 @@ public final class Analyses {
          * size and estimate.
          */
         Set<String> uncovered() {
-            if (!started || closed()) {
-                return Set.of();
-            }
+            return !started || closed() ? Set.of() : unanalyzed(true);
+        }
+
+        /**
+         * The issues the analysis was made for that no lane works and no analysis covers. One an
+         * accepted proposal filed is not among them.
+         */
+        Set<String> inNoLane() {
+            return unanalyzed(false);
+        }
+
+        /** The issues it was made for without an analysis, in repositories a lane works or not. */
+        private Set<String> unanalyzed(final boolean laned) {
             final Set<String> worked = new HashSet<>();
             for (final Agent agent : agents) {
                 if (agent.kind() == Agent.Kind.LANE) {
                     worked.addAll(agent.repositories());
                 }
             }
-            final Set<String> uncovered = new LinkedHashSet<>();
+            final Set<String> unanalyzed = new LinkedHashSet<>();
             for (final Story story : stories) {
                 for (final Story.Issue issue : story.issues()) {
-                    if (worked.contains(issue.repository())) {
-                        uncovered.add(issue.id());
+                    if (worked.contains(issue.repository()) == laned) {
+                        unanalyzed.add(issue.id());
                     }
                 }
             }
             for (final PointRef point : points()) {
                 if (point.point() instanceof Result.IssueAnalysis analysis) {
-                    uncovered.remove(analysis.issue());
+                    unanalyzed.remove(analysis.issue());
                 }
             }
             for (final Event.Answered answer : answers.values()) {
                 if (answer.kind() != Kind.DISCUSSED
                         && answer.point() instanceof Result.IssueAnalysis analysis
                         && point(answer.key()) == null) {
-                    uncovered.remove(analysis.issue());
+                    unanalyzed.remove(analysis.issue());
                 }
             }
-            return uncovered;
+            return unanalyzed;
         }
 
         /** The open issues that still need an analysis. */

@@ -1365,8 +1365,8 @@ public final class WorkRun implements RefusedEventResave {
     /**
      * Moves on the issues of an accepted draft's analysis that stand where a rule asking for an
      * analysis or an estimate takes from, each to that rule's done state, as an accepted story
-     * analysis moves its issues; an issue standing anywhere else stays, and so does one whose
-     * analysis the person rejected.
+     * analysis moves its issues; an issue standing anywhere else stays, and so does one the
+     * accepted analysis keeps.
      *
      * @param analysis the analysis's id
      * @param issues the issues of its stories
@@ -1382,7 +1382,7 @@ public final class WorkRun implements RefusedEventResave {
      *
      * @param analysis the analysis's id
      * @param ofDraft the issues of a plan draft's analysis, none for any other
-     * @param kept the issues whose analysis the person rejected
+     * @param kept the issues that stay, since their analysis was rejected or nobody gave them one
      * @return the state each issue goes to, by issue
      */
     public Map<String, String> acceptedMoves(
@@ -1402,9 +1402,9 @@ public final class WorkRun implements RefusedEventResave {
     /**
      * Tries again the moves of accepted drafts' analyses that were not written. After the project
      * opened it also looks once at each draft whose analysis is accepted, as a stop may have come
-     * between the acceptance and its moves; a draft that cannot be read is told once, holds up no
-     * other and is looked at again at the next call. Called on the analyses' poll, never at the
-     * opening.
+     * between the acceptance and its moves, and moves what the acceptance itself moves, never an
+     * issue the draft alone holds; a draft that cannot be read is told once, holds up no other and
+     * is looked at again at the next call. Called on the analyses' poll, never at the opening.
      */
     public synchronized void draftAnalysesAccepted() {
         final List<Plans> look = draftsLeft == null ? allPlans() : draftsLeft;
@@ -1440,7 +1440,7 @@ public final class WorkRun implements RefusedEventResave {
         }
         final @Nullable String analysis = draftAnalysis(plan);
         if (analysis != null && drafts.accepted(analysis)) {
-            more.put(analysis, moving(analysis, plan.scope().ids()));
+            more.put(analysis, moving(analysis, drafts.issues(analysis)));
         }
     }
 

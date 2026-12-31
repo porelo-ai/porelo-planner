@@ -805,6 +805,7 @@ class _AnalysisViewState extends State<AnalysisView> {
             child: Text(stopLine, style: const TextStyle(fontSize: 13, color: AnalysisColors.amberText)),
           ),
         ],
+        if (read.notAnalyzed.isNotEmpty) ...[const SizedBox(height: 6), _notAnalyzed(read)],
       ],
     );
     // An ended analysis takes nothing more: it offers no button but the way to its plan.
@@ -888,6 +889,34 @@ class _AnalysisViewState extends State<AnalysisView> {
         const SizedBox(width: 16),
         right,
       ],
+    );
+  }
+
+  /// The open issues of the stories of [read] that nobody analyzes in it.
+  Widget _notAnalyzed(Analysis read) {
+    final issues = read.notAnalyzed;
+    final of = 'of ${read.stories.length == 1 ? 'this story' : 'these stories'}';
+    return Container(
+      key: const Key('analysis-not-analyzed'),
+      width: double.infinity,
+      decoration: BoxDecoration(color: AnalysisColors.amberSoft, borderRadius: BorderRadius.circular(8)),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: DefaultTextStyle.merge(
+        style: const TextStyle(fontSize: 13, color: AnalysisColors.amberText),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              issues.length == 1
+                  ? '1 issue $of is not analyzed. No agent is given it, so it gets no plan and keeps its state.'
+                  : '${issues.length} issues $of are not analyzed. '
+                        'No agent is given them, so they get no plan and keep their state.',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            for (final issue in issues) Text('$issue  ${widget.board.issueTitle(issue) ?? ''}'.trimRight()),
+          ],
+        ),
+      ),
     );
   }
 

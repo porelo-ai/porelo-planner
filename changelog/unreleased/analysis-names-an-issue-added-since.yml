@@ -1,0 +1,2 @@
+title: An issue added to a story while its analysis runs is named as not analyzed on the analysis's page, and Analyze again no longer asks the agents to plan it, which refused their whole result.
+type: fixed

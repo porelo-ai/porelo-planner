@@ -60,8 +60,13 @@ const _agents = [
   },
 ];
 
-Map<String, dynamic> _proposal(String to, [List<Map<String, Object>> agents = _agents]) => {
+Map<String, dynamic> _proposal(
+  String to, [
+  List<Map<String, Object>> agents = _agents,
+  Map<String, Object> left = const {},
+]) => {
   ...servedProposal(),
+  ...left,
   if (to != 'Building') ...{
     'repositories': <Object>[],
     'releaseRepositories': [
@@ -198,7 +203,11 @@ class _Source extends MockPlanningSource implements AnalysesOffered {
 
   @override
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) async =>
-      StoryWorkProposal.fromJson(_proposal(turned == (to == 'Building') ? 'In analysis' : 'Building', agents))..check();
+      StoryWorkProposal.fromJson(_proposal(turned == (to == 'Building') ? 'In analysis' : 'Building', agents, left))
+        ..check();
+
+  /// The members of the proposal that say which issues get no agent.
+  Map<String, Object> left = const {};
 
   /// The agents proposed for an analysis.
   List<Map<String, Object>> agents = _agents;
@@ -320,6 +329,24 @@ void main() {
       expect(find.byType(AlertDialog), findsOneWidget, reason: 'the wizard of the other steps is closed');
     });
   }
+
+  // Harm: the person starts an analysis and is not told that an issue of the story gets no agent.
+  testWidgets('the Who step of an analysis names each issue that stays behind and each a person works', (tester) async {
+    source.left = {
+      'held': [
+        {'issue': 'own#7', 'reason': 'No task works in the project\'s own repository.'},
+      ],
+      'manual': ['repo#9'],
+    };
+    await opened(tester, target: 'In analysis');
+
+    expect(find.text('Start work: Who'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('story-work-held own#7'))).data,
+      'own#7: No task works in the project\'s own repository.',
+    );
+    expect(tester.widget<Text>(find.byKey(const Key('story-work-manual'))).data, contains('with no task: '));
+  });
 
   // Harm: the wizard stays open though the planner took the start, and a second press signs the keys again.
   testWidgets('a start whose answer has no task closes the wizard, and a second press releases nothing twice', (

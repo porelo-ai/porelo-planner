@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.contracts.planner.Analysis;
 import org.fuin.porelo.contracts.planner.AnalysisAnswered;
@@ -189,13 +190,18 @@ public class AnalysisService implements OpenAnalysesOf {
      * @return the analyses by id, none where they cannot be read now
      */
     Map<String, Analysis> all(final String project) {
+        return answers(project, Analyses::ids);
+    }
+
+    private Map<String, Analysis> answers(
+            final String project, final Function<Analyses, List<String>> which) {
         final Map<String, Analysis> all = new LinkedHashMap<>();
         if (ports.mock()) {
             return all;
         }
         try {
             final Analyses analyses = analyses(project);
-            for (final String id : analyses.ids()) {
+            for (final String id : which.apply(analyses)) {
                 all.put(id, answer(project, id));
             }
         } catch (final RuntimeException unread) {
@@ -205,6 +211,17 @@ public class AnalysisService implements OpenAnalysesOf {
                     LogText.of(String.valueOf(unread.getMessage())));
         }
         return all;
+    }
+
+    /**
+     * Answers each open analysis of a project as it stands, for a new board on its streams, which
+     * changes none that is accepted or ended.
+     *
+     * @param project the project's checked name
+     * @return the open analyses by id, none where they cannot be read now
+     */
+    Map<String, Analysis> allOpen(final String project) {
+        return answers(project, analyses -> analyses.open().stream().map(Open::id).toList());
     }
 
     /**
@@ -550,7 +567,32 @@ public class AnalysisService implements OpenAnalysesOf {
         return AnalysisAnswers.analysis(
                 view,
                 release(id, agents(view), fromNow(project, id), () -> keys(project)),
-                movesTo(project, view));
+                movesTo(project, view),
+                notAnalyzed(project, view));
+    }
+
+    /**
+     * The open issues of an open analysis's stories nobody analyzes in it, by the board the store
+     * holds, so an answer costs no read of the tracker. A story gone from the board is left out.
+     */
+    private List<String> notAnalyzed(final String project, final AnalysisView view) {
+        if (view.standing() == null) {
+            return List.of();
+        }
+        final Board now = projects.given(project).store().board();
+        final List<Story> stories =
+                stories(
+                        now,
+                        view.stories().stream()
+                                .map(Story::id)
+                                .filter(story -> now.story(story).isPresent())
+                                .toList());
+        final List<String> issues =
+                stories.stream()
+                        .flatMap(story -> story.issues().stream())
+                        .map(Story.Issue::id)
+                        .toList();
+        return analyses(project).notAnalyzed(view.id(), stories, closed(now, issues));
     }
 
     /**
@@ -745,10 +787,21 @@ public class AnalysisService implements OpenAnalysesOf {
      *
      * @param project the project's checked name
      * @param id the analysis's id
-     * @return the issues whose analysis the person rejected
+     * @return the issues whose analysis the person rejected, and those nobody analyzed
      */
     java.util.Set<String> kept(final String project, final String id) {
         return refused(project, id, () -> analyses(project).kept(id));
+    }
+
+    /**
+     * Answers the issues an analysis was made for.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @return the issues its stories held when it was made
+     */
+    List<String> issues(final String project, final String id) {
+        return issues(view(project, id));
     }
 
     /**

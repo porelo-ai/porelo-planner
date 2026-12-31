@@ -1753,6 +1753,61 @@ class AnalysisHttpTest {
     }
 
     @Test
+    void anOpenAnalysisNamesEachOpenIssueOfItsStoryNobodyAnalyzes() throws Exception {
+        // Harm: the planner knows that nobody analyzes an issue, and the person accepts unaware.
+        store.place(List.of("AA1", "AA2"), Map.of("AA2", "project"));
+        final String id = started();
+        assertThat(notAnalyzed(id)).as("the own repository's").containsExactly("AA2");
+
+        store.place(List.of("AA1", "AA2", "AA3"), Map.of("AA2", "project"));
+
+        assertThat(notAnalyzed(id)).as("and one added since").containsExactly("AA2", "AA3");
+        store.place(List.of("AA1", "AA3"), Map.of());
+        assertThat(notAnalyzed(id)).as("not one that left its story").containsExactly("AA3");
+        store.storyGone = true;
+        store.place(List.of("AA1", "AA3"), Map.of());
+        assertThat(notAnalyzed(id)).as("a story gone is left out, no error").isEmpty();
+        store.storyGone = false;
+        store.place(List.of("AA1", "AA3"), Map.of());
+        service.end("project", id);
+        assertThat(notAnalyzed(id)).as("none once ended").isEmpty();
+    }
+
+    private List<String> notAnalyzed(final String id) throws Exception {
+        final List<String> named = new ArrayList<>();
+        json(get(ANALYSES + "/" + id), 200)
+                .path("notAnalyzed")
+                .forEach(issue -> named.add(issue.asString()));
+        return named;
+    }
+
+    @Test
+    void theStreamSendsAnOpenAnalysisAgainOnceTheBoardAloneChangedWhatItNames() throws Exception {
+        // Harm: the open page goes on saying that every issue is analyzed after one was added.
+        final String id = started();
+        final MockHttpServletResponse stream =
+                mvc.perform(get("/projects/project/events")).andReturn().getResponse();
+        await(stream, "\"analysis\":\"" + id + "\"");
+
+        store.place(List.of("AA1", "AA2", "AA3", "AA4"), Map.of());
+        store.text("AA4", "Added.");
+        changes.saved("project");
+
+        await(stream, "\"notAnalyzed\":[\"AA4\"]");
+        assertThat(stream.getContentAsString())
+                .as("the analysis with the issue added")
+                .contains("\"notAnalyzed\":[\"AA4\"]");
+    }
+
+    private static void await(final MockHttpServletResponse stream, final String words)
+            throws Exception {
+        final long until = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (!stream.getContentAsString().contains(words) && System.nanoTime() < until) {
+            Thread.sleep(20);
+        }
+    }
+
+    @Test
     void theStreamSendsAnAnalysisAfterItsFirstBoard() throws Exception {
         // Harm: the window shows an analysis it never hears of, or misses its change.
         final String id = started();
@@ -2450,6 +2505,9 @@ class AnalysisHttpTest {
         private volatile Map<String, String> repositories = Map.of();
         private volatile Board current;
 
+        /** Whether the board shows no story, from the next place on. */
+        volatile boolean storyGone;
+
         /** The project's repositories, the own one first, shown from the next place on. */
         volatile List<ProjectRepository> named =
                 ProjectRepository.named(List.of("project", "alpha", "beta"));
@@ -2530,18 +2588,22 @@ class AnalysisHttpTest {
                     new Revision("r" + states.hashCode() + "-" + bodies.hashCode()),
                     new Workflow(List.of("Backlog", "In analysis", "Done"), List.of(), List.of())
                             .marked(List.of("In analysis"), null),
-                    List.of(
-                            new Story("ST1", "Story", "Backlog", "High", null, ids, "", null)
-                                    .withWarnings(
-                                            storyHeld
-                                                    ? List.of(
-                                                            new Warning(
-                                                                    Warning.UNKNOWN_WORKER,
-                                                                    "its worker is unknown",
-                                                                    java.util.Set.of(
-                                                                            Warning.Concern
-                                                                                    .WORKER)))
-                                                    : List.of())),
+                    storyGone
+                            ? List.of()
+                            : List.of(
+                                    new Story(
+                                                    "ST1", "Story", "Backlog", "High", null, ids,
+                                                    "", null)
+                                            .withWarnings(
+                                                    storyHeld
+                                                            ? List.of(
+                                                                    new Warning(
+                                                                            Warning.UNKNOWN_WORKER,
+                                                                            "its worker is unknown",
+                                                                            java.util.Set.of(
+                                                                                    Warning.Concern
+                                                                                            .WORKER)))
+                                                            : List.of())),
                     issues,
                     named);
         }

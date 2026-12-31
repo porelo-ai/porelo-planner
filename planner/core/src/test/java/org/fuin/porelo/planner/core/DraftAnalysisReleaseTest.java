@@ -865,6 +865,18 @@ class DraftAnalysisReleaseTest {
     }
 
     @Test
+    void anIssueTheDraftHoldsButItsAnalysisNeverHeldStaysAtTheFirstPollAfterARestart() {
+        // Harm: an issue added to the draft after its analysis was made goes to the analyzed state
+        // without a plan once the planner is started anew, and is built so.
+        final String analysis = acceptedDraft("AA3");
+        drafts.issues.put(analysis, List.of());
+
+        run.draftAnalysesAccepted();
+
+        assertThat(state("AA3")).as("where it stood").isEqualTo("Idea");
+    }
+
+    @Test
     void anAcceptedDraftThatCouldNotBeReadAtTheFirstPollAfterARestartIsMovedAtTheNext() {
         // Harm: its issues wait for an analysis forever, though nobody can accept it again.
         final String analysis = acceptedDraft("AA3");
@@ -1288,6 +1300,9 @@ class DraftAnalysisReleaseTest {
         final Map<String, String> standing = new HashMap<>();
         final Map<String, List<String>> stories = new HashMap<>();
 
+        /** The issues each analysis was made for. */
+        final Map<String, List<String>> issues = new HashMap<>();
+
         @Override
         public @Nullable String made(final Plan draft) {
             final List<String> of = DraftAnalyses.stories(draft.scope());
@@ -1309,6 +1324,12 @@ class DraftAnalysisReleaseTest {
             final String id = "analysis-" + made.size();
             standing.put(draft.id(), id);
             stories.put(id, of);
+            issues.put(
+                    id,
+                    draft.scope().issues().stream()
+                            .filter(entry -> entry.story() != null)
+                            .map(Scope.Entry::issue)
+                            .toList());
             return id;
         }
 
@@ -1328,6 +1349,11 @@ class DraftAnalysisReleaseTest {
         @Override
         public Set<String> kept(final String analysis) {
             return kept;
+        }
+
+        @Override
+        public List<String> issues(final String analysis) {
+            return issues.getOrDefault(analysis, List.of());
         }
 
         @Override

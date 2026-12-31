@@ -330,7 +330,8 @@ public sealed interface Event
      *
      * @param at when
      * @param unstopped the tasks still to stop, stopped again at each poll until they stop
-     * @param kept the issues whose analysis the person rejected, which stay in their states
+     * @param kept the issues whose analysis the person rejected or nobody gave, which stay as they
+     *     are
      * @param moves the state each issue it moves goes to, by issue
      */
     record Accepted(Instant at, List<Task> unstopped, List<String> kept, Map<String, String> moves)

@@ -3238,6 +3238,139 @@ class AnalysesTest {
         assertThat(analyses.view(id).waiting()).as("nothing holds the acceptance").isEmpty();
     }
 
+    // Harm: the person takes the whole story as analyzed, though nobody analyzed one of its issues.
+    @Test
+    void anOpenIssueOfTheOwnRepositoryNobodyAnalyzesIsNamedUntilTheAnalysisIsClosed() {
+        ownRules("porelo", fakes.rules.owners(), fakes.rules.reviewers());
+        final String id = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of())).id();
+
+        assertThat(notAnalyzed(id))
+                .as("before the start")
+                .containsExactly("o/porelo#11", "o/porelo#13");
+        analyses.start(id);
+        analyses.resultGiven(id, "Frontend", Fakes.result(1, "DONE", Fakes.analysesOf("Frontend")));
+        assertThat(notAnalyzed(id))
+                .as("before the acceptance; the issue of a lane is not named")
+                .containsExactly("o/porelo#11", "o/porelo#13");
+        analyses.resultGiven(
+                id, "Architect", Fakes.result(1, "DONE", Fakes.analysisOf("p1", "o/porelo#11")));
+        assertThat(notAnalyzed(id))
+                .as("one the reviewer gave an analysis is not named")
+                .containsExactly("o/porelo#13");
+        fakes.board.closed.add("o/porelo#13");
+        assertThat(notAnalyzed(id)).as("nor is a closed one").isEmpty();
+        fakes.board.closed.clear();
+        Fakes.acceptWhole(analyses, id);
+
+        assertThat(notAnalyzed(id)).as("none once accepted").isEmpty();
+    }
+
+    // Harm: the person rejects a plan and reads that nobody analyzed the issue.
+    @Test
+    void anIssueWhoseAnalysisThePersonDecidedIsNotNamedOnceItsAgentLeftItOut() {
+        ownRules("porelo", fakes.rules.owners(), fakes.rules.reviewers());
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id, "Architect", Fakes.result(1, "DONE", Fakes.analysisOf("p1", "o/porelo#11")));
+        analyses.answer(id, Fakes.key(analyses, id, "Architect/p1"), new Answer.Reject("No."));
+        analyses.resultGiven(id, "Architect", Fakes.result(1, "DONE"));
+
+        assertThat(notAnalyzed(id)).containsExactly("o/porelo#13");
+    }
+
+    // Harm: an issue nobody analyzed goes to the analyzed state with no plan, and is built so.
+    @Test
+    void theAcceptanceOfADraftsAnalysisLeavesAnIssueWithoutAPlanInNoLaneWhereItStands() {
+        ownRules("porelo", fakes.rules.owners(), fakes.rules.reviewers());
+        fakes.writes.to = "Analyzed";
+        final Fakes.Order order = new Fakes.Order();
+        fakes.extensions.put(order.key(), order);
+        final String id =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of())).id();
+        analyses.start(id);
+        analyses.resultGiven(id, "Frontend", Fakes.result(1, "DONE", Fakes.analysesOf("Frontend")));
+        // An answered SCOPE question of #11 writes a decision into it, which is no plan.
+        analyses.resultGiven(
+                id, "Architect", Fakes.result(1, "ASKING", Fakes.scopeFinding("f1", "q1")));
+        analyses.answerQuestions(
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "Architect/q1"), "a", null)),
+                Fakes.ANY_DECISION);
+        analyses.resultGiven(
+                id, "Architect", Fakes.result(1, "DONE", Fakes.scopeFinding("f1", "q1")));
+
+        assertThat(analyses.staying(id))
+                .as("told before the acceptance")
+                .containsExactlyInAnyOrder("o/porelo#11", "o/porelo#13");
+        Fakes.acceptWhole(analyses, id);
+
+        assertThat(fakes.writes.moved)
+                .singleElement()
+                .satisfies(
+                        moving ->
+                                assertThat(moving.kept())
+                                        .as("both stay, the analyzed one moves")
+                                        .containsExactlyInAnyOrder("o/porelo#11", "o/porelo#13"));
+        assertThat(fakes.analyses().kept(id))
+                .as("also for a planner started anew")
+                .containsExactlyInAnyOrder("o/porelo#11", "o/porelo#13");
+    }
+
+    // Harm: the person is not told that an issue added since gets no plan, or is told so of one
+    // their own accepted proposal filed.
+    @Test
+    void anIssueAddedAfterTheStartIsNamedAlsoAfterAnalyzeAgainAndAFiledOneNever() {
+        ownRules("porelo", fakes.rules.owners(), fakes.rules.reviewers());
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(id, "Architect", Fakes.result(1, "RUNNING", Fakes.newIssue("n1")));
+        analyses.answer(id, Fakes.key(analyses, id, "Architect/n1"), new Answer.Accept());
+        added("o/p#1", "o/porelo#101", "porelo");
+        added("o/p#1", "o/porelo-frontend#40", "porelo-frontend");
+        final List<String> named = List.of("o/porelo#11", "o/porelo#13", "o/porelo-frontend#40");
+
+        assertThat(notAnalyzed(id)).as("while it runs").isEqualTo(named);
+        analyses.again(id);
+        assertThat(notAnalyzed(id)).as("after Analyze again").isEqualTo(named);
+    }
+
+    // Harm: each agent started anew is asked for a plan that then refuses its whole result, and
+    // its work is paid twice.
+    @Test
+    void analyzeAgainAsksNoAgentForAnIssueAddedAfterTheStart() {
+        added("o/p#2", "o/porelo#21", "porelo");
+        final String id =
+                analyses.make(new Scope(List.of("o/p#1", "o/p#2")), new Seen(Map.of())).id();
+        analyses.start(id);
+        added("o/p#2", "o/porelo#22", "porelo");
+        fakes.agents.starts.clear();
+
+        analyses.again(id);
+
+        assertThat(fakes.agents.starts)
+                .extracting(start -> start.given().get("stories.md"))
+                .isNotEmpty()
+                .allSatisfy(
+                        stories ->
+                                assertThat(stories)
+                                        .contains("o/porelo#13", "o/porelo#21")
+                                        .doesNotContain("o/porelo#22"));
+    }
+
+    private List<String> notAnalyzed(final String id) {
+        return analyses.notAnalyzed(
+                id,
+                fakes.board.stories(analyses.view(id).stories().stream().map(Story::id).toList()),
+                fakes.board.closed);
+    }
+
+    /** Puts one more issue at the end of a story of the board. */
+    private void added(final String story, final String issue, final String repository) {
+        final Story now = fakes.board.stories(List.of(story)).getFirst();
+        final List<Story.Issue> issues = new java.util.ArrayList<>(now.issues());
+        issues.add(new Story.Issue(issue, "Added", repository, "Text", "S", 30, "v1"));
+        fakes.board.put(new Story(now.id(), now.title(), now.version(), issues));
+    }
+
     // Harm: a board read that hangs while the acceptance is judged keeps everyone from every
     // analysis of the project.
     @Test

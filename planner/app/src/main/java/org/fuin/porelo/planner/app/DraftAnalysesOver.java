@@ -74,6 +74,11 @@ final class DraftAnalysesOver implements DraftAnalyses {
     }
 
     @Override
+    public List<String> issues(final String analysis) {
+        return analyses.issues(project, analysis);
+    }
+
+    @Override
     public boolean covers(final String analysis, final List<String> stories) {
         return analyses.covers(project, analysis, stories);
     }

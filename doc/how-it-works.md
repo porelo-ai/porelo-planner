@@ -239,7 +239,8 @@ question, stopped by a bound or by the end of an agent's task, or ready to be ac
 nothing for it. *Seen* puts its card away for what it asks then: for the questions open at that moment, so a further
 question shows the card again.
 Only the acceptance moves the issues on to the rule's done state, so a story of a running plan stops there until then;
-an issue whose analysis the person rejected stays where it stands, at the acceptance and at every later try.
+an issue whose analysis the person rejected, or that nobody analyzed, stays where it stands, at the acceptance and at
+every later try.
 *Stop work*, or the end of the analysis in any other way, moves them back to where each came from; an acceptance that
 has begun wins over a stop. An issue is moved on or back only while the planner's own move is its last one: one that
 somebody moved since stays where it is. The run keeps what is still to be moved, so moves that fail, whose outcome is
@@ -476,19 +477,20 @@ baselines and forecasts are kept per story, and per issue of no story.
   next read of the draft and its release try again, one make at a time per project, wherever no analysis of the
   draft's stories as they are now stands; an agent's read and the plan list make none. The reason is kept in memory
   alone, so after a restart the check stands without one until the next try. A draft deleted while its analysis is
-  made has it ended. The acceptance moves each of the draft's issues that stands where an analysis rule takes from to
-  that rule's done state; an issue in the backlog stays, and so does one whose analysis the person rejected. At the
-  release, after the marks and before the plan starts, the draft's blockers are written to the board, each issue's added
-  to those it has, so they hold their issues as any blocker does. The work record notes which blockers the release adds
-  before they are sent. A release that is refused, at any point, takes each of them off the board again beside clearing
-  its marks: at once, or, where the tracker did not tell how the write ended or a stop of the planner cut it off, once
-  the queue knows it. It works them out on the board read then, behind the saves of these issues made before it, so a
-  blocker that stood before or that a person added since stays, and the log names each one taken off. One the release
-  never sent, or whose write was refused as its issue had changed, is not the release's: where it stands on the board a
-  person set it, and it stays. A later release of the same draft takes off what an earlier refused one added and it does
-  not need; a plan that ran keeps its blockers. A released, deleted or changed draft takes nothing more from its
-  analysis. A story's analysis made at a Start is ended when the run's write fails, when a new Start replaces its run,
-  or when its run is stopped, unless the person accepted it.
+  made has it ended. The acceptance moves each issue its analysis was made for that stands where an analysis rule takes
+  from to that rule's done state; an issue in the backlog stays, and so does one whose analysis the person rejected or
+  that nobody analyzed, one added to the draft since among them, also after a restart. At the release, after the marks
+  and before the plan starts, the draft's blockers are written to the board, each issue's added to those it has, so they
+  hold their issues as any blocker does. The work record notes which blockers the release adds before they are sent. A
+  release that is refused, at any point, takes each of them off the board again beside clearing its marks: at once, or,
+  where the tracker did not tell how the write ended or a stop of the planner cut it off, once the queue knows it. It
+  works them out on the board read then, behind the saves of these issues made before it, so a blocker that stood before
+  or that a person added since stays, and the log names each one taken off. One the release never sent, or whose write
+  was refused as its issue had changed, is not the release's: where it stands on the board a person set it, and it
+  stays. A later release of the same draft takes off what an earlier refused one added and it does not need; a plan that
+  ran keeps its blockers. A released, deleted or changed draft takes nothing more from its analysis. A story's analysis
+  made at a Start is ended when the run's write fails, when a new Start replaces its run, or when its run is stopped,
+  unless the person accepted it.
 - **The person drafts, changes, deletes and releases a draft over the plan paths.** `POST /projects/{project}/plans`
   makes a new draft under an id the planner makes, as every plan's id is made, so two windows never draft under one
   id; `GET`, `PUT` and `DELETE /projects/{project}/plans/{plan}/draft` read it with its checks over the board as last
@@ -1277,6 +1279,13 @@ the person answers each point before the analysis is accepted and written to the
   an open issue without an analysis; a finding that blocks; an open question to the person or between agents. An issue
   counts as long as the board does not hold it in a closed state, which each poll and the acceptance read; an issue in a
   repository no lane works, and one added to the story or filed since, is waited for by nobody.
+- **What nobody analyzes.** `notAnalyzed` names each open issue of the analysis's stories, by the board the planner
+  holds, that is not part of the analysis, as one added to a story since, or that lies in a repository no lane works, as
+  the project's own where a reviewer reads it, and got no analysis from any agent. It holds no acceptance, gets no plan
+  and keeps its state. An issue an accepted proposal of the analysis filed is never named, since the proposal carried its
+  text, size and estimate. *Analyze again* gives the new agents the issues of the analysis alone. The page names these
+  issues in a box as long as the analysis is open, and *Start work* into an analysis says in its step *Who* which issues
+  a person works and which stay behind, with the reason.
 - **The acceptance.** The request names in `undecided` each point the person has not decided, and the acceptance takes
   these along; blocking findings are not among them. A key that is none any more, or an undecided point it does not
   name, refuses it with their number. All it writes is judged first, over the board as it would then be, blockers taken
@@ -1303,9 +1312,9 @@ the person answers each point before the analysis is accepted and written to the
 - **After the save.** The acceptance is journaled with the issues to move and the tasks to stop; then the issues are
   moved, then the tasks stopped, and the key stock is ended. What a stop or a failure leaves of these the polls finish.
   An agent is told as ended only once its task was stopped, and the event `analysis` goes out for each stop journaled.
-  An issue whose analysis the person rejected is not written and not moved on. A stock Porelo does not answer for, of an
-  ended analysis too, is ended by the next polls until it answers, after a restart of the planner as well, for the 168
-  hours a key can last.
+  An issue whose analysis the person rejected is not written and not moved on, and one nobody analyzed is not moved on.
+  A stock Porelo does not answer for, of an ended analysis too, is ended by the next polls until it answers, after a
+  restart of the planner as well, for the 168 hours a key can last.
 - **Meanwhile.** Nothing outside is asked while the analysis is held, so `getAnalysis` and the stream answer it as it
   stood before, as `RUNNING` and with `accepting`: the steps the acceptance has work for and the one it is at. Every
   other call of the person on it, a second acceptance too, is refused as `NOT_ACCEPTABLE`; while only points are
@@ -1318,7 +1327,7 @@ the person answers each point before the analysis is accepted and written to the
   finish an end a stop of the planner cut off.
 - **Only the person answers.** `getAnalysis` is offered to a task; every write answers a task `NotForAgents`.
 - **The stream.** Event `analysis` carries one analysis as `getAnalysis` answers it: once after the first board for
-  each analysis not accepted, then whenever one changes.
+  each analysis not accepted, then whenever one changes; after each new board the open ones alone are looked at again.
 - **The page asks for what is not decided.** *Accept analysis* can be pressed only while the planner's `standing`
   is READY; until then the page says what the planner names in `waiting`, a line it has no words of its own for as the
   planner words it. An agent whose newest result was refused is *Result refused* and shows the faults it was told.

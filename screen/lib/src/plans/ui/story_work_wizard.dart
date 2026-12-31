@@ -503,23 +503,28 @@ class _StoryWorkSteps {
             more: () => _taskFields(context, repo),
           ),
       ]),
-      if (proposal.manual.isNotEmpty) ...[
-        const SizedBox(height: Space.normal),
-        Text(
-          'Worked by a person, with no task: ${proposal.manual.map(releaseUnbroken).join(', ')}',
-          key: const Key('story-work-manual'),
-        ),
-      ],
-      if (proposal.heldOnce.isNotEmpty) ...[
-        const SizedBox(height: Space.normal),
-        Text('Stays behind', key: const Key('story-work-held'), style: Theme.of(context).textTheme.titleSmall),
-        for (final held in proposal.heldOnce)
-          Text('${_said(held.issue)}: ${_said(held.reason)}', key: Key('story-work-held ${held.issue}')),
-      ],
+      ..._withoutAgent(context, proposal),
       const SizedBox(height: Space.normal),
       Text(_coordinator, key: const Key('story-work-coordinator')),
     ],
   );
+
+  /// The issues of [proposal] no agent is given: those a person works, and those that stay behind, each with why.
+  List<Widget> _withoutAgent(BuildContext context, StoryWorkProposal proposal) => [
+    if (proposal.manual.isNotEmpty) ...[
+      const SizedBox(height: Space.normal),
+      Text(
+        'Worked by a person, with no task: ${proposal.manual.map(releaseUnbroken).join(', ')}',
+        key: const Key('story-work-manual'),
+      ),
+    ],
+    if (proposal.heldOnce.isNotEmpty) ...[
+      const SizedBox(height: Space.normal),
+      Text('Stays behind', key: const Key('story-work-held'), style: Theme.of(context).textTheme.titleSmall),
+      for (final held in proposal.heldOnce)
+        Text('${_said(held.issue)}: ${_said(held.reason)}', key: Key('story-work-held ${held.issue}')),
+    ],
+  ];
 
   /// The agents of the analysis; before the proposal is there, how it stands where no step Where says so.
   Widget _analysts(BuildContext context) {
@@ -540,6 +545,7 @@ class _StoryWorkSteps {
                 for (final agent in proposal.analysis?.agents ?? const <ProposedAnalysisAgent>[])
                   (name: agent.name, under: _reads(agent), chosenBy: null, help: null, more: null),
               ]),
+              ..._withoutAgent(context, proposal),
             ],
           ),
         ),
