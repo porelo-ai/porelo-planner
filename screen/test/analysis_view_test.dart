@@ -143,16 +143,21 @@ class _Window extends Fake implements PlanningConsole, PlanningConversation {
   final shown = <(String, String, String, String)>[];
   final closed = <(String, String, String)>[];
 
+  /// Whether the window lists the machine asked for.
+  bool lists = true;
+
   @override
   bool get canShowConsole => true;
 
   @override
-  void showConsole({required String machine, required String project, required String task, required String agent}) =>
-      shown.add((machine, project, task, agent));
+  void showConsole({required String provider, required String project, required String task, required String agent}) {
+    if (!lists) throw PlanningRefusal('NoMachine', const {}, 'This window does not list the machine "$provider".');
+    shown.add((provider, project, task, agent));
+  }
 
   @override
-  void closeConsole({required String machine, required String project, required String task}) =>
-      closed.add((machine, project, task));
+  void closeConsole({required String provider, required String project, required String task}) =>
+      closed.add((provider, project, task));
 
   @override
   Future<void> openConversation({
@@ -539,7 +544,21 @@ void main() {
     await tester.pump();
 
     expect(source.calls, ['answer p1 discuss']);
-    expect(window.shown, [('here', 'porelo-planner', 'analysis-7f3a-a', 'Agent Planner')]);
+    expect(window.shown, [('planner', 'porelo-planner', 'analysis-7f3a-a', 'Agent Planner')]);
+  });
+
+  // Harm: the person presses Open task, nothing happens, and nothing says why.
+  testWidgets("a console on a machine the window does not list says so on the page", (tester) async {
+    final source = _Source(_analysis());
+    final window = _Window()..lists = false;
+    await _show(tester, source, window: window);
+    await _tap(tester, 'analysis-tab-agents');
+    await _tap(tester, 'analysis-agent Agent Planner');
+
+    await _tap(tester, 'analysis-open-task Agent Planner');
+
+    expect(find.byKey(const Key('analysis-problem')), findsOneWidget);
+    expect(window.shown, isEmpty);
   });
 
   testWidgets('an agent reported ended closes the console of its task alone', (tester) async {
@@ -562,7 +581,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(window.closed, [('here', 'porelo-planner', 'analysis-7f3a-b')]);
+    expect(window.closed, [('planner', 'porelo-planner', 'analysis-7f3a-b')]);
 
     // Told again, the agent that ended before closes nothing more.
     source.live.value = _analysis(agents: source.live.value!.agents);
@@ -1025,7 +1044,7 @@ void main() {
     await _tap(tester, 'analysis-question-discuss q1');
 
     expect(source.calls, ['answer q1 discuss']);
-    expect(window.shown, [('here', 'porelo-mcp', 'analysis-7f3a-c', 'Agent MCP')]);
+    expect(window.shown, [('planner', 'porelo-mcp', 'analysis-7f3a-c', 'Agent MCP')]);
   });
 
   testWidgets('a question answered on the planner shows its answer, is not changed and is not sent again', (
@@ -1227,8 +1246,8 @@ void main() {
 
     expect(source.calls, ['again']);
     expect(window.closed, [
-      ('here', 'porelo-planner', 'analysis-7f3a-a'),
-      ('here', 'porelo-planner', 'analysis-7f3a-b'),
+      ('planner', 'porelo-planner', 'analysis-7f3a-a'),
+      ('planner', 'porelo-planner', 'analysis-7f3a-b'),
     ]);
   });
 
@@ -1350,16 +1369,59 @@ void main() {
     expect(notice, findsNothing, reason: 'the notice is about the block sent before');
   });
 
-  test("the window's host passes a console on to the block host", () {
-    final host = FakeBlockHost();
-    final planning = BlockPlanningHost(host, planner: null, read: BoardPlace.of, open: (project) => BoardPlace());
+  group("a console of the window's host", () {
+    BlockMachine machine(String id, String name, {bool here = false}) => BlockMachine(
+      id: id,
+      name: name,
+      kind: 'local',
+      isThisComputer: here,
+      current: here,
+      watched: true,
+      reached: true,
+      reach: '',
+    );
+    BlockPlanningHost planningOf(FakeBlockHost host, {String? machineId}) => BlockPlanningHost(
+      host,
+      planner: 'workstation',
+      machineId: machineId,
+      read: BoardPlace.of,
+      open: (project) => BoardPlace(),
+    );
+    FakeBlockHost listing() =>
+        FakeBlockHost()
+          ..machines.value = [machine('/run/here.sock', 'this machine', here: true), machine('/run/box.sock', 'box')];
 
-    planning.showConsole(machine: 'here', project: 'porelo-planner', task: 'analysis-7f3a-a', agent: 'Agent Planner');
-    planning.closeConsole(machine: 'here', project: 'porelo-planner', task: 'analysis-7f3a-a');
+    // Harm: the person cannot reach the agent that waits for them, and the console of an ended task stays open.
+    for (final (what, provider, machineId, id) in const [
+      ("this computer's, which its planner names by its host name", 'workstation', null, '/run/here.sock'),
+      ("another machine's, named as the window lists it", 'box', null, '/run/box.sock'),
+      ("the page's own machine, however its planner is named", 'riker', '/run/box.sock', '/run/box.sock'),
+    ]) {
+      test('is $what', () {
+        final host = listing();
+        final planning = planningOf(host, machineId: machineId);
 
-    const task = BlockTask(machine: 'here', project: 'porelo-planner', name: 'analysis-7f3a-a');
-    expect(host.shownConsoles, [(task, 'Agent Planner')]);
-    expect(host.closedConsoles, [task]);
-    expect(planning.canShowConsole, isTrue);
+        planning.showConsole(provider: provider, project: 'demo', task: 'analysis-a', agent: 'Agent Planner');
+        planning.closeConsole(provider: provider, project: 'demo', task: 'analysis-a');
+
+        final task = BlockTask(machine: id, project: 'demo', name: 'analysis-a');
+        expect(host.shownConsoles, [(task, 'Agent Planner')]);
+        expect(host.closedConsoles, [task]);
+      });
+    }
+
+    test('of a machine the window does not list is refused in words, and closes nothing', () {
+      final host = listing();
+      final planning = planningOf(host);
+
+      expect(
+        () => planning.showConsole(provider: 'riker', project: 'demo', task: 'analysis-a', agent: 'Agent Planner'),
+        throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'NoMachine')),
+      );
+      planning.closeConsole(provider: 'riker', project: 'demo', task: 'analysis-a');
+
+      expect(host.shownConsoles, isEmpty);
+      expect(host.closedConsoles, isEmpty);
+    });
   });
 }

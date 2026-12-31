@@ -86,16 +86,18 @@ abstract interface class PlanningConversation {
 /// What a window may also do for the screen: show a task's live console in its side panel beside the block's page.
 ///
 /// Optional: the screen finds it by `host is PlanningConsole` and offers no console to a host without it, nor while
-/// [canShowConsole] is false. A task is named as its planner gives it: its machine, its project on Porelo and its name.
+/// [canShowConsole] is false. A task is named by the machine whose planner started it, its project on Porelo and its
+/// name.
 abstract interface class PlanningConsole {
   /// Whether the window can show a task's console beside the page at all.
   bool get canShowConsole;
 
-  /// Shows the console of [agent]'s task; returns at once, and the window says itself why one did not open.
-  void showConsole({required String machine, required String project, required String task, required String agent});
+  /// Shows the console of [agent]'s task on [provider], the machine whose planner started it; returns at once, and the
+  /// window says itself why one did not open. Throws a `PlanningRefusal` where the window does not list that machine.
+  void showConsole({required String provider, required String project, required String task, required String agent});
 
   /// Closes the panel where it shows this task's console, and does nothing otherwise.
-  void closeConsole({required String machine, required String project, required String task});
+  void closeConsole({required String provider, required String project, required String task});
 }
 
 /// What a window may also do for the screen: ask the person for a file of this computer.

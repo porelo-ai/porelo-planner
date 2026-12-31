@@ -204,10 +204,7 @@ class BlockPlanningHost
     required String project,
     required String conversation,
   }) async {
-    final machine = _machineOf(provider);
-    if (machine == null) {
-      throw PlanningRefusal('NoMachine', const {}, 'This window does not list the machine "$provider".');
-    }
+    final machine = _listed(provider);
     try {
       await window.openConversation(machine.id, project, conversation);
     } on BlockRefusal catch (refused) {
@@ -219,12 +216,19 @@ class BlockPlanningHost
   bool get canShowConsole => window.canShowConsole;
 
   @override
-  void showConsole({required String machine, required String project, required String task, required String agent}) =>
-      window.showConsole(BlockTask(machine: machine, project: project, name: task), agent);
+  void showConsole({required String provider, required String project, required String task, required String agent}) =>
+      window.showConsole(BlockTask(machine: _listed(provider).id, project: project, name: task), agent);
 
   @override
-  void closeConsole({required String machine, required String project, required String task}) =>
-      window.closeConsole(BlockTask(machine: machine, project: project, name: task));
+  void closeConsole({required String provider, required String project, required String task}) {
+    final machine = _machineOf(provider);
+    if (machine != null) window.closeConsole(BlockTask(machine: machine.id, project: project, name: task));
+  }
+
+  /// The machine [_machineOf] finds, or the refusal that says the window lists none.
+  BlockMachine _listed(String provider) =>
+      _machineOf(provider) ??
+      (throw PlanningRefusal('NoMachine', const {}, 'This window does not list the machine "$provider".'));
 
   BlockMachine? _machineOf(String provider) {
     if (machineId != null) return listedMachine(window, machineId);

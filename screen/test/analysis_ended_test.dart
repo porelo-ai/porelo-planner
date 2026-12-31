@@ -40,7 +40,7 @@ class _Window extends Fake implements PlanningConsole, PlanningConversation {
   bool get canShowConsole => true;
 
   @override
-  void closeConsole({required String machine, required String project, required String task}) {}
+  void closeConsole({required String provider, required String project, required String task}) {}
 }
 
 void main() {

@@ -233,7 +233,7 @@ class _AnalysisViewState extends State<AnalysisView> {
       for (final agent in now.agents) {
         final task = running[agent.name];
         if (agent.live == AnalysisAgentLive.ended && task != null) {
-          window.closeConsole(machine: task.machine, project: task.project, task: task.name);
+          window.closeConsole(provider: widget.provider, project: task.project, task: task.name);
         }
       }
     }
@@ -348,7 +348,7 @@ class _AnalysisViewState extends State<AnalysisView> {
       if (window is! PlanningConsole) return;
       for (final agent in fresh.agents) {
         if (agent.task case final task?) {
-          window.closeConsole(machine: task.machine, project: task.project, task: task.name);
+          window.closeConsole(provider: widget.provider, project: task.project, task: task.name);
         }
       }
     }),
@@ -393,7 +393,7 @@ class _AnalysisViewState extends State<AnalysisView> {
       await widget.source.answerPoint(widget.project, widget.analysis, point.key, AnalysisAnswerKind.discuss);
       if (!mounted) return;
       if (task != null && console != null) {
-        console.showConsole(machine: task.machine, project: task.project, task: task.name, agent: point.agent);
+        console.showConsole(provider: widget.provider, project: task.project, task: task.name, agent: point.agent);
       }
     });
   }
@@ -402,7 +402,14 @@ class _AnalysisViewState extends State<AnalysisView> {
     final task = agent.task;
     final console = _console;
     if (task == null || console == null) return;
-    console.showConsole(machine: task.machine, project: task.project, task: task.name, agent: agent.name);
+    try {
+      console.showConsole(provider: widget.provider, project: task.project, task: task.name, agent: agent.name);
+    } on PlanningRefusal catch (refused) {
+      setState(() {
+        _problem = '$refused';
+        _reasons = const [];
+      });
+    }
   }
 
   void _openChat(String chat) {
@@ -452,7 +459,7 @@ class _AnalysisViewState extends State<AnalysisView> {
       await widget.source.answerPoint(widget.project, widget.analysis, question.key, AnalysisAnswerKind.discuss);
       if (!mounted) return;
       if (task != null && console != null) {
-        console.showConsole(machine: task.machine, project: task.project, task: task.name, agent: question.agent);
+        console.showConsole(provider: widget.provider, project: task.project, task: task.name, agent: question.agent);
       }
     });
   }
