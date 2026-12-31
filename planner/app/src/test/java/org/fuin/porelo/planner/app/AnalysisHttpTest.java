@@ -137,6 +137,11 @@ class AnalysisHttpTest {
 
     private AnalysisService service;
 
+    private AnalysisPorts ports;
+
+    /** The stocks still to end, as one life of the planner knows them. */
+    private StockEnds stocks;
+
     private MockMvc mvc;
 
     private Projects projects;
@@ -159,10 +164,8 @@ class AnalysisHttpTest {
                         Duration.ofHours(1),
                         java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
         final Journal journal = new MemoryJournal();
-        final StockEnds stocks =
-                new StockEnds(
-                        new PoreloKeyStocks(porelo, name -> RepositoryKeys.of(store.board())));
-        final AnalysisPorts ports =
+        stocks = stocks();
+        ports =
                 new AnalysisPorts() {
                     @Override
                     public boolean mock() {
@@ -196,18 +199,7 @@ class AnalysisHttpTest {
                         return stocks;
                     }
                 };
-        service =
-                new AnalysisService(
-                        projects,
-                        changes,
-                        BoardService.of(
-                                projects.tracker(),
-                                changes,
-                                CommandQueues.DIRECT,
-                                Problems.ITEMS,
-                                CallBudget.DEFAULT),
-                        ports,
-                        clock);
+        service = service();
         final EventsController events =
                 new EventsController(projects, changes, Duration.ofHours(1), new TaskHelds());
         events.analyses(service);
@@ -1851,6 +1843,59 @@ class AnalysisHttpTest {
         service.end("project", id);
 
         assertStockIsAskedUntilItsThirdEnd(id);
+    }
+
+    private StockEnds stocks() {
+        return new StockEnds(new PoreloKeyStocks(porelo, name -> RepositoryKeys.of(store.board())));
+    }
+
+    /** A service over the same journals and board, as a planner started anew has it. */
+    private AnalysisService service() {
+        return new AnalysisService(
+                projects,
+                changes,
+                BoardService.of(
+                        projects.tracker(),
+                        changes,
+                        CommandQueues.DIRECT,
+                        Problems.ITEMS,
+                        CallBudget.DEFAULT),
+                ports,
+                clock);
+    }
+
+    // Harm: keys nobody needs any more can still start agents for days.
+    @Test
+    void theStockOfAnEndedAnalysisIsEndedAfterARestart() throws Exception {
+        final String id = started();
+        final String running = started();
+        unansweredEnds.set(1);
+        service.end("project", id);
+        assertThat(asked("EndStock")).as("asked, and not answered").hasSize(1);
+        stocks = stocks();
+
+        final AnalysisService restarted = service();
+        restarted.tick(List.of("project"));
+        restarted.tick(List.of("project"));
+
+        assertThat(asked("EndStock"))
+                .as("asked once more, and never for the running one " + running)
+                .hasSize(2)
+                .allSatisfy(
+                        end -> assertThat(end.get("purpose")).isEqualTo("planner/analysis/" + id));
+    }
+
+    // Harm: every restart asks Porelo for the stock of every analysis ever made.
+    @Test
+    void theStockOfAnAnalysisEndedLongAgoIsNotAskedForAgain() throws Exception {
+        final String id = started();
+        service.end("project", id);
+        stocks = stocks();
+        clock.move(Duration.ofHours(169));
+
+        service().tick(List.of("project"));
+
+        assertThat(asked("EndStock")).as("the call of the end alone").hasSize(1);
     }
 
     /** Porelo answered neither the call nor the first poll, and answers the second. */

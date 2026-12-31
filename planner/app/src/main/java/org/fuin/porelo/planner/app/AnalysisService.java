@@ -75,6 +75,9 @@ public class AnalysisService implements OpenAnalysesOf {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisService.class);
 
+    /** The longest a start of an analysis's agents runs, and so the longest its keys last. */
+    private static final int MAX_HOURS = 168;
+
     /** The heading of the section an issue's Operator decisions stand under. */
     static final String OPERATOR_DECISIONS = "Operator decisions";
 
@@ -342,7 +345,7 @@ public class AnalysisService implements OpenAnalysesOf {
         final AnalysisView view = view(project, id);
         if (view.state() == AnalysisView.State.STOPPED
                 && hours >= 1
-                && hours <= 168
+                && hours <= MAX_HOURS
                 && tokensPerIssue >= 1) {
             requireTools(project, view);
             requireKeys(project, view, fromNow(hours));
@@ -354,7 +357,8 @@ public class AnalysisService implements OpenAnalysesOf {
     /**
      * Polls every analysis of the projects named, and moves on the issues of each run whose
      * accepted analysis's moves did not stand yet; a project whose poll fails keeps no other from
-     * its poll. Then ends each key stock Porelo did not answer for before.
+     * its poll. Then ends the key stock of each analysis accepted or ended within the longest time
+     * its keys can last, and each stock Porelo did not answer for before.
      *
      * @param names the projects' names
      */
@@ -368,6 +372,18 @@ public class AnalysisService implements OpenAnalysesOf {
             } catch (final RuntimeException failed) {
                 LOG.warn(
                         "Polling the analyses of {} failed: {}",
+                        LogText.of(project),
+                        LogText.of(String.valueOf(failed.getMessage())));
+            }
+            try {
+                // What waited is known by the journal alone after a restart; each stock is asked
+                // for once in a life of the planner.
+                analyses(project)
+                        .closedSince(clock.instant().minus(Duration.ofHours(MAX_HOURS)))
+                        .forEach(id -> ports.stocks().ended(project, StockPurposes.analysis(id)));
+            } catch (final RuntimeException failed) {
+                LOG.warn(
+                        "Reading the ended analyses of {} failed: {}",
                         LogText.of(project),
                         LogText.of(String.valueOf(failed.getMessage())));
             }

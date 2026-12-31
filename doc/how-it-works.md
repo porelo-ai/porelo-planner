@@ -1296,7 +1296,8 @@ the person answers each point before the analysis is accepted and written to the
   moved, then the tasks stopped, and the key stock is ended. What a stop or a failure leaves of these the polls finish.
   An agent is told as ended only once its task was stopped, and the event `analysis` goes out for each stop journaled.
   An issue whose analysis the person rejected is not written and not moved on. A stock Porelo does not answer for, of an
-  ended analysis too, is ended by the next polls until it answers; a restart of the planner forgets that.
+  ended analysis too, is ended by the next polls until it answers, after a restart of the planner as well, for the 168
+  hours a key can last.
 - **Meanwhile.** Nothing outside is asked while the analysis is held, so `getAnalysis` and the stream answer it as it
   stood before, as `RUNNING` and with `accepting`: the steps the acceptance has work for and the one it is at. Every
   other call of the person on it, a second acceptance too, is refused as `NOT_ACCEPTABLE`; while only points are

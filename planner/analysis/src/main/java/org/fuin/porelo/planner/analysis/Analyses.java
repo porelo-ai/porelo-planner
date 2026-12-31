@@ -1695,6 +1695,20 @@ public final class Analyses {
     }
 
     /**
+     * The analyses accepted or ended since a time, by which the app ends what is left of theirs
+     * also after a restart.
+     *
+     * @param since the time
+     * @return their ids, in the order they were made
+     */
+    public synchronized List<String> closedSince(final Instant since) {
+        return analyses.values().stream()
+                .filter(state -> state.closed() && !state.since.isBefore(since))
+                .map(state -> state.id)
+                .toList();
+    }
+
+    /**
      * Forms the revision a stop left unformed: a result taken whose extension members were applied,
      * or not yet, before its revision was journaled. Each such member is applied again, which the
      * extension takes as the one application it may already have written, and the revision is
