@@ -151,7 +151,13 @@ class PlanAssistantsTest {
         observed = new ObservedTime(clock);
         return new PlanAssistants(
                 new PlanDeputies.Project(
-                        "p", () -> plans, () -> rules, () -> "own", () -> false, writes),
+                        "p",
+                        () -> plans,
+                        plan -> "Round 14",
+                        () -> rules,
+                        () -> "own",
+                        () -> false,
+                        writes),
                 new PlanDeputies.Porelo(
                         new PoreloStarts() {
                             @Override

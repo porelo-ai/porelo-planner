@@ -69,6 +69,7 @@ public interface PoreloStarts {
      * @param conversation the chat of its project the new task is put into, or null for none
      * @param goesOnIn the https address of the open pull request a new task goes on in, on its
      *     branch as it stands at the forge, or null for a task on a branch of its own
+     * @param display the name a person is shown for a new task, or null for none
      */
     record Offer(
             String project,
@@ -78,7 +79,8 @@ public interface PoreloStarts {
             boolean more,
             @Nullable String certifiedAhead,
             @Nullable String conversation,
-            @Nullable String goesOnIn) {
+            @Nullable String goesOnIn,
+            @Nullable String display) {
         /** Refuses a blank project and a run of no minutes. */
         public Offer {
             if (project.isBlank() || runMinutes < 1) {
@@ -109,7 +111,35 @@ public interface PoreloStarts {
                 final boolean more,
                 final @Nullable String certifiedAhead,
                 final @Nullable String conversation) {
-            this(project, offered, rerun, runMinutes, more, certifiedAhead, conversation, null);
+            this(
+                    project,
+                    offered,
+                    rerun,
+                    runMinutes,
+                    more,
+                    certifiedAhead,
+                    conversation,
+                    null,
+                    null);
+        }
+
+        /**
+         * The same start with the name a person is shown for its task.
+         *
+         * @param name the name
+         * @return the start
+         */
+        public Offer named(final String name) {
+            return new Offer(
+                    project,
+                    offered,
+                    rerun,
+                    runMinutes,
+                    more,
+                    certifiedAhead,
+                    conversation,
+                    goesOnIn,
+                    name);
         }
 
         /**

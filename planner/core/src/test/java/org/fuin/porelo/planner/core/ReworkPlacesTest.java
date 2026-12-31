@@ -357,7 +357,9 @@ class ReworkPlacesTest extends WorkRunSupport {
                                                     each.run(),
                                                     true,
                                                     null,
-                                                    each.plan()))
+                                                    each.plan(),
+                                                    each.goesOnIn(),
+                                                    each.display()))
                             .toList());
         }
 
@@ -662,6 +664,31 @@ class ReworkPlacesTest extends WorkRunSupport {
         assertThat(worksFor(p, running)).as("once it is bound").isEqualTo(rework);
         p.ended("task", offerOf(p.work(), rework), "porelo/task", "Reworked");
         assertThat(worksFor(p, again)).as("once it ended").isEqualTo(rework);
+    }
+
+    @Test
+    void aNewTaskCarriesItsNameAndOneThatRunsAgainKeepsTheNameItHas() {
+        // Harm: a person cannot tell the tasks apart, or the name of a task changes while it
+        // stands.
+        final Planner p = reworking(Way.PLAN, "porelo/task");
+        p.pass();
+        final PoreloStarts.Offer again = p.calls.getLast();
+        assertThat(again.rerun()).as("the standing task").isNotNull();
+        assertThat(again.display()).as("its rework").isNull();
+
+        assertThat(
+                        OfferStarts.waiting(
+                                        p.run.snapshot(),
+                                        p.f.store.board(),
+                                        p.f.store.work,
+                                        Set.of())
+                                .candidates())
+                .singleElement()
+                .satisfies(
+                        each ->
+                                assertThat(each.display())
+                                        .as("a task made anew for it")
+                                        .isEqualTo("Reworking · AA1 · alpha"));
     }
 
     @Test

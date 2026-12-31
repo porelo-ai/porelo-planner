@@ -53,6 +53,7 @@ public interface AgentTasks {
      * What one agent's task is started with.
      *
      * @param analysis the analysis's id
+     * @param stories the ids of the analysis's stories
      * @param agent the agent
      * @param chat the analysis's chat
      * @param prompt the task's first turn
@@ -61,14 +62,16 @@ public interface AgentTasks {
      */
     record Start(
             String analysis,
+            List<String> stories,
             Agent agent,
             String chat,
             String prompt,
             Map<String, String> given,
             String result) {
 
-        /** Keeps its map as it is. */
+        /** Keeps its list and its map as they are. */
         public Start {
+            stories = List.copyOf(stories);
             given = Map.copyOf(given);
         }
     }

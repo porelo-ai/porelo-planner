@@ -259,6 +259,7 @@ final class PlanDeputyService implements AutoCloseable {
                 new PlanDeputies.Project(
                         project,
                         () -> standing(work),
+                        plan -> name(work, plan),
                         () -> work.rules().current(),
                         () -> ReleaseRepositories.ownRepository(projects.store(project).board()),
                         () ->
@@ -353,6 +354,23 @@ final class PlanDeputyService implements AutoCloseable {
                                     points, from, Math.min(LogText.MOST, points.length - from))));
         }
         return whole.toString();
+    }
+
+    /** The plan's name, or its id where it has none or cannot be read. */
+    private static String name(final WorkRun work, final String id) {
+        for (final Plans plans : work.allPlans()) {
+            if (plans.id().equals(id)) {
+                try {
+                    final @Nullable Plan plan = plans.forStarts();
+                    if (plan != null && plan.name() != null && !plan.name().isBlank()) {
+                        return plan.name();
+                    }
+                } catch (final RuntimeException unread) {
+                    return id;
+                }
+            }
+        }
+        return id;
     }
 
     /** How each plan of the project stands; one that is over or was never released is not named. */

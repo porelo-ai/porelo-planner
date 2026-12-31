@@ -25,6 +25,7 @@ class AssistantOrderTest {
             AssistantOrder.of(
                     "p",
                     "plan-a",
+                    "Round 14",
                     "key-1",
                     ASSISTANT,
                     new AssistantRules(Duration.ofMinutes(45), 7, "claude", "some-model"));

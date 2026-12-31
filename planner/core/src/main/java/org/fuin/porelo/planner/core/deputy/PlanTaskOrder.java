@@ -19,30 +19,38 @@ import org.fuin.porelo.planner.core.work.Offered;
  * @param role the role
  * @param agent the agent program, or empty for none, so Porelo takes the one signed in
  * @param model the model, or empty for none
+ * @param display the name a person is shown for the task
  */
 record PlanTaskOrder(
-        String project, String plan, String key, Role role, String agent, String model) {
+        String project,
+        String plan,
+        String key,
+        Role role,
+        String agent,
+        String model,
+        String display) {
 
     /** The Start with what the task is told first. */
     PoreloStarts.Offer told(final String prompt) {
         return new PoreloStarts.Offer(
-                project,
-                new Offered(
-                        key,
-                        new WorkOrder.Task(
-                                "",
-                                List.of(),
-                                role,
-                                agent,
-                                model,
-                                null,
-                                "UNATTENDED",
-                                prompt,
-                                List.of())),
-                null,
-                OfferStarts.RUN_MINUTES,
-                true,
-                StockPurposes.plan(plan),
-                PlanChat.name(plan));
+                        project,
+                        new Offered(
+                                key,
+                                new WorkOrder.Task(
+                                        "",
+                                        List.of(),
+                                        role,
+                                        agent,
+                                        model,
+                                        null,
+                                        "UNATTENDED",
+                                        prompt,
+                                        List.of())),
+                        null,
+                        OfferStarts.RUN_MINUTES,
+                        true,
+                        StockPurposes.plan(plan),
+                        PlanChat.name(plan))
+                .named(display);
     }
 }

@@ -173,7 +173,13 @@ class PlanDeputiesTest {
         observed = new ObservedTime(clock);
         return new PlanDeputies(
                 new PlanDeputies.Project(
-                        "p", () -> plans, () -> rules, () -> "own", () -> vaultLocked, writes),
+                        "p",
+                        () -> plans,
+                        plan -> "Round 14",
+                        () -> rules,
+                        () -> "own",
+                        () -> vaultLocked,
+                        writes),
                 new PlanDeputies.Porelo(
                         new PoreloStarts() {
                             @Override

@@ -986,6 +986,7 @@ public final class Analyses {
                         agents.start(
                                 new AgentTasks.Start(
                                         state.id,
+                                        state.storyIds(),
                                         agent,
                                         state.chat,
                                         Prompts.prompt(state.id, agent, state.revision),

@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.plan.PlanHeld;
@@ -41,6 +42,7 @@ public final class PlanDeputies implements PlanStarts.Deputies {
      *
      * @param name its name
      * @param plans how each of its plans stands, by id; one not named is over or was never released
+     * @param planName the name of a plan by its id, the id where it has none
      * @param rules its work rules as read last
      * @param ownRepository its own repository, or null where it is not known; Porelo settles a
      *     deputy there
@@ -50,6 +52,7 @@ public final class PlanDeputies implements PlanStarts.Deputies {
     public record Project(
             String name,
             Supplier<Map<String, Standing>> plans,
+            UnaryOperator<String> planName,
             Supplier<Work> rules,
             Supplier<@Nullable String> ownRepository,
             BooleanSupplier vaultLocked,

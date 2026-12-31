@@ -4,6 +4,7 @@ import org.fuin.porelo.planner.core.DeputyRules;
 import org.fuin.porelo.planner.core.PlannerTools;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.TaskNames;
 
 /**
  * What a deputy's Start is called with: a task of its plan, in no repository and for no issue, that
@@ -17,10 +18,18 @@ public final class DeputyOrder {
     public static PoreloStarts.Offer of(
             final String project,
             final String plan,
+            final String name,
             final String key,
             final Role role,
             final DeputyRules rules) {
-        return new PlanTaskOrder(project, plan, key, role, rules.agent(), rules.model())
+        return new PlanTaskOrder(
+                        project,
+                        plan,
+                        key,
+                        role,
+                        rules.agent(),
+                        rules.model(),
+                        TaskNames.deputy(name))
                 .told(prompt(project, plan, rules));
     }
 

@@ -41,11 +41,13 @@ interface PlanTaskKind {
      *
      * @param project the project's name
      * @param plan the plan's id
+     * @param name the plan's name
      * @param next the task to start
      * @param work the work rules
      * @return the order
      */
-    PoreloStarts.Offer order(String project, String plan, PlanDeputy.Current next, Work work);
+    PoreloStarts.Offer order(
+            String project, String plan, String name, PlanDeputy.Current next, Work work);
 
     /**
      * Reads the tasks of this kind.

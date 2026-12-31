@@ -67,6 +67,7 @@ public final class OfferStarts {
      * @param barred why the planner starts no task of the offer, or null where nothing bars it
      * @param plan the plan whose stock the offer draws a key from, or null for the stock of its run
      * @param goesOnIn the address of the open pull request it goes on in as a new task, or null
+     * @param display the name a person is shown for its task, or null for none
      */
     public record Candidate(
             Offered offered,
@@ -75,7 +76,8 @@ public final class OfferStarts {
             boolean pressed,
             @Nullable String barred,
             @Nullable String plan,
-            @Nullable String goesOnIn) {
+            @Nullable String goesOnIn,
+            @Nullable String display) {
 
         /**
          * A candidate that goes on in no pull request of another task.
@@ -94,7 +96,7 @@ public final class OfferStarts {
                 final boolean pressed,
                 final @Nullable String barred,
                 final @Nullable String plan) {
-            this(offered, rerun, run, pressed, barred, plan, null);
+            this(offered, rerun, run, pressed, barred, plan, null, null);
         }
 
         /** A candidate nothing bars. */
@@ -219,7 +221,9 @@ public final class OfferStarts {
                                         agents.contains(agent)
                                                 ? null
                                                 : "No work rule offers the agent " + agent + ".",
-                                        run.plan()));
+                                        run.plan(),
+                                        null,
+                                        TaskNames.offer(offer, board)));
                     } catch (final IllegalStateException unplaced) {
                         skipped.add("offer " + offer.id() + ": " + unplaced.getMessage());
                     }
@@ -1436,7 +1440,8 @@ public final class OfferStarts {
                             waiting.pressed(),
                             waiting.barred(),
                             waiting.plan(),
-                            sent.goesOnIn());
+                            sent.goesOnIn(),
+                            waiting.display());
         }
         final boolean settledNow;
         try {
@@ -1869,7 +1874,9 @@ public final class OfferStarts {
                 // A key of a stock names a new task; one that stands has its own.
                 candidate.rerun() != null ? null : purpose(candidate),
                 conversation(candidate),
-                candidate.goesOnIn());
+                candidate.goesOnIn(),
+                // A task that runs again keeps the name it has.
+                candidate.rerun() != null ? null : candidate.display());
     }
 
     /** Whether an offer goes on at its task's own pull request, as decided before its Start. */

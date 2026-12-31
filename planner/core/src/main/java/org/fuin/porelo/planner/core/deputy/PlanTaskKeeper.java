@@ -356,7 +356,14 @@ final class PlanTaskKeeper {
         final PlanTaskRules rules = kind.rules(work);
         final List<String> order = List.of(rules.agent(), rules.model());
         final PoreloStarts.Outcome outcome =
-                porelo.starts().start(kind.order(project.name(), plan, next, work));
+                porelo.starts()
+                        .start(
+                                kind.order(
+                                        project.name(),
+                                        plan,
+                                        project.planName().apply(plan),
+                                        next,
+                                        work));
         if (outcome instanceof PoreloStarts.Outcome.Refused answer
                 && answer.refusal() instanceof PoreloStarts.Refusal.SignInNeeded needed) {
             signIns.refused(order, needed.agent());

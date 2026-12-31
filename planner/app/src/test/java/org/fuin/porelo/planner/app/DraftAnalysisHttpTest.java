@@ -236,7 +236,8 @@ class DraftAnalysisHttpTest {
                     public AgentTasks tasks(
                             final String project,
                             final java.util.function.Function<String, @Nullable Role> roles,
-                            final java.util.function.Supplier<RepositoryKeys> repositories) {
+                            final java.util.function.Supplier<RepositoryKeys> repositories,
+                            final java.util.function.UnaryOperator<String> numbers) {
                         return new AnalysisTasks(
                                 porelo,
                                 project,
@@ -244,7 +245,8 @@ class DraftAnalysisHttpTest {
                                 roles,
                                 java.util.Set::of,
                                 (name, since) -> List.copyOf(records),
-                                repositories);
+                                repositories,
+                                numbers);
                     }
 
                     @Override

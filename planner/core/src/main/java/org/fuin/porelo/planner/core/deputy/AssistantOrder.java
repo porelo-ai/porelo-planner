@@ -4,6 +4,7 @@ import org.fuin.porelo.planner.core.AssistantRules;
 import org.fuin.porelo.planner.core.PlannerTools;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.TaskNames;
 
 /**
  * What an assistant's Start is called with. Its times stand in what it is told alone: the planner
@@ -26,6 +27,7 @@ public final class AssistantOrder {
      *
      * @param project the project's name
      * @param plan the plan's id
+     * @param name the plan's name
      * @param key the caller key
      * @param role the assistant's role
      * @param rules what the work rules say of an assistant
@@ -34,10 +36,18 @@ public final class AssistantOrder {
     public static PoreloStarts.Offer of(
             final String project,
             final String plan,
+            final String name,
             final String key,
             final Role role,
             final AssistantRules rules) {
-        return new PlanTaskOrder(project, plan, key, role, rules.agent(), rules.model())
+        return new PlanTaskOrder(
+                        project,
+                        plan,
+                        key,
+                        role,
+                        rules.agent(),
+                        rules.model(),
+                        TaskNames.assistant(name))
                 .told(prompt(project, plan, rules));
     }
 

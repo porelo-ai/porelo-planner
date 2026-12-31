@@ -283,7 +283,8 @@ public final class ReworkPlaces implements StartPlaces {
                                 candidate.pressed(),
                                 candidate.barred(),
                                 candidate.plan(),
-                                goesOnIn));
+                                goesOnIn,
+                                candidate.display()));
     }
 
     /** Asks Porelo for the pull request of a build: by its task, then by the address kept. */

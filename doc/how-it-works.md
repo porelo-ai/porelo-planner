@@ -41,6 +41,12 @@ for, and how to install it, are on the [overview](index.md).
 - **A start the person pressed goes on as soon as its key is certified.** The window certifies the key without telling the
   planner, so while such a start waits for it the planner reads that start's own stock every half second, for one minute,
   both times `retries`; after that it is tried again every 5 seconds, as every other wait is.
+- **Each task the planner starts carries a name a person can read**: its working state, its story or the one issue it
+  works, and its repository, such as "Implementing · #12 · planner"; an analysis's agent says *Analysis*, the board's
+  assistant *Assistant*, a plan's deputy "Deputy · " and the plan's name. A longer name than Porelo takes is cut, and
+  nothing reads it back: every call still takes the name Porelo gave the task.
+- **The certificate of an analysis's agent is meant to end** with the released time, and its start says so, so nobody is
+  asked to certify it for another week. No other start says so, since such a task may still be at work then.
 - **The assistant's tools are named one by one in Porelo's project file**: a role's tools ask for names, which a
   release by `access` alone does not give. The planner asks Porelo before the start; what the file does not release
   refuses it as ProjectFileLacks with the lines to add, read from the file as the remote holds it then.

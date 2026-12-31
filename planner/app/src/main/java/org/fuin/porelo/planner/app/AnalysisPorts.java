@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.planner.analysis.AgentTasks;
 import org.fuin.porelo.planner.analysis.Journal;
 import org.fuin.porelo.planner.app.porelo.AnalysisTasks;
@@ -38,12 +39,14 @@ public interface AnalysisPorts {
      * @param project the project's checked name
      * @param roles the role each agent's role name stands for, or null for none
      * @param repositories what Porelo calls the project's repositories
+     * @param numbers the number of a story as its tracker writes it, by its id
      * @return the tasks
      */
     AgentTasks tasks(
             String project,
             Function<String, @Nullable Role> roles,
-            Supplier<RepositoryKeys> repositories);
+            Supplier<RepositoryKeys> repositories,
+            UnaryOperator<String> numbers);
 
     /**
      * The keys left in Porelo's key stocks and the stocks' ends, the planner's one, shared with the
@@ -96,7 +99,8 @@ public interface AnalysisPorts {
             public AgentTasks tasks(
                     final String project,
                     final Function<String, @Nullable Role> roles,
-                    final Supplier<RepositoryKeys> repositories) {
+                    final Supplier<RepositoryKeys> repositories,
+                    final UnaryOperator<String> numbers) {
                 return new AnalysisTasks(
                         calls,
                         project,
@@ -104,7 +108,8 @@ public interface AnalysisPorts {
                         roles,
                         agents::takingNoModelOrNone,
                         records,
-                        repositories);
+                        repositories,
+                        numbers);
             }
 
             @Override

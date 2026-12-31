@@ -503,6 +503,7 @@ public final class StartsOverCalls implements PoreloStarts {
                         .prompt(task.prompt())
                         .minutes((long) offer.runMinutes())
                         .callerKey(offer.callerKey())
+                        .display(offer.display())
                         .certifiedAhead(offer.certifiedAhead())
                         .conversation(offer.conversation())
                         .steps(offer.more())

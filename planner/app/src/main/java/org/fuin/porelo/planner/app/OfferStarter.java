@@ -38,6 +38,7 @@ import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
+import org.fuin.porelo.planner.core.porelo.TaskNames;
 import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
@@ -778,7 +779,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                                             candidate.run(),
                                                             true,
                                                             candidate.barred(),
-                                                            candidate.plan())
+                                                            candidate.plan(),
+                                                            candidate.goesOnIn(),
+                                                            candidate.display())
                                                     : candidate));
             assistants = new LinkedHashMap<>(boardAssistants.getOrDefault(project, Map.of()));
         }
@@ -788,7 +791,14 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                         assistant ->
                                 candidates.add(
                                         new OfferStarts.Candidate(
-                                                assistant, null, assistant.offer(), true)));
+                                                assistant,
+                                                null,
+                                                assistant.offer(),
+                                                true,
+                                                null,
+                                                null,
+                                                null,
+                                                TaskNames.ASSISTANT)));
         final @Nullable PlanStarts plan;
         synchronized (this) {
             plan = placings.get(project);

@@ -9,7 +9,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -47,6 +46,7 @@ import org.fuin.porelo.planner.core.porelo.ReleaseNeed;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
+import org.fuin.porelo.planner.core.porelo.TaskNames;
 import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -749,12 +749,13 @@ public class AnalysisService {
     }
 
     private Analyses open(final String project) {
-        // A start reads its stories first, and names each lane's repository from that same read.
-        final AtomicReference<@Nullable RepositoryKeys> read = new AtomicReference<>();
+        // A start reads its stories first, and names the stories and each lane's repository from
+        // that same read.
+        final AtomicReference<@Nullable Board> read = new AtomicReference<>();
         return new Analyses(
                 stories -> {
                     final Board now = projects.given(project).store().board();
-                    read.set(RepositoryKeys.of(now));
+                    read.set(now);
                     return stories(now, stories);
                 },
                 new WorkRules() {
@@ -772,7 +773,14 @@ public class AnalysisService {
                 ports.tasks(
                         project,
                         name -> role(work(project), name),
-                        () -> Objects.requireNonNullElseGet(read.get(), () -> keys(project))),
+                        () -> {
+                            final @Nullable Board now = read.get();
+                            return now == null ? keys(project) : RepositoryKeys.of(now);
+                        },
+                        story -> {
+                            final @Nullable Board now = read.get();
+                            return now == null ? story : TaskNames.number(now, story);
+                        }),
                 new Writes(project),
                 ports.journal(project),
                 clock,

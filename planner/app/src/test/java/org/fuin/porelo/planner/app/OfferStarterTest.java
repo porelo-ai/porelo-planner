@@ -491,6 +491,7 @@ class OfferStarterTest {
                             assertThat(call.certifiedAhead())
                                     .isEqualTo("planner/press/" + answer.task().offer());
                             assertThat(call.order().repository()).isEmpty();
+                            assertThat(call.display()).isEqualTo("Assistant");
                             assertThat(call.agent()).isEqualTo(answer.task().agent());
                         });
     }

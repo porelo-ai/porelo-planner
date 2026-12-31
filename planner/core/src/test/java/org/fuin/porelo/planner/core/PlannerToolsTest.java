@@ -27,14 +27,26 @@ class PlannerToolsTest {
                         "getOutline"),
                 Arguments.of(
                         "the plan's deputy",
-                        DeputyOrder.of("p", "plan-a", "key", role(), DeputyRules.BUILT_IN)
+                        DeputyOrder.of(
+                                        "p",
+                                        "plan-a",
+                                        "Round 14",
+                                        "key",
+                                        role(),
+                                        DeputyRules.BUILT_IN)
                                 .offered()
                                 .task()
                                 .prompt(),
                         "getPlanWatch"),
                 Arguments.of(
                         "the plan's assistant",
-                        AssistantOrder.of("p", "plan-a", "key", role(), AssistantRules.BUILT_IN)
+                        AssistantOrder.of(
+                                        "p",
+                                        "plan-a",
+                                        "Round 14",
+                                        "key",
+                                        role(),
+                                        AssistantRules.BUILT_IN)
                                 .offered()
                                 .task()
                                 .prompt(),

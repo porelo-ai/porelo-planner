@@ -43,12 +43,14 @@ class AnalysisTasksTest {
                 role -> reader.get(),
                 java.util.Set::of,
                 (name, since) -> List.of(),
-                () -> RepositoryKeys.SAME);
+                () -> RepositoryKeys.SAME,
+                story -> "#12");
     }
 
     private static AgentTasks.Start start() {
         return new AgentTasks.Start(
                 "analysis-1",
+                List.of("ST1"),
                 new Agent(
                         "lane-a",
                         Agent.Kind.LANE,
@@ -91,10 +93,12 @@ class AnalysisTasksTest {
                         role -> ROLE,
                         java.util.Set::of,
                         (name, since) -> List.of(),
-                        () -> org.fuin.porelo.planner.app.RenamedRepositories.KEYS)
+                        () -> org.fuin.porelo.planner.app.RenamedRepositories.KEYS,
+                        story -> "#12")
                 .request(
                         new AgentTasks.Start(
                                 "analysis-1",
+                                List.of("ST1"),
                                 agent,
                                 "plan-1",
                                 "echo marker",
@@ -149,6 +153,35 @@ class AnalysisTasksTest {
                 .as("an agent's task whose session starts at once")
                 .containsEntry("mode", "AGENT")
                 .containsEntry("openSession", true);
+    }
+
+    // Harm: two analyses a person cannot tell apart in the list, and the wrong one is stopped; or
+    // the window asks to certify an analysis's agent for another week, though its time is over.
+    @Test
+    void anAgentsStartCarriesItsNameAndThatItsCertificateIsMeantToEnd() {
+        assertThat(lane("porelo").toDocument())
+                .containsEntry("display", "Analysis · #12 · core")
+                .containsEntry("certificateMeantToEnd", true);
+        final AgentTasks.Start lane = start();
+        final AgentTasks.Start whole =
+                new AgentTasks.Start(
+                        lane.analysis(),
+                        lane.stories(),
+                        new Agent(
+                                "architect",
+                                Agent.Kind.REVIEWER,
+                                List.of(),
+                                true,
+                                "reader",
+                                "claude",
+                                "opus"),
+                        lane.chat(),
+                        lane.prompt(),
+                        lane.given(),
+                        lane.result());
+        assertThat(tasks(Map.of()).request(whole, ROLE, "key").toDocument())
+                .as("a reviewer of the whole project")
+                .containsEntry("display", "Analysis · #12 · all repositories");
     }
 
     // Harm: a reply without lines says something it was never told, or loses what it says today.

@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.contracts.daemon.messaging.MessagingClient;
 import org.fuin.porelo.contracts.daemon.messaging.TellRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.Mode;
@@ -32,6 +33,7 @@ import org.fuin.porelo.planner.core.TaskTokens;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
+import org.fuin.porelo.planner.core.porelo.TaskNames;
 import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.jspecify.annotations.Nullable;
 
@@ -59,6 +61,7 @@ public final class AnalysisTasks implements AgentTasks {
     private final PlanListService.Records records;
 
     private final Supplier<RepositoryKeys> repositories;
+    private final UnaryOperator<String> numbers;
 
     /**
      * Runs the tasks of one project.
@@ -70,6 +73,7 @@ public final class AnalysisTasks implements AgentTasks {
      * @param takingNoModel the agent programs that take no model
      * @param records Porelo's task records, which the usage is summed from
      * @param repositories what Porelo calls the project's repositories
+     * @param numbers the number of a story as its tracker writes it, by its id
      */
     public AnalysisTasks(
             final PoreloCalls calls,
@@ -78,7 +82,8 @@ public final class AnalysisTasks implements AgentTasks {
             final Function<String, @Nullable Role> roles,
             final Supplier<Set<String>> takingNoModel,
             final PlanListService.Records records,
-            final Supplier<RepositoryKeys> repositories) {
+            final Supplier<RepositoryKeys> repositories,
+            final UnaryOperator<String> numbers) {
         this.calls = calls;
         this.support = new ToolSupport(calls);
         this.project = project;
@@ -87,6 +92,7 @@ public final class AnalysisTasks implements AgentTasks {
         this.takingNoModel = takingNoModel;
         this.records = records;
         this.repositories = repositories;
+        this.numbers = numbers;
     }
 
     @Override
@@ -182,6 +188,8 @@ public final class AnalysisTasks implements AgentTasks {
                         .prompt(start.prompt())
                         .callerKey(callerKey)
                         .certifiedAhead(StockPurposes.analysis(start.analysis()))
+                        // Nothing of the agent's work outlives the time the person released.
+                        .certificateMeantToEnd(true)
                         .conversation(start.chat())
                         .result(start.result())
                         .given(Map.copyOf(start.given()));
@@ -190,6 +198,7 @@ public final class AnalysisTasks implements AgentTasks {
         }
         // A lane of one repository reads that one; any other agent reads them all, which Porelo
         // takes as read only by itself and refuses readOnly beside.
+        final List<String> stories = start.stories().stream().map(numbers).toList();
         if (!agent.wholeProject() && agent.repositories().size() == 1) {
             final String name = agent.repositories().getFirst();
             final @Nullable String repository = repositories.get().key(name);
@@ -201,9 +210,11 @@ public final class AnalysisTasks implements AgentTasks {
                                 + agent.name()
                                 + " was not started there.");
             }
-            request.repository(repository).readOnly(true);
+            request.repository(repository)
+                    .readOnly(true)
+                    .display(TaskNames.analysis(stories, repository));
         } else {
-            request.allRepositories(true);
+            request.allRepositories(true).display(TaskNames.analysis(stories, null));
         }
         return request.rights(DaemonWords.rights(role.rights()))
                 .projectServices(role.projectServices())

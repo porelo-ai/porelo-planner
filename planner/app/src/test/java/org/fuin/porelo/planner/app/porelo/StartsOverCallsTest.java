@@ -176,6 +176,22 @@ class StartsOverCallsTest {
                 .containsEntry("mode", "UNATTENDED");
     }
 
+    // Harm: two tasks a person cannot tell apart, and the wrong one stopped; or a task still at
+    // work loses its certificate with nobody asked, as its start called that meant.
+    @Test
+    void aStartCarriesItsNameAndNeverCallsItsCertificateMeantToEnd() {
+        final Stream calls = new Stream();
+        calls.replies = List.of(AGENT_STARTED);
+        final StartsOverCalls starts = new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5));
+
+        starts.start(offer("planner/a1").named("Implementing · #12 · planner"));
+        starts.start(deputy(DeputyRules.BUILT_IN));
+
+        assertThat(calls.asked.getFirst()).containsEntry("display", "Implementing · #12 · planner");
+        assertThat(calls.asked.getLast()).containsEntry("display", "Deputy · Round 14");
+        assertThat(calls.asked).noneMatch(asked -> asked.containsKey("certificateMeantToEnd"));
+    }
+
     // Harm: work for one repository starts in another, which Porelo calls by the first one's name
     // at the forge.
     @Test
@@ -279,6 +295,7 @@ class StartsOverCallsTest {
         return DeputyOrder.of(
                 "example",
                 "a1",
+                "Round 14",
                 "5b1c9c5e-6d2f-4a52-9a3e-0d1f4f7a1b11",
                 new Role(
                         "deputy",
@@ -337,7 +354,8 @@ class StartsOverCallsTest {
                                         true,
                                         null,
                                         null,
-                                        "https://forge.example/shop/pulls/7"));
+                                        "https://forge.example/shop/pulls/7",
+                                        null));
 
         assertThat(calls.asked.getFirst())
                 .as("the address alone")

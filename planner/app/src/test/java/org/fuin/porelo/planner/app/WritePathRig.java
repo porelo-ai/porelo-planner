@@ -946,8 +946,8 @@ final class WritePathRig implements AutoCloseable {
                     final java.util.function.Function<
                                     String, org.fuin.porelo.planner.core.@Nullable Role>
                             roles,
-                    final Supplier<org.fuin.porelo.planner.core.porelo.RepositoryKeys>
-                            repositories) {
+                    final Supplier<org.fuin.porelo.planner.core.porelo.RepositoryKeys> repositories,
+                    final java.util.function.UnaryOperator<String> numbers) {
                 return new org.fuin.porelo.planner.app.porelo.AnalysisTasks(
                         porelo,
                         project,
@@ -955,7 +955,8 @@ final class WritePathRig implements AutoCloseable {
                         roles,
                         java.util.Set::of,
                         (name, since) -> List.of(),
-                        repositories);
+                        repositories,
+                        numbers);
             }
 
             @Override

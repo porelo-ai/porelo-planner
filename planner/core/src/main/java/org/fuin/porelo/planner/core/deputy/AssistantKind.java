@@ -43,9 +43,10 @@ final class AssistantKind implements PlanTaskKind {
     public PoreloStarts.Offer order(
             final String project,
             final String plan,
+            final String name,
             final PlanDeputy.Current next,
             final Work work) {
-        return AssistantOrder.of(project, plan, next.key(), next.role(), work.assistant());
+        return AssistantOrder.of(project, plan, name, next.key(), next.role(), work.assistant());
     }
 
     @Override

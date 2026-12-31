@@ -41,6 +41,6 @@ class DeputyOrderTest {
                         false,
                         true,
                         List.of(Role.Right.REPORT, Role.Right.DECIDE));
-        return DeputyOrder.of("example", "plan-a", "key", role, rules).offered().task();
+        return DeputyOrder.of("example", "plan-a", "Round 14", "key", role, rules).offered().task();
     }
 }
