@@ -76,7 +76,7 @@ final class AnalysisAnswers {
                 view.standing() == null ? null : view.standing().name(),
                 accepting(view.accepting()),
                 movesTo,
-                false,
+                view.endable(),
                 List.of(),
                 notAnalyzed);
     }

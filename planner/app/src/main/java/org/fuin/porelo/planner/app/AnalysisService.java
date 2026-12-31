@@ -330,6 +330,25 @@ public class AnalysisService implements OpenAnalysesOf {
     }
 
     /**
+     * Ends an analysis the person no longer wants without accepting it, and its key stock.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @return the analysis ended, or as it stood before while its agents are being started
+     */
+    public Analysis endByPerson(final String project, final String id) {
+        refused(
+                project,
+                id,
+                () -> {
+                    analyses(project).endByPerson(id);
+                    return null;
+                });
+        endStock(project, id);
+        return answer(project, id);
+    }
+
+    /**
      * Starts every agent anew at the current revision.
      *
      * @param project the project's checked name

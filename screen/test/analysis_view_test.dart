@@ -41,6 +41,9 @@ class _Source implements AnalysisSource {
   /// What sending a block's answers fails with, or null to make it succeed.
   Object? questionsFail;
 
+  /// What ending the analysis fails with, or null to make it succeed.
+  Object? endFail;
+
   /// What accepting the analysis fails with, or null to make it succeed.
   Object? acceptFail;
 
@@ -99,6 +102,14 @@ class _Source implements AnalysisSource {
     await _through();
     if (acceptFail case final failure?) throw failure;
     return live.value!;
+  }
+
+  @override
+  Future<Analysis> endAnalysis(String project, String analysis) async {
+    calls.add('end $analysis');
+    await _through();
+    if (endFail case final failure?) throw failure;
+    return live.value = _analysis(state: AnalysisState.ended, stories: live.value!.stories);
   }
 
   @override
@@ -189,6 +200,7 @@ Analysis _analysis({
   List<String> waiting = const [],
   List<String> stories = const ['o/s#545'],
   List<String> notAnalyzed = const [],
+  bool endable = false,
 }) => analysisOf(
   analysis: '7f3a',
   standing: standing,
@@ -210,6 +222,7 @@ Analysis _analysis({
     wholeProject: true,
     until: _until.toIso8601String(),
   ),
+  endable: endable,
   agents:
       agents ??
       [
@@ -1403,6 +1416,72 @@ void main() {
       ('planner', 'porelo-planner', 'analysis-7f3a-a'),
       ('planner', 'porelo-planner', 'analysis-7f3a-b'),
     ]);
+  });
+
+  testWidgets('End analysis asks first: Cancel sends nothing, the yes sends one call', (tester) async {
+    // Harm: an analysis is ended without the person's yes, and its agents and their answers are gone.
+    final source = _Source(_analysis(stories: ['ST1', 'ST2', 'ST3'], endable: true));
+    await _show(tester, source, window: _Window());
+    final left = [
+      for (final key in ['analysis-again', 'analysis-end', 'analysis-chat', 'analysis-accept'])
+        tester.getTopLeft(find.byKey(Key(key))).dx,
+    ];
+    expect(left, [...left]..sort(), reason: 'between Analyze again and Open chat');
+
+    await _tap(tester, 'analysis-end');
+    await tester.pumpAndSettle();
+    expect(find.text('End the analysis of 3 stories?'), findsOneWidget);
+    expect(
+      find.text(
+        'Its agents are stopped, and it takes no more answers. No plan is written into an issue, and each issue '
+        'keeps its state. Proposals you already accepted stay.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(source.calls, isEmpty);
+    expect(_enabled(tester, 'analysis-end'), isTrue);
+
+    await _tap(tester, 'analysis-end');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('analysis-end-confirm')));
+    await tester.pumpAndSettle();
+    expect(source.calls, ['end 7f3a']);
+    expect(find.descendant(of: find.byKey(const Key('analysis-state')), matching: find.text('Ended')), findsOneWidget);
+    for (final key in ['analysis-again', 'analysis-end', 'analysis-chat', 'analysis-accept']) {
+      expect(find.byKey(Key(key)), findsNothing, reason: key);
+    }
+  });
+
+  testWidgets('the end of an analysis not started of one story names the story and that it never ran', (tester) async {
+    // Harm: the person reads that agents are stopped where none ran, or cannot tell which analysis ends.
+    await _show(tester, _Source(_analysis(state: AnalysisState.made, stories: ['ST1'], endable: true)));
+
+    await _tap(tester, 'analysis-end');
+    await tester.pumpAndSettle();
+
+    expect(find.text('End the analysis of ST1?'), findsOneWidget);
+    expect(find.text('It was not started. Each issue keeps its state.'), findsOneWidget);
+  });
+
+  testWidgets('End analysis stands only where the planner ends it, grey while a step is under way', (tester) async {
+    // Harm: the person presses it on the analysis of a story's run, or a second time while the end is under way.
+    final kept = _Source(_analysis());
+    await _show(tester, kept);
+    expect(find.byKey(const Key('analysis-end')), findsNothing);
+
+    final source = _Source(_analysis(endable: true))..gate = Completer<void>();
+    await _show(tester, source);
+    await _tap(tester, 'analysis-end');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('analysis-end-confirm')));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(_enabled(tester, 'analysis-end'), isFalse);
+    source.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(source.calls, ['end 7f3a']);
   });
 
   testWidgets('a window that names no machine releases nothing and says so', (tester) async {

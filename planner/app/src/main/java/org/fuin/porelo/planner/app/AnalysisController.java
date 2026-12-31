@@ -246,6 +246,21 @@ public class AnalysisController {
     }
 
     /**
+     * Ends an analysis without accepting it.
+     *
+     * @param project the project's name
+     * @param analysis the analysis's id
+     * @return the analysis ended
+     */
+    @PostMapping("/projects/{project}/analyses/{analysis}/end")
+    public Analysis endAnalysis(
+            @PathVariable("project") final String project,
+            @PathVariable("analysis") final String analysis) {
+        final String name = checked(project);
+        return analyses.endByPerson(name, id(analysis, name));
+    }
+
+    /**
      * Starts an analysis's agents anew at its current revision.
      *
      * @param project the project's name

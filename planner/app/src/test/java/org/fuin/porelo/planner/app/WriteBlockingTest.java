@@ -420,6 +420,7 @@ class WriteBlockingTest {
                     "changePlanInputs (four: 4 calls)",
                     "startAssistant (four: 4 calls)",
                     "dropSave",
+                    "endAnalysis",
                     "movesOverWork",
                     "previewCorrection, a priority (four: 4 calls)",
                     "previewMoves",

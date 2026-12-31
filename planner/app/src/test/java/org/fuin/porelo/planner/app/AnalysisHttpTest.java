@@ -1952,6 +1952,47 @@ class AnalysisHttpTest {
         assertStockIsAskedUntilItsThirdEnd(id);
     }
 
+    @Test
+    void anEndOfThePersonStopsTheAgentsEndsTheStockAndLeavesNoOpenAnalysis() throws Exception {
+        // Harm: the button does nothing, or keys nobody uses stay released.
+        final String id = started();
+        assertThat(json(get(ANALYSES + "/" + id), 200).path("endable").asBoolean())
+                .as("offered")
+                .isTrue();
+
+        final JsonNode ended = json(post(ANALYSES + "/" + id + "/end", ""), 200);
+
+        assertThat(ended.path("state").asString()).isEqualTo("ENDED");
+        assertThat(ended.has("standing")).as("no need of the person any more").isFalse();
+        assertThat(ended.path("endable").asBoolean()).isFalse();
+        assertThat(asked("Stop")).as("each agent's task").hasSize(2);
+        assertThat(asked("EndStock"))
+                .singleElement()
+                .satisfies(
+                        end -> assertThat(end.get("purpose")).isEqualTo("planner/analysis/" + id));
+        assertThat(service().open("project")).as("nor after a restart").isEmpty();
+        assertThat(store.texts).as("no issue written").isEmpty();
+        assertNotEndable(id);
+    }
+
+    @Test
+    void anAnalysisOfAStartedStoryIsNotEndedByItself() throws Exception {
+        // Harm: the story's run waits for an analysis that is gone.
+        final String id = acceptableOfAStart();
+
+        assertNotEndable(id);
+
+        assertThat(asked("Stop")).as("nothing stopped").isEmpty();
+        assertThat(asked("EndStock")).as("its keys stay").isEmpty();
+    }
+
+    private void assertNotEndable(final String id) throws Exception {
+        assertThat(json(get(ANALYSES + "/" + id), 200).path("endable").asBoolean()).isFalse();
+        final JsonNode refused = json(post(ANALYSES + "/" + id + "/end", ""), 409);
+        assertThat(refused.path("title").asString()).isEqualTo("AnalysisRefused");
+        assertThat(refused.path("parameters").path("code").asString()).isEqualTo("NOT_ENDABLE");
+    }
+
     private StockEnds stocks() {
         return new StockEnds(new PoreloKeyStocks(porelo, name -> RepositoryKeys.of(store.board())));
     }

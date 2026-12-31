@@ -2940,6 +2940,126 @@ class AnalysesTest {
         assertThat(fakes.agents.stopped).as("each agent stopped").hasSize(3);
     }
 
+    /** An analysis of two stories that belongs to neither a run nor a draft. */
+    private String ofTwoStories() {
+        return analyses.make(new Scope(List.of("o/p#1", "o/p#2")), new Seen(Map.of())).id();
+    }
+
+    private void assertNotEndable(final String id, final String why) {
+        assertThat(analyses.view(id).endable()).as("told: %s", why).isFalse();
+        assertThatThrownBy(() -> analyses.endByPerson(id))
+                .as(why)
+                .isInstanceOf(AnalysisRefusal.class)
+                .extracting(AnalysesTest::code)
+                .isEqualTo(AnalysisRefusal.Code.NOT_ENDABLE);
+    }
+
+    // Harm: agents go on spending on an analysis nobody wants, and it stays in the menu for good.
+    @Test
+    void anAnalysisOfTwoStoriesThePersonEndsStopsItsAgentsAndIsOpenNoMore() {
+        final String made = ofTwoStories();
+        final String id = ofTwoStories();
+        analyses.start(id);
+        assertThat(analyses.view(made).endable()).as("before its start").isTrue();
+        assertThat(analyses.view(id).endable()).as("while it runs").isTrue();
+
+        analyses.endByPerson(made);
+        analyses.endByPerson(id);
+
+        assertThat(fakes.agents.stopped).as("each agent of the started one").hasSize(3);
+        assertThat(analyses.open()).as("none is open").isEmpty();
+        assertThat(fakes.analyses().open()).as("nor after a restart").isEmpty();
+        assertThat(analyses.view(id).state()).isEqualTo(AnalysisView.State.ENDED);
+        assertThat(fakes.writes.saves).as("no issue written").isEmpty();
+        assertThat(fakes.writes.moved).as("no issue moved").isEmpty();
+        assertNotEndable(id, "one ended already");
+    }
+
+    // Harm: a run or a plan's draft waits for an analysis that is gone.
+    @Test
+    void anAnalysisOfARunOrADraftIsNotThePersonsToEndAndNothingOfItStops() {
+        final Fakes.Order order = new Fakes.Order();
+        fakes.extensions.put(order.key(), order);
+        final String draft =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of())).id();
+        analyses.start(draft);
+        analyses.makeOfRun("r1", "o/p#1", List.of("o/porelo#11"), null, "");
+        analyses.start("r1");
+
+        assertNotEndable(draft, "a draft's");
+        assertNotEndable("r1", "a run's");
+
+        assertThat(fakes.agents.stopped).as("nothing stopped").isEmpty();
+        assertThat(analyses.open()).as("both stand").hasSize(2);
+    }
+
+    // Harm: the plans the person accepted are written into the issues, and the analysis reads as
+    // ended without them.
+    @Test
+    void anAnalysisBeingAcceptedIsNotEndedByThePersonAndItsAcceptanceStands() throws Exception {
+        final String id = acceptable();
+        final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
+        try {
+            assertThat(analyses.view(id).endable()).as("told while it is accepted").isFalse();
+            assertThat(
+                            code(
+                                    java.util.Objects.requireNonNull(
+                                            beside(() -> analyses.endByPerson(id)))))
+                    .isEqualTo(AnalysisRefusal.Code.NOT_ENDABLE);
+        } finally {
+            fakes.writes.free();
+        }
+        assertThat(accept).as("the acceptance ends").succeedsWithin(Duration.ofSeconds(10));
+
+        assertThat(analyses.view(id).state()).isEqualTo(AnalysisView.State.ACCEPTED);
+        assertThat(fakes.journal.events(id))
+                .as("no end was kept")
+                .noneMatch(Event.EndAsked.class::isInstance);
+        assertNotEndable(id, "an accepted one");
+    }
+
+    // Harm: a second window reads an analysis whose agents are being stopped as running on.
+    @Test
+    void anAnalysisBeingEndedIsNotEndedOnceMore() throws Exception {
+        final String id = fakes.started(analyses);
+        final CountDownLatch stops = new CountDownLatch(1);
+        fakes.agents.stopsHeld = stops;
+        final CompletableFuture<Void> end =
+                CompletableFuture.runAsync(() -> analyses.endByPerson(id));
+        try {
+            assertThat(fakes.agents.stopping.await(10, TimeUnit.SECONDS)).isTrue();
+            assertNotEndable(id, "one being ended");
+        } finally {
+            stops.countDown();
+        }
+        assertThat(end).succeedsWithin(Duration.ofSeconds(10));
+        assertThat(fakes.agents.stopped).as("each agent stopped once").hasSize(3);
+    }
+
+    // Harm: an end pressed while the agents start is lost, and they run on unwanted.
+    @Test
+    void anEndOfThePersonWhileTheAgentsStartIsKeptAndEndsTheAnalysisAfterIt() throws Exception {
+        final String id = ofTwoStories();
+        fakes.agents.startsHeld = new CountDownLatch(1);
+        final CompletableFuture<Void> start = CompletableFuture.runAsync(() -> analyses.start(id));
+        try {
+            assertThat(fakes.agents.starting.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(analyses.view(id).endable()).as("while its agents start").isTrue();
+            assertThat(beside(() -> analyses.endByPerson(id))).as("taken").isNull();
+            assertThat(analyses.view(id).state())
+                    .as("as it stood before")
+                    .isEqualTo(AnalysisView.State.MADE);
+            assertNotEndable(id, "one whose end is kept");
+        } finally {
+            fakes.agents.freeStarts();
+        }
+        assertThat(start).as("the start is given up").failsWithin(Duration.ofSeconds(10));
+
+        assertThat(analyses.view(id).state()).isEqualTo(AnalysisView.State.ENDED);
+        assertThat(fakes.agents.starts).as("no further agent started").hasSize(1);
+        assertThat(fakes.agents.stopped).as("the one started is stopped").hasSize(1);
+    }
+
     // Harm: a bound reached while the acceptance writes stops the agents as by a bound, and a
     // failed acceptance leaves an analysis that says so though the person only accepted it.
     @Test

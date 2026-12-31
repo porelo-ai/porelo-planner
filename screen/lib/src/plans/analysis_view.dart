@@ -327,6 +327,7 @@ class _AnalysisViewState extends State<AnalysisView> {
         AnalysisProblemParametersCode.unknownPoint,
         AnalysisProblemParametersCode.answered,
         AnalysisProblemParametersCode.notAcceptable,
+        AnalysisProblemParametersCode.notEndable,
       }.contains(error.parameters['code']);
 
   /// Reads the analysis once more, beside the refusal shown; a read that fails leaves what is shown.
@@ -448,6 +449,39 @@ class _AnalysisViewState extends State<AnalysisView> {
       }
     }),
   );
+
+  /// Ends the analysis once the person says so.
+  Future<void> _askEnd(Analysis read) async {
+    final what = switch (read.stories) {
+      [final story] => planningShown(story, multiline: false),
+      final stories => '${stories.length} stories',
+    };
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('End the analysis of $what?'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Text(
+            _unstarted(read)
+                ? 'It was not started. Each issue keeps its state.'
+                : 'Its agents are stopped, and it takes no more answers. No plan is written into an issue, and each '
+                      'issue keeps its state. Proposals you already accepted stay.',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+            key: const Key('analysis-end-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('End analysis'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    await _act(() => widget.source.endAnalysis(widget.project, read.analysis));
+  }
 
   int? get _hoursEntered {
     final value = int.tryParse(_hours.text.trim());
@@ -834,6 +868,8 @@ class _AnalysisViewState extends State<AnalysisView> {
             key: const Key('analysis-again'),
             onPressed: _held || read.state == AnalysisState.accepted ? null : () => _again(read),
           ),
+        if (read.endable)
+          _outlined('End analysis', key: const Key('analysis-end'), onPressed: _held ? null : () => _askEnd(read)),
         if (widget.window is PlanningConversation && !ended)
           _outlined(
             'Open chat',

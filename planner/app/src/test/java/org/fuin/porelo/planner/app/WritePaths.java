@@ -1654,6 +1654,16 @@ final class WritePaths {
                             return () ->
                                     rig.call("POST", "/analyses/{id}/accept-all", List.of(id), "");
                         }));
+        // It writes the analysis's journal alone: no issue is written or moved.
+        all.add(
+                path(
+                        "endAnalysis",
+                        "endAnalysis",
+                        "",
+                        (rig, n) -> {
+                            final String id = rig.answeredAnalysis(storyOf(n));
+                            return () -> rig.call("POST", "/analyses/{id}/end", List.of(id), "");
+                        }));
         all.add(
                 path(
                         "orderStoryWork, into a state whose rule asks for the story's analysis",

@@ -1730,10 +1730,18 @@ public final class Analyses {
      * @param id the analysis
      */
     public void end(final String id) {
+        end(id, false);
+    }
+
+    private void end(final String id, final boolean byPerson) {
         final State state;
         final List<Task> running;
         synchronized (this) {
             state = state(id);
+            if (byPerson && !state.endable()) {
+                throw new AnalysisRefusal(
+                        Code.NOT_ENDABLE, "The analysis cannot be ended by itself, or not now.");
+            }
             if (state.ended || state.stopping) {
                 return;
             }
@@ -1757,6 +1765,18 @@ public final class Analyses {
                 record(state, new Event.Ended(now(), unstopped));
             }
         }
+    }
+
+    /**
+     * Ends an analysis the person no longer wants, as {@link #end} does. It is judged and marked in
+     * one hold, so an acceptance that has begun is never ended and none begins in between. One
+     * asked while the agents are started ends the analysis after the start.
+     *
+     * @param id the analysis
+     * @throws AnalysisRefusal where it is not {@link AnalysisView#endable}; nothing is changed
+     */
+    public void endByPerson(final String id) {
+        end(id, true);
     }
 
     /**
@@ -1955,7 +1975,8 @@ public final class Analyses {
                 state.closed() ? List.of() : state.waiting(),
                 state.standing(),
                 null,
-                movedTo(state));
+                movedTo(state),
+                state.endable());
     }
 
     /** The one state the acceptance moved the issues to, or null for one that does not stand. */
@@ -3050,6 +3071,19 @@ public final class Analyses {
             final Set<String> issues = new HashSet<>(filed);
             stories.forEach(story -> story.issues().forEach(issue -> issues.add(issue.id())));
             return issues;
+        }
+
+        /**
+         * Whether the person may end it by itself: a run's ends with its run, a draft's with its
+         * draft. While its agents are started it may, and the end follows the start.
+         */
+        boolean endable() {
+            return !closed()
+                    && order == null
+                    && extensionKey == null
+                    && !accepting
+                    && !stopping
+                    && !ending;
         }
 
         /** How it stands for the person, null once accepted or ended; the first that holds. */

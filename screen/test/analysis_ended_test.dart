@@ -154,6 +154,64 @@ void main() {
     expect(read!.stories, ['ST1']);
   });
 
+  // Harm: an end the planner refuses since the analysis moved on leaves the page offering the same press again.
+  testWidgets('an end the planner refuses is said and the analysis is read anew', (tester) async {
+    tester.view.physicalSize = const Size(1280, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    HttpOverrides.global = null;
+    final (planner, sources) = (await tester.runAsync(startedSources))!;
+    final running = {...jsonDecode(_served('running')) as Map<String, dynamic>, 'endable': true};
+    final id = running['analysis'] as String;
+    var now = jsonEncode(running);
+    planner.routes['GET /projects/demo/analyses/$id'] = () => HttpReply(200, now);
+    planner.routes['POST /projects/demo/analyses/$id/end'] = () {
+      now = _served('ended');
+      return HttpReply.problem('AnalysisRefused', {'code': 'NOT_ENDABLE'}, 'It cannot be ended now.', 409);
+    };
+    addTearDown(
+      () => tester.runAsync(() async {
+        sources.close();
+        await planner.stop();
+      }),
+    );
+    Future<void> until(Finder shown) async {
+      for (var wait = 0; wait < 100 && shown.evaluate().isEmpty; wait++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump();
+      }
+      expect(shown, findsOneWidget);
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: AnalysisView(
+              source: sources.planner.analyses,
+              project: 'demo',
+              analysis: id,
+              board: _Board(),
+              machine: 'here',
+              provider: 'planner',
+              window: _Window(),
+              certifier: FakeKeyCertifier(),
+            ),
+          ),
+        ),
+      ),
+    );
+    await until(find.byKey(const Key('analysis-end')));
+    await tester.tap(find.byKey(const Key('analysis-end')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('analysis-end-confirm')));
+    await tester.pump();
+
+    await until(find.text('It cannot be ended now.'));
+    await until(find.descendant(of: find.byKey(const Key('analysis-state')), matching: find.text('Ended')));
+    expect(find.byKey(const Key('analysis-end')), findsNothing);
+  });
+
   // Harm: the page's own read, asked while the analysis ran and answered after its end was told, puts it back to
   // running; nothing tells an ended analysis again, so the page would keep it so.
   testWidgets('a read answered after the end was told leaves the analysis ended', (tester) async {

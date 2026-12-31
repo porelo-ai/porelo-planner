@@ -33,6 +33,8 @@ import org.jspecify.annotations.Nullable;
  * @param accepting how far its acceptance is, null while none runs
  * @param movesTo the one state its acceptance moved its issues to; null while it is not accepted,
  *     or where it moved none or to different states
+ * @param endable whether the person may end it by itself: it is open, belongs to neither a run nor
+ *     an extension, and is neither being accepted nor being ended
  */
 public record AnalysisView(
         String id,
@@ -55,7 +57,8 @@ public record AnalysisView(
         List<String> waiting,
         @Nullable AnalysisStanding standing,
         @Nullable Accepting accepting,
-        @Nullable String movesTo) {
+        @Nullable String movesTo,
+        boolean endable) {
 
     /** Keeps its lists as they are. */
     public AnalysisView {
@@ -69,7 +72,7 @@ public record AnalysisView(
     }
 
     /**
-     * The same view while points are written or it is accepted.
+     * The same view while points are written or it is accepted, when nobody may end it.
      *
      * @param progress how far the acceptance is, or null for points alone
      * @param to the one state an acceptance that stands moves the issues to, or null
@@ -96,7 +99,8 @@ public record AnalysisView(
                 waiting,
                 AnalysisStanding.RUNNING,
                 progress,
-                to);
+                to,
+                false);
     }
 
     /**

@@ -1323,10 +1323,16 @@ the person answers each point before the analysis is accepted and written to the
 - **Meanwhile.** Nothing outside is asked while the analysis is held, so `getAnalysis` and the stream answer it as it
   stood before, as `RUNNING` and with `accepting`: the steps the acceptance has work for and the one it is at. Every
   other call of the person on it, a second acceptance too, is refused as `NOT_ACCEPTABLE`; while only points are
-  written, before the acceptance, such a call waits for them. A result handed in meanwhile is taken only if the analysis
-  is not accepted then; a bound that stopped the agents just before is recorded all the same. An end asked meanwhile or
-  while the agents are being started, as when the draft is deleted, is journaled and ends the analysis right after, also
-  after a restart, and that draft's issues are not moved. Two acceptances of a project never write side by side.
+  written, before the acceptance, such a call waits for them. The end by the person alone is refused as `NOT_ENDABLE` in
+  both. A result handed in meanwhile is taken only if the analysis is not accepted then; a bound that stopped the agents
+  just before is recorded all the same. An end asked meanwhile or while the agents are being started, as when the draft
+  is deleted or the person ends it at its start, is journaled and ends the analysis right after, also after a restart,
+  and that draft's issues are not moved. Two acceptances of a project never write side by side.
+- **The person ends one that belongs to no run and no draft.** `endAnalysis` ends an analysis that is `endable`: open,
+  made for neither the run of a story, which *Stop work* ends, nor a plan's draft, which ends with its draft, and neither
+  being accepted nor being ended. Any other is refused as `NOT_ENDABLE`, and nothing changes. Its agents are stopped and
+  its key stock is ended; no issue is written or moved, and a proposal accepted before stays. The page of such an analysis
+  has the button *End analysis*, which asks first.
 - **An end.** It is journaled before the first Stop, and the agents are stopped while the analysis is not held, so the
   project list waits for none of them; every call that would change the analysis is refused meanwhile, and the polls
   finish an end a stop of the planner cut off.

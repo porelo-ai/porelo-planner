@@ -40,7 +40,9 @@ public final class AnalysisRefusal extends RuntimeException {
         /** The analysis was accepted and takes no more answers. */
         ACCEPTED,
         /** The analysis was ended and takes no more answers. */
-        ENDED
+        ENDED,
+        /** The person cannot end the analysis by itself, or not now. */
+        NOT_ENDABLE
     }
 
     private final Code code;
