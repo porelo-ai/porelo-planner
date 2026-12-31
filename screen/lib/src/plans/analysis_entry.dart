@@ -1,11 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:porelo_contracts_planner/planner.dart' show Analysis, AnalysisState, Issue, TaskRefusal;
+import 'package:porelo_contracts_planner/planner.dart' show Analysis, Issue, TaskRefusal;
 
 import '../board/board_place.dart';
 import '../board/planning_board.dart';
 import '../board/ui/board_places.dart';
 import '../shared/hooks.dart';
+import 'analysis_models.dart';
 import 'analysis_source.dart';
 import 'analysis_view.dart';
 import 'board_runs.dart';
@@ -41,15 +42,7 @@ class AnalysisEntry implements BoardAnalyses {
   void dispose() => _list.removeListener(board.placesChanged);
 
   @override
-  String? openOf(String story) => _list.value
-      .where(
-        (analysis) =>
-            analysis.state != AnalysisState.accepted &&
-            analysis.state != AnalysisState.ended &&
-            analysis.stories.contains(story),
-      )
-      .lastOrNull
-      ?.analysis;
+  String? openOf(String story) => openAnalysisOf(_list.value, story)?.analysis;
 
   @override
   String? get unavailable => board.snapshot == null ? board.waitingWords : null;

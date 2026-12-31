@@ -1,12 +1,24 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:porelo_contracts_planner/planner.dart' show PlanWorkTask, ReadingReply, TaskEnded;
+import 'package:porelo_contracts_planner/planner.dart'
+    show
+        Analysis,
+        AnalysisQuestion,
+        AnalysisQuestionStanding,
+        AnalysisRelease,
+        AnalysisState,
+        PlanWorkTask,
+        ReadingReply,
+        TaskEnded;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
+import 'package:porelo_planning/src/plans/analysis_source.dart';
 
+import 'support/analysis_support.dart';
 import 'support/read_work.dart';
 import 'support/story_work_support.dart';
 
@@ -79,6 +91,71 @@ class _HeldResolve extends MockPlanningSource {
   }
 }
 
+/// The project's analyses, as a test lists them.
+class _Analyses extends Fake implements AnalysisSource {
+  final list = ValueNotifier<List<Analysis>>(const []);
+
+  @override
+  ValueListenable<List<Analysis>> analysesOf(String project) => list;
+}
+
+/// A planner that also analyzes stories.
+class _Analyzing extends MockPlanningSource implements AnalysesOffered {
+  @override
+  final _Analyses analyses = _Analyses();
+}
+
+/// The analysis of the story ST1, held by [waiting].
+Analysis _analysis(String state, {List<String> waiting = const [], bool asks = false}) => analysisOf(
+  analysis: 'a1',
+  stories: const ['ST1'],
+  chat: 'analysis-a1',
+  state: state,
+  bound: 1,
+  release: const AnalysisRelease(
+    stock: 'planner/analysis/a1',
+    tasksWanted: 1,
+    releaseRepositories: [],
+    wholeProject: false,
+    until: '2026-12-21T23:00:00Z',
+  ),
+  questions: [
+    if (asks)
+      const AnalysisQuestion(
+        key: 'q1',
+        agent: 'An agent',
+        issues: ['I1'],
+        standing: AnalysisQuestionStanding.open,
+        text: 'Which?',
+        example: '',
+        choices: [],
+      ),
+  ],
+  waiting: waiting,
+);
+
+/// A board whose story ST1 has seven issues, each held for [reason].
+Map<String, dynamic> _sevenHeld(String reason) => {
+  ..._board(),
+  'stories': [
+    {
+      'id': 'ST1',
+      'title': 'A story',
+      'state': 'Ready',
+      'issues': [
+        for (var i = 1; i <= 7; i++) {'id': 'I$i', 'repository': 'repo', 'state': 'Ready'},
+      ],
+      'work': {
+        'atWork': false,
+        'tasks': <Map<String, dynamic>>[],
+        'issues': [
+          for (var i = 1; i <= 7; i++) {'issue': 'I$i', 'reason': reason, 'needsYou': true},
+        ],
+      },
+    },
+  ],
+};
+
 void _desktop(WidgetTester tester) {
   tester.view
     ..physicalSize = const Size(1600, 1200)
@@ -87,6 +164,65 @@ void _desktop(WidgetTester tester) {
 }
 
 void main() {
+  group("a story whose analysis waits", () {
+    Future<(ProjectBoard, _Analyzing, BoardAction Function(), TestHost, List<String>)> shown(String reason) async {
+      final backend = _Analyzing()..boards['checkout'] = _sevenHeld(reason);
+      final board = ProjectBoard(backend, 'checkout')..runs.planner = backend;
+      await Future<void>.delayed(Duration.zero);
+      addTearDown(() async {
+        board.dispose();
+        await backend.end();
+      });
+      final host = TestHost();
+      final places = RunPlaces(board, hooks: null, host: host, machine: 'local', work: null);
+      final runs = <String>[];
+      BoardAction start() => places
+          .actions(() => throw StateError('no page'), board.stories.single, open: () => runs.add('run'))
+          .firstWhere((action) => action.id == 'planning-start ST1');
+      return (board, backend, start, host, runs);
+    }
+
+    // Harm: the person is led to the run, where nothing can be done, and never to the analysis that waits for them.
+    test('says once what the analysis wants and leads to it, not to the run', () async {
+      final (_, backend, start, host, runs) = await shown('ANALYSIS_WAITS');
+      final told = <String>{};
+      for (final analysis in [
+        _analysis(AnalysisState.made, waiting: const ['not started']),
+        _analysis(AnalysisState.running),
+        _analysis(AnalysisState.running, waiting: const ['a question'], asks: true),
+        _analysis(AnalysisState.stopped, waiting: const ['no result']),
+        _analysis(AnalysisState.running, waiting: const ['no result']),
+      ]) {
+        backend.analyses.list.value = [analysis];
+        final words = start().unavailable!;
+        for (var i = 1; i <= 7; i++) {
+          expect(words, isNot(contains('I$i')), reason: 'told for the story');
+        }
+        told.add(words);
+      }
+      expect(told, hasLength(5), reason: 'each standing asks something else');
+
+      start().wayOn!.run();
+      expect((host.place as BoardPlace).analysis, 'a1');
+      expect(runs, isEmpty);
+    });
+
+    test('that no list of analyses names still leads to the run', () async {
+      final (_, _, start, host, runs) = await shown('ANALYSIS_WAITS');
+      start().wayOn!.run();
+      expect(runs, ['run']);
+      expect(host.history, isEmpty);
+    });
+
+    test('while its issues are held for another reason leads to the run', () async {
+      final (_, backend, start, host, runs) = await shown('FAILED');
+      backend.analyses.list.value = [_analysis(AnalysisState.running)];
+      start().wayOn!.run();
+      expect(runs, ['run']);
+      expect(host.history, isEmpty);
+    });
+  });
+
   group('the reason a start is held', () {
     late MockPlanningSource backend;
     late ProjectBoard board;
@@ -120,6 +256,24 @@ void main() {
         hold!.words,
         reason: 'the menu shows the same words the hold carries',
       );
+    });
+
+    // Harm: the reason fills the menu once for each issue, and the person does not find what they are to do.
+    test('issues held for one same reason are told once, and different ones by issue', () {
+      final failed = [for (var i = 1; i <= 7; i++) PlanningIssueAttention('I$i', reason: 'FAILED')];
+      final words = PlanningRunAttention(issues: failed).words;
+      expect(planningReasonWords('FAILED').allMatches(words), hasLength(1), reason: 'told once');
+      expect(words, isNot(contains('I1')), reason: 'and for no issue alone');
+
+      final mixed = PlanningRunAttention(
+        issues: [
+          ...failed,
+          const PlanningIssueAttention('I8', reason: 'BLOCKED'),
+        ],
+      );
+      for (var i = 1; i <= 8; i++) {
+        expect(mixed.words, contains('I$i'), reason: 'different reasons are told by issue');
+      }
     });
 
     // Harm: a task that declared its work blocked or failed, after a run that finished and pushed, is not raised,

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart' show PlanWork, PlanWorkTask;
 
+import 'analysis_models.dart';
 import 'deputy_report.dart';
 import 'run_models.dart';
 import '../shared/task_role.dart';
@@ -107,7 +108,7 @@ class PlanningIssueAttention {
 @immutable
 class PlanningRunAttention {
   /// Takes the run's end and the issues that need attention.
-  const PlanningRunAttention({this.ended = false, this.issues = const []});
+  const PlanningRunAttention({this.ended = false, this.issues = const [], this.analysis});
 
   /// Whether the run ended and its end is not settled.
   final bool ended;
@@ -115,21 +116,41 @@ class PlanningRunAttention {
   /// The issues that need attention, in the order reported.
   final List<PlanningIssueAttention> issues;
 
-  /// What needs attention, in words.
+  /// The story's analysis, where it alone is what waits and the screen knows it; null otherwise.
+  final ({String id, AnalysisStanding standing})? analysis;
+
+  /// What needs attention, in words: the analysis's for the story, a reason all its issues share once, and different
+  /// ones by issue.
   String get words {
+    if (analysis case (id: _, :final standing)?) return _analysisWords(standing);
+    final causes = [for (final issue in issues) issue.causes.join(', ')];
     final named = [
       if (ended) 'the run ended',
-      for (final issue in issues) '${issue.issue}: ${issue.causes.join(', ')}',
+      if (causes.length > 1 && causes.toSet().length == 1)
+        causes.first
+      else
+        for (final (index, issue) in issues.indexed) '${issue.issue}: ${causes[index]}',
     ];
     return named.isEmpty ? 'the run needs attention' : 'the run needs attention - ${named.join('; ')}';
   }
 
-  @override
-  bool operator ==(Object other) =>
-      other is PlanningRunAttention && other.ended == ended && listEquals(other.issues, issues);
+  static String _analysisWords(AnalysisStanding standing) => switch (standing) {
+    AnalysisStanding.notStarted => 'its analysis is not started yet',
+    AnalysisStanding.running => 'its analysis is running',
+    AnalysisStanding.question => 'its analysis has a question for you',
+    AnalysisStanding.ready => 'its analysis waits for you to accept it',
+    AnalysisStanding.stopped => 'its analysis stopped',
+  };
 
   @override
-  int get hashCode => Object.hash(ended, Object.hashAll(issues));
+  bool operator ==(Object other) =>
+      other is PlanningRunAttention &&
+      other.ended == ended &&
+      other.analysis == analysis &&
+      listEquals(other.issues, issues);
+
+  @override
+  int get hashCode => Object.hash(ended, analysis, Object.hashAll(issues));
 }
 
 /// Why an action cannot run now, and whether a run's attention is what holds it.

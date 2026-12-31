@@ -15,6 +15,7 @@ Analysis analysisOf({
   List<AnalysisPoint> points = const [],
   List<AnalysisQuestion> questions = const [],
   List<AnalysisChange> changes = const [],
+  List<String> waiting = const [],
 }) => Analysis(
   analysis: analysis,
   stories: stories,
@@ -31,7 +32,7 @@ Analysis analysisOf({
   questions: questions,
   between: const [],
   changes: changes,
-  waiting: const [],
+  waiting: waiting,
 );
 
 /// The planner's answer [json] with the members no page shows filled in where it leaves them out.

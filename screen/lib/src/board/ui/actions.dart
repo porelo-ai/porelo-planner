@@ -236,6 +236,9 @@ class BoardActionMenu extends StatelessWidget {
 
   static const _wayOn = ' way-on';
 
+  /// The widest an entry's text stands; a longer one breaks into lines.
+  static const _entryMost = 320.0;
+
   /// Whether the button takes only its icon's room, as in a folded column.
   final bool dense;
 
@@ -292,20 +295,31 @@ class BoardActionMenu extends StatelessWidget {
     return entries;
   }
 
+  static Widget _bounded(Widget entry) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: _entryMost),
+    child: entry,
+  );
+
   List<Widget> _items(BuildContext context, BoardAction action) => [
     MenuItemButton(
       key: ValueKey<String>(action.id),
       onPressed: action.available ? () => _choose(action.id) : null,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            action.label,
-            style: action.danger && action.available ? TextStyle(color: Theme.of(context).colorScheme.error) : null,
-          ),
-          if (!action.available) Text('Unavailable: ${action.unavailable}'),
-        ],
+      child: _bounded(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              action.label,
+              style: action.danger && action.available ? TextStyle(color: Theme.of(context).colorScheme.error) : null,
+            ),
+            if (!action.available)
+              Text(
+                'Unavailable: ${action.unavailable}',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).disabledColor),
+              ),
+          ],
+        ),
       ),
     ),
     if (action.wayOn case final wayOn? when !action.available)
@@ -313,7 +327,7 @@ class BoardActionMenu extends StatelessWidget {
         key: ValueKey<String>('${action.id}$_wayOn'),
         leadingIcon: const Icon(Icons.arrow_forward, size: PlanningStyle.rowIcon),
         onPressed: () => _choose('${action.id}$_wayOn'),
-        child: Text(wayOn.label),
+        child: _bounded(Text(wayOn.label)),
       ),
   ];
 }

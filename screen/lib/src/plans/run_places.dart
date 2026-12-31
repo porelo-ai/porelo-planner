@@ -304,9 +304,14 @@ class RunPlaces implements BoardPlaces {
           _runs.startUnavailable(story) ??
           (!board.states.any((state) => state.kind == 'WORKING') ? 'no working state was reported' : null),
       run: () => unawaited(start(context(), story)),
-      wayOn: _runs.startHold(story)?.attention == null
-          ? null
-          : BoardWayOn(label: 'Open the run that needs attention', run: open),
+      wayOn: switch (_runs.startHold(story)?.attention) {
+        null => null,
+        PlanningRunAttention(analysis: (:final id, standing: _)) when analyses != null => BoardWayOn(
+          label: 'Open analysis',
+          run: () => analyses?.open(id),
+        ),
+        _ => BoardWayOn(label: 'Open the run that needs attention', run: open),
+      },
     ),
     BoardAction(
       id: 'planning-stop ${story.id}',

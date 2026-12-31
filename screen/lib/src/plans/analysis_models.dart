@@ -21,6 +21,43 @@ extension AnalysisModelView on Analysis {
   List<AnalysisAgent> get reviewers => agents.where((agent) => agent.kind == AnalysisAgentKind.reviewer).toList();
 }
 
+/// How an open analysis stands.
+enum AnalysisStanding {
+  /// Its agents are not started.
+  notStarted,
+
+  /// Its agents work, and nothing of it waits for the person.
+  running,
+
+  /// It waits for an answer of the person.
+  question,
+
+  /// Nothing holds its acceptance.
+  ready,
+
+  /// A bound stopped it before it was ready.
+  stopped,
+}
+
+/// How the open [analysis] stands, the one place the screen works it out.
+AnalysisStanding analysisStandingOf(Analysis analysis) {
+  if (analysis.state == AnalysisState.made) return AnalysisStanding.notStarted;
+  if (analysis.waiting.isEmpty) return AnalysisStanding.ready;
+  if (analysis.state == AnalysisState.stopped) return AnalysisStanding.stopped;
+  return analysis.questionsOpen > 0 ? AnalysisStanding.question : AnalysisStanding.running;
+}
+
+/// The analysis of [story] among [analyses] that is neither accepted nor ended, the one told last where several are;
+/// null for none.
+Analysis? openAnalysisOf(List<Analysis> analyses, String story) => analyses
+    .where(
+      (analysis) =>
+          analysis.state != AnalysisState.accepted &&
+          analysis.state != AnalysisState.ended &&
+          analysis.stories.contains(story),
+    )
+    .lastOrNull;
+
 /// What the screen reads of a release beyond its members.
 extension AnalysisReleaseView on AnalysisRelease {
   /// The analysis's end as it will be; a [FormatException] where the planner's text is no time.

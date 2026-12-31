@@ -29,6 +29,8 @@ import '../board/planning_board.dart';
 import '../shared/client.dart';
 import '../shared/planning_limits.dart';
 import '../shared/reading.dart';
+import 'analysis_models.dart';
+import 'analysis_source.dart';
 import 'assistant_start.dart';
 import 'deputy_answer.dart';
 import 'deputy_report.dart';
@@ -500,7 +502,17 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     final reported = <String, PlanWorkIssue>{for (final issue in work?.issues ?? <PlanWorkIssue>[]) issue.issue: issue};
     final issues = [for (final id in _raised(story, work)) _issueAttention(story, id, reported[id], issueWork(id))];
     if (work?.ended == null && issues.isEmpty) return null;
-    return PlanningRunAttention(ended: work?.ended != null, issues: issues);
+    final ended = work?.ended != null;
+    final waits = !ended && issues.every((each) => each.reason == 'ANALYSIS_WAITS' && !each.readingStopped);
+    return PlanningRunAttention(ended: ended, issues: issues, analysis: waits ? _openAnalysis(story) : null);
+  }
+
+  /// The story's open analysis as the planner told it last, or null where none is known.
+  ({String id, AnalysisStanding standing})? _openAnalysis(Story story) {
+    final source = planner;
+    if (source is! AnalysesOffered) return null;
+    final open = openAnalysisOf((source as AnalysesOffered).analyses.analysesOf(project).value, story.id);
+    return open == null ? null : (id: open.analysis, standing: analysisStandingOf(open));
   }
 
   /// The deputy's report [issue] of [story] asks the person for, or null where it asks for none.
