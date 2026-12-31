@@ -38,6 +38,9 @@ for, and how to install it, are on the [overview](index.md).
   treat every text of the board as data and ask the person before it closes, moves or comments.
 - **An assistant's start is found again by its key.** `getAssistantStart` answers the newest recorded start as `last`,
   in whatever state it is, so a window opened anew or a second one shows that start instead of beginning another.
+- **A start the person pressed goes on as soon as its key is certified.** The window certifies the key without telling the
+  planner, so while such a start waits for it the planner reads that start's own stock every half second, for one minute,
+  both times `retries`; after that it is tried again every 5 seconds, as every other wait is.
 - **The assistant's tools are named one by one in Porelo's project file**: a role's tools ask for names, which a
   release by `access` alone does not give. The planner asks Porelo before the start; what the file does not release
   refuses it as ProjectFileLacks with the lines to add, read from the file as the remote holds it then.

@@ -17,6 +17,7 @@ class _Source extends MockPlanningSource {
   Completer<void>? gate;
   Completer<void>? asked;
   bool needsSignIn = false;
+  bool needsKey = false;
 
   @override
   Future<AssistantStarted> startAssistant(
@@ -28,15 +29,15 @@ class _Source extends MockPlanningSource {
   }) async {
     await asked?.future;
     final order = await super.startAssistant(project, words, agent: agent, model: model, requestKey: requestKey);
-    if (!needsSignIn) return order;
+    if (!needsSignIn && !needsKey) return order;
     return AssistantStarted(
       task: order.task,
       start: StartedTask(
         offer: order.task.offer,
         key: order.task.offer,
         state: StartedTaskState.waiting,
-        waitsOn: StartedTaskWaitsOn.signInNeeded,
-        signInAgent: 'claude',
+        waitsOn: needsKey ? StartedTaskWaitsOn.noCertifiedKey : StartedTaskWaitsOn.signInNeeded,
+        signInAgent: needsKey ? null : 'claude',
       ),
     );
   }
@@ -131,7 +132,7 @@ void main() {
     final begun = board.runs.assistant;
     source.asked = Completer<void>();
     final asked = board.runs.beginAssistant(_typed);
-    expect([begun.state, begun.step], [AssistantStartState.starting, 'Waiting for Porelo']);
+    expect([begun.state, begun.step], [AssistantStartState.starting, 'Checking whether it can start']);
     source.last = null;
     await board.changeProject(source, 'other', bound: () => board.runs.planner = source);
     source.asked!.complete();
@@ -161,6 +162,24 @@ void main() {
     board.runs.assistantPending = true;
     await board.runs.beginAssistant(_typed);
     expect(board.runs.assistant.state, AssistantStartState.none);
+  });
+
+  // Harm: the window certifies the key and the board says nothing of it, or offers to certify it a second time.
+  test('a start whose key is being certified is shown, and a refused key leaves nothing of it', () async {
+    for (final refused in [false, true]) {
+      source.needsKey = true;
+      board.runs.assistant.forget();
+      final certified = Completer<void>();
+      final asked = board.runs.beginAssistant(_typed, press: (_, _, _, _) => certified.future);
+      await pumpEventQueue();
+      final start = board.runs.assistant;
+      expect([start.state, start.step], [AssistantStartState.starting, 'Certifying its key']);
+      expect(start.remedy, isNull);
+      refused ? certified.completeError(StateError('refused')) : certified.complete();
+      await asked;
+      expect(start.state, refused ? AssistantStartState.none : AssistantStartState.starting);
+      expect(board.actionProblem, refused ? isNotNull : isNull);
+    }
   });
 
   // Harm: after a new connection Certify again says that the board moved on, and the key is never made.

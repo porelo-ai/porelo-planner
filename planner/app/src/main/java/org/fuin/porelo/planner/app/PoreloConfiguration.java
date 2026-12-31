@@ -545,6 +545,9 @@ public class PoreloConfiguration {
                         places);
         starter.memory(new MemoryLooksOverCalls(calls, repositories(projects)));
         starter.signIns(signIns(calls, factors));
+        starter.keyLooks(
+                factors.retryPause(OfferStarter.KEY_LOOK),
+                factors.retryPause(OfferStarter.KEY_LOOKS));
         // Every save that can add offers is taken by the runs first, a task's event too.
         projects.onReacted(starter::changed);
         work.handingOver(starter);

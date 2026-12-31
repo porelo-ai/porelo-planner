@@ -17,10 +17,13 @@ import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.FakeTaskLookup;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.porelo.StandingTaskRule;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
+import org.fuin.porelo.planner.core.porelo.StockEnds;
+import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -30,6 +33,7 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -518,6 +522,153 @@ class OfferStarterTest {
                 .as("both tries go under the assistant's one key")
                 .extracting(PoreloStarts.Offer::callerKey)
                 .containsExactly(offer, offer);
+    }
+
+    /** The stock of a press, which holds a key once the test's person certified one. */
+    private static final class PressStock implements KeyStocks {
+        final java.util.concurrent.atomic.AtomicInteger looks =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        /** The keys of the start's own stock; every other stock holds one. */
+        volatile int keys;
+
+        /** The offer whose stock is the start's own, known once it is ordered. */
+        volatile @Nullable String offer;
+
+        /** Holds up the next look alone until it is counted down, as a slow Porelo does. */
+        final java.util.concurrent.atomic.AtomicReference<@Nullable CountDownLatch> slow =
+                new java.util.concurrent.atomic.AtomicReference<>();
+
+        @Override
+        public StockLeft left(final String project, final String purpose) {
+            looks.incrementAndGet();
+            final @Nullable CountDownLatch held = slow.getAndSet(null);
+            if (held != null) {
+                try {
+                    held.await();
+                } catch (final InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            final @Nullable String own = offer;
+            final boolean asked =
+                    project.equals("project")
+                            && (own == null || purpose.equals(StockPurposes.press(own)));
+            return new StockLeft.Count(asked ? keys : 1);
+        }
+
+        @Override
+        public EndStock end(final String project, final String purpose) {
+            return new EndStock.Done();
+        }
+    }
+
+    /** A starter whose pause between two passes is far longer than any test. */
+    private void pausingLong(final PressStock stock, final Duration looks) {
+        starter.close();
+        starter =
+                new OfferStarter(
+                        projects,
+                        service,
+                        starts,
+                        lookup,
+                        new StockEnds(stock),
+                        StartsHolds.Held.None::new,
+                        Duration.ofHours(1),
+                        SHORT,
+                        Duration.ofHours(1));
+        starter.keyLooks(PAUSE, looks);
+        service.handingOver(starter);
+        projects.tools(TestProjects.RELEASED);
+    }
+
+    private static PoreloStarts.Outcome noKey() {
+        return new PoreloStarts.Outcome.Refused(
+                new PoreloStarts.Refusal.NoCertifiedKey("project", "planner/r"));
+    }
+
+    @Test
+    void aPressedStartGoesOnAsSoonAsItsKeyIsCertifiedAndNotBefore() throws Exception {
+        // Harm: the person certified the key, and the start stands still for the rest of the pause.
+        final PressStock stock = new PressStock();
+        pausingLong(stock, Duration.ofHours(1));
+        starts.then(noKey(), new PoreloStarts.Outcome.Started("box-1"));
+
+        stock.offer = service.startAssistant("project", "Tidy.", false, null, null).task().offer();
+        final int before = stock.looks.get();
+        eventually(() -> stock.looks.get() > before + 2);
+        assertThat(starts.asked()).as("no Start without a key").hasSize(1);
+        stock.keys = 1;
+
+        eventually(() -> starts.asked().size() == 2);
+    }
+
+    @Test
+    void aSlowLookForAKeyHoldsUpNoPass() throws Exception {
+        // Harm: Porelo answers one start's look slowly, and what the person does next stands still
+        // for a minute.
+        final PressStock stock = new PressStock();
+        pausingLong(stock, Duration.ofHours(1));
+        starts.then(noKey());
+        service.startAssistant("project", "Tidy.", false, null, null);
+        final CountDownLatch slow = new CountDownLatch(1);
+        try {
+            stock.slow.set(slow);
+            eventually(() -> stock.slow.get() == null);
+            final int before = stock.looks.get();
+
+            starter.changed("project");
+
+            // A pass reads the stock of each start that waits for its key.
+            eventually(() -> stock.looks.get() > before);
+        } finally {
+            slow.countDown();
+        }
+    }
+
+    @Test
+    void aKeyTheStartDoesNotTakeIsNoReasonForAStartAtEachLook() throws Exception {
+        // Harm: Porelo is asked for the same start twice a second for a minute.
+        final PressStock stock = new PressStock();
+        stock.keys = 1;
+        pausingLong(stock, Duration.ofHours(1));
+        starts.then(noKey(), noKey(), noKey(), noKey());
+
+        service.startAssistant("project", "Tidy.", false, null, null);
+        eventually(() -> starts.asked().size() == 2);
+
+        Thread.sleep(PAUSE.toMillis() * 10);
+        assertThat(starts.asked()).as("the one try the key gave").hasSize(2);
+    }
+
+    @Test
+    void theStockIsLookedAtForAWhileOnly() throws Exception {
+        // Harm: a start nobody certifies a key for asks Porelo twice a second for good.
+        final PressStock stock = new PressStock();
+        pausingLong(stock, SHORT);
+        starts.then(noKey());
+
+        service.startAssistant("project", "Tidy.", false, null, null);
+        Thread.sleep(SHORT.toMillis() * 2);
+        final int over = stock.looks.get();
+
+        Thread.sleep(PAUSE.toMillis() * 10);
+        assertThat(stock.looks.get()).as("no look after the while").isEqualTo(over);
+    }
+
+    @Test
+    void anotherWaitLooksForNoKey() throws Exception {
+        // Harm: a locked vault has Porelo asked for a stock twice a second.
+        final PressStock stock = new PressStock();
+        pausingLong(stock, Duration.ofHours(1));
+        starts.then(new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.VaultLocked()));
+
+        service.startAssistant("project", "Tidy.", false, null, null);
+        eventually(starter::idle);
+        final int before = stock.looks.get();
+
+        Thread.sleep(PAUSE.toMillis() * 10);
+        assertThat(stock.looks.get()).as("no look between two passes").isEqualTo(before);
     }
 
     /** A porelod whose first Start says one step and breaks off, as one the person stops does. */

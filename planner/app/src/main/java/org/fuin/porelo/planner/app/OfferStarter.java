@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -21,6 +22,7 @@ import org.fuin.porelo.planner.core.PlanSplits;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.PlanUsage;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.MemoryLooks;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.OfferTakes;
@@ -34,6 +36,7 @@ import org.fuin.porelo.planner.core.porelo.StartPlaces;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
+import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -62,6 +65,12 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
 
     /** How long an offer Porelo holds back waits before it is asked again. */
     static final Duration RETRY = Duration.ofSeconds(5);
+
+    /** How often the stock of a pressed start that waits for its key is looked at meanwhile. */
+    static final Duration KEY_LOOK = Duration.ofMillis(500);
+
+    /** How long that is done; after it, nobody may be certifying the key. */
+    static final Duration KEY_LOOKS = Duration.ofMinutes(1);
 
     /** How long an order's answer waits for the first pass over its offers. */
     private static final Duration FIRST_PASS = Duration.ofSeconds(60);
@@ -137,6 +146,16 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     /** The offers of each project's runs that its last pass looked at, by the project's name. */
     private final Map<String, List<String>> runOffers =
             new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The pressed offers that wait for a certified key, by project. */
+    private final Map<String, Map<String, KeyLooks>> keyless = new HashMap<>();
+
+    /** The projects whose keys are looked for right now. */
+    private final Set<String> looking = new HashSet<>();
+
+    private volatile Duration keyLook = KEY_LOOK;
+
+    private volatile Duration keyLooks = KEY_LOOKS;
 
     private volatile MemoryLooks memory = MemoryLooks.NONE;
 
@@ -334,6 +353,18 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     }
 
     /**
+     * Gives how often and how long the stock of a pressed start that waits for its key is looked
+     * at, before the first pass.
+     *
+     * @param every the time between two looks
+     * @param most how long after the start found no key
+     */
+    void keyLooks(final Duration every, final Duration most) {
+        keyLook = every;
+        keyLooks = most;
+    }
+
+    /**
      * Gives what says how the agents are signed in and how often a start that waits for a sign-in
      * is tried, before the first pass; without it each such start is tried at every pass.
      *
@@ -506,18 +537,20 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                         asked.forEach(waiter -> waiter.complete(null));
                     }
                 }
+                final boolean changed;
                 synchronized (this) {
-                    final boolean changed = again.remove(project);
+                    changed = again.remove(project);
                     more = !closed && (changed || waiting);
-                    if (more && !changed) {
-                        try {
-                            wait(retry.toMillis());
-                        } catch (final InterruptedException stopped) {
-                            Thread.currentThread().interrupt();
-                            return;
-                        }
-                        // A change that came while we waited is another pass, an unchanged wait
-                        // too.
+                }
+                if (more && !changed) {
+                    try {
+                        pause(project);
+                    } catch (final InterruptedException stopped) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                    // A change that came while we waited is another pass, an unchanged wait too.
+                    synchronized (this) {
                         again.remove(project);
                     }
                 }
@@ -532,6 +565,132 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             if (left != null) {
                 left.forEach(waiter -> waiter.complete(null));
             }
+        }
+    }
+
+    /**
+     * Waits until the next pass is due: after the pause, at a change, or as soon as a pressed start
+     * that waits for its key has one, which the window certifies without telling the planner.
+     */
+    private void pause(final String project) throws InterruptedException {
+        final long due = System.nanoTime() + retry.toNanos();
+        while (true) {
+            final Set<String> offers = keyless(project);
+            synchronized (this) {
+                final long left = TimeUnit.NANOSECONDS.toMillis(due - System.nanoTime());
+                if (closed || again.contains(project) || left <= 0) {
+                    return;
+                }
+                wait(offers.isEmpty() ? left : Math.max(1, Math.min(left, keyLook.toMillis())));
+                if (closed || again.contains(project)) {
+                    return;
+                }
+            }
+            look(project, offers);
+        }
+    }
+
+    /**
+     * Looks for the keys of pressed offers on a thread of its own, since a look may wait for a slow
+     * Porelo as long as a call may take, and a change must start the next pass meanwhile. A key
+     * seen is such a change. One look of a project is under way at a time.
+     */
+    private void look(final String project, final Set<String> offers) {
+        synchronized (this) {
+            if (offers.isEmpty() || !looking.add(project)) {
+                return;
+            }
+        }
+        Thread.ofVirtual()
+                .name("offer-key-look")
+                .start(
+                        () -> {
+                            try {
+                                offers.stream()
+                                        .filter(offer -> stillLooked(project, offer))
+                                        .filter(offer -> hasKey(project, offer))
+                                        .findFirst()
+                                        .ifPresent(offer -> keySeen(project, offer));
+                            } finally {
+                                synchronized (this) {
+                                    looking.remove(project);
+                                }
+                            }
+                        });
+    }
+
+    private synchronized boolean stillLooked(final String project, final String offer) {
+        final @Nullable Map<String, KeyLooks> looks = keyless.get(project);
+        return !closed && looks != null && looks.containsKey(offer);
+    }
+
+    private synchronized void keySeen(final String project, final String offer) {
+        final @Nullable Map<String, KeyLooks> looks = keyless.get(project);
+        // An offer settled during the look needs no pass, and neither does a project without one.
+        if (looks != null
+                && looks.computeIfPresent(offer, (id, each) -> each.over()) != null
+                && running.contains(project)) {
+            again.add(project);
+            notifyAll();
+        }
+    }
+
+    /**
+     * The pressed offers of a project that wait for a certified key and whose stock is still looked
+     * at: each for a while, and none any more once a key was seen, since a start that does not take
+     * that key would be tried at every look.
+     */
+    private Set<String> keyless(final String project) {
+        final List<String> asked;
+        synchronized (this) {
+            asked = List.copyOf(pressed);
+        }
+        final Set<String> waiting = new HashSet<>();
+        for (final String offer : asked) {
+            if (result(project, offer) instanceof StartResult.Waiting on
+                    && on.on() == StartResult.WaitsOn.NO_CERTIFIED_KEY) {
+                waiting.add(offer);
+            }
+        }
+        final long now = System.nanoTime();
+        synchronized (this) {
+            final Map<String, KeyLooks> looks =
+                    keyless.computeIfAbsent(project, name -> new HashMap<>());
+            looks.keySet().retainAll(waiting);
+            waiting.forEach(offer -> looks.putIfAbsent(offer, new KeyLooks(now, false)));
+            waiting.removeIf(
+                    offer -> {
+                        final KeyLooks each = Objects.requireNonNull(looks.get(offer));
+                        return each.seen() || now - each.since() >= keyLooks.toNanos();
+                    });
+        }
+        return waiting;
+    }
+
+    private boolean hasKey(final String project, final String offer) {
+        try {
+            return stockEnds.left(project, StockPurposes.press(offer))
+                            instanceof KeyStocks.StockLeft.Count count
+                    && count.keys() > 0;
+        } catch (final RuntimeException failed) {
+            LOG.debug(
+                    "The key of a start in project {} could not be looked for: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(failed)));
+            return false;
+        }
+    }
+
+    /**
+     * The looks for the key of a pressed offer.
+     *
+     * @param since when it was first seen to wait for one, in the machine's nanoseconds
+     * @param seen whether its stock held a key at a look
+     */
+    private record KeyLooks(long since, boolean seen) {
+
+        KeyLooks over() {
+            return new KeyLooks(since, true);
         }
     }
 

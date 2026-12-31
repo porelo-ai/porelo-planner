@@ -355,9 +355,16 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     bool shown() => !_disposed && project == name && identical(_assistants[name], sent);
     sent.send(typed, window: window);
     try {
-      final asked = await _askForAssistant(typed.words, agent: typed.agent, model: model, press: press);
-      if (asked == null || !shown()) return sent.forget();
-      sent.take(asked.start, window: window, typed: typed, certify: asked.certify);
+      final asked = await _askForAssistant(
+        typed.words,
+        agent: typed.agent,
+        model: model,
+        press: press,
+        answered: (start, certify) {
+          if (shown()) sent.take(start, window: window, typed: typed, certify: certify);
+        },
+      );
+      if (asked == null || !shown()) sent.forget();
     } catch (error) {
       if (shown()) return sent.refuse(planningFailureWords(error));
       sent.forget();
@@ -652,15 +659,17 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   ///
   /// The task belongs to no story: no run is started or told of it.
   Future<StartedTask?> startAssistant(String words, {String? agent, String? model, PlanningPress? press}) =>
-      _askForAssistant(words, agent: agent, model: model, press: press).then((asked) => asked?.start);
+      _askForAssistant(words, agent: agent, model: model, press: press);
 
-  /// Does what [startAssistant] says; beside the start stands what has the window certify a key the start turns out to
-  /// need later, null where the window was asked for one now or cannot.
-  Future<({StartedTask start, Future<void> Function()? certify})?> _askForAssistant(
+  /// Does what [startAssistant] says. [answered] takes the start as soon as the planner answered, before the window
+  /// certifies its key, and what has the window certify a key the start turns out to need later, null where the window
+  /// is asked for one now or cannot.
+  Future<StartedTask?> _askForAssistant(
     String words, {
     String? agent,
     String? model,
     PlanningPress? press,
+    void Function(StartedTask start, Future<void> Function()? certify)? answered,
   }) => _assistant((source, name) async {
     final tracker = board.tracker;
     final assistant = await _untoldOnBoard(
@@ -678,8 +687,9 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     // Later, the board may have a new connection to the same machine; the start is dropped with any other one.
     Future<void> certify() => _pressAssistant(planner, name, assistant, press);
     final now = assistant.start.waitsForKey;
+    answered?.call(assistant.start, now || press == null ? null : certify);
     if (now) await _pressAssistant(source, name, assistant, press);
-    return (start: assistant.start, certify: now || press == null ? null : certify);
+    return assistant.start;
   });
 
   /// Runs [send] and says on the board too that nobody can tell whether it was made, for a person who leaves the form.
@@ -705,12 +715,16 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
       _sayCannotCertify();
       return;
     }
+    final (start, key) = (this.assistant, assistant.start.key);
+    start.certifying(key);
     try {
       await press(source, name, '', assistant.task);
-      if (_sameRuns(source, name)) this.assistant.certified(assistant.start.key);
+      if (_sameRuns(source, name)) this.assistant.certified(key);
     } catch (error) {
       if (!_sameRuns(source, name)) return _sayNoKey(name);
       board.reportActionProblem(error, again: () => _pressAssistant(source, name, assistant, press));
+    } finally {
+      start.certifyingEnded(key);
     }
   }
 

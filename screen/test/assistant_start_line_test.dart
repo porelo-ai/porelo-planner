@@ -219,7 +219,7 @@ void main() {
     await _start(tester, 'Words');
     expect(find.byKey(const Key('mock-wizard-start')), findsNothing);
     expect(_in(_line, 'Assistant is starting'), findsOneWidget);
-    expect(_in(_line, 'Waiting for Porelo'), findsOneWidget);
+    expect(_in(_line, 'Checking whether it can start'), findsOneWidget);
     expect(find.byKey(const Key('assistant-start-stop')), findsNothing, reason: 'nothing is there to stop');
     await _tap(tester, _button);
     expect(board.wizards.titles, hasLength(1), reason: 'no second start is begun meanwhile');

@@ -93,6 +93,24 @@ class AssistantStart extends ChangeNotifier {
 
   bool get _keyCertified => _certified != null && _certified == key;
 
+  /// The key of the start whose certificate the window is making.
+  String? _certifying;
+
+  bool get _keyInWork => _certifying != null && _certifying == key;
+
+  /// Takes that the window certifies the key the start [key] waits for, until [certifyingEnded].
+  void certifying(String key) {
+    _certifying = key;
+    _changed();
+  }
+
+  /// Takes that the window no longer certifies the key of the start [key], whether it made it or not.
+  void certifyingEnded(String key) {
+    if (_certifying != key) return;
+    _certifying = null;
+    _changed();
+  }
+
   /// How often the planner said after that key that the start still waits for one; the first may be older than the key.
   int _keyMissed = 0;
 
@@ -129,7 +147,7 @@ class AssistantStart extends ChangeNotifier {
     if (_stopped || _seen && listed) return AssistantStartState.none;
     if (waitWords != null) return AssistantStartState.waiting;
     // Without the machine's starts nobody would tell its end, and without its key it begins nothing.
-    final accepted = _window != null && (!answer.waitsForKey || _keyCertified);
+    final accepted = _window != null && (!answer.waitsForKey || _keyCertified || _keyInWork);
     return accepted ? AssistantStartState.starting : AssistantStartState.none;
   }
 
@@ -159,15 +177,23 @@ class AssistantStart extends ChangeNotifier {
 
   /// What it does now and how far that is, in words; null where the machine does not say.
   String? get step {
-    if (_sent) return 'Waiting for Porelo';
+    if (_sent) return 'Checking whether it can start';
     final start = _underWay;
-    if (start == null) {
-      final unlisted = state == AssistantStartState.starting && _window?.starts.value != null;
-      return unlisted ? 'Waiting for Porelo' : null;
-    }
+    if (start == null) return state == AssistantStartState.starting ? _unlistedStep : null;
     final words = _line(startStepWords(start, readOnly: true));
     final (done, of) = (start.done, start.of);
     return done == null || of == null || done < 0 || of <= 0 ? words : '$words · $done of $of';
+  }
+
+  /// What it waits for while the machine lists no try of it under way.
+  String? get _unlistedStep {
+    if (_keyInWork) return 'Certifying its key';
+    if (_window?.starts.value == null) return null;
+    // The try that found no key is no news once the key is there.
+    if (undecided && !(_keyCertified && _entry?.refusal == 'NoCertifiedKey')) {
+      return 'The last try ended, checking whether it goes on';
+    }
+    return _keyCertified ? 'Key certified, starting again' : 'Accepted, not begun yet';
   }
 
   /// What it does now in fewer words, for a narrow place.
@@ -205,9 +231,9 @@ class AssistantStart extends ChangeNotifier {
     StartedTaskWaitsOn.memoryShort =>
       'The assistant waits: too little of your memory on the host is free. The planner tries again by '
           'itself.',
-    StartedTaskWaitsOn.noCertifiedKey when _keyMissed > 1 =>
+    StartedTaskWaitsOn.noCertifiedKey when _keyMissed > 1 && !_keyInWork =>
       'The assistant waits: this machine found no certified key for it, although one was certified.',
-    StartedTaskWaitsOn.noCertifiedKey when _certify != null && !_keyCertified =>
+    StartedTaskWaitsOn.noCertifiedKey when _certify != null && !_keyCertified && !_keyInWork =>
       'The assistant waits: it needs a key that you certify. It starts by itself after that.',
     StartedTaskWaitsOn.signInNeeded =>
       'The assistant waits: ${_line(_wordsOf(_answer!.signInAgent!))} is not signed in on this machine. '

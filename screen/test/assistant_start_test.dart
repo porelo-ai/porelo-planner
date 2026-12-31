@@ -156,7 +156,7 @@ void main() {
     window.starts.value = [refused];
     start.certified('k');
     take(_answer(state: StartedTaskState.waiting, waitsOn: StartedTaskWaitsOn.noCertifiedKey));
-    expect([start.state, start.step], [AssistantStartState.starting, 'Waiting for Porelo']);
+    expect([start.state, start.step], [AssistantStartState.starting, 'Key certified, starting again']);
     window.starts.value = [refused, _start(id: 'b', step: const BlockStartStep('CHECKOUT'), done: 2, of: 24)];
     expect([start.state, start.step], [AssistantStartState.starting, 'Getting the repositories, read only · 2 of 24']);
     start.hear(_answer(state: StartedTaskState.starting));
@@ -182,7 +182,7 @@ void main() {
   // Harm: the person trusts a figure nobody measured.
   test('what the machine does not give is not told', () {
     take(_answer());
-    expect([start.step, start.progress, start.timeLeft, start.canStop], ['Waiting for Porelo', null, null, false]);
+    expect([start.step, start.progress, start.timeLeft, start.canStop], ['Accepted, not begun yet', null, null, false]);
     window.starts.value = [_start(done: 3, progress: 1.7)];
     expect(start.state, AssistantStartState.starting);
     expect(
@@ -269,7 +269,7 @@ void main() {
       window.starts.value = const [];
       expect(
         [start.state, start.step, start.toldByPlanner],
-        [AssistantStartState.starting, 'Waiting for Porelo', true],
+        [AssistantStartState.starting, 'Accepted, not begun yet', true],
       );
       final last = StartedTask(
         offer: key,
