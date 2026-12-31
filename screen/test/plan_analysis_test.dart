@@ -27,6 +27,7 @@ import 'package:porelo_planning/src/plans/run_places.dart';
 
 import 'support/analysis_support.dart';
 import 'support/fake_planning.dart';
+import 'support/hidden_focus.dart';
 import 'support/story_work_support.dart';
 
 /// The planner's analyses of a plan's draft: `a1` of the board's story, read as the test sets it.
@@ -338,6 +339,19 @@ void main() {
     expect(host.place, _atAnalysis);
     expect(find.byKey(const Key('plan-draft-title')), findsNothing);
     expect(find.text('Per repository'), findsOneWidget, reason: 'the Agents tab kept');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // Harm: a person at the keyboard loses the focus and presses something of the analysis nobody sees.
+  testWidgets("Tab on the draft's page never reaches the analysis kept under it", (tester) async {
+    final host = await _pages(tester);
+    await hiddenByTab(tester, times: 5);
+    host.go(_atPlan);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await settle(tester);
+
+    expect(focusHidden(), isFalse, reason: 'the focus left the hidden page');
+    expect(await hiddenByTab(tester), 0);
     await tester.pumpWidget(const SizedBox());
   });
 

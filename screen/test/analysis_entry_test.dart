@@ -27,6 +27,7 @@ import 'package:porelo_planning/src/plans/open_analyses.dart';
 
 import 'support/analysis_support.dart';
 import 'support/fake_planning.dart';
+import 'support/hidden_focus.dart';
 import 'support/story_work_support.dart';
 
 /// Serves one board.
@@ -132,8 +133,13 @@ class _Client extends ChangeNotifier implements BoardClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<(TestHost, _Source)> _shown(WidgetTester tester, {String? story, Map<String, dynamic>? board}) async {
-  tester.view.physicalSize = const Size(1280, 900);
+Future<(TestHost, _Source)> _shown(
+  WidgetTester tester, {
+  String? story,
+  Map<String, dynamic>? board,
+  double width = 1280,
+}) async {
+  tester.view.physicalSize = Size(width, 900);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final tracker = _Tracker(board ?? smallBoard());
@@ -203,6 +209,51 @@ void main() {
     source.open.told('demo', _analysis(['S1'], state: AnalysisState.ended));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('planning-story-analyze S1')), findsOneWidget);
+  });
+
+  // Harm: a person at the keyboard loses the focus and opens or moves something unseen.
+  for (final width in [1280.0, 390.0]) {
+    testWidgets('Tab never reaches the page behind an opened one, $width wide', (tester) async {
+      // The test's font is far wider than the window's, whose text fits at 390.
+      if (width < 600) tester.platformDispatcher.textScaleFactorTestValue = 0.6;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final (host, source) = await _shown(tester, width: width);
+      expect(await hiddenByTab(tester), 0, reason: 'the board alone');
+      expect(FocusManager.instance.primaryFocus?.context, isNotNull, reason: 'Tab reaches the board shown');
+      source.live.value = _analysis(['S1']);
+
+      for (final place in const [
+        BoardPlace(project: 'demo', source: 'local', analysis: 'a1'),
+        BoardPlace(project: 'demo', source: 'local', story: 'S1'),
+        BoardPlace(project: 'demo', source: 'local', story: 'S1', analysis: 'a1'),
+      ]) {
+        host.go(const BoardPlace(project: 'demo', source: 'local'));
+        await tester.pumpAndSettle();
+        await hiddenByTab(tester, times: 8);
+        host.go(place);
+        await tester.pumpAndSettle();
+        expect(focusHidden(), isFalse, reason: 'the focus left the hidden page: $place');
+        expect(await hiddenByTab(tester), 0, reason: 'Tab: $place');
+        expect(await hiddenByTab(tester, back: true), 0, reason: 'Shift+Tab: $place');
+      }
+    });
+  }
+
+  // Harm: a person at the keyboard starts from the top of the board after each page.
+  testWidgets('back on the board the focus is where it was', (tester) async {
+    final (host, source) = await _shown(tester);
+    source.live.value = _analysis(['S1']);
+    await hiddenByTab(tester, times: 8);
+    final before = FocusManager.instance.primaryFocus;
+
+    host.go(const BoardPlace(project: 'demo', source: 'local', analysis: 'a1'));
+    await tester.pumpAndSettle();
+    await hiddenByTab(tester, times: 3);
+    expect(FocusManager.instance.primaryFocus, isNot(same(before)));
+    host.go(const BoardPlace(project: 'demo', source: 'local'));
+    await tester.pumpAndSettle();
+
+    expect(FocusManager.instance.primaryFocus, same(before));
   });
 
   testWidgets('the board analyzes the stories checked, in its order, and opens the analysis over itself', (

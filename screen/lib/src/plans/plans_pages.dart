@@ -16,6 +16,7 @@ import 'plan_variants.dart';
 import 'plan_view.dart';
 import 'plans_page.dart';
 import 'plans_place.dart';
+import '../shared/ui/kept_under.dart';
 import '../shared/ui/style.dart';
 
 /// Every plan of one machine, one plan of a project, the story or issue opened from that plan, that plan's variants, and
@@ -179,13 +180,13 @@ class PlansPages extends StatelessWidget {
       children: [
         // The analysis stays mounted under the draft's page opened from it, so Back finds its tab and open entries.
         if (analysis != null && place.view != PlansView.plans)
-          Offstage(
-            offstage: opened || place.view != PlansView.analysis,
+          KeptUnder(
+            hidden: opened || place.view != PlansView.analysis,
             child: Builder(builder: (context) => _analysisPage(context, board, analysis)),
           ),
         if (place.view == PlansView.plan)
-          Offstage(
-            offstage: opened,
+          KeptUnder(
+            hidden: opened,
             child: analysis == null
                 ? planView
                 : Column(

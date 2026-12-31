@@ -11,6 +11,7 @@ import 'machine_frame.dart';
 import 'planning_detail_view.dart';
 import 'planning_view.dart';
 import '../../shared/reading.dart';
+import '../../shared/ui/kept_under.dart';
 import '../../shared/ui/style.dart';
 
 /// The board of one machine's projects, and the story or issue opened from it.
@@ -92,8 +93,8 @@ class BoardPages extends StatelessWidget {
           : Stack(
               fit: StackFit.expand,
               children: [
-                Offstage(
-                  offstage: opened,
+                KeptUnder(
+                  hidden: opened,
                   child: BoardPage(
                     key: ObjectKey(board),
                     settings: BoardSettings(
@@ -117,8 +118,8 @@ class BoardPages extends StatelessWidget {
                   ),
                 ),
                 if (item)
-                  Offstage(
-                    offstage: analysis != null,
+                  KeptUnder(
+                    hidden: analysis != null,
                     child: OpenedItem(
                       boards: boards,
                       host: host,
