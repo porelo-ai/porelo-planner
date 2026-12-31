@@ -706,11 +706,12 @@ differs from the release's tasks.
 
 Start work from the board releases its own stock by one sentence, which says which story's or issue's work may start at
 most how many tasks, until when and in which repositories; the window signs exactly those values, whatever the planner
-reads after the press. The number is the first tasks, and one reading and, for each further round, a rework and a
-reading of each open issue an agent works, held back ones included; the person may change it from 1 to 1000. A number
-added after the order to what the planner wanted would be one the person never read. The planner keeps the end of the
-latest release it saw with each run, so a run whose released tasks all started is told from one never released, also
-after a restart.
+reads after the press. The number is the first tasks and, where the work rules let a reading follow the working state,
+one reading and, for each further round, a rework and a reading of each open issue an agent works, held back ones
+included; the person may change it from 1 to 1000. A number added after the order to what the planner wanted would be
+one the person never read. The end is proposed from the minutes left of the story, else 8 hours from now. The planner
+keeps the end of the latest release it saw with each run, so a run whose released tasks all started is told from one
+never released, also after a restart.
 
 ## A key that is not released for an offer keeps the offer waiting, and the planner judges that before the take
 

@@ -190,7 +190,7 @@ Future<void> _released(PlanKeys keys, PlannerSource source, String plan, {int ta
 /// Opens the release of p1 on the page and types the end, which the keys' clock judges.
 Future<void> _ask(WidgetTester tester) async {
   await _tap(tester, 'plans-release p1');
-  await tester.enterText(find.byKey(const Key('plan-release-until')), '2030-01-16 18:30');
+  await enterEnd(tester, 'plan-release-until', '2030-01-16 18:30');
   await settle(tester);
 }
 
@@ -343,7 +343,8 @@ void main() {
         ];
       await _page(tester, source, _keys(FakeKeyCertifier()));
       await _tap(tester, 'plans-release p1');
-      expect(_field(tester, 'plan-release-until'), '2030-01-22 09:06');
+      expect(_field(tester, 'plan-release-until-date'), '2030-01-22');
+      expect(_field(tester, 'plan-release-until-time'), '09:06');
     });
 
     // Harm: the person cannot tell which project's plan the dialog releases, nor that it starts running.
@@ -464,7 +465,7 @@ void main() {
       await _tap(tester, 'plans-release p1');
       expect(find.byKey(const Key('plan-release-dialog')), findsOneWidget);
       final end = DateTime.now().add(const Duration(days: 2));
-      await tester.enterText(find.byKey(const Key('plan-release-until')), planEndWords(end));
+      await enterEnd(tester, 'plan-release-until', planEndWords(end));
       await settle(tester);
       await _tap(tester, 'plan-release-sure');
       expect(source.releases, ['demo/p1@3']);
@@ -635,7 +636,7 @@ void main() {
     await _tap(tester, 'plan-release-cancel');
     expect(source.releases, isEmpty);
     await _tap(tester, 'plan-draft-release');
-    await tester.enterText(find.byKey(const Key('plan-release-until')), '2030-01-16 18:30');
+    await enterEnd(tester, 'plan-release-until', '2030-01-16 18:30');
     await settle(tester);
     await _tap(tester, 'plan-release-sure');
     expect(source.releases, hasLength(1));

@@ -79,10 +79,7 @@ Future<void> _answered(WidgetTester tester) async {
 /// Releases from the dialog the release opened, until a day from now, with what it proposes.
 Future<void> _released(WidgetTester tester) async {
   await _answered(tester);
-  await tester.enterText(
-    find.byKey(const Key('plan-release-until')),
-    planEndWords(DateTime.now().add(const Duration(days: 1))),
-  );
+  await enterEnd(tester, 'plan-release-until', planEndWords(DateTime.now().add(const Duration(days: 1))));
   await settle(tester);
   await tester.ensureVisible(find.byKey(const Key('plan-release-sure')));
   await settle(tester);

@@ -239,7 +239,7 @@ class ReleaseProposal {
     final parts = [
       'Proposed: $first first task${first == 1 ? '' : 's'}',
       if (held > 0) '$held held back',
-      '$readings for readings and rework',
+      if (readings > 0) '$readings for readings and rework',
     ].join(' + ');
     return _sum > releaseTasksMost ? '$parts, cut to $releaseTasksMost' : parts;
   }

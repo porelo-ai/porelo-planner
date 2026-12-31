@@ -584,6 +584,7 @@ DateTime? planEndFrom(String text) {
   if (match == null) return null;
   final parts = [for (var each = 1; each <= 5; each++) int.parse(match.group(each)!)];
   final time = DateTime(parts[0], parts[1], parts[2], parts[3], parts[4]);
-  // A date that does not exist, such as the 31st of April, rolls over; it is no end the person typed.
-  return time.year == parts[0] && time.month == parts[1] && time.day == parts[2] ? time : null;
+  // A date or time that does not exist, such as the 31st of April or 12:99, rolls over; it is no end the person typed.
+  final rolled = [time.year, time.month, time.day, time.hour, time.minute];
+  return listEquals(rolled, parts) ? time : null;
 }

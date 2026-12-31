@@ -90,6 +90,13 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 350));
 }
 
+/// Types [text], an end as `yyyy-MM-dd HH:mm`, into the date and the time of the end field [name].
+Future<void> enterEnd(WidgetTester tester, String name, String text) async {
+  final [date, time] = text.split(' ');
+  await tester.enterText(find.byKey(Key('$name-date')), date);
+  await tester.enterText(find.byKey(Key('$name-time')), time);
+}
+
 /// Goes on through Start work's steps, as a person pressing Next does, until [target] shows.
 Future<void> nextUntil(WidgetTester tester, Finder target) async {
   for (var step = 0; step < 5 && target.evaluate().isEmpty; step++) {

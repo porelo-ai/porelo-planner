@@ -33,6 +33,7 @@ import '../board/planning_board.dart';
 import '../board/story_issue_counts.dart';
 import 'story_work_order.dart';
 import 'task_runs.dart';
+import 'work_rule.dart';
 import 'planner_source.dart';
 import 'start_hooks.dart';
 import '../shared/run_worker.dart';
@@ -105,7 +106,11 @@ class StoryWork extends ChangeNotifier {
   /// then the order asks for no end.
   final PlanKeys? keys;
 
-  /// The latest end of the work as typed, in local time as `yyyy-MM-dd HH:mm`; proposed from the story's minutes left.
+  /// How long after now the end proposed lies where the story has no minutes left to propose it from.
+  static const endWithoutEstimate = Duration(hours: 8);
+
+  /// The latest end of the work as typed, in local time as `yyyy-MM-dd HH:mm`; proposed from the story's minutes left,
+  /// else [endWithoutEstimate] from now.
   String untilText = '';
 
   /// The most tasks the work may start, as typed; empty while the proposal stands.
@@ -248,8 +253,18 @@ class StoryWork extends ChangeNotifier {
   /// The latest end typed, or null where none is typed or it is no date and time of the form.
   DateTime? get until => planEndFrom(untilText);
 
-  /// The number of tasks proposed from the steps before: the first tasks, those of issues held back, and for each
-  /// open issue an agent works one reading and, for each further round, a rework and a reading.
+  /// Whether the project's work rules let a reading follow the working state chosen. While the rules are not known
+  /// nothing starts, and a reading is taken to follow.
+  bool get readingFollows {
+    final rules = board.runs.rules;
+    if (rules == null) return true;
+    final rule = rules.of(to);
+    return rule?.then != null || rule?.blocked != null;
+  }
+
+  /// The number of tasks proposed from the steps before: the first tasks, those of issues held back, and, where a
+  /// reading follows, for each open issue an agent works one reading and, for each further round, a rework and a
+  /// reading.
   ReleaseProposal? get tasksProposed {
     final proposal = this.proposal;
     if (proposal == null) return null;
@@ -259,8 +274,10 @@ class StoryWork extends ChangeNotifier {
       first: proposal.repositories.length,
       held: proposal.heldOnce.length,
       rounds: [
-        for (final issue in proposal.issues) roundsOf(issue.id),
-        for (final held in proposal.heldOnce) roundsOf(held.issue),
+        if (readingFollows) ...[
+          for (final issue in proposal.issues) roundsOf(issue.id),
+          for (final held in proposal.heldOnce) roundsOf(held.issue),
+        ],
       ],
     );
   }
@@ -472,6 +489,7 @@ class StoryWork extends ChangeNotifier {
 
   /// Why the reading rounds cannot start, in words, or null when they can.
   String? get readingProblem {
+    if (!readingFollows) return null;
     if (_rounds(rounds) == null) return 'The most reading rounds must be a whole number from 1 to 10.';
     for (final each in issueRounds.entries) {
       if (each.value.isNotEmpty && _rounds(each.value) == null) {
@@ -586,9 +604,10 @@ class StoryWork extends ChangeNotifier {
           );
         }
       }
-      // The person's own end stands over a proposal asked again; else it is the story's minutes from now.
+      // The person's own end stands over a proposal asked again.
       if (!_untilTyped) {
-        if (keys?.proposedEnd(storyMinutesLeft(story)) case final end?) untilText = planEndWords(end);
+        final minutes = storyMinutesLeft(story) ?? endWithoutEstimate.inMinutes.toDouble();
+        if (keys?.proposedEnd(minutes) case final end?) untilText = planEndWords(end);
       }
       // Shown only once the agents are preselected, so no agent the window may pass over stands as the choice.
       proposal = answer;
@@ -726,12 +745,24 @@ class StoryWork extends ChangeNotifier {
     if (!current || busy) return;
     final previous = repositories[repository];
     if (previous == null) return;
-    final proposed = proposal?.repositories.where((each) => each.repository == repository).firstOrNull;
+    repositories[repository] = _choice(previous, _proposed(repository), agent: agent, model: model, effort: effort);
+    _followAgents();
+    _changed();
+  }
+
+  /// [previous] with the agent, model or effort given, the rest from what is [proposed] where the agent changes.
+  StoryWorkMainAgent _choice(
+    StoryWorkMainAgent previous,
+    PlanRepositoryWork? proposed, {
+    String? agent,
+    String? model,
+    String? effort,
+  }) {
     final next = agent ?? previous.agent;
     // Another agent's model and effort were proposed for the one before, so they start again from the proposal.
     final changed = next != previous.agent;
-    repositories[repository] = StoryWorkMainAgent(
-      repository: repository,
+    return StoryWorkMainAgent(
+      repository: previous.repository,
       agent: next,
       model: model?.trim() ?? (!changed ? previous.model : _offeredModel(proposed, next)),
       effort: effort != null
@@ -740,8 +771,32 @@ class StoryWork extends ChangeNotifier {
           ? _effortFor(next, proposed?.main.effort)
           : previous.effort,
     );
-    _followAgents();
-    _changed();
+  }
+
+  /// What one choice for every repository of [proposal] starts from: the first one's proposal.
+  StoryWorkMainAgent allProposed(StoryWorkProposal proposal) {
+    final first = proposal.repositories.first;
+    return StoryWorkMainAgent(
+      repository: first.repository,
+      agent: first.main.agent,
+      model: first.main.model.trim(),
+      effort: _effortFor(first.main.agent, first.main.effort),
+    );
+  }
+
+  /// [all] with another agent, model or effort, as [chooseMain] changes one repository's.
+  StoryWorkMainAgent allChanged(StoryWorkMainAgent all, {String? agent, String? model, String? effort}) =>
+      _choice(all, _proposed(all.repository), agent: agent, model: model, effort: effort);
+
+  /// Why [all] cannot start as the choice of every repository, in words, or null when it can.
+  String? allProblem(StoryWorkMainAgent all) =>
+      _assignmentProblem('all ${proposal?.repositories.length ?? 0} tasks', all.agent, all.model, all.effort);
+
+  /// Selects the agent, model and effort of [all] for every repository.
+  void chooseAll(StoryWorkMainAgent all) {
+    for (final repository in repositories.keys.toList()) {
+      chooseMain(repository, agent: all.agent, model: all.model, effort: all.effort ?? '');
+    }
   }
 
   /// Chooses one of the known modes offered by the proposal.
@@ -805,10 +860,10 @@ class StoryWork extends ChangeNotifier {
         ],
       ),
       comment: comment.isEmpty ? null : comment,
-      readingRounds: _rounds(rounds),
+      readingRounds: readingFollows ? _rounds(rounds) : null,
       issueReadingRounds: readingLimits({
         for (final each in issueRounds.entries)
-          if (each.value.isNotEmpty) each.key: _rounds(each.value)!,
+          if (readingFollows && each.value.isNotEmpty) each.key: _rounds(each.value)!,
       }),
       issues: issues,
       replaces: origin.runs.workOf(story)?.run,

@@ -7,6 +7,7 @@ import '../plan_draft.dart';
 import '../plan_read.dart';
 import '../plan_keys.dart';
 import '../plan_release.dart';
+import 'end_field.dart';
 import 'release_box.dart';
 
 /// Asks the person to release [draft] by one sentence: until when its plan may start tasks, how many at most and how
@@ -43,8 +44,8 @@ String? planByPersonWords(PlanDraft draft) {
   return 'Not started, as a person works ${issues.length == 1 ? 'it' : 'them'}: ${issues.map(named).join(', ')}.';
 }
 
-/// The release of a plan's draft: three questions in boxes of one style, as the step Limits of Start work asks them,
-/// and below them the sentence of what is released, redrawn with each key typed.
+/// The release of a plan's draft: its limits, asked as the step Limits of Start work asks them, and below them the
+/// sentence of what is released, redrawn with each key typed.
 class PlanReleaseDialog extends StatefulWidget {
   /// Asks for [draft] of [project], checked by [keys] where the window signs.
   const PlanReleaseDialog({required this.keys, required this.project, required this.draft, this.title, super.key});
@@ -66,7 +67,8 @@ class PlanReleaseDialog extends StatefulWidget {
 }
 
 class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
-  late final _until = TextEditingController(text: planEndWords(_endProposed.toLocal()));
+  /// The end as typed or chosen.
+  late String _until = planEndWords(_endProposed.toLocal());
   late final _tasks = TextEditingController(text: '${_proposal.tasks}');
   late final _tokens = TextEditingController(text: releaseGrouped(widget.draft.plan.bounds.tokens));
 
@@ -86,18 +88,17 @@ class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
 
   @override
   void dispose() {
-    _until.dispose();
     _tasks.dispose();
     _tokens.dispose();
     super.dispose();
   }
 
-  DateTime? get _end => planEndFrom(_until.text);
+  DateTime? get _end => planEndFrom(_until);
 
   /// Why the end typed cannot be released, or null when it can.
   String? get _endProblem {
     final end = _end;
-    if (_until.text.trim().isNotEmpty && end == null) return 'Write the end as year-month-day hour:minute.';
+    if (_until.trim().isNotEmpty && end == null) return 'Write the end as year-month-day hour:minute.';
     if (widget.keys case final keys?) return keys.releaseEndProblem(end);
     if (end == null) return 'Set the end of the plan.';
     return end.isAfter(DateTime.now()) ? null : 'The end must be later than now.';
@@ -133,49 +134,34 @@ class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
         : release?.repositoriesProblem(PlanKeys.planPurpose(widget.draft.id));
     final problems = [?_endProblem, ?_tasksProblem, ?_tokensProblem, ?release?.workProblem, ?repositories];
     final byPerson = planByPersonWords(widget.draft);
-    final boxes = [
-      ReleaseLimitBox(
-        question: 'Until when may it start tasks?',
-        field: TextField(
-          key: const Key('plan-release-until'),
-          controller: _until,
-          decoration: InputDecoration(
-            border: const OutlineInputBorder(),
-            helperText: 'Year-month-day hour:minute, local time',
-            helperMaxLines: 3,
-            errorText: _endProblem,
-            errorMaxLines: 3,
-          ),
-          onChanged: (_) => setState(() {}),
-        ),
+    final limits = ReleaseLimits(
+      until: EndField(
+        name: 'plan-release-until',
+        text: _until,
+        error: _endProblem,
+        onChanged: (value) => setState(() => _until = value),
       ),
-      ReleaseLimitBox(
-        question: 'How many tasks at most?',
-        field: TextField(
-          key: const Key('plan-release-tasks'),
-          controller: _tasks,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            border: const OutlineInputBorder(),
-            helperText: _proposal.words,
-            helperMaxLines: 6,
-            errorText: _tasksProblem,
-            errorMaxLines: 3,
-          ),
-          onChanged: (_) => setState(() {}),
+      tasks: TextField(
+        key: const Key('plan-release-tasks'),
+        controller: _tasks,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(
+          border: const OutlineInputBorder(),
+          helperText: _proposal.words,
+          helperMaxLines: 6,
+          errorText: _tasksProblem,
+          errorMaxLines: 3,
         ),
+        onChanged: (_) => setState(() {}),
       ),
-      ReleaseLimitBox(
-        question: 'How many tokens at most?',
-        field: TextField(
-          key: const Key('plan-release-tokens'),
-          controller: _tokens,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(border: const OutlineInputBorder(), errorText: _tokensProblem, errorMaxLines: 3),
-          onChanged: (_) => setState(() {}),
-        ),
+      tokens: TextField(
+        key: const Key('plan-release-tokens'),
+        controller: _tokens,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(border: const OutlineInputBorder(), errorText: _tokensProblem, errorMaxLines: 3),
+        onChanged: (_) => setState(() {}),
       ),
-    ];
+    );
     return AlertDialog(
       key: const Key('plan-release-dialog'),
       scrollable: true,
@@ -203,17 +189,7 @@ class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: Space.normal,
           children: [
-            // Side by side where the window is wide, as the step Limits of Start work places them.
-            if (MediaQuery.sizeOf(context).width < PlanningStyle.compactWidth)
-              ...boxes
-            else
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: Space.normal,
-                  children: [for (final box in boxes) Expanded(child: box)],
-                ),
-              ),
+            limits,
             ?(release == null ? null : ReleaseBox(release)),
             ?(byPerson == null ? null : Text(byPerson, key: const Key('plan-release-by-person'))),
             ?(release?.workProblem == null ? null : Text(release!.workProblem!)),

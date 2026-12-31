@@ -69,7 +69,16 @@ Map<String, dynamic> _board() => {
       'states': ['Backlog', 'Implementing', 'Finished'],
     },
   ],
-  'work': <dynamic>[],
+  'work': [
+    wholeWorkRule({
+      'state': 'Implementing',
+      'from': ['Backlog'],
+      'done': 'Finished',
+      'then': 'Reading',
+      'per': 'REPOSITORY',
+      'modes': ['UNATTENDED', 'AGENT'],
+    }),
+  ],
   'faults': <dynamic>[],
   'stories': [
     {
@@ -118,8 +127,12 @@ Map<String, dynamic> _board() => {
   'repositories': ['repo'],
 };
 
-Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester, {bool minutes = true}) async {
-  final board0 = _board();
+Future<(MockPlanningSource, ProjectBoard)> _open(
+  WidgetTester tester, {
+  bool minutes = true,
+  Map<String, dynamic>? of,
+}) async {
+  final board0 = of ?? _board();
   if (!minutes) {
     for (final story in (board0['stories'] as List).cast<Map<String, dynamic>>()) {
       for (final issue in (story['issues'] as List).cast<Map<String, dynamic>>()) {
@@ -498,7 +511,7 @@ void main() {
       final (source, work, _, _) = await opened(tester);
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
       await settle(tester);
-      while (find.byKey(const Key('story-work-until')).evaluate().isEmpty) {
+      while (find.byKey(const Key('story-work-until-date')).evaluate().isEmpty) {
         await tester.tap(find.byKey(const Key('story-work-next')));
         await settle(tester);
       }
@@ -530,38 +543,84 @@ void main() {
       await tester.runAsync(source.end);
     });
 
-    testWidgets('leaves the end empty where the story has no minutes left, says why, and does not go on', (
-      tester,
-    ) async {
+    // Harm: the person releases 35 keys that no work ever needs.
+    for (final (then, tasks) in [(null, 1), ('Reading', 36)]) {
+      testWidgets('proposes $tasks for 7 issues where ${then ?? 'no reading'} follows', (tester) async {
+        final of = _board();
+        final story = (of['stories'] as List).single as Map<String, dynamic>;
+        final issue = (story['issues'] as List).first as Map<String, dynamic>;
+        story['issues'] = [
+          for (var each = 1; each <= 7; each++) {...issue, 'id': 'AA$each'},
+        ];
+        ((of['work'] as List).single as Map<String, dynamic>)['then'] = then;
+        final (source, board) = await _open(tester, of: of);
+        final work = planningStoryWork(board, board.stories.single, 'Implementing', keys: _keys(FakeKeyCertifier()));
+        addTearDown(work.dispose);
+        await tester.runAsync(work.load);
+        expect(work.tasksProposed!.tasks, tasks);
+        expect(await tester.runAsync(work.start), isTrue);
+        final sent = source.work.calls.where((call) => call.$1 == 'StartStoryWork').single.$2;
+        expect(
+          sent['readingRounds'],
+          then == null ? isNull : 2,
+          reason: 'rounds are sent only where a reading follows',
+        );
+        await tester.runAsync(source.end);
+      });
+    }
+
+    // Harm: a story without an estimate cannot be started before the person works out an end.
+    testWidgets('proposes an end 8 hours from now where the story has no minutes left', (tester) async {
       final (source, work, _, _) = await opened(tester, minutes: false);
-      expect(work.untilText, isEmpty, reason: 'no end is proposed');
-      expect(work.untilProblem, isNotNull, reason: 'the step does not go on without one');
-      expect(work.canStart, isFalse);
+      expect(work.untilText, '2030-01-15 17:15', reason: '9:07 and 8 hours, to the quarter hour');
+      expect(work.canStart, isTrue);
+      await tester.runAsync(source.end);
+    });
+
+    // Harm: the person sets the limits without reading what they release, as the box stands only once an end does.
+    testWidgets('keeps the box You release while no end is typed, and does not go on', (tester) async {
+      final (source, work, _, _) = await opened(tester);
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
       await settle(tester);
-      while (find.byKey(const Key('story-work-until')).evaluate().isEmpty) {
-        await tester.tap(find.byKey(const Key('story-work-next')));
-        await settle(tester);
-      }
-      expect(
-        find.text('Year-month-day hour:minute, local time. The story has no minutes left to propose one from.'),
-        findsOneWidget,
-      );
+      await nextUntil(tester, find.byKey(const Key('story-work-until-date')));
+      await tester.enterText(find.byKey(const Key('story-work-until-date')), '');
+      await settle(tester);
       expect(
         tester.widget<FilledButton>(find.byKey(const Key('story-work-next'))).onPressed,
         isNull,
         reason: 'Next waits for an end',
       );
-      // Harm: the person sets the limits without reading what they release, as the box stands only once an end does.
-      final box = find.byKey(const Key('release-sentence'));
-      expect(box, findsOneWidget, reason: 'the box You release stands without an end');
-      final spans = <TextSpan>[];
-      tester.widget<RichText>(find.descendant(of: box, matching: find.byType(RichText))).text.visitChildren((span) {
-        if (span is TextSpan) spans.add(span);
-        return true;
-      });
-      final placeholder = spans.singleWhere((span) => span.text == 'a latest end you set');
-      expect(placeholder.style?.fontWeight, FontWeight.bold, reason: 'it stands out as a value does');
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('release-sentence')),
+          matching: find.textContaining('a latest end you set', findRichText: true),
+        ),
+        findsOneWidget,
+        reason: 'the box You release stands without an end',
+      );
+      await tester.runAsync(source.end);
+    });
+
+    // Harm: the end released is another one than the field shows, as 12:99 rolled over to 13:39.
+    test('takes no time of day that does not exist', () {
+      expect(planEndFrom('2030-01-15 12:59'), DateTime(2030, 1, 15, 12, 59));
+      expect(planEndFrom('2030-01-15 12:99'), isNull);
+    });
+
+    // Harm: the calendar crashes on a date beyond its last day, or what is chosen in it is not what is released.
+    testWidgets('releases the date chosen from the calendar, opened from a date beyond its last day', (tester) async {
+      final (source, work, _, _) = await opened(tester);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
+      await settle(tester);
+      await nextUntil(tester, find.byKey(const Key('story-work-until-date')));
+      await enterEnd(tester, 'story-work-until', '2999-01-01 18:30');
+      await tester.tap(find.byKey(const Key('story-work-until-date-choose')));
+      await settle(tester);
+      await tester.tap(find.text('OK'));
+      await settle(tester);
+      final date = tester.widget<TextField>(find.byKey(const Key('story-work-until-date'))).controller!.text;
+      expect(date, isNot('2999-01-01'), reason: 'the calendar offers its last day instead');
+      expect(work.untilText, '$date 18:30');
       await tester.runAsync(source.end);
     });
   });

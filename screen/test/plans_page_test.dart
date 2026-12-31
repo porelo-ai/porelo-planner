@@ -156,10 +156,7 @@ void _wraps(WidgetTester tester) {
 
 /// Releases from the dialog the page opened, until a day from now, with what it proposes.
 Future<void> _sure(WidgetTester tester) async {
-  await tester.enterText(
-    find.byKey(const Key('plan-release-until')),
-    planEndWords(DateTime.now().add(const Duration(days: 1))),
-  );
+  await enterEnd(tester, 'plan-release-until', planEndWords(DateTime.now().add(const Duration(days: 1))));
   await settle(tester);
   await _tap(tester, 'plan-release-sure');
 }

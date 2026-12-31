@@ -15,7 +15,9 @@ import '../work_mode_words.dart';
 import '../../shared/ui/style.dart';
 import '../start_hooks.dart';
 import '../plan_release.dart';
+import 'end_field.dart';
 import 'release_box.dart';
+import 'set_all_dialog.dart';
 import '../../shared/task_role.dart';
 
 /// What a proposal the board has moved past says.
@@ -124,17 +126,21 @@ class _StoryWorkSteps {
       check: () => work.whoProblem,
       summary: _whoSummary,
     ),
+    // Without words here, which a window takes once as it opens: the working state chosen on the way says whether a
+    // reading follows, so the panel says them itself.
     BlockWizardStep(
       title: 'Reading',
-      words: 'How often the work is read, and a comment for the task.',
       panel: (context) => _proposed(context, _reading),
       check: () => work.readingProblem,
-      summary: () => [
-        '${work.rounds.isEmpty ? 'Reading rounds not given' : 'At most ${_said(work.rounds)} rounds'} · '
-            '${work.comment.trim().isEmpty ? 'no comment' : 'comment: ${_said(work.comment)}'}',
-        for (final each in work.issueRounds.entries)
-          if (each.value.isNotEmpty) 'Reading rounds of ${_said(each.key)}: ${_said(each.value)}',
-      ],
+      summary: () {
+        final comment = work.comment.trim().isEmpty ? 'no comment' : 'comment: ${_said(work.comment)}';
+        if (!work.readingFollows) return ['No reading follows · $comment'];
+        return [
+          '${work.rounds.isEmpty ? 'Reading rounds not given' : 'At most ${_said(work.rounds)} rounds'} · $comment',
+          for (final each in work.issueRounds.entries)
+            if (each.value.isNotEmpty) 'Reading rounds of ${_said(each.key)}: ${_said(each.value)}',
+        ];
+      },
     ),
     // Only a window that releases tasks asks until when and how many; it stays last, as the number follows the rounds.
     if (work.keys != null)
@@ -376,6 +382,13 @@ class _StoryWorkSteps {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       const SizedBox(height: Space.normal),
+      if (proposal.repositories.length > 1) ...[
+        SetAllButton(
+          buttonKey: const Key('story-work-all'),
+          onPressed: _enabled ? () => unawaited(_setAll(context, proposal)) : null,
+        ),
+        const SizedBox(height: Space.normal),
+      ],
       _repositoryCard(proposal),
       if (proposal.manual.isNotEmpty) ...[
         const SizedBox(height: Space.normal),
@@ -394,6 +407,35 @@ class _StoryWorkSteps {
       Text(_coordinator, key: const Key('story-work-coordinator')),
     ],
   );
+
+  /// How often every task was set at once, which draws the typed efforts of open blocks anew.
+  int _allSet = 0;
+
+  /// Asks for one agent, model and effort and gives them to the task of every repository.
+  Future<void> _setAll(BuildContext context, StoryWorkProposal proposal) async {
+    final first = proposal.repositories.first.main;
+    final all = ValueNotifier(work.allProposed(proposal));
+    final apply = await askSetAll(
+      context,
+      title: 'Set all ${proposal.repositories.length} tasks to',
+      note: 'Each task can still be changed afterwards.',
+      changes: Listenable.merge([all, work]),
+      problem: () => _enabled ? work.allProblem(all.value) : _whereProblem() ?? _stale,
+      fields: () => _assignment(
+        what: 'all',
+        agent: all.value.agent,
+        model: all.value.model,
+        effort: all.value.effort,
+        proposed: (agent: first.agent, model: first.model, effort: first.effort, chosenBy: first.chosenBy),
+        enabled: _enabled,
+        choose: ({agent, model, effort}) =>
+            all.value = work.allChanged(all.value, agent: agent, model: model, effort: effort),
+      ),
+    );
+    if (!apply) return;
+    _allSet++;
+    work.chooseAll(all.value);
+  }
 
   /// The repositories whose block is open, kept here so that a person who comes back finds them as they left them.
   final _open = <String>{};
@@ -535,7 +577,7 @@ class _StoryWorkSteps {
           ),
   );
 
-  /// The agent, model and effort of the task of [what], a repository.
+  /// The agent, model and effort of the task of [what], a repository, or of all of them.
   List<Widget> _assignment({
     required String what,
     required String agent,
@@ -576,8 +618,9 @@ class _StoryWorkSteps {
           onChanged: (value) => choose(model: value),
         ),
       KeyedSubtree(
-        // Another agent starts its effort again from the proposal, so the field is drawn anew.
-        key: ValueKey(('effort', what, agent)),
+        // Another agent starts its effort again from the proposal, and all may be set at once, so the field is drawn
+        // anew.
+        key: ValueKey(('effort', what, agent, _allSet)),
         child: efforts == null
             ? _effortField(
                 key: Key('story-work-main-effort $what'),
@@ -642,47 +685,25 @@ class _StoryWorkSteps {
     );
   }
 
-  /// Until when and how many: two boxes side by side, one above the other in a narrow window, and below them the box
-  /// `You release`, redrawn with each key typed, which stands also before an end is set.
+  /// Until when and how many, and below them the box `You release`, redrawn with each key typed, which stands also
+  /// before an end is set.
   Widget _limits(BuildContext context, StoryWorkProposal proposal) {
-    final until = ReleaseLimitBox(
-      question: 'Until when may it start tasks?',
-      field: TextFormField(
-        key: const Key('story-work-until'),
-        initialValue: work.untilText,
-        enabled: _enabled,
-        decoration: InputDecoration(
-          border: const OutlineInputBorder(),
-          helperText: storyMinutesLeft(work.story) == null
-              ? 'Year-month-day hour:minute, local time. The story has no minutes left to propose one from.'
-              : 'Year-month-day hour:minute, local time',
-          helperMaxLines: 3,
-        ),
-        onChanged: work.setUntil,
-      ),
-    );
-    final tasks = ReleaseLimitBox(
-      question: 'How many tasks at most?',
-      field: _TasksField(work: work, enabled: _enabled),
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: Space.normal,
       children: [
-        if (MediaQuery.sizeOf(context).width < PlanningStyle.compactWidth) ...[
-          until,
-          tasks,
-        ] else
-          IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: Space.normal,
-              children: [
-                Expanded(child: until),
-                Expanded(child: tasks),
-              ],
-            ),
+        ReleaseLimits(
+          until: EndField(
+            name: 'story-work-until',
+            text: work.untilText,
+            enabled: _enabled,
+            helper: storyMinutesLeft(work.story) == null
+                ? 'Proposed: ${StoryWork.endWithoutEstimate.inHours} hours from now, as the story has no estimate.'
+                : 'Proposed from the minutes left of the story.',
+            onChanged: work.setUntil,
           ),
+          tasks: _TasksField(work: work, enabled: _enabled),
+        ),
         if (work.release case final release?)
           ReleaseBox(release)
         else if (work.releaseUnset case final release?)
@@ -713,7 +734,15 @@ class _StoryWorkSteps {
 
   Widget _reading(BuildContext context, StoryWorkProposal proposal) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: Space.normal,
     children: [
+      Padding(
+        padding: const EdgeInsets.only(bottom: Space.wide),
+        child: Text(
+          work.readingFollows ? 'How often the work is read, and a comment for the task.' : 'A comment for the task.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
       TextFormField(
         key: const Key('story-work-comment'),
         initialValue: planningShown(work.comment),
@@ -722,27 +751,35 @@ class _StoryWorkSteps {
         decoration: const InputDecoration(labelText: 'Comment', helperText: 'Optional'),
         onChanged: work.setComment,
       ),
-      TextFormField(
-        key: const Key('story-work-rounds'),
-        initialValue: work.rounds,
-        keyboardType: TextInputType.number,
-        enabled: _enabled,
-        decoration: const InputDecoration(labelText: 'Most reading rounds', helperText: 'A whole number, 1 or more.'),
-        onChanged: (value) => work.setRounds(value),
-      ),
-      if (proposal.issues.isNotEmpty)
+      if (work.readingFollows)
+        TextFormField(
+          key: const Key('story-work-rounds'),
+          initialValue: work.rounds,
+          keyboardType: TextInputType.number,
+          enabled: _enabled,
+          decoration: const InputDecoration(labelText: 'Most reading rounds', helperText: 'A whole number, 1 or more.'),
+          onChanged: (value) => work.setRounds(value),
+        ),
+      if (work.readingFollows && proposal.issues.isNotEmpty)
         ExpansionTile(
           title: const Text('Per issue'),
+          childrenPadding: const EdgeInsets.only(top: Space.small),
           children: [
-            for (final issue in proposal.issues)
-              TextFormField(
-                key: Key('story-work-rounds ${issue.id}'),
-                initialValue: work.issueRounds[issue.id],
-                keyboardType: TextInputType.number,
-                enabled: _enabled,
-                decoration: InputDecoration(labelText: '${issue.id} · ${issue.repository}', hintText: work.rounds),
-                onChanged: (value) => work.setRounds(value, issue.id),
-              ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: Space.normal,
+              children: [
+                for (final issue in proposal.issues)
+                  TextFormField(
+                    key: Key('story-work-rounds ${issue.id}'),
+                    initialValue: work.issueRounds[issue.id],
+                    keyboardType: TextInputType.number,
+                    enabled: _enabled,
+                    decoration: InputDecoration(labelText: '${issue.id} · ${issue.repository}', hintText: work.rounds),
+                    onChanged: (value) => work.setRounds(value, issue.id),
+                  ),
+              ],
+            ),
           ],
         ),
     ],

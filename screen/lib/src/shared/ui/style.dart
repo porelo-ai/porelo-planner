@@ -60,6 +60,9 @@ abstract final class PlanningStyle {
   /// The width of the Start work dialog.
   static const double dialog = 620;
 
+  /// The most width of the dialog that sets several entries at once.
+  static const double setAllDialog = 690;
+
   /// The room a move's Confirm and Cancel take below the warnings.
   static const double moveButtons = 56;
 

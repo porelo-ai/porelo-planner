@@ -27,7 +27,16 @@ Map<String, dynamic> _board() => {
       'states': ['Backlog', 'Implementing', 'Finished'],
     },
   ],
-  'work': <dynamic>[],
+  'work': [
+    wholeWorkRule({
+      'state': 'Implementing',
+      'from': ['Backlog'],
+      'done': 'Finished',
+      'then': 'Reading',
+      'per': 'REPOSITORY',
+      'modes': ['UNATTENDED', 'AGENT'],
+    }),
+  ],
   'faults': <dynamic>[],
   'stories': [
     {
@@ -294,7 +303,12 @@ bool _canGoOn(WidgetTester tester) =>
     tester.widget<FilledButton>(find.byKey(const Key('story-work-next'))).onPressed != null;
 
 /// The step Who of a story with a task in `repo` and one in `repo2`.
-Future<StoryWork> _whoOfTwo(WidgetTester tester) async {
+Future<StoryWork> _whoOfTwo(
+  WidgetTester tester, {
+  List<BlockAgent> agents = const [
+    BlockAgent('codex', choice: Text('codex'), efforts: ['low', 'high']),
+  ],
+}) async {
   final source = MockPlanningSource()..boards['demo'] = _twoRepositories();
   final board = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
@@ -302,9 +316,7 @@ Future<StoryWork> _whoOfTwo(WidgetTester tester) async {
     board.dispose();
     await tester.runAsync(source.end);
   });
-  final work = _work(board, const [
-    BlockAgent('codex', choice: Text('codex'), efforts: ['low', 'high']),
-  ]);
+  final work = _work(board, agents);
   await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
   await _answered(tester);
   await _next(tester);
@@ -1059,6 +1071,73 @@ void main() {
   });
 
   // Harm: a person who goes back to the step has to find and open again the repository they were working on.
+  // Harm: work and its cost go to an agent the person did not choose, or an open block shows another one than is sent.
+  testWidgets('Set all to… sends its agent, model and effort for every repository, and Cancel changes nothing', (
+    tester,
+  ) async {
+    final work = await _whoOfTwo(
+      tester,
+      agents: const [
+        BlockAgent('codex', choice: Text('codex')),
+        BlockAgent('claude', choice: Text('claude')),
+        BlockAgent('pi', choice: Text('pi'), unready: 'it is not installed'),
+      ],
+    );
+    List<(String, String, String?)> chosen() => [
+      for (final main in work.repositories.values) (main.agent, main.model, main.effort),
+    ];
+    Future<void> setAll({required String agent, String? model, String? effort}) async {
+      await tester.tap(find.byKey(const Key('story-work-all')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('story-work-main-agent all')));
+      await settle(tester);
+      await tester.tap(find.text(agent).last);
+      await settle(tester);
+      if (model != null) await tester.enterText(find.byKey(const Key('story-work-main-model all')), model);
+      if (effort != null) await tester.enterText(find.byKey(const Key('story-work-main-effort all')), effort);
+      await settle(tester);
+    }
+
+    final before = chosen();
+    await setAll(agent: 'claude', model: 'claude-model', effort: 'low');
+    await tester.tap(find.byKey(const Key('set-all-cancel')));
+    await settle(tester);
+    expect(chosen(), before, reason: 'Cancel changes nothing');
+
+    await setAll(agent: 'pi', model: 'pi-model');
+    expect(
+      tester.widget<FilledButton>(find.byKey(const Key('set-all-apply'))).onPressed,
+      isNull,
+      reason: 'an agent that cannot work there is not applied',
+    );
+    expect(find.text('pi cannot work there: it is not installed'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('set-all-cancel')));
+    await settle(tester);
+
+    await _openRepository(tester, 'repo2');
+    await setAll(agent: 'codex', model: 'all-model', effort: 'low');
+    await tester.tap(find.byKey(const Key('set-all-apply')));
+    await settle(tester);
+    expect(chosen(), [('codex', 'all-model', 'low'), ('codex', 'all-model', 'low')]);
+    expect(
+      find.descendant(of: find.byKey(const Key('story-work-main-effort repo2')), matching: find.text('low')),
+      findsOneWidget,
+      reason: 'the open block shows what is sent',
+    );
+    work.chooseMain('repo2', model: 'own-model');
+    expect(await tester.runAsync(work.start), isTrue);
+    final source = work.backend as MockPlanningSource;
+    final sent = source.work.calls.where((call) => call.$1 == 'StartStoryWork').single.$2;
+    expect(
+      [
+        for (final repo in (sent['repositories'] as List).cast<Map<String, dynamic>>())
+          if (repo['main'] case final Map<String, dynamic> main) (main['agent'], main['model'], main['effort']),
+      ],
+      [('codex', 'all-model', 'low'), ('codex', 'own-model', 'low')],
+      reason: 'every repository starts with it, and one changed afterwards keeps its own',
+    );
+  });
+
   testWidgets('a block opened stays open when the person goes on and comes back', (tester) async {
     await _whoOfTwo(tester);
     await _openRepository(tester, 'repo2');

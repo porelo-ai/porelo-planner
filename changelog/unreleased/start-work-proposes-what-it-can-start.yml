@@ -1,0 +1,2 @@
+title: Start work counts readings and reworks only where the work rules let a reading follow, always proposes an end whose date and time can be chosen, and sets the agent, model and effort of all tasks at once.
+type: changed

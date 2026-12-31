@@ -375,10 +375,7 @@ void main() {
     await _tap(tester, 'plan-draft-release');
     // The issues move on in the tracker while the person fills the dialog in.
     source.boards['demo'] = _boardWith(changed: {for (final id in many) id: _review});
-    await tester.enterText(
-      find.byKey(const Key('plan-release-until')),
-      planEndWords(DateTime.now().add(const Duration(days: 1))),
-    );
+    await enterEnd(tester, 'plan-release-until', planEndWords(DateTime.now().add(const Duration(days: 1))));
     await _tap(tester, 'plan-release-sure');
 
     expect(source.releases, isEmpty);
@@ -396,10 +393,7 @@ void main() {
     await _show(tester, board, draft.id, onOpenAnalysis: (_, _) {});
     await _tap(tester, 'plan-draft-release');
     source.analysesNotMade['demo/${draft.id}'] = "The project's board could not be read";
-    await tester.enterText(
-      find.byKey(const Key('plan-release-until')),
-      planEndWords(DateTime.now().add(const Duration(days: 1))),
-    );
+    await enterEnd(tester, 'plan-release-until', planEndWords(DateTime.now().add(const Duration(days: 1))));
     await _tap(tester, 'plan-release-sure');
 
     expect(source.releases, isEmpty);
@@ -422,10 +416,7 @@ void main() {
     final draft = await source.createDraft('demo', const [PlanDraftIssue(issue: 'F444', story: _st292)]);
     await _show(tester, board, draft.id, onOpenAnalysis: (_, _) {});
     await _tap(tester, 'plan-draft-release');
-    await tester.enterText(
-      find.byKey(const Key('plan-release-until')),
-      planEndWords(DateTime.now().add(const Duration(days: 1))),
-    );
+    await enterEnd(tester, 'plan-release-until', planEndWords(DateTime.now().add(const Duration(days: 1))));
     await _tap(tester, 'plan-release-sure');
 
     expect(source.releases, isEmpty);

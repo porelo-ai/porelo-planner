@@ -104,3 +104,44 @@ class ReleaseLimitBox extends StatelessWidget {
     ),
   );
 }
+
+/// The limits of a release in two rows: until when across the whole width, and below it how many tasks and, for a
+/// plan, how many tokens, side by side at the same height; one below the other where the window is narrow.
+class ReleaseLimits extends StatelessWidget {
+  /// Takes the field of each question.
+  const ReleaseLimits({required this.until, required this.tasks, this.tokens, super.key});
+
+  /// The end's date and time.
+  final Widget until;
+
+  /// The number of tasks.
+  final Widget tasks;
+
+  /// The number of tokens; null where the release names none.
+  final Widget? tokens;
+
+  @override
+  Widget build(BuildContext context) {
+    final numbers = [
+      ReleaseLimitBox(question: 'How many tasks at most?', field: tasks),
+      if (tokens case final tokens?) ReleaseLimitBox(question: 'How many tokens at most?', field: tokens),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: Space.normal,
+      children: [
+        ReleaseLimitBox(question: 'Until when may it start tasks?', field: until),
+        if (numbers.length == 1 || MediaQuery.sizeOf(context).width < PlanningStyle.compactWidth)
+          ...numbers
+        else
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: Space.normal,
+              children: [for (final box in numbers) Expanded(child: box)],
+            ),
+          ),
+      ],
+    );
+  }
+}
