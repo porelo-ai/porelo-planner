@@ -60,7 +60,10 @@ class AnalysisFramesTest {
                 List.of(),
                 state.equals("MADE") ? "NOT_STARTED" : state,
                 null,
-                null);
+                null,
+                true,
+                List.of(),
+                List.of());
     }
 
     private static AnalysisRelease release(final long tasks, final String until) {

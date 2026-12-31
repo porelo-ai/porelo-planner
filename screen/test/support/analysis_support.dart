@@ -18,6 +18,9 @@ Analysis analysisOf({
   List<AnalysisQuestion> questions = const [],
   List<AnalysisChange> changes = const [],
   List<String> waiting = const [],
+  bool endable = false,
+  List<AnalysisOverwrite> changed = const [],
+  List<String> notAnalyzed = const [],
 }) => Analysis(
   analysis: analysis,
   stories: stories,
@@ -42,6 +45,9 @@ Analysis analysisOf({
         AnalysisState.made => AnalysisStanding.notStarted,
         _ => waiting.isEmpty ? AnalysisStanding.ready : AnalysisStanding.running,
       },
+  endable: endable,
+  changed: changed,
+  notAnalyzed: notAnalyzed,
 );
 
 /// The planner's list of projects with one, whose open analyses are [analyses].
@@ -50,7 +56,14 @@ List<ProjectRow> rowsWith(String project, List<OpenAnalysis> analyses) => [
 ];
 
 /// The planner's answer [json] with the members no page shows filled in where it leaves them out.
-Map<String, Object?> wholeAnalysis(Map<String, Object?> json) => {'usage': 0, 'waiting': const <Object?>[], ...json};
+Map<String, Object?> wholeAnalysis(Map<String, Object?> json) => {
+  'usage': 0,
+  'waiting': const <Object?>[],
+  'endable': false,
+  'changed': const <Object?>[],
+  'notAnalyzed': const <Object?>[],
+  ...json,
+};
 
 /// [read] with its release ending at [until].
 Analysis analysisUntil(Analysis read, DateTime until) => Analysis.fromJson({

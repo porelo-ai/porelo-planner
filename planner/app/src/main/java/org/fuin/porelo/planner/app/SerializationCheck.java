@@ -87,7 +87,9 @@ final class SerializationCheck {
             "state":"RUNNING","bound":1,"usage":0,
             "release":{"stock":"sample","tasksWanted":1,"releaseRepositories":[],
             "wholeProject":true,"until":"2026-01-02T03:04:05Z"},
-            "agents":[],"points":[],"questions":[],"between":[],"changes":[],"waiting":[]},
+            "agents":[],"points":[],"questions":[],"between":[],"changes":[],"waiting":[],
+            "endable":true,"changed":[{"key":"sample","issue":"AB1","part":"SIZE","now":"S","writes":"M"}],
+            "notAnalyzed":["AB2"]},
             "answeredAlready":["sample"]}
             """;
 

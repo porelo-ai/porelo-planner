@@ -74,7 +74,10 @@ final class AnalysisAnswers {
                 view.waiting(),
                 view.standing() == null ? null : view.standing().name(),
                 accepting(view.accepting()),
-                movesTo);
+                movesTo,
+                false,
+                List.of(),
+                List.of());
     }
 
     /** How far an acceptance is, or null while none runs. */

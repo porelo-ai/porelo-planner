@@ -62,6 +62,9 @@ class ApiMatchesDescriptionTest {
                             "AnalysisRelease",
                             org.fuin.porelo.contracts.planner.AnalysisRelease.class),
                     Map.entry(
+                            "AnalysisOverwrite",
+                            org.fuin.porelo.contracts.planner.AnalysisOverwrite.class),
+                    Map.entry(
                             "AnalysisPoint", org.fuin.porelo.contracts.planner.AnalysisPoint.class),
                     Map.entry(
                             "AnalysisQuestion",
