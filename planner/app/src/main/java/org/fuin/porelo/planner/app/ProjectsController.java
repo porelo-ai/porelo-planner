@@ -7,7 +7,9 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.planner.OpenAnalysis;
 import org.fuin.porelo.contracts.planner.ProjectRow;
+import org.fuin.porelo.planner.analysis.Open;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.core.porelo.ProjectRule;
 import org.jspecify.annotations.Nullable;
@@ -23,11 +25,11 @@ public class ProjectsController {
     /** What the mock mode lists, so the window's tests meet the states a person meets. */
     private static final List<ProjectRow> MOCK_ROWS =
             List.of(
-                    row("any", "open", 1, 0, null),
+                    row("any", "open", 1, 0, null, null),
                     // A second open project, so the window's tests meet one shown and one not.
-                    row("other", "open", 0, 0, null),
-                    row("elsewhere", "elsewhere", null, null, "mock-host"),
-                    row("later", "unknown", null, null, null));
+                    row("other", "open", 0, 0, null, null),
+                    row("elsewhere", "elsewhere", null, null, "mock-host", null),
+                    row("later", "unknown", null, null, null, null));
 
     private final ProjectRule rule;
 
@@ -36,6 +38,8 @@ public class ProjectsController {
     private final WorkService work;
 
     private final HeldSavesOf held;
+
+    private final OpenAnalysesOf analyses;
 
     private final @Nullable MockMode mock;
 
@@ -46,6 +50,7 @@ public class ProjectsController {
      * @param planned opens what the rule plans
      * @param work reads what asks the person in an open project
      * @param held gives each project the saves its outbox keeps for the person
+     * @param analyses gives each project its open analyses
      * @param mock present only in the mock mode, which reaches no Porelo and lists three projects
      *     of its own
      */
@@ -54,11 +59,13 @@ public class ProjectsController {
             final PlannedProjects planned,
             final WorkService work,
             final HeldSavesOf held,
+            final OpenAnalysesOf analyses,
             final @Nullable MockMode mock) {
         this.rule = rule;
         this.planned = planned;
         this.work = work;
         this.held = held;
+        this.analyses = analyses;
         this.mock = mock;
     }
 
@@ -106,10 +113,11 @@ public class ProjectsController {
         final String name = standing.name();
         return switch (standing) {
             case ProjectRule.Standing.Elsewhere elsewhere ->
-                    row(name, "elsewhere", null, null, elsewhere.host());
-            case ProjectRule.Standing.Unknown unknown -> row(name, "unknown", null, null, null);
+                    row(name, "elsewhere", null, null, elsewhere.host(), null);
+            case ProjectRule.Standing.Unknown unknown ->
+                    row(name, "unknown", null, null, null, null);
             case ProjectRule.Standing.NoRepository noRepository ->
-                    row(name, "noRepository", null, null, null);
+                    row(name, "noRepository", null, null, null, null);
             case ProjectRule.Standing.Planned here -> {
                 final PlannedProjects.State state =
                         planned.state(name).orElse(PlannedProjects.State.OPENING);
@@ -124,10 +132,11 @@ public class ProjectsController {
                                                             + HeldSaveLines.count(
                                                                     name, held.of(name))),
                                     count(() -> work.runsAtWork(name)),
-                                    null);
-                    case OPENING -> row(name, "opening", null, null, null);
-                    case VAULT_LOCKED -> row(name, "vaultLocked", null, null, null);
-                    case UNREADABLE -> row(name, "unreadable", null, null, null);
+                                    null,
+                                    open(name));
+                    case OPENING -> row(name, "opening", null, null, null, null);
+                    case VAULT_LOCKED -> row(name, "vaultLocked", null, null, null, null);
+                    case UNREADABLE -> row(name, "unreadable", null, null, null, null);
                 };
             }
         };
@@ -145,13 +154,29 @@ public class ProjectsController {
         }
     }
 
+    /** The project's open analyses, or none told while they cannot be read. */
+    private @Nullable List<OpenAnalysis> open(final String name) {
+        try {
+            final @Nullable List<Open> open = analyses.openAnalyses(name);
+            return open == null ? null : open.stream().map(AnalysisAnswers::open).toList();
+        } catch (final RuntimeException e) {
+            return null;
+        }
+    }
+
     private static ProjectRow row(
             final String name,
             final String state,
             final @Nullable Integer needsYou,
             final @Nullable Integer atWork,
-            final @Nullable String host) {
+            final @Nullable String host,
+            final @Nullable List<OpenAnalysis> analyses) {
         return new ProjectRow(
-                name, state, AnswerValues.whole(needsYou), AnswerValues.whole(atWork), host, null);
+                name,
+                state,
+                AnswerValues.whole(needsYou),
+                AnswerValues.whole(atWork),
+                host,
+                analyses);
     }
 }

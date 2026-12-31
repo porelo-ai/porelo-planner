@@ -269,6 +269,8 @@ app.porelo.* planner
 client.PlannerSignature neutral
 client.PlannerSockets wiring
 core.AgentReads tracker
+core.AnalysisChoices planner
+core.AnalysisMoves planner
 core.AssistantLimits planner
 core.Blockers tracker
 core.BoardChanges tracker

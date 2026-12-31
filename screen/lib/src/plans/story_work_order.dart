@@ -5,6 +5,7 @@ import 'package:porelo_contracts_planner/planner.dart'
     show
         AssistantStart,
         AssistantStarted,
+        ChosenAnalysis,
         GatePush,
         GivenFile,
         HeldGroup,
@@ -12,6 +13,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanningStartParameters,
         PlanningStartTask,
         PlanningStartTaskKind,
+        ProposedAnalysis,
         RunPlace,
         StartedTask,
         StartedTaskState,
@@ -44,6 +46,10 @@ final _fileName = RegExp(r'^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._-]{0,139}\.md$');
 // An issue as the start names it to the tracker: a name of the tracker's own.
 final _mention = RegExp(r'^(?!-)(?!.*\.\.)[!-~]{1,200}$');
 const _modes = {'SHELL', 'AGENT', 'UNATTENDED'};
+
+/// The most hours an analysis may run, as the planner takes them.
+const analysisHoursMost = 168;
+
 const _stageResults = {'analysis.json', 'estimate.json', 'readiness.json'};
 
 final _uuid = RegExp(r'^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$');
@@ -109,6 +115,8 @@ extension StoryWorkOrderView on StoryWorkOrder {
     // The order's revision is the board's when the planner took it, which a change to an item the decision did not
     // see may have moved past the proposal's; the versions seen bind the decision.
     if (!proposal.modes.contains(request.mode)) _invalid('The order does not match the requested mode.');
+    if (proposal.analysis case final proposed?) return _checkAnalysis(request.analysis, proposed);
+    if (analysis != null) _invalid('The order names an analysis nobody asked for.');
     final repositories = request.repositories ?? proposal.repositories;
     final expected = <_Expected>[];
     final names = <String>{};
@@ -163,6 +171,19 @@ extension StoryWorkOrderView on StoryWorkOrder {
       if (start.offer != tasks[index].offer) _invalid('The order says the start of another offer.');
     }
   }
+
+  /// Refuses an answer to a start that asks for an analysis unless it names that analysis and starts no task beside it.
+  void _checkAnalysis(ChosenAnalysis? chosen, ProposedAnalysis proposed) {
+    final agents = {for (final agent in proposed.agents) agent.name};
+    if (chosen != null &&
+        (chosen.agents.length != agents.length || !agents.containsAll(chosen.agents.map((each) => each.name)))) {
+      _invalid('The request does not name each agent of the analysis once.');
+    }
+    if (analysis?.trim().isEmpty ?? true) _invalid('The order names no analysis.');
+    if (tasks.isNotEmpty || starts.isNotEmpty || heldGroups.isNotEmpty) {
+      _invalid('The order names tasks beside its analysis.');
+    }
+  }
 }
 
 /// The checks of a proposal before the person chooses from it.
@@ -177,6 +198,7 @@ extension StoryWorkProposalCheck on StoryWorkProposal {
     }
     _text('comment', comment, blank: true, most: 4000);
     _rounds(readingRounds);
+    if (analysis case final proposed?) return _checkAnalysis(proposed);
     if (repositories.isEmpty) _invalid('The proposal has no repository.');
     final names = <String>{};
     final issues = <String>{};
@@ -197,6 +219,20 @@ extension StoryWorkProposalCheck on StoryWorkProposal {
     // An issue a person works that is named beside a task would be worked twice.
     _names(manual, pattern: PlanningJson.itemId);
     if (manual.any(issues.contains)) _invalid('The proposal gives an issue a person works to a task.');
+  }
+
+  /// Refuses an analysis no agent of which could be chosen for, or whose limits a start could not name.
+  void _checkAnalysis(ProposedAnalysis proposed) {
+    if (repositories.isNotEmpty) _invalid('The proposal has tasks beside its analysis.');
+    if (proposed.agents.isEmpty) _invalid('The analysis proposed has no agent.');
+    final names = <String>{};
+    for (final agent in proposed.agents) {
+      _text('agent of the analysis', agent.name);
+      if (!names.add(agent.name)) _invalid('The analysis proposed names an agent twice.');
+      _text('agent', agent.agent);
+    }
+    if (proposed.hours < 1 || proposed.hours > analysisHoursMost) _invalid('The analysis proposed has invalid hours.');
+    if (proposed.tokensPerIssue < 1) _invalid('The analysis proposed has an invalid usage bound.');
   }
 }
 

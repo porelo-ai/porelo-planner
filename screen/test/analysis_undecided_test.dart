@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:porelo_contracts_planner/planner.dart' show AnalysisAgentLive;
+import 'package:porelo_contracts_planner/planner.dart' show Analysis, AnalysisAgentLive, AnalysisStanding;
 import 'package:porelo_planning/src/shared/client.dart';
 
 import 'support/acceptance_support.dart';
@@ -40,6 +40,26 @@ void main() {
     source.live.value = acceptance();
     await tester.pump();
     expect(pressable(tester, 'analysis-accept'), isTrue);
+  });
+
+  // Harm: the page offers an acceptance the planner refuses, while the menu says that the analysis runs.
+  testWidgets('the acceptance is offered as the planner says it stands, and for what the planner says it waits', (
+    tester,
+  ) async {
+    // The agents of an analysis that could be accepted are being started once more.
+    final source = AcceptanceSource(acceptance({'standing': AnalysisStanding.running}));
+    await showAcceptance(tester, source);
+    expect(pressable(tester, 'analysis-accept'), isFalse);
+    expect(find.textContaining('Ready.'), findsNothing);
+
+    // What the agents look like here says nothing of what the acceptance waits for.
+    source.live.value = acceptance({
+      'agents': [acceptanceAgent(live: AnalysisAgentLive.running)],
+      'waiting': ['The finding alpha/f1 blocks.'],
+    });
+    await tester.pump();
+    expect(find.textContaining('the finished result of alpha'), findsNothing);
+    expect(find.textContaining('1 blocking finding'), findsOneWidget);
   });
 
   testWidgets("a refused result says so at its agent, with the faults the agent was told", (tester) async {
@@ -156,6 +176,41 @@ void main() {
       source.live.value = acceptance();
       await tester.pumpAndSettle();
       expect(find.textContaining('In the tool folder.'), findsOneWidget);
+    });
+
+    testWidgets('to two questions of one text stays with each, and is shown where it is not clear which is which', (
+      tester,
+    ) async {
+      Analysis asked(String version, {bool otherIssues = false}) => acceptance({
+        'questions': [
+          for (final issue in ['I1', 'I2'])
+            acceptanceQuestion('$issue~$version', {
+              // Questions across several issues stand in one block.
+              'issues': [if (otherIssues) 'I5' else issue, 'I3', 'I4'],
+            }),
+        ],
+      });
+      final source = AcceptanceSource(asked('1'));
+      await showAcceptance(tester, source);
+      await pressed(tester, 'analysis-tab-questions');
+      for (final (at, issue) in ['I1', 'I2'].indexed) {
+        await pressed(tester, 'analysis-question-bullet ${at + 1}');
+        await tester.enterText(find.byKey(Key('analysis-question-words $issue~1')), 'Of $issue.');
+        await tester.pump();
+      }
+
+      source.live.value = asked('2');
+      await tester.pumpAndSettle();
+      for (final (at, issue) in ['I1', 'I2'].indexed) {
+        await pressed(tester, 'analysis-question-bullet ${at + 1}');
+        final field = tester.widget<TextField>(find.byKey(Key('analysis-question-words $issue~2')));
+        expect(field.controller!.text, 'Of $issue.');
+      }
+
+      source.live.value = asked('3', otherIssues: true);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('"Of I1."'), findsOneWidget);
+      expect(find.textContaining('"Of I2."'), findsOneWidget);
     });
 
     testWidgets('as a reason stays at its point where that only changed, else is said to be gone', (tester) async {

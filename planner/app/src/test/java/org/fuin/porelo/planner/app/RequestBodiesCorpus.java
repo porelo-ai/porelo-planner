@@ -810,6 +810,11 @@ final class RequestBodiesCorpus {
                         with("passOver/run: null", body -> passOver(body).putNull("run")),
                         with("passOver: an unknown member", body -> passOver(body).put(MARKER, 1)),
                         with("findings: a text", body -> body.put("findings", "It is off."))));
+        forms.add(
+                form(
+                        "orderStoryWork-analysis",
+                        "POST /projects/{project}/stories/{story}/work",
+                        RequestBodiesCorpus::analyzed));
         final String events = "POST /projects/{project}/tasks/{task}/events";
         forms.add(
                 form(
@@ -928,6 +933,29 @@ final class RequestBodiesCorpus {
                 .addObject()
                 .put("issue", "example-app#2")
                 .put("rounds", 1);
+        return new Prepared(calls.path("/stories/{}/work", TWO_ISSUES), body, null);
+    }
+
+    /** An order into the state whose rule asks for the story's analysis, its agents chosen. */
+    private static Prepared analyzed(final Calls calls) throws Exception {
+        calls.world.analyzes();
+        final JsonNode proposed =
+                calls.ok(
+                                "POST",
+                                calls.path("/stories/{}/proposal", TWO_ISSUES),
+                                "{\"to\":\"In analysis\"}")
+                        .path("analysis");
+        final ObjectNode body = order(calls, TWO_ISSUES).put("to", "In analysis");
+        final ObjectNode analysis = body.putObject("analysis");
+        final ArrayNode agents = analysis.putArray("agents");
+        for (final JsonNode agent : proposed.path("agents")) {
+            agents.addObject()
+                    .put("name", agent.path("name").asString())
+                    .put("agent", agent.path("agent").asString())
+                    .put("model", agent.path("model").asString())
+                    .put("effort", "high");
+        }
+        analysis.put("hours", 2).put("tokensPerIssue", 5000);
         return new Prepared(calls.path("/stories/{}/work", TWO_ISSUES), body, null);
     }
 

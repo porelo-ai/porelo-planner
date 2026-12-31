@@ -9,12 +9,13 @@ BlockMachine machineOf(
   String name, {
   String kind = 'local',
   bool current = true,
+  bool? here,
   List<String> projects = const ['demo'],
 }) => BlockMachine(
   id: '/run/$name.sock',
   name: name,
   kind: kind,
-  isThisComputer: name == 'laptop',
+  isThisComputer: here ?? name == 'laptop',
   current: current,
   watched: true,
   reached: true,

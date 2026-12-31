@@ -17,6 +17,7 @@ import '../shared/hooks.dart';
 import '../shared/reading.dart';
 import '../shared/ui/style.dart';
 import 'analysis_entry.dart';
+import 'analysis_models.dart';
 import 'analysis_source.dart';
 import 'assistant_form.dart';
 import 'assistant_start.dart';
@@ -72,6 +73,12 @@ class RunPlaces implements BoardPlaces {
   final _line = GlobalKey();
 
   BoardRuns get _runs => board.runs;
+
+  /// Lets go of what follows the planner for these places.
+  void dispose() {
+    _analyses?.dispose();
+    _analyses = null;
+  }
 
   @override
   bool get starts => hooks != null;
@@ -237,6 +244,15 @@ class RunPlaces implements BoardPlaces {
           needsYou: stopped,
           key: 'planning-reading ${story.id}',
         ),
+      if (_entry?.shownOf(story.id) case final open?)
+        BoardLine(
+          ['Analysis: ${analysisWords(open.standing).card}'],
+          key: 'planning-analysis ${story.id}',
+          open: () {
+            final entry = _entry;
+            if (entry?.shownOf(story.id) case final shown?) entry!.open(shown.analysis);
+          },
+        ),
       if (_raised(story))
         BoardLine(
           const ['needs you'],
@@ -323,6 +339,7 @@ class RunPlaces implements BoardPlaces {
 
   @override
   Future<void> start(BuildContext context, Story story, {planner.State? target, List<String>? issues}) async {
+    final named = target != null;
     target ??=
         board.states.where((state) => state.kind == 'WORKING' && state.name != story.state).firstOrNull ??
         board.states.where((state) => state.kind == 'WORKING').firstOrNull;
@@ -339,6 +356,9 @@ class RunPlaces implements BoardPlaces {
       machines: hooks.machines(board),
       unavailableMachines: hooks.unavailableMachines(board),
       issues: issues,
+      stateNamed: named,
+      openAnalysis: (on, analysis) =>
+          identical(on, board) ? _entry?.open(analysis) : _entry?.openOn(hooks.machines(board)[on], analysis),
     );
   }
 
@@ -351,7 +371,11 @@ class RunPlaces implements BoardPlaces {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Stop work on ${planningLine(story.id)}?'),
-        content: const Text('The story stays in its working state with nobody at work until it is moved.'),
+        content: Text(
+          _runs.runAttention(story)?.analysis != null
+              ? 'Its analysis ends, and each issue nobody moved meanwhile goes back to the state it had before.'
+              : 'The story stays in its working state with nobody at work until it is moved.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(
@@ -386,7 +410,9 @@ class RunPlaces implements BoardPlaces {
   AnalysisEntry? _analyses;
 
   @override
-  BoardAnalyses? get analyses {
+  BoardAnalyses? get analyses => _entry;
+
+  AnalysisEntry? get _entry {
     final planner = _runs.planner;
     final host = this.host;
     if (planner is! AnalysesOffered || host == null) return null;
@@ -394,7 +420,14 @@ class RunPlaces implements BoardPlaces {
     final source = (planner as AnalysesOffered).analyses;
     if (held != null && identical(held.source, source) && held.board.project == board.project) return held;
     held?.dispose();
-    return _analyses = AnalysisEntry(board, source, host: host, keys: _runs.keys, provider: machine);
+    return _analyses = AnalysisEntry(
+      board,
+      source,
+      host: host,
+      keys: _runs.keys,
+      provider: machine,
+      start: hooks == null ? null : (context, story, state) => start(context, story, target: state),
+    );
   }
 
   @override

@@ -27,6 +27,7 @@ import org.jspecify.annotations.Nullable;
  * @param between the open questions between agents
  * @param changes the changes the person's answers made since the analysis started
  * @param waiting why it cannot be accepted yet; empty when it can be
+ * @param standing how it stands for the person, or null once accepted or ended
  */
 public record AnalysisView(
         String id,
@@ -46,7 +47,8 @@ public record AnalysisView(
         List<QuestionView> questions,
         List<BetweenView> between,
         List<Change> changes,
-        List<String> waiting) {
+        List<String> waiting,
+        @Nullable AnalysisStanding standing) {
 
     /** Keeps its lists as they are. */
     public AnalysisView {

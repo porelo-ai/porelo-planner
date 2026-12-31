@@ -8,6 +8,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         IssueWork,
         Move,
         Moves,
+        OpenAnalysis,
         PassOver,
         PlanWork,
         PlanWorkIssue,
@@ -29,8 +30,8 @@ import '../board/planning_board.dart';
 import '../shared/client.dart';
 import '../shared/planning_limits.dart';
 import '../shared/reading.dart';
-import 'analysis_models.dart';
 import 'analysis_source.dart';
+import 'analysis_starts.dart';
 import 'assistant_start.dart';
 import 'deputy_answer.dart';
 import 'deputy_report.dart';
@@ -61,12 +62,16 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   BoardRuns._(this.board) {
     board.work = this;
     board.addListener(_boardChanged);
+    analysisStarts.addListener(_changed);
     board.whenClosed(dispose);
     _bind();
   }
 
   /// The board whose stories and issues the runs work.
   final ProjectBoard board;
+
+  /// The analyses a start on this board just made, until their agents are started.
+  final analysisStarts = AnalysisStarts();
 
   bool _disposed = false;
   PlannerSource? _bound;
@@ -392,6 +397,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     _told?.removeListener(_workTold);
     _ruled?.removeListener(_changed);
     _askAgain?.cancel();
+    analysisStarts.dispose();
     for (final assistant in _assistants.values) {
       assistant.dispose();
     }
@@ -501,18 +507,25 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     final work = workOf(story);
     final reported = <String, PlanWorkIssue>{for (final issue in work?.issues ?? <PlanWorkIssue>[]) issue.issue: issue};
     final issues = [for (final id in _raised(story, work)) _issueAttention(story, id, reported[id], issueWork(id))];
-    if (work?.ended == null && issues.isEmpty) return null;
-    final ended = work?.ended != null;
-    final waits = !ended && issues.every((each) => each.reason == 'ANALYSIS_WAITS' && !each.readingStopped);
-    return PlanningRunAttention(ended: ended, issues: issues, analysis: waits ? _openAnalysis(story) : null);
+    final analysis = _analysisOf(story, work);
+    if (work?.ended == null && issues.isEmpty && analysis == null) return null;
+    return PlanningRunAttention(
+      ended: work?.ended != null,
+      issues: issues,
+      analysis: analysis == null ? null : (id: analysis.analysis, standing: analysis.standing),
+    );
   }
 
-  /// The story's open analysis as the planner told it last, or null where none is known.
-  ({String id, AnalysisStanding standing})? _openAnalysis(Story story) {
+  /// The open analysis the run of [story] waits for, or null for none.
+  OpenAnalysis? analysisOf(Story story) => _analysisOf(story, workOf(story));
+
+  /// The open analysis [work], the run of [story], waits for: such a run has no task and no offer, and asks for
+  /// nothing itself. Null for a run that works, was stopped or needs the person, and where the planner told none.
+  OpenAnalysis? _analysisOf(Story story, PlanWork? work) {
     final source = planner;
-    if (source is! AnalysesOffered) return null;
-    final open = openAnalysisOf((source as AnalysesOffered).analyses.analysesOf(project).value, story.id);
-    return open == null ? null : (id: open.analysis, standing: analysisStandingOf(open));
+    if (work == null || work.ended != null || work.tasks.isNotEmpty || work.starts.isNotEmpty) return null;
+    if (source is! AnalysesOffered || _raised(story, work).isNotEmpty) return null;
+    return (source as AnalysesOffered).analyses.open.ofRun(project, story.id);
   }
 
   /// The deputy's report [issue] of [story] asks the person for, or null where it asks for none.
@@ -553,7 +566,8 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
         attention.issues.every((issue) => issue.reason == passOver.reason && !issue.readingStopped);
   }
 
-  /// Why a run cannot be stopped now, or null when it can: one at work, ended with reasons or halted can.
+  /// Why a run cannot be stopped now, or null when it can: one at work, ended with reasons, halted or waiting for the
+  /// story's analysis can.
   String? stopUnavailable(Story story) {
     if (board.unavailableActions['StopStoryWork'] case final reason?) return reason;
     // Unlike a move, kept on a live watch: a stop ends the tasks of the run shown, which a board whose watch opens
@@ -564,7 +578,8 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     if (work == null) return 'no run was reported';
     final open =
         work.atWork == true ||
-        work.issues.any((issue) => planReasonNeedsAttention(issue.reason) && issue.reason != 'STOPPED');
+        work.issues.any((issue) => planReasonNeedsAttention(issue.reason) && issue.reason != 'STOPPED') ||
+        _analysisOf(story, work) != null;
     if (!open) return 'no running or raised work was reported';
     return null;
   }

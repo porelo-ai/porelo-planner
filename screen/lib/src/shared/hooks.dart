@@ -73,6 +73,15 @@ abstract interface class PlanningMachinePage {
   bool openMachinePage({required String provider, String? section});
 }
 
+/// What a window may also do for the screen: open an analysis on the pages it belongs to, wherever the screen stands.
+///
+/// Optional: the screen finds it by `host is PlanningAnalyses` and opens an analysis over its own page without it.
+abstract interface class PlanningAnalyses {
+  /// Opens [analysis] of [project], supplied by [source]: at its [plan] where it belongs to that plan's draft, else on
+  /// the board.
+  void openAnalysis({required String project, required String analysis, String? source, String? plan});
+}
+
 /// What a window may also do for the screen: open a project's chat in the person's own client.
 ///
 /// Optional: the screen finds it by `host is PlanningConversation` and shows no chat to a host without it.

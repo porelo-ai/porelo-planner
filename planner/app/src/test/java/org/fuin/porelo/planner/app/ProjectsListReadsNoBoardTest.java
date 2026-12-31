@@ -7,7 +7,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.contracts.planner.AnalysisTask;
+import org.fuin.porelo.contracts.planner.OpenAnalysis;
 import org.fuin.porelo.contracts.planner.ProjectRow;
+import org.fuin.porelo.planner.analysis.AnalysisStanding;
+import org.fuin.porelo.planner.analysis.Open;
+import org.fuin.porelo.planner.analysis.Task;
 import org.fuin.porelo.planner.core.porelo.FakePoreloProjects;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.Host;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.PoreloProject;
@@ -68,6 +73,7 @@ class ProjectsListReadsNoBoardTest {
                     planned,
                     new WorkService(projects, changes),
                     projects.tracker()::held,
+                    project -> List.of(),
                     null);
 
     @AfterEach
@@ -132,6 +138,7 @@ class ProjectsListReadsNoBoardTest {
                                                 refused("5a0c2d1e-3b4f-4a6e-8c7d-9e0f1a2b3c4d"),
                                                 refused("6b1d3e2f-4c5a-4b7f-9d8e-0f1a2b3c4d5e"))
                                         : HeldSaves.NONE,
+                        project -> List.of(),
                         null);
         porelo.set(
                 List.of(
@@ -153,6 +160,55 @@ class ProjectsListReadsNoBoardTest {
                 .isEqualTo(3);
         assertThat(boardReads).as("boards read for the list").hasValue(0);
         assertThat(changes.followedNames()).as("projects polled for the list").isEmpty();
+    }
+
+    @Test
+    void anOpenProjectsRowNamesItsOpenAnalysesAndNoneWhileTheyAreNotRead() throws Exception {
+        // Harm: the menu takes an analysis away that still runs, since the planner has just started
+        // and has not read its analyses yet.
+        final Open running =
+                new Open(
+                        "a-1",
+                        List.of("ST1"),
+                        AnalysisStanding.RUNNING,
+                        java.time.Instant.EPOCH,
+                        false,
+                        List.of(new Task("host", "alpha", "analysis-1")),
+                        "draft-1");
+        final ProjectsController listing =
+                new ProjectsController(
+                        rule,
+                        planned,
+                        new WorkService(projects, changes),
+                        projects.tracker()::held,
+                        project -> project.equals("alpha") ? List.of(running) : null,
+                        null);
+        porelo.set(
+                List.of(
+                        new PoreloProject(
+                                "alpha", new Host.None(), false, "https://example.org/alpha.git"),
+                        new PoreloProject(
+                                "beta", new Host.None(), false, "https://example.org/beta.git")));
+        follow.start();
+        final long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (planned.state("alpha").orElse(null) != PlannedProjects.State.OPEN
+                || planned.state("beta").orElse(null) != PlannedProjects.State.OPEN) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("the projects did not open within 10 s");
+            }
+            Thread.sleep(5);
+        }
+
+        assertThat(row(listing, "alpha").analyses())
+                .as("the open analysis with its task and its draft")
+                .containsExactly(
+                        new OpenAnalysis(
+                                "a-1",
+                                List.of("ST1"),
+                                "RUNNING",
+                                List.of(new AnalysisTask("host", "alpha", "analysis-1")),
+                                "draft-1"));
+        assertThat(row(listing, "beta").analyses()).as("not read yet").isNull();
     }
 
     /** A group the store refused, its one command moving AA1, which no other group folds with. */

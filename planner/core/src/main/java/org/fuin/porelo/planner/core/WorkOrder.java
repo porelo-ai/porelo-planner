@@ -426,7 +426,8 @@ public record WorkOrder(
      * The operator's choices; omitted collections and limits take the proposal's defaults, {@code
      * issues}, when given, are the story's issues the work is for, none other, and {@code findings}
      * are what the person found, which a rework from outside its reading needs and no other start
-     * takes.
+     * takes; {@code analysis} are the choices for the story's analysis, which only a start into a
+     * state whose rule asks for one takes.
      */
     public record Decision(
             String mode,
@@ -436,13 +437,47 @@ public record WorkOrder(
             @Nullable Number readingRounds,
             @Nullable List<Limit> issueReadingRounds,
             @Nullable List<String> issues,
-            @Nullable String findings) {
+            @Nullable String findings,
+            @Nullable AnalysisChoices analysis) {
         /** Copies present choices to prevent concurrent changes while accepting. */
         public Decision {
             repositories = repositories == null ? null : List.copyOf(repositories);
             issueReadingRounds =
                     issueReadingRounds == null ? null : List.copyOf(issueReadingRounds);
             issues = issues == null ? null : List.copyOf(issues);
+        }
+
+        /**
+         * Choices without any for a story's analysis.
+         *
+         * @param mode the mode
+         * @param seen the versions the person saw
+         * @param repositories the chosen repositories, or null for the proposal's
+         * @param comment the person's words, or null
+         * @param readingRounds the readings granted, or null for the default
+         * @param issueReadingRounds the readings granted per issue, or null
+         * @param issues the issues the work is for, or null for the story's own
+         * @param findings what the person found, or null
+         */
+        public Decision(
+                final String mode,
+                final Basis seen,
+                final @Nullable List<WorkProposal.Repository> repositories,
+                final @Nullable String comment,
+                final @Nullable Number readingRounds,
+                final @Nullable List<Limit> issueReadingRounds,
+                final @Nullable List<String> issues,
+                final @Nullable String findings) {
+            this(
+                    mode,
+                    seen,
+                    repositories,
+                    comment,
+                    readingRounds,
+                    issueReadingRounds,
+                    issues,
+                    findings,
+                    null);
         }
 
         /**
@@ -629,8 +664,12 @@ public record WorkOrder(
         }
         limits(story, to, proposal, decision);
         final List<WorkProposal.Repository> suppliedRepositories = decision.repositories();
+        // The proposal of an analysis names no repository to choose for, so none sent is no choice.
         final List<WorkProposal.Repository> selected =
-                suppliedRepositories == null ? proposal.repositories() : suppliedRepositories;
+                suppliedRepositories == null
+                                || suppliedRepositories.isEmpty() && StoryAnalyses.asks(rule)
+                        ? proposal.repositories()
+                        : suppliedRepositories;
         final Map<String, WorkProposal.Repository> byRepository = new LinkedHashMap<>();
         for (final WorkProposal.Repository repository : selected) {
             if (byRepository.put(repository.repository(), repository) != null) {

@@ -258,6 +258,11 @@ final class WorkReader {
         return new Work.AnalysisRules(null, null, Carried.LANE, List.of());
     }
 
+    /** Whether a lane is the carried one, which the project does not name itself. */
+    static boolean carried(final Work.Lane lane) {
+        return lane == Carried.LANE;
+    }
+
     private static final Set<String> ANALYSIS_KEYS =
             Set.of("hours", "tokensPerIssue", "lane", "reviewers");
 

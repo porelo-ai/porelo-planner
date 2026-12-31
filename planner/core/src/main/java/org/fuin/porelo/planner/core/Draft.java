@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.FailedStart;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
@@ -34,6 +35,8 @@ final class Draft {
     boolean stopped;
     boolean halted;
     @Nullable PendingSave pending;
+    @Nullable Claim taken;
+    @Nullable FailedStart failed;
 
     Draft(final Run run) {
         original = run;
@@ -50,6 +53,8 @@ final class Draft {
         stopped = run.stopped();
         halted = run.halted();
         pending = run.pending();
+        taken = run.taken();
+        failed = run.failed();
     }
 
     /**
@@ -263,6 +268,8 @@ final class Draft {
                 seenDone,
                 original.issue(),
                 original.lastReleaseEnd(),
-                original.analysis());
+                original.analysis(),
+                taken,
+                failed);
     }
 }

@@ -20,6 +20,7 @@ import org.fuin.porelo.contracts.planner.StoryWorkProposal;
 import org.fuin.porelo.contracts.planner.StoryWorkProposalRequest;
 import org.fuin.porelo.contracts.planner.StoryWorkReply;
 import org.fuin.porelo.contracts.planner.TaskEventReply;
+import org.fuin.porelo.planner.analysis.Open;
 import org.fuin.porelo.planner.core.BoardAssistant;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.MinutesLeft;
@@ -127,6 +128,18 @@ public class WorkService {
         this.changes = changes;
         this.helds = helds;
         this.stops = stops;
+    }
+
+    /** The project's analyses that are neither accepted nor ended, none until they are given. */
+    private volatile java.util.function.Function<String, List<Open>> analyses = none -> List.of();
+
+    /**
+     * Gives the analyses, each of which asks the person as one item.
+     *
+     * @param open answers the open analyses of a project by its name
+     */
+    void analyses(final java.util.function.Function<String, List<Open>> open) {
+        this.analyses = open;
     }
 
     /**
@@ -268,6 +281,7 @@ public class WorkService {
         if (!board.workflow().states().contains(request.to())) {
             throw WorkRefusal.invalidSettings();
         }
+        named(request.analysis());
         final WorkOrder.Decision parsed = PlanRequests.decision(request);
         final List<RepositoryChoice> repositories = start.repositories();
         final Map<String, Role> roles = given.work().rules().current().roles();
@@ -284,7 +298,8 @@ public class WorkService {
                         parsed.readingRounds(),
                         parsed.issueReadingRounds(),
                         parsed.issues(),
-                        parsed.findings());
+                        parsed.findings(),
+                        parsed.analysis());
         final Start begun = PlanRequests.start(request);
         // Before the findings, so a machine that cannot carry the work writes nothing of it.
         given.work().requireFunctions(project, story, begun, request.to());
@@ -318,7 +333,8 @@ public class WorkService {
                                 chosen.readingRounds(),
                                 chosen.issueReadingRounds(),
                                 chosen.issues(),
-                                chosen.findings());
+                                chosen.findings(),
+                                chosen.analysis());
         final Order order;
         try {
             order = given.work().order(story, request.to(), decision, begun);
@@ -338,6 +354,27 @@ public class WorkService {
         final Map<String, StartResult> started = starter.order(project, order.tasks());
         return WorkAnswers.order(
                 story, order, started, starter.placed(project), RepositoryKeys.of(board));
+    }
+
+    /** Refuses an analysis's agent chosen without a model whose program takes one. */
+    private void named(final org.fuin.porelo.planner.core.@Nullable AnalysisChoices choices) {
+        if (choices == null) {
+            return;
+        }
+        final List<org.fuin.porelo.planner.core.AnalysisChoices.Agent> unnamed =
+                choices.agents().stream().filter(agent -> agent.model().isEmpty()).toList();
+        if (unnamed.isEmpty()) {
+            return;
+        }
+        final java.util.Set<String> none = noModel.get();
+        for (final org.fuin.porelo.planner.core.AnalysisChoices.Agent agent : unnamed) {
+            if (!none.contains(agent.agent())) {
+                throw WorkRefusal.invalidSettings(
+                        "The agent "
+                                + agent.name()
+                                + " of the analysis is chosen without a model.");
+            }
+        }
     }
 
     /**
@@ -778,6 +815,10 @@ public class WorkService {
      * holds none, so a project the window does not show is never read for it.
      */
     public ProjectWorkReply getProjectWork(final String project) {
+        return ProjectWorks.withAnalyses(ofRuns(project), analyses.apply(project));
+    }
+
+    private ProjectWorkReply ofRuns(final String project) {
         final WorkRun work = projects.work(project);
         if (projects.store(project).held().isEmpty()) {
             return projectWork(project, null, work.snapshot(), work.rules().current());
@@ -849,10 +890,12 @@ public class WorkService {
      * Counts the items of the project that ask the person, from the work record alone, reading
      * neither the board nor a key stock, so a list of projects loads no project: each running plan
      * of which an issue waits for a key counts once, and so does each running plan that reached its
-     * usage bound at the last pass over the project's starts.
+     * usage bound at the last pass over the project's starts, and each analysis that waits for the
+     * person.
      */
     public int itemsAskingPerson(final String project) {
-        final ProjectWorkReply alone = recordAlone(project);
+        final ProjectWorkReply alone =
+                ProjectWorks.withAnalyses(recordAlone(project), analyses.apply(project));
         final List<PlanStock> stocks = alone.planStocks();
         // A plan asks once, whether its issues wait for a key, it reached a bound, or both.
         final java.util.Set<String> plans = new java.util.HashSet<>();

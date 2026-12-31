@@ -3,7 +3,14 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_contracts_planner/planner.dart'
-    show PlanRepositoryWork, StartedTask, StartedTaskState, StartedTaskWaitsOn, StoryWorkProposal;
+    show
+        PlanRepositoryWork,
+        ProposedAnalysisAgent,
+        ProposedAnalysisAgentKind,
+        StartedTask,
+        StartedTaskState,
+        StartedTaskWaitsOn,
+        StoryWorkProposal;
 
 import '../run_models.dart';
 import '../../shared/reading.dart';
@@ -24,29 +31,44 @@ import '../../shared/task_role.dart';
 const _stale = 'The board changed or is no longer live. Cancel and open Start work again.';
 
 /// Shows Start work for [work] through the window's [wizards] when it has them, else in the screen's own frame, and
-/// answers whether the planner took the order.
-Future<bool> showStoryWork(BuildContext context, StoryWork work, {PlanningWizards? wizards}) async {
+/// answers whether the planner took the order. With [stateNamed] the person named the working state already, so a start
+/// into an analysis does not ask for it again.
+///
+/// The window takes a wizard's steps once, as it opens. A working state that asks for the other kind of work, chosen on
+/// the way or known only by the planner's proposal, therefore closes the wizard and opens it anew with its own steps.
+Future<bool> showStoryWork(
+  BuildContext context,
+  StoryWork work, {
+  PlanningWizards? wizards,
+  bool stateNamed = false,
+}) async {
   if (wizards == null) {
     final started = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => StoryWorkWizard(work),
+      builder: (_) => StoryWorkWizard(work, stateNamed: stateNamed),
     );
     return started ?? false;
   }
   unawaited(work.load());
-  final parts = _StoryWorkSteps(work);
-  return wizards.show(
-    context,
-    title: 'Start work',
-    steps: parts.steps,
-    changes: work,
-    startLabel: () => work.startLabel,
-    start: work.start,
-    canCancel: () => _canCancel(work),
-    head: parts.headLine,
-    lead: work.keys == null ? null : parts.lead,
-  );
+  while (context.mounted) {
+    final parts = _StoryWorkSteps(work, stateNamed: stateNamed);
+    final unfollow = work.follow(parts.closeWhenOther);
+    final started = await wizards.show(
+      context,
+      title: 'Start work',
+      steps: parts.steps,
+      changes: work,
+      startLabel: () => work.startLabel,
+      start: work.start,
+      canCancel: () => _canCancel(work),
+      head: parts.headLine,
+      lead: work.keys == null ? null : parts.lead,
+    );
+    unfollow();
+    if (!parts.closed) return started;
+  }
+  return false;
 }
 
 /// Cancel waits only while a start the planner may already have taken is answered.
@@ -79,24 +101,102 @@ List<String> _modes(StoryWork work) =>
 String _modeWords(String mode) =>
     mode == 'AGENT' ? 'Work with the agents in the terminal.' : 'The agents work unattended.';
 
+/// One entry of Who as its block shows it: the repository or the agent it is named by, what it works, who chose its
+/// proposal, what its model field says beside, and what else its open block tells.
+typedef _Entry = ({String name, String under, String? chosenBy, String? help, List<Widget> Function()? more});
+
 /// Start work's steps over one form: where, how, who and how the work is read.
 class _StoryWorkSteps {
   /// Builds the steps of [work].
-  _StoryWorkSteps(this.work) : _askFindings = work.needsFindings;
+  _StoryWorkSteps(this.work, {required this.stateNamed}) : _askFindings = work.needsFindings, analyzes = work.analyzes;
 
   final StoryWork work;
+
+  /// Whether the person named the working state before the wizard opened.
+  final bool stateNamed;
+
+  /// Whether these are the steps of a start into an analysis.
+  final bool analyzes;
+
+  /// Whether [closeWhenOther] closed the wizard of these steps.
+  bool closed = false;
+
+  /// The panel drawn last, by which the wizard around it is found.
+  BuildContext? _drawn;
+
+  /// Closes the wizard, and what stands over it, once the work asks for the other kind of steps.
+  void closeWhenOther() {
+    final drawn = _drawn;
+    if (closed || work.analyzes == analyzes || drawn == null || !drawn.mounted) return;
+    final route = ModalRoute.of(drawn);
+    if (route == null || !route.isActive) return;
+    closed = true;
+    Navigator.of(drawn)
+      ..popUntil((each) => identical(each, route))
+      ..pop(false);
+  }
+
+  /// [panel], which tells [closeWhenOther] where the wizard stands.
+  WidgetBuilder _found(WidgetBuilder panel) =>
+      (_) => Builder(
+        builder: (context) {
+          _drawn = context;
+          return panel(context);
+        },
+      );
 
   /// Whether the Findings step stands among the steps. Before the proposal is read the story's issues judge it, of
   /// which the proposal can only take fewer, so a step built then is never missed, only passed over.
   final bool _askFindings;
 
-  late final List<BlockWizardStep> steps = [
+  late final List<BlockWizardStep> steps = analyzes ? _analysisSteps : _taskSteps;
+
+  /// Whether a start into an analysis asks where: for one of several machines, or for the working state nobody named.
+  bool get _asksWhere => _machineChoice || !stateNamed;
+
+  /// The steps that have an effect on an analysis.
+  List<BlockWizardStep> get _analysisSteps => [
+    if (_asksWhere)
+      BlockWizardStep(
+        title: 'Where',
+        words: _whereWords,
+        panel: _found(_where),
+        check: _whereProblem,
+        summary: _whereSummary,
+      ),
+    BlockWizardStep(
+      title: 'Who',
+      words: 'The agent, model and effort of each agent of the analysis.',
+      panel: _found(_analysts),
+      check: () => _whereProblem() ?? work.whoProblem,
+      summary: _analystsSummary,
+    ),
+    BlockWizardStep(
+      title: 'Limits',
+      words: 'How long the analysis may run, how much it may use, and a comment for its agents.',
+      panel: _found((context) => _proposed(context, _analysisLimits)),
+      check: () => work.untilProblem,
+      summary: () => [
+        '${work.hours == null ? 'Hours not set' : '${work.hours} hour${work.hours == 1 ? '' : 's'}'} · '
+            '${work.tokensPerIssue == null ? 'no usage bound' : '${_said(work.tokensText.trim())} million tokens per issue'} · '
+            '${_commentSaid()}',
+      ],
+    ),
+  ];
+
+  static const _whereWords = 'The machine the work runs on and the planner’s proposal for it.';
+
+  List<String> _whereSummary() => ['Runs on ${_said(_machine)} · working state ${_said(work.to)}'];
+
+  String _commentSaid() => work.comment.trim().isEmpty ? 'no comment' : 'comment: ${_said(work.comment)}';
+
+  List<BlockWizardStep> get _taskSteps => [
     // A story sent back from Review is reworked from what the person found, asked before anything else.
     if (_askFindings)
       BlockWizardStep(
         title: 'Findings',
         words: 'What you found in review: the rework fixes it, and it is written as each issue’s Findings.',
-        panel: _findings,
+        panel: _found(_findings),
         check: () => work.findingsProblem,
         summary: () => [
           if (work.needsFindings) work.findings.trim().isEmpty ? 'No findings' : _said(work.findings, multiline: true),
@@ -105,16 +205,16 @@ class _StoryWorkSteps {
       ),
     BlockWizardStep(
       title: 'Where',
-      words: 'The machine the work runs on and the planner’s proposal for it.',
-      panel: _where,
+      words: _whereWords,
+      panel: _found(_where),
       check: _whereProblem,
-      summary: () => ['Runs on ${_said(_machine)} · working state ${_said(work.to)}'],
+      summary: _whereSummary,
       shown: () => _machineChoice || _targets.length > 1 || _whereProblem() != null,
     ),
     BlockWizardStep(
       title: 'How',
       words: 'Whether the agents work unattended or with you.',
-      panel: (context) => _proposed(context, _how),
+      panel: _found((context) => _proposed(context, _how)),
       check: _howProblem,
       summary: () => [if (_modes(work).contains(work.mode)) workModeName(work.mode!) else 'No mode chosen'],
       shown: () => _modes(work).length > 1 || _howProblem() != null,
@@ -122,7 +222,7 @@ class _StoryWorkSteps {
     BlockWizardStep(
       title: 'Who',
       words: 'The agent, model and effort of each task.',
-      panel: (context) => _proposed(context, _who),
+      panel: _found((context) => _proposed(context, _who)),
       check: () => work.whoProblem,
       summary: _whoSummary,
     ),
@@ -130,10 +230,10 @@ class _StoryWorkSteps {
     // reading follows, so the panel says them itself.
     BlockWizardStep(
       title: 'Reading',
-      panel: (context) => _proposed(context, _reading),
+      panel: _found((context) => _proposed(context, _reading)),
       check: () => work.readingProblem,
       summary: () {
-        final comment = work.comment.trim().isEmpty ? 'no comment' : 'comment: ${_said(work.comment)}';
+        final comment = _commentSaid();
         if (!work.readingFollows) return ['No reading follows · $comment'];
         return [
           '${work.rounds.isEmpty ? 'Reading rounds not given' : 'At most ${_said(work.rounds)} rounds'} · $comment',
@@ -146,7 +246,7 @@ class _StoryWorkSteps {
     if (work.keys != null)
       BlockWizardStep(
         title: 'Limits',
-        panel: (context) => _proposed(context, _limits),
+        panel: _found((context) => _proposed(context, _limits)),
         check: () => work.untilProblem,
         summary: () => [
           '${work.tasksMost ?? 'No number of'} task${work.tasksMost == 1 ? '' : 's'}, '
@@ -162,9 +262,12 @@ class _StoryWorkSteps {
   /// What stands above the rows of the last page: the box `You release`, the same as on Limits.
   Widget lead(BuildContext context) => ListenableBuilder(
     listenable: work,
-    builder: (context, _) => switch (work.release) {
-      final release? => ReleaseBox(release),
-      null => const SizedBox.shrink(),
+    builder: (context, _) {
+      _drawn = context;
+      return switch (work.release) {
+        final release? => ReleaseBox(release),
+        null => const SizedBox.shrink(),
+      };
     },
   );
 
@@ -264,19 +367,25 @@ class _StoryWorkSteps {
         )
       else
         Text('Working state: ${_said(work.to)}', key: const Key('story-work-target-name')),
-      if (work.busy) _waiting('Waiting for the planner’s answer…'),
-      // Only a proposal the window holds goes stale; a refused or missing one has nothing to go stale.
-      if (!work.current && work.proposal != null) const Text(_stale),
-      if (work.problem case final problem? when !work.boardUnread) ...[
-        Text(problem, key: const Key('story-work-error')),
-        TextButton(
-          key: const Key('story-work-retry'),
-          onPressed: work.busy ? null : () => unawaited(work.load()),
-          child: const Text('Retry proposal'),
-        ),
-      ],
+      ..._asked(),
     ],
   );
+
+  /// How the planner's proposal stands while it is not one to choose from: that it is waited for, or why there is none
+  /// and *Retry proposal*.
+  List<Widget> _asked() => [
+    if (work.busy) _waiting('Waiting for the planner’s answer…'),
+    // Only a proposal the window holds goes stale; a refused or missing one has nothing to go stale.
+    if (!work.current && work.proposal != null) const Text(_stale),
+    if (work.problem case final problem? when !work.boardUnread) ...[
+      Text(problem, key: const Key('story-work-error')),
+      TextButton(
+        key: const Key('story-work-retry'),
+        onPressed: work.busy ? null : () => unawaited(work.load()),
+        child: const Text('Retry proposal'),
+      ),
+    ],
+  ];
 
   Widget _how(BuildContext context, StoryWorkProposal proposal) {
     final modes = _modes(work);
@@ -326,9 +435,9 @@ class _StoryWorkSteps {
   /// An effort as Who's summary says it.
   String _effortShort(String? effort) => effort == null ? 'default effort' : 'effort ${_said(effort)}';
 
-  /// The agent, model and effort chosen for the task of [repo], in words; what is not chosen is said.
-  String _mainSaid(PlanRepositoryWork repo) {
-    final main = work.repositories[repo.repository];
+  /// The agent, model and effort chosen for the entry [entry] of Who, in words; what is not chosen is said.
+  String _mainSaid(String entry) {
+    final main = work.repositories[entry];
     if (main == null || main.agent.isEmpty) return 'no agent chosen';
     final agent = work.agents.where((each) => each.name == main.agent).firstOrNull?.words ?? main.agent;
     final model = work.takesNoModel(main.agent)
@@ -358,7 +467,7 @@ class _StoryWorkSteps {
     final proposal = work.proposal;
     if (proposal == null) return const ['The planner has not proposed the work yet.'];
     final repos = proposal.repositories;
-    final mains = [for (final repo in repos) _mainSaid(repo)];
+    final mains = [for (final repo in repos) _mainSaid(repo.repository)];
     final main = _most(mains);
     return [
       ?main,
@@ -382,14 +491,16 @@ class _StoryWorkSteps {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       const SizedBox(height: Space.normal),
-      if (proposal.repositories.length > 1) ...[
-        SetAllButton(
-          buttonKey: const Key('story-work-all'),
-          onPressed: _enabled ? () => unawaited(_setAll(context, proposal)) : null,
-        ),
-        const SizedBox(height: Space.normal),
-      ],
-      _repositoryCard(proposal),
+      ..._entries(context, [
+        for (final repo in proposal.repositories)
+          (
+            name: repo.repository,
+            under: '${repo.issues.length} issue${repo.issues.length == 1 ? '' : 's'}',
+            chosenBy: repo.main.chosenBy,
+            help: 'Model proposed for ${_said(work.to)}.',
+            more: () => _taskFields(context, repo),
+          ),
+      ]),
       if (proposal.manual.isNotEmpty) ...[
         const SizedBox(height: Space.normal),
         Text(
@@ -408,17 +519,64 @@ class _StoryWorkSteps {
     ],
   );
 
-  /// How often every task was set at once, which draws the typed efforts of open blocks anew.
+  /// The agents of the analysis; before the proposal is there, how it stands where no step Where says so.
+  Widget _analysts(BuildContext context) {
+    final asked = _asksWhere ? const <Widget>[] : _asked();
+    if (work.proposal?.analysis == null && asked.isNotEmpty) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: asked);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _proposed(
+          context,
+          (context, proposal) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: Space.normal),
+              ..._entries(context, [
+                for (final agent in proposal.analysis?.agents ?? const <ProposedAnalysisAgent>[])
+                  (name: agent.name, under: _reads(agent), chosenBy: null, help: null, more: null),
+              ]),
+            ],
+          ),
+        ),
+        ...asked,
+      ],
+    );
+  }
+
+  static bool _reviews(ProposedAnalysisAgent agent) => agent.kind == ProposedAnalysisAgentKind.reviewer;
+
+  /// What [agent] of the analysis does.
+  String _reads(ProposedAnalysisAgent agent) {
+    if (_reviews(agent)) return 'Reviews all issues${agent.wholeProject ? ', reads every repository' : ''}';
+    final count = work.analyzedIssues.where((issue) => agent.repositories.contains(issue.repository)).length;
+    return 'Analyzes $count issue${count == 1 ? '' : 's'}';
+  }
+
+  /// Who analyzes in short: once where every agent of several is set alike, else one line for each.
+  List<String> _analystsSummary() {
+    if (work.proposal == null) return const ['The planner has not proposed the work yet.'];
+    final said = {for (final entry in work.offered) entry.name: _mainSaid(entry.name)};
+    if (said.length > 1 && said.values.toSet().length == 1) return ['${work.allWords}: ${said.values.first}'];
+    return [for (final MapEntry(:key, :value) in said.entries) '${_said(key)}: $value'];
+  }
+
+  /// How often every entry was set at once, which draws the typed efforts of open blocks anew.
   int _allSet = 0;
 
-  /// Asks for one agent, model and effort and gives them to the task of every repository.
-  Future<void> _setAll(BuildContext context, StoryWorkProposal proposal) async {
-    final first = proposal.repositories.first.main;
-    final all = ValueNotifier(work.allProposed(proposal));
+  /// Asks for one agent, model and effort and gives them to every entry of Who.
+  Future<void> _setAll(BuildContext context) async {
+    final first = work.offered.first;
+    final reviewers = work.proposal?.analysis?.agents.any(_reviews) ?? false;
+    final all = ValueNotifier(work.allProposed);
     final apply = await askSetAll(
       context,
-      title: 'Set all ${proposal.repositories.length} tasks to',
-      note: 'Each task can still be changed afterwards.',
+      title: 'Set ${work.allWords} to',
+      note:
+          '${reviewers ? 'Reviewers are set too. ' : ''}'
+          'Each ${analyzes ? 'agent' : 'task'} can still be changed afterwards.',
       changes: Listenable.merge([all, work]),
       problem: () => _enabled ? work.allProblem(all.value) : _whereProblem() ?? _stale,
       fields: () => _assignment(
@@ -426,7 +584,12 @@ class _StoryWorkSteps {
         agent: all.value.agent,
         model: all.value.model,
         effort: all.value.effort,
-        proposed: (agent: first.agent, model: first.model, effort: first.effort, chosenBy: first.chosenBy),
+        proposed: (
+          agent: first.agent,
+          model: first.model,
+          effort: first.effort,
+          chosenBy: work.proposal?.repositories.firstOrNull?.main.chosenBy,
+        ),
         enabled: _enabled,
         choose: ({agent, model, effort}) =>
             all.value = work.allChanged(all.value, agent: agent, model: model, effort: effort),
@@ -437,56 +600,64 @@ class _StoryWorkSteps {
     work.chooseAll(all.value);
   }
 
-  /// The repositories whose block is open, kept here so that a person who comes back finds them as they left them.
+  /// The entries whose block is open, kept here so that a person who comes back finds them as they left them.
   final _open = <String>{};
 
-  /// One card with a block for each repository's task.
-  Widget _repositoryCard(StoryWorkProposal proposal) => StatefulBuilder(
-    builder: (context, redraw) => Material(
-      color: Theme.of(context).colorScheme.surfaceContainerLowest,
-      borderRadius: BorderRadius.circular(PlanningStyle.radiusSmall),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (index, repo) in proposal.repositories.indexed) ...[
-            if (index > 0) const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.wide, vertical: Space.normal),
-              child: _repository(context, repo, redraw),
-            ),
+  /// One card with a block for each of [entries], and above it the button that sets several at once.
+  List<Widget> _entries(BuildContext context, List<_Entry> entries) => [
+    if (entries.length > 1) ...[
+      SetAllButton(
+        buttonKey: const Key('story-work-all'),
+        onPressed: _enabled ? () => unawaited(_setAll(context)) : null,
+      ),
+      const SizedBox(height: Space.normal),
+    ],
+    StatefulBuilder(
+      builder: (context, redraw) => Material(
+        color: Theme.of(context).colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(PlanningStyle.radiusSmall),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (index, entry) in entries.indexed) ...[
+              if (index > 0) const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.wide, vertical: Space.normal),
+                child: _entry(context, entry, redraw),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     ),
-  );
+  ];
 
-  /// One repository's block: what is chosen in short and what is wrong with it; open, its fields too.
-  Widget _repository(BuildContext context, PlanRepositoryWork repo, StateSetter redraw) {
-    final name = repo.repository;
+  /// One entry's block: what is chosen in short and what is wrong with it; open, its fields too.
+  Widget _entry(BuildContext context, _Entry entry, StateSetter redraw) {
+    final name = entry.name;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _repositoryHead(context, repo, redraw),
+        _entryHead(context, entry, redraw),
         if (work.passedOver[name] case final passed?)
           _remark(Icons.info_outline, passed, key: Key('story-work-passed-over $name')),
-        if (work.repositoryProblem(repo) case final problem?)
+        if (work.entryProblem(name) case final problem?)
           _remark(
             Icons.warning_amber,
             problem,
             key: Key('story-work-problem $name'),
             color: Theme.of(context).colorScheme.error,
           ),
-        if (_open.contains(name)) ..._repositoryFields(context, repo) else ?work.signInOf(repo)?.panel(),
+        if (_open.contains(name)) ..._entryFields(entry) else ?work.signInOf(name)?.panel(),
       ],
     );
   }
 
-  /// The repository's name, what is chosen for its task, how many issues it works, and the button of its block.
-  Widget _repositoryHead(BuildContext context, PlanRepositoryWork repo, StateSetter redraw) {
+  /// The entry's name, what is chosen for it, what it works, and the button of its block.
+  Widget _entryHead(BuildContext context, _Entry entry, StateSetter redraw) {
     final texts = Theme.of(context).textTheme;
-    final name = repo.repository;
+    final name = entry.name;
     final open = _open.contains(name);
-    final count = repo.issues.length;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -495,8 +666,8 @@ class _StoryWorkSteps {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(releaseUnbroken(name), key: Key('story-work-task $name'), style: texts.titleSmall),
-              Text(_mainSaid(repo), key: Key('story-work-chosen $name')),
-              Text('$count issue${count == 1 ? '' : 's'}', style: texts.bodySmall),
+              Text(_mainSaid(name), key: Key('story-work-chosen $name')),
+              Text(entry.under, style: texts.bodySmall),
             ],
           ),
         ),
@@ -525,11 +696,11 @@ class _StoryWorkSteps {
     ),
   );
 
-  /// What an open block adds: the choices, the role, the issues by name and the work order.
-  List<Widget> _repositoryFields(BuildContext context, PlanRepositoryWork repo) {
-    final texts = Theme.of(context).textTheme;
-    final name = repo.repository;
+  /// What an open block adds: the choices, and what else is said of the entry.
+  List<Widget> _entryFields(_Entry entry) {
+    final name = entry.name;
     final chosen = work.repositories[name]!;
+    final offered = work.offered.firstWhere((each) => each.name == name);
     return [
       const SizedBox(height: Space.wide),
       _beside(
@@ -538,18 +709,22 @@ class _StoryWorkSteps {
           agent: chosen.agent,
           model: chosen.model,
           effort: chosen.effort,
-          proposed: (
-            agent: repo.main.agent,
-            model: repo.main.model,
-            effort: repo.main.effort,
-            chosenBy: repo.main.chosenBy,
-          ),
-          help: 'Model proposed for ${_said(work.to)}.',
+          proposed: (agent: offered.agent, model: offered.model, effort: offered.effort, chosenBy: entry.chosenBy),
+          help: entry.help,
           enabled: _enabled,
           choose: ({agent, model, effort}) => work.chooseMain(name, agent: agent, model: model, effort: effort),
         ),
       ),
-      ?work.signInOf(repo)?.panel(),
+      ?work.signInOf(name)?.panel(),
+      ...?entry.more?.call(),
+    ];
+  }
+
+  /// What an open block says of a repository's task: the role, the issues by name and the work order.
+  List<Widget> _taskFields(BuildContext context, PlanRepositoryWork repo) {
+    final texts = Theme.of(context).textTheme;
+    final name = repo.repository;
+    return [
       const SizedBox(height: Space.normal),
       Text(planningRoleText(repo.main.role), key: Key('story-work-role $name'), style: texts.bodySmall),
       Text(
@@ -566,18 +741,24 @@ class _StoryWorkSteps {
     ];
   }
 
-  /// Fields side by side, one below the other where the room is narrow.
+  /// Fields side by side, one below the other where the room is narrow. Of an analysis, whose agent has the shorter names, the first field is the narrower one.
   Widget _beside(List<Widget> fields) => LayoutBuilder(
     builder: (context, room) => room.maxWidth < PlanningStyle.fieldsBeside
-        ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: Space.normal, children: fields)
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: analyzes ? Space.wide : Space.normal,
+            children: fields,
+          )
         : Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: Space.normal,
-            children: [for (final field in fields) Expanded(child: field)],
+            children: [
+              for (final (index, field) in fields.indexed) Expanded(flex: analyzes && index == 0 ? 4 : 5, child: field),
+            ],
           ),
   );
 
-  /// The agent, model and effort of the task of [what], a repository, or of all of them.
+  /// The agent, model and effort of the entry [what] of Who, or of all of them.
   List<Widget> _assignment({
     required String what,
     required String agent,
@@ -663,9 +844,13 @@ class _StoryWorkSteps {
     required bool enabled,
     required ValueChanged<String> choose,
   }) {
+    // An analysis takes only the agents its rule offers.
     final names = {
       if (proposed.isNotEmpty) proposed,
-      ...work.agents.map((agent) => agent.name),
+      if (analyzes)
+        for (final entry in work.offered) ...entry.offers.map((offer) => offer.agent)
+      else
+        ...work.agents.map((agent) => agent.name),
       if (value.isNotEmpty) value,
     };
     return DropdownButtonFormField<String>(
@@ -675,13 +860,90 @@ class _StoryWorkSteps {
       itemHeight: null,
       decoration: const InputDecoration(labelText: 'Agent', hintText: 'not reported', border: OutlineInputBorder()),
       items: [for (final name in names) DropdownMenuItem(value: name, child: _agentItem(name))],
-      // The chosen agent's reason, if any, stands under the step, so the field shows its name alone.
-      selectedItemBuilder: (_) => [for (final name in names) _agentName(name)],
+      // The field shows the chosen agent's name alone: its reason, if any, stands under the step, and what the window
+      // knows of its sign-in in the open list.
+      selectedItemBuilder: (_) => [for (final name in names) Text(_said(name), overflow: TextOverflow.ellipsis)],
       onChanged: !enabled
           ? null
           : (value) {
               if (value != null) choose(value);
             },
+    );
+  }
+
+  /// How long the analysis runs, its usage bound and the comment, and below them the box `You release`.
+  Widget _analysisLimits(BuildContext context, StoryWorkProposal proposal) {
+    InputDecoration outlined({String? label, String? helper}) => InputDecoration(
+      labelText: label,
+      helperText: helper,
+      alignLabelWithHint: true,
+      border: const OutlineInputBorder(),
+    );
+    final issues = work.analyzedIssues.length;
+    final tokens = work.tokensPerIssue;
+    // A screen reader says the question with its field, as nothing else names the field.
+    Widget named(String question, Widget field) => ReleaseLimitBox(
+      question: question,
+      field: MergeSemantics(
+        child: Semantics(label: question, child: field),
+      ),
+    );
+    final hours = named(
+      'How many hours may it run?',
+      TextFormField(
+        key: const Key('story-work-hours'),
+        initialValue: work.hoursText,
+        keyboardType: TextInputType.number,
+        enabled: _enabled,
+        decoration: outlined(helper: 'From the start, 1 to $analysisHoursMost.'),
+        onChanged: work.setHours,
+      ),
+    );
+    final bound = named(
+      'How many million tokens per issue?',
+      TextFormField(
+        key: const Key('story-work-tokens'),
+        initialValue: work.tokensText,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        enabled: _enabled,
+        decoration: outlined(
+          helper: tokens == null
+              ? null
+              : '= ${StoryWork.millionTokens(tokens * issues)} million for $issues issue${issues == 1 ? '' : 's'}.',
+        ),
+        onChanged: work.setTokens,
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: Space.normal,
+      children: [
+        const SizedBox.shrink(),
+        if (MediaQuery.sizeOf(context).width < PlanningStyle.compactWidth) ...[
+          hours,
+          bound,
+        ] else
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: Space.normal,
+              children: [
+                Expanded(child: hours),
+                Expanded(child: bound),
+              ],
+            ),
+          ),
+        TextFormField(
+          key: const Key('story-work-comment'),
+          initialValue: planningShown(work.comment),
+          minLines: 2,
+          maxLines: 5,
+          enabled: _enabled,
+          decoration: outlined(label: 'Comment for the agents', helper: 'Optional'),
+          onChanged: work.setComment,
+        ),
+        if (work.release case final release?) ReleaseBox(release),
+      ],
     );
   }
 
@@ -698,7 +960,9 @@ class _StoryWorkSteps {
             text: work.untilText,
             enabled: _enabled,
             helper: storyMinutesLeft(work.story) == null
-                ? 'Proposed: ${StoryWork.endWithoutEstimate.inHours} hours from now, as the story has no estimate.'
+                ? work.endCut
+                      ? null
+                      : 'Proposed: ${StoryWork.endWithoutEstimate.inHours} hours from now, as the story has no estimate.'
                 : 'Proposed from the minutes left of the story.',
             onChanged: work.setUntil,
           ),
@@ -790,7 +1054,10 @@ class _StoryWorkSteps {
 /// choice with a Change per step and the Start.
 class StoryWorkWizard extends StatefulWidget {
   /// Uses a form owned by the caller until the frame closes, and asks its proposal.
-  const StoryWorkWizard(this.work, {super.key});
+  const StoryWorkWizard(this.work, {this.stateNamed = false, super.key});
+
+  /// Whether the person named the working state already.
+  final bool stateNamed;
 
   /// The current proposal, source, choices and refusal.
   final StoryWork work;
@@ -801,8 +1068,8 @@ class StoryWorkWizard extends StatefulWidget {
 
 class _StoryWorkWizardState extends State<StoryWorkWizard> {
   StoryWork get work => widget.work;
-  late final _parts = _StoryWorkSteps(work);
-  late final List<BlockWizardStep> _steps = _parts.steps;
+  late var _parts = _StoryWorkSteps(work, stateNamed: widget.stateNamed);
+  List<BlockWizardStep> get _steps => _parts.steps;
 
   /// The planner's refusal for missing findings the form last went back to the Findings step for.
   String? _sentBack;
@@ -827,6 +1094,11 @@ class _StoryWorkWizardState extends State<StoryWorkWizard> {
   void _changed() {
     if (!mounted) return;
     setState(() {
+      // A state of the other kind has steps of its own.
+      if (_parts.analyzes != work.analyzes) {
+        _parts = _StoryWorkSteps(work, stateNamed: widget.stateNamed);
+        _index = 0;
+      }
       // A start the planner refused for findings it needs goes back to them, with its words.
       final refused = work.findingsRefused;
       if (refused != null && refused != _sentBack && !work.starting && work.tasks.isEmpty) {
@@ -979,7 +1251,7 @@ class _StoryWorkWizardState extends State<StoryWorkWizard> {
             for (final line in step.summary()) Text(line),
             const SizedBox(height: Space.small),
           ],
-        if (proposal != null)
+        if (proposal != null && !_parts.analyzes)
           ExpansionTile(
             // Short enough for one line on a narrow window, where the dialog cuts a tile's second line off.
             title: const Text('The agent’s work order'),

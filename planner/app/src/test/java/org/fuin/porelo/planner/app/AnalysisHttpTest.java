@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import org.fuin.porelo.contracts.planner.OpenAnalysis;
 import org.fuin.porelo.planner.analysis.AgentTasks;
 import org.fuin.porelo.planner.analysis.Event;
 import org.fuin.porelo.planner.analysis.Journal;
@@ -101,6 +102,9 @@ class AnalysisHttpTest {
     private volatile Work rules = RULES;
 
     private final FakePorelo porelo = new FakePorelo();
+
+    /** The project's work as the served operations answer it. */
+    private WorkService work;
 
     private final AtomicInteger keysLeft = new AtomicInteger(2);
 
@@ -208,11 +212,12 @@ class AnalysisHttpTest {
                 new EventsController(projects, changes, Duration.ofHours(1), new TaskHelds());
         events.analyses(service);
         projects.storyAnalyses(service::ofStory);
+        work = new WorkService(projects, changes);
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new AnalysisController(service),
                                 events,
-                                RunOperations.over(projects, changes))
+                                RunOperations.over(projects, changes, CommandQueues.DIRECT, work))
                         .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
@@ -988,7 +993,7 @@ class AnalysisHttpTest {
         // Harm: a story whose working state asks for its analysis starts no analysis, its issues
         // move on before the person accepted it, or never move on once the person did.
         final String id = acceptableOfAStart();
-        assertThat(states()).as("nothing moved before the acceptance").containsOnly("Backlog");
+        assertThat(states()).as("being analyzed until then").containsOnly("In analysis");
 
         json(accepting(id), 200);
 
@@ -1011,10 +1016,12 @@ class AnalysisHttpTest {
                 .as("the accepted and the undecided plans, the rejected one not")
                 .containsExactlyInAnyOrder("Do it.", "Do that.");
         assertThat(states())
-                .as("the rejected one's issue stays")
-                .containsExactly("Done", "Backlog", "Done");
+                .as("the rejected one's issue stays where the start moved it")
+                .containsExactly("Done", "In analysis", "Done");
         service.tick(List.of("project"));
-        assertThat(states()).as("also at the next poll").containsExactly("Done", "Backlog", "Done");
+        assertThat(states())
+                .as("also at the next poll")
+                .containsExactly("Done", "In analysis", "Done");
     }
 
     @Test
@@ -1149,7 +1156,7 @@ class AnalysisHttpTest {
         store.refuseSave = true;
 
         json(accepting(id), 200);
-        assertThat(states()).as("the moves refused").containsOnly("Backlog");
+        assertThat(states()).as("the moves refused").containsOnly("In analysis");
 
         service.tick(List.of("project"));
 
@@ -1168,7 +1175,7 @@ class AnalysisHttpTest {
 
         assertThat(accepted.path("state").asString()).isEqualTo("ACCEPTED");
         assertThat(asked("EndStock")).as("the stock ended").hasSize(1);
-        assertThat(states()).as("nothing moved").containsOnly("Backlog");
+        assertThat(states()).as("nothing moved").containsOnly("In analysis");
     }
 
     /**
@@ -1176,13 +1183,7 @@ class AnalysisHttpTest {
      * person can accept it; answers its id.
      */
     private String acceptableOfAStart() throws Exception {
-        json(post("/projects/project/stories/ST1/work", order()), 200);
-        final org.fuin.porelo.planner.core.work.Run run =
-                projects.work("project").snapshot().runs().values().iterator().next();
-        final String id = java.util.Objects.requireNonNull(run.analysis(), "the run's analysis");
-        assertThat(run.issues().values())
-                .as("every issue waits for the analysis")
-                .allSatisfy(each -> assertThat(each.reason()).isEqualTo("ANALYSIS_WAITS"));
+        final String id = ordered(order());
         json(post(ANALYSES + "/" + id + "/start", ""), 200);
         giveAll(id, analysesOf("Do it.", "Do this.", "Do that."));
         json(
@@ -1191,6 +1192,220 @@ class AnalysisHttpTest {
                         "{\"point\":\"" + key(id, "i1") + "\",\"answer\":\"ACCEPT\"}"),
                 200);
         return id;
+    }
+
+    /** Orders the story's analysis; answers its id. */
+    private String ordered(final String order) throws Exception {
+        final JsonNode answer = json(post("/projects/project/stories/ST1/work", order), 200);
+        assertThat(answer.path("tasks")).as("no task of a stage").isEmpty();
+        return answer.path("analysis").asString();
+    }
+
+    /** The order with choices for the analysis's two agents. */
+    private String order(final String lane, final String agent, final int hours) {
+        return order().replaceFirst("}$", "")
+                + ",\"comment\":\"Mind the old pages.\",\"analysis\":{\"agents\":[{\"name\":\""
+                + lane
+                + "\",\"agent\":\""
+                + agent
+                + "\",\"model\":\"sonnet\",\"effort\":\"high\"},{\"name\":\"Architect\","
+                + "\"agent\":\"codex\",\"model\":\"large\"}],\"hours\":"
+                + hours
+                + ",\"tokensPerIssue\":7}}";
+    }
+
+    @Test
+    void theChoicesOfTheStartReachEveryAgentAndItsBounds() throws Exception {
+        // Harm: the person chooses a model, an effort, bounds and a comment, and the agents start
+        // with the rules' own values.
+        final String id = ordered(order("alpha", "claude", 5));
+        assertThat(json(get(ANALYSES + "/" + id), 200).path("release").path("until").asString())
+                .as("the release ends as the chosen hours do")
+                .isEqualTo(START.plus(Duration.ofHours(5)).toString());
+
+        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+
+        final List<Map<String, Object>> starts = asked("Start");
+        assertThat(starts).hasSize(2);
+        assertThat(starts.get(0)).containsEntry("model", "sonnet").containsEntry("effort", "high");
+        assertThat(starts.get(1)).containsEntry("model", "large").doesNotContainKey("effort");
+        assertThat(starts)
+                .as("the comment")
+                .allSatisfy(
+                        start ->
+                                assertThat(String.valueOf(start.get("prompt")))
+                                        .contains("Mind the old pages."));
+        final JsonNode running = json(get(ANALYSES + "/" + id), 200);
+        assertThat(running.path("hours").asInt()).isEqualTo(5);
+        assertThat(running.path("bound").asLong()).as("seven for each issue").isEqualTo(21);
+    }
+
+    @Test
+    void theProposalNamesTheAnalysisItWouldMakeAndMakesNone() throws Exception {
+        // Harm: the person starts an analysis without seeing its agents, or looking at the
+        // proposal already makes one.
+        final JsonNode proposal =
+                json(
+                        post("/projects/project/stories/ST1/proposal", "{\"to\":\"In analysis\"}"),
+                        200);
+
+        final JsonNode analysis = proposal.path("analysis");
+        assertThat(analysis.path("agents").findValuesAsString("name"))
+                .containsExactly("alpha", "Architect");
+        assertThat(analysis.path("agents").findValuesAsString("kind"))
+                .containsExactly("LANE", "REVIEWER");
+        assertThat(analysis.path("agents").get(0).path("offered").findValuesAsString("agent"))
+                .as("the lane's own program, then the reviewer's")
+                .containsExactly("claude", "codex");
+        assertThat(analysis.path("agents").get(1).path("offered").findValuesAsString("model"))
+                .as("the reviewer's own program, then the lane's")
+                .containsExactly("large", "opus");
+        assertThat(analysis.path("hours").asInt()).isEqualTo(1);
+        assertThat(proposal.path("repositories")).as("no main of a stage").isEmpty();
+        assertThat(proposal.path("releaseRepositories").findValuesAsString("repository"))
+                .as("the lane's repository")
+                .containsExactly("alpha");
+        assertThat(proposal.path("wholeProject").asBoolean()).as("the reviewer's").isTrue();
+        assertThat(service.open("project")).as("nothing made").isEmpty();
+    }
+
+    @Test
+    void choicesThatDoNotFitMoveAndMakeNothing() throws Exception {
+        // Harm: a choice for an agent the analysis does not have is dropped unseen, and the story
+        // is analyzed by other agents than the person chose.
+        final JsonNode unknown =
+                json(post("/projects/project/stories/ST1/work", order("gamma", "claude", 5)), 400);
+        final JsonNode hours =
+                json(
+                        post("/projects/project/stories/ST1/work", order("alpha", "claude", 169)),
+                        400);
+        final JsonNode program =
+                json(post("/projects/project/stories/ST1/work", order("alpha", "gemini", 5)), 400);
+
+        assertThat(unknown.path("title").asString()).isEqualTo("InvalidSettings");
+        assertThat(hours.path("title").asString()).isEqualTo("InvalidSettings");
+        assertThat(program.path("title").asString()).isEqualTo("WorkNotAllowed");
+        assertThat(states()).as("nothing moved").containsOnly("Backlog");
+        assertThat(service.open("project")).as("nothing made").isEmpty();
+        assertThat(projects.work("project").snapshot().runs()).as("no run left").isEmpty();
+        assertThat(methods()).as("no agent started").doesNotContain("Start");
+    }
+
+    @Test
+    void aModelThatIsNoNameMovesAndMakesNothing() throws Exception {
+        // Harm: an empty model is taken, and the agents run on a model nobody chose.
+        final String chosen = order("alpha", "claude", 5);
+        for (final String model : List.of("", " ", "a\\nb")) {
+            final JsonNode refused =
+                    json(
+                            post(
+                                    "/projects/project/stories/ST1/work",
+                                    chosen.replace("sonnet", model)),
+                            400);
+            assertThat(refused.path("title").asString()).isEqualTo("InvalidSettings");
+        }
+
+        assertThat(states()).as("nothing moved").containsOnly("Backlog");
+        assertThat(service.open("project")).as("nothing made").isEmpty();
+        assertThat(projects.work("project").snapshot().runs()).as("no run left").isEmpty();
+    }
+
+    @Test
+    void aProgramThatTakesNoModelIsChosenWithoutOne() throws Exception {
+        // Harm: a program that takes no model cannot be chosen, since its empty model is refused.
+        work.takingNoModel(() -> java.util.Set.of("claude"));
+
+        assertThat(ordered(order("alpha", "claude", 5).replace("sonnet", ""))).isNotEmpty();
+    }
+
+    @Test
+    void anOtherAgentProgramTheProjectNamesIsTheOnePoreloStarts() throws Exception {
+        // Harm: the person sets another agent for a lane and a reviewer, and Porelo's tasks run
+        // with the work rules' own.
+        final String id =
+                ordered(
+                        order("alpha", "codex", 5)
+                                .replace(
+                                        "\"agent\":\"codex\",\"model\":\"large\"",
+                                        "\"agent\":\"claude\",\"model\":\"opus\",\"effort\":\"low\""));
+
+        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+
+        final List<Map<String, Object>> starts = asked("Start");
+        assertThat(starts.get(0))
+                .as("the lane")
+                .containsEntry("agent", "codex")
+                .containsEntry("model", "sonnet")
+                .containsEntry("effort", "high")
+                .containsEntry("repository", "alpha");
+        assertThat(starts.get(1))
+                .as("the reviewer")
+                .containsEntry("agent", "claude")
+                .containsEntry("model", "opus")
+                .containsEntry("effort", "low");
+    }
+
+    @Test
+    void anOpenAnalysisAsksThePersonOnce() throws Exception {
+        // Harm: a story of three issues asks three times for its one analysis, or a running
+        // analysis asks though nobody can do anything.
+        work.analyses(service::open);
+        final String id = ordered(order());
+
+        final JsonNode waits = json(get("/projects/project/work"), 200);
+
+        assertThat(waits.path("needsYou"))
+                .singleElement()
+                .satisfies(
+                        need -> {
+                            assertThat(need.has("issue")).as("no issue").isFalse();
+                            assertThat(need.path("since").asString()).isNotBlank();
+                            final JsonNode analysis = need.path("analysis");
+                            assertThat(analysis.path("analysis").asString()).isEqualTo(id);
+                            assertThat(analysis.path("standing").asString())
+                                    .isEqualTo("NOT_STARTED");
+                            assertThat(analysis.path("stories").get(0).asString()).isEqualTo("ST1");
+                        });
+        assertThat(waits.path("runs")).as("its run is listed").hasSize(1);
+        assertThat(work.itemsAskingPerson("project")).as("the count of the list").isEqualTo(1);
+
+        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+
+        assertThat(json(get("/projects/project/work"), 200).path("needsYou"))
+                .as("nothing to do while it runs")
+                .isEmpty();
+        assertThat(json(get(ANALYSES + "/" + id), 200).path("standing").asString())
+                .isEqualTo("RUNNING");
+    }
+
+    @Test
+    void anOpenAnalysisNamesTheStateItsAcceptanceMovesTo() throws Exception {
+        // Harm: the person accepts without being told that the issues move on, or is told of moves
+        // that an analysis no run has never makes.
+        final String ofRun = ordered(order());
+        final String loose = madeId();
+
+        assertThat(json(get(ANALYSES + "/" + ofRun), 200).path("movesTo").asString())
+                .isEqualTo("Done");
+        assertThat(json(get(ANALYSES + "/" + loose), 200).has("movesTo")).isFalse();
+
+        store.moved("Backlog");
+        assertThat(json(get(ANALYSES + "/" + ofRun), 200).has("movesTo"))
+                .as("somebody moved each of them away")
+                .isFalse();
+    }
+
+    @Test
+    void stopWorkEndsTheAnalysisAndMovesItsIssuesBack() throws Exception {
+        // Harm: the agents of a stopped story work on, or its issues stay in the working state.
+        final String id = ordered(order());
+        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+
+        json(post("/projects/project/stories/ST1/work/stop", "{}"), 200);
+
+        assertThat(states()).as("moved back").containsOnly("Backlog");
+        assertThat(service.open("project")).as("the analysis ended").isEmpty();
+        assertThat(asked("Stop")).as("each agent stopped").hasSize(2);
     }
 
     /** The states of the story's issues as the tracker holds them. */
@@ -1714,6 +1929,39 @@ class AnalysisHttpTest {
         assertThat(store.reads.get() - before).as("one read, for the stories").isEqualTo(1);
     }
 
+    @Test
+    void theListOfProjectsKnowsAnOpenAnalysisAndItsTasksWithNoBoardReadUntilItIsAccepted()
+            throws Exception {
+        // Harm: a running analysis nobody sees, since its project's board is not open; or one that
+        // stands in the menu for good once the person accepted it.
+        final String id = acceptableOfAStart();
+        final int before = store.reads.get();
+
+        final List<OpenAnalysis> open =
+                java.util.Objects.requireNonNull(service.openAnalyses("project")).stream()
+                        .map(AnalysisAnswers::open)
+                        .toList();
+
+        assertThat(store.reads.get() - before).as("boards read for the list").isZero();
+        assertThat(open)
+                .as("the one open analysis")
+                .singleElement()
+                .satisfies(
+                        each -> {
+                            assertThat(each.analysis()).isEqualTo(id);
+                            assertThat(each.stories()).containsExactly("ST1");
+                            assertThat(each.standing()).isEqualTo("READY");
+                            assertThat(each.tasks())
+                                    .as("the task of each agent")
+                                    .hasSameSizeAs(asked("Start"));
+                            assertThat(each.plan()).as("of no draft").isNull();
+                        });
+
+        json(accepting(id), 200);
+
+        assertThat(service.openAnalyses("project")).as("gone once accepted").isEmpty();
+    }
+
     // Harm: an analysis whose own-repository lane reads every repository is released with keys
     // for one repository, or without a key for that lane, so it never starts.
     @Test
@@ -2109,6 +2357,12 @@ class AnalysisHttpTest {
         synchronized void afterRead(final int number, final Runnable step) {
             readsLeft = number;
             afterRead = step;
+        }
+
+        /** Moves every issue as somebody else does. */
+        void moved(final String state) {
+            List.of("AA1", "AA2", "AA3").forEach(id -> states.put(id, state));
+            current = built();
         }
 
         String state(final String id) {

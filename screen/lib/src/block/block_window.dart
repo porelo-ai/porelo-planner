@@ -67,6 +67,9 @@ Exception planningRefusalOf(BlockRefusal refused) => refused.notOffered
     ? PlanningUnsupported(refused.words)
     : PlanningRefusal(refused.name, {...refused.parameters}, refused.words);
 
+/// Where an analysis is shown: the window as the block of its pages asks it, and its place there.
+typedef AnalysisPlace = ({BlockHost window, PlanningPlace place});
+
 /// The window, as the screen asks it: the block's place, and the window's base functions for the planner on this
 /// computer, whose vault is the only one a planner the block reaches uses.
 class BlockPlanningHost
@@ -76,6 +79,7 @@ class BlockPlanningHost
         PlanningVaultUnlock,
         PlanningMachineProjects,
         PlanningMachinePage,
+        PlanningAnalyses,
         PlanningConversation,
         PlanningConsole,
         PlanningFiles {
@@ -89,7 +93,12 @@ class BlockPlanningHost
     required this.open,
     this.listed,
     this.machineId,
+    this.analysisPlace,
   });
+
+  /// Where an analysis of this host's machine is shown: the window of the block whose pages show it, and its place
+  /// there; null for a window that shows none, or none beyond the pages shown.
+  final AnalysisPlace? Function(String project, String? source, String analysis, String? plan)? analysisPlace;
 
   /// The place of the block's own pages a text of the window names.
   final PlanningPlace Function(String? text) read;
@@ -155,6 +164,12 @@ class BlockPlanningHost
   @override
   void go(PlanningPlace place) =>
       window.go(BlockPlace(place: place.written, machine: machineId ?? listedMachine(window, null)?.id));
+
+  @override
+  void openAnalysis({required String project, required String analysis, String? source, String? plan}) {
+    final shown = analysisPlace?.call(project, source, analysis, plan);
+    shown?.window.go(BlockPlace(place: shown.place.written, machine: machineId ?? listedMachine(window, null)?.id));
+  }
 
   @override
   Future<void> openLink(Uri address) => window.openLink(address);

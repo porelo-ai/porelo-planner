@@ -47,6 +47,7 @@ class ProjectsListTest {
                     planned,
                     new WorkService(projects, changes),
                     projects.tracker()::held,
+                    project -> List.of(),
                     null);
 
     @AfterEach

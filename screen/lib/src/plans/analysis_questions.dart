@@ -93,18 +93,41 @@ class _QuestionWalk {
     }
   }
 
+  /// The question of [now] each question of [before] became whose key is gone: of the same agent with the same text and
+  /// the same issues, else with the same text alone; none where several could be meant.
+  static Map<String, AnalysisQuestion> _changed(List<AnalysisQuestion> before, List<AnalysisQuestion> now) {
+    final held = {for (final question in before) question.key};
+    final keys = {for (final question in now) question.key};
+    final gone = before.where((each) => !keys.contains(each.key)).toList();
+    final fresh = now.where((each) => !held.contains(each.key)).toList();
+    final became = <String, AnalysisQuestion>{};
+    for (final byIssues in [true, false]) {
+      for (final old in [...gone]) {
+        bool same(AnalysisQuestion each) =>
+            each.agent == old.agent &&
+            each.text == old.text &&
+            (!byIssues || setEquals({...each.issues}, {...old.issues}));
+        if (gone.where(same).length != 1) continue;
+        if (fresh.where(same).toList() case [final only]) {
+          became[old.key] = only;
+          gone.remove(old);
+          fresh.remove(only);
+        }
+      }
+    }
+    return became;
+  }
+
   /// Keeps what the person gave and did not send for the questions of [before] whose keys [now] holds no longer: at the
   /// question of the same agent with the same text, a choice only where it is offered there as it was. Answers what the
   /// person is told of each.
   List<String> carry(List<AnalysisQuestion> before, List<AnalysisQuestion> now) {
-    final held = {for (final question in before) question.key};
+    final renamed = _changed(before, now);
     final keys = {for (final question in now) question.key};
     final told = <String>[];
     for (final old in before) {
       if (!old.open || keys.contains(old.key)) continue;
-      final next = now
-          .where((each) => !held.contains(each.key) && each.agent == old.agent && each.text == old.text)
-          .firstOrNull;
+      final next = renamed[old.key];
       if (next != null) {
         if (question == old.key) question = next.key;
         last = [for (final key in last) key == old.key ? next.key : key];
@@ -115,7 +138,11 @@ class _QuestionWalk {
       if (choice == null && text.isEmpty) continue;
       if (next == null || !next.answerable) {
         final given = [?choice?.text, if (text.isNotEmpty) text].join(' · ');
-        told.add('The question "${old.text}" is asked no longer; your answer to it was not sent: "$given"');
+        final again = now.any((each) => each.agent == old.agent && each.text == old.text);
+        told.add(
+          'The question "${old.text}" ${again ? 'changed: read it again' : 'is asked no longer'}; '
+          'your answer to it was not sent: "$given"',
+        );
         continue;
       }
       if (text.isNotEmpty) wordsOf(next).text = text;

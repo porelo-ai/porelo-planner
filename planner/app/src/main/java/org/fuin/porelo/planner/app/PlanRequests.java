@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import org.fuin.porelo.contracts.base.Fault;
 import org.fuin.porelo.contracts.planner.AssistantRequest;
+import org.fuin.porelo.contracts.planner.ChosenAnalysis;
+import org.fuin.porelo.contracts.planner.ChosenAnalysisAgent;
 import org.fuin.porelo.contracts.planner.IssueReadingRounds;
 import org.fuin.porelo.contracts.planner.Landing;
 import org.fuin.porelo.contracts.planner.Moves;
@@ -24,6 +26,7 @@ import org.fuin.porelo.contracts.planner.TaskEnded;
 import org.fuin.porelo.contracts.planner.TaskEventRequest;
 import org.fuin.porelo.contracts.planner.TaskOutcome;
 import org.fuin.porelo.contracts.planner.TaskRefusal;
+import org.fuin.porelo.planner.core.AnalysisChoices;
 import org.fuin.porelo.planner.core.DeputyAnswer;
 import org.fuin.porelo.planner.core.DeputyAnswers;
 import org.fuin.porelo.planner.core.NextStep;
@@ -68,6 +71,7 @@ public final class PlanRequests {
      * @param replaces the run it replaces
      * @param passOver the reason it passes over
      * @param findings what the person found
+     * @param analysis the choices for the story's analysis
      */
     public record Request(
             String project,
@@ -81,7 +85,39 @@ public final class PlanRequests {
             @Nullable List<String> issues,
             @Nullable String replaces,
             @Nullable PassOver passOver,
-            @Nullable String findings) {}
+            @Nullable String findings,
+            @Nullable AnalysisChoices analysis) {
+
+        /** A Start with no choices for a story's analysis. */
+        Request(
+                final String project,
+                final String story,
+                final String to,
+                final String mode,
+                final Basis seen,
+                final @Nullable String comment,
+                final @Nullable Number readingRounds,
+                final @Nullable List<WorkOrder.Limit> issueReadingRounds,
+                final @Nullable List<String> issues,
+                final @Nullable String replaces,
+                final @Nullable PassOver passOver,
+                final @Nullable String findings) {
+            this(
+                    project,
+                    story,
+                    to,
+                    mode,
+                    seen,
+                    comment,
+                    readingRounds,
+                    issueReadingRounds,
+                    issues,
+                    replaces,
+                    passOver,
+                    findings,
+                    null);
+        }
+    }
 
     /** The pattern of a run's id, as the planner draws it. */
     private static final Pattern RUN =
@@ -497,8 +533,44 @@ public final class PlanRequests {
                         chosen(read.issues()),
                         run(read.replaces()),
                         passOver(read.passOver()),
-                        findings(read.findings())),
+                        findings(read.findings()),
+                        analysis(read.analysis())),
                 repositories);
+    }
+
+    /** The longest an analysis runs, in hours. */
+    private static final int MOST_HOURS = 168;
+
+    /** Reads the choices for a story's analysis, given whole or not at all. */
+    private static @Nullable AnalysisChoices analysis(final ChosenAnalysis.@Nullable Draft sent) {
+        if (sent == null) {
+            return null;
+        }
+        final List<AnalysisChoices.Agent> agents = new ArrayList<>();
+        final java.util.Set<String> names = new HashSet<>();
+        for (final ChosenAnalysisAgent.Draft agent : all(sent.agents())) {
+            sound(agent.effort());
+            // Empty is judged with the project's programs, since some take no model.
+            if (!given(agent.model()).isEmpty()) {
+                sound(agent.model());
+            }
+            final AnalysisChoices.Agent choice =
+                    new AnalysisChoices.Agent(
+                            given(agent.name()),
+                            given(agent.agent()),
+                            given(agent.model()),
+                            agent.effort());
+            if (!names.add(choice.name())) {
+                throw WorkRefusal.invalidSettings("An agent of the analysis is chosen twice.");
+            }
+            agents.add(choice);
+        }
+        final long hours = given(sent.hours());
+        final long tokens = given(sent.tokensPerIssue());
+        if (hours < 1 || hours > MOST_HOURS || tokens < 1) {
+            throw WorkRefusal.invalidSettings("The analysis's bounds are outside what it takes.");
+        }
+        return new AnalysisChoices(agents, hours, tokens);
     }
 
     /**
@@ -519,7 +591,8 @@ public final class PlanRequests {
                 request.readingRounds(),
                 request.issueReadingRounds(),
                 request.issues(),
-                request.findings());
+                request.findings(),
+                request.analysis());
     }
 
     private static WorkService.RepositoryChoice repositoryChoice(

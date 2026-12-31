@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:porelo_contracts_planner/planner.dart' show AnalysisState, TaskRefusal;
+import 'package:porelo_contracts_planner/planner.dart' show Analysis, AnalysisState, TaskRefusal;
 import 'package:porelo_planning/src/fake/key_certifier.dart';
+import 'package:porelo_planning/src/plans/analysis_source.dart';
 import 'package:porelo_planning/src/plans/analysis_view.dart';
 import 'package:porelo_planning/src/shared/hooks.dart';
 
+import 'support/analysis_support.dart';
 import 'support/http_planner.dart';
 
 /// The planner's own answers for one analysis: while it ran, and once a change of its draft's stories ended it.
@@ -120,7 +123,7 @@ void main() {
     );
 
     // The stream has told the analysis as running, so what comes next on it is the end alone.
-    await until(() => source.analysesOf('demo').value.isNotEmpty, 'the stream tells the running analysis');
+    await until(() => source.open.of('demo').isNotEmpty, 'the stream tells the running analysis');
 
     // The planner's end: its event and, from then on, its read.
     now = 'ended';
@@ -192,10 +195,123 @@ void main() {
       await read;
 
       expect(live.value!.state, AnalysisState.ended);
-      expect(source.analysesOf('demo').value.single.state, AnalysisState.ended);
+      expect(source.open.of('demo'), isEmpty);
       await following.cancel();
       sources.close();
       await planner.stop();
+    });
+  });
+
+  // Harm: the end of an analysis another window accepted while the stream was lost is never told, so its page goes on
+  // showing it as running.
+  test('an analysis the list of projects names no longer is read once more, so its page says how it ended', () async {
+    HttpOverrides.global = null;
+    final (planner, sources) = await startedSources();
+    addTearDown(() async {
+      sources.close();
+      await planner.stop();
+    });
+    var now = 'running';
+    final id = (jsonDecode(_served(now)) as Map<String, dynamic>)['analysis'] as String;
+    planner.routes['GET /projects/demo/analyses/$id'] = () => HttpReply(200, _served(now));
+    final source = sources.planner.analyses;
+    await source.readAnalysis('demo', id);
+    final live = source.watchAnalysis('demo', id);
+    expect(source.open.of('demo').single.analysis, id);
+
+    now = 'ended';
+    final ended = Completer<void>();
+    live.addListener(ended.complete);
+    await source.listing(() async => rowsWith('demo', const []));
+
+    expect(source.open.of('demo'), isEmpty);
+    await ended.future.timeout(const Duration(seconds: 20));
+    expect(live.value!.state, AnalysisState.ended);
+  });
+
+  group('of two answers the later one stands:', () {
+    late AnalysisSource source;
+    late ValueListenable<Analysis?> live;
+    late String id;
+    late List<Completer<HttpReply>> answers;
+
+    setUp(() async {
+      HttpOverrides.global = null;
+      final (planner, sources) = await startedSources();
+      addTearDown(() async {
+        sources.close();
+        await planner.stop();
+      });
+      id = (jsonDecode(_served('running')) as Map<String, dynamic>)['analysis'] as String;
+      answers = [];
+      planner.routes['GET /projects/demo/analyses/$id'] = () => (answers..add(Completer())).last.future;
+      source = sources.planner.analyses;
+      live = source.watchAnalysis('demo', id);
+    });
+
+    Future<void> asked(int count) async {
+      for (var wait = 0; answers.length < count; wait++) {
+        if (wait == 400) fail('read ${answers.length} times, not $count times, within 10 s');
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+    }
+
+    void answer(int at, String state) => answers[at].complete(HttpReply(200, _served(state)));
+
+    Future<void> list() => (source as HttpAnalysisSource).listing(() async => rowsWith('demo', const []));
+
+    Future<void> running() async {
+      final read = source.readAnalysis('demo', id);
+      await asked(1);
+      answer(0, 'running');
+      await read;
+      expect(source.open.of('demo'), hasLength(1));
+    }
+
+    // Harm: an ended analysis comes back to the menu, and the person opens one that is over.
+    test('a read asked for before the list that names it no longer', () async {
+      await running();
+      final old = source.readAnalysis('demo', id);
+      await asked(2);
+      await list();
+      await asked(3);
+      answer(1, 'running');
+      await old;
+      expect(source.open.of('demo'), isEmpty);
+    });
+
+    // Harm: the same.
+    test('a read asked for before another one', () async {
+      await running();
+      final old = source.readAnalysis('demo', id);
+      await asked(2);
+      final later = source.readAnalysis('demo', id);
+      await asked(3);
+      answer(2, 'ended');
+      await later;
+      answer(1, 'running');
+      await old;
+      expect(live.value!.state, AnalysisState.ended);
+      expect(source.open.of('demo'), isEmpty);
+    });
+
+    // Harm: the page shows an ended analysis as running until it is opened anew.
+    test('the end of one the list names no longer is read again where that read failed', () async {
+      await running();
+      await list();
+      await asked(2);
+      answers[1].complete(HttpReply(500, '{}'));
+      // The failure reaches the source some turns later; each list asks again until a read succeeds.
+      for (var wait = 0; answers.length < 3 && wait < 200; wait++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        await list();
+      }
+      expect(answers, hasLength(3));
+      answer(2, 'ended');
+      for (var wait = 0; live.value!.state != AnalysisState.ended && wait < 200; wait++) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      expect(live.value!.state, AnalysisState.ended);
     });
   });
 }

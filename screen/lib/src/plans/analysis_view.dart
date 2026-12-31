@@ -11,6 +11,7 @@ import '../shared/reading.dart';
 import 'analysis_models.dart';
 import 'analysis_release.dart';
 import 'analysis_source.dart';
+import 'analysis_starts.dart';
 import 'plan_keys.dart' show KeyCertifier;
 import 'ui/run_widgets.dart' show planningUnknownWord;
 
@@ -116,6 +117,7 @@ class AnalysisView extends StatefulWidget {
     this.window,
     this.certifier,
     this.plan,
+    this.starts,
     this.now = DateTime.now,
   });
 
@@ -145,6 +147,9 @@ class AnalysisView extends StatefulWidget {
 
   /// The plan whose draft is analyzed; null for loose stories.
   final AnalysisPlan? plan;
+
+  /// The starts made elsewhere, whose agents start while the page already shows; null for none.
+  final AnalysisStarts? starts;
 
   /// The clock.
   final DateTime Function() now;
@@ -382,8 +387,22 @@ class _AnalysisViewState extends State<AnalysisView> {
     await _released(fresh, fresh.release.untilTime, () => then(fresh));
   }
 
-  void _start(Analysis read) =>
-      _act(() => _releasedAnew(read, (fresh) => widget.source.startAnalysis(widget.project, fresh.analysis)));
+  void _start(Analysis read) {
+    final starts = widget.starts;
+    starts?.again(read.analysis);
+    _act(
+      () => _releasedAnew(
+        read,
+        (fresh) =>
+            starts?.begin(widget.source, widget.project, fresh.analysis) ??
+            widget.source.startAnalysis(widget.project, fresh.analysis),
+      ),
+    );
+  }
+
+  /// Whether the agents wait for the person to start them, which they do not while a start made elsewhere goes on.
+  bool _unstarted(Analysis read) =>
+      read.state == AnalysisState.made && !(widget.starts?.underWay(read.analysis) ?? false);
 
   void _again(Analysis read) => _act(
     () => _releasedAnew(read, (fresh) async {
@@ -510,8 +529,17 @@ class _AnalysisViewState extends State<AnalysisView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ListenableBuilder(listenable: Listenable.merge([widget.starts]), builder: (context, _) => _page(context));
+
+  Widget _page(BuildContext context) {
     final read = _shown;
+    // What the page's own last step was refused with, else what the start made elsewhere failed with.
+    final failed = _problem == null && read?.state == AnalysisState.made
+        ? widget.starts?.failed(widget.analysis)
+        : null;
+    final problem = _problem ?? (failed == null ? null : _problemWords(failed));
+    final reasons = failed == null ? _reasons : _reasonsOf(failed);
     if (read == null) {
       return Padding(
         padding: const EdgeInsets.all(24),
@@ -542,21 +570,21 @@ class _AnalysisViewState extends State<AnalysisView> {
                   _extendForm(read),
                 ],
                 if (read.changes.isNotEmpty) ...[const SizedBox(height: 14), _changes(read)],
-                if (_problem != null) ...[
+                if (problem != null) ...[
                   const SizedBox(height: 10),
                   Text(
-                    _problem!,
+                    problem,
                     key: const Key('analysis-problem'),
                     style: TextStyle(color: Colors.red.shade800),
                   ),
-                  if (_reasons.isNotEmpty)
+                  if (reasons.isNotEmpty)
                     Padding(
                       key: const Key('analysis-problem-reasons'),
                       padding: const EdgeInsets.only(left: 16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (final reason in _reasons)
+                          for (final reason in reasons)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
                               child: Text(reason, style: TextStyle(color: Colors.red.shade800)),
@@ -617,8 +645,8 @@ class _AnalysisViewState extends State<AnalysisView> {
     return '$stories · $issues issue${issues == 1 ? '' : 's'} · no plan, so no order and no Release · chat ${read.chat}';
   }
 
-  bool _acceptable(Analysis read) =>
-      (read.state == AnalysisState.running || read.state == AnalysisState.stopped) && read.waiting.isEmpty;
+  /// Whether the planner says that nothing holds the acceptance of [read].
+  static bool _acceptable(Analysis read) => read.standing == AnalysisStanding.ready;
 
   /// Accepts [read] with its points not decided yet, once the person said yes to those; the yes names them as they were
   /// shown, so the planner refuses it for a point that came in meanwhile.
@@ -635,7 +663,7 @@ class _AnalysisViewState extends State<AnalysisView> {
   }
 
   Widget _head(Analysis read, bool narrow) {
-    final waits = analysisWaits(read, [for (final story in read.stories) ...widget.board.issuesOf(story)]);
+    final waits = analysisWaits(read);
     final undecided = read.undecided.length;
     // Made, the analysis shows its state only by Start analysis at the top right.
     final chip = switch (read.state) {
@@ -657,13 +685,14 @@ class _AnalysisViewState extends State<AnalysisView> {
             ', and the agents have ended.',
         AnalysisColors.green,
       ),
-      _ when waits.isEmpty => (
+      _ when _acceptable(read) => (
         'Ready. Accepting writes the points into the issues'
             '${movesTo == null ? '' : ', moves the issues to ${planningShown(movesTo, multiline: false)}'}'
             ' and stops the agents.'
             '${undecided == 0 ? '' : ' ${_many(undecided, 'point')} not decided yet ${undecided == 1 ? 'is' : 'are'} accepted with it.'}',
         AnalysisColors.green,
       ),
+      _ when waits.isEmpty => (null, AnalysisColors.muted),
       _ => (
         'Accept analysis waits for ${waits.join(', ')}. Points not decided until then are accepted with it.',
         AnalysisColors.waits,
@@ -734,13 +763,13 @@ class _AnalysisViewState extends State<AnalysisView> {
             key: const Key('analysis-chat'),
             onPressed: () => _openChat(read.chat),
           ),
-        if (read.state == AnalysisState.made)
+        if (_unstarted(read))
           _filled(
             'Start analysis',
             key: const Key('analysis-start'),
             onPressed: _busy || widget.certifier == null ? null : () => _start(read),
           )
-        else if (!ended)
+        else if (read.state != AnalysisState.made && !ended)
           _filled(
             'Accept analysis',
             key: const Key('analysis-accept'),
@@ -750,7 +779,7 @@ class _AnalysisViewState extends State<AnalysisView> {
     );
     // The line saying what Start analysis or Analyze again releases stands above the buttons.
     final (String, Key)? releaseLine = switch (read.state) {
-      AnalysisState.made => ('Starting', const Key('analysis-release-line')),
+      AnalysisState.made => _unstarted(read) ? ('Starting', const Key('analysis-release-line')) : null,
       AnalysisState.running || AnalysisState.stopped => ('Analyzing again', const Key('analysis-again-line')),
       _ => null,
     };

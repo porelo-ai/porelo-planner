@@ -1,11 +1,13 @@
 import 'package:porelo_contracts_planner/planner.dart';
 
-/// An analysis with the members no page shows filled in.
+/// An analysis with the members no page shows filled in, and without a [standing] the one the planner gives a [state]
+/// that waits for [waiting].
 Analysis analysisOf({
   required String analysis,
   required List<String> stories,
   required String chat,
   required String state,
+  String? standing,
   required int bound,
   required AnalysisRelease release,
   int revision = 1,
@@ -33,7 +35,19 @@ Analysis analysisOf({
   between: const [],
   changes: changes,
   waiting: waiting,
+  standing:
+      standing ??
+      switch (state) {
+        AnalysisState.accepted || AnalysisState.ended => null,
+        AnalysisState.made => AnalysisStanding.notStarted,
+        _ => waiting.isEmpty ? AnalysisStanding.ready : AnalysisStanding.running,
+      },
 );
+
+/// The planner's list of projects with one, whose open analyses are [analyses].
+List<ProjectRow> rowsWith(String project, List<OpenAnalysis> analyses) => [
+  ProjectRow(name: project, state: ProjectRowState.open, analyses: analyses),
+];
 
 /// The planner's answer [json] with the members no page shows filled in where it leaves them out.
 Map<String, Object?> wholeAnalysis(Map<String, Object?> json) => {'usage': 0, 'waiting': const <Object?>[], ...json};

@@ -49,8 +49,7 @@ public enum DeputyAnswer {
                     Map.entry(WorkRun.STOP_HELD, PERSON),
                     Map.entry(WorkRun.NO_CERTIFIED_KEY, PERSON),
                     Map.entry(WorkRun.NOT_RELEASED, PERSON),
-                    Map.entry(WorkRun.RESULT_WAITS, PERSON),
-                    Map.entry(StoryAnalyses.WAITS, PERSON));
+                    Map.entry(WorkRun.RESULT_WAITS, PERSON));
 
     private final boolean bounded;
 

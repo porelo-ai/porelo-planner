@@ -1,5 +1,7 @@
 import 'package:porelo_contracts_planner/planner.dart';
 
+import '../shared/reading.dart';
+
 /// What the screen reads of an analysis beyond its members.
 extension AnalysisModelView on Analysis {
   /// Whether it takes nothing more of the person: it ended, or stands in a state this screen does not know.
@@ -28,42 +30,27 @@ extension AnalysisModelView on Analysis {
   List<AnalysisAgent> get reviewers => agents.where((agent) => agent.kind == AnalysisAgentKind.reviewer).toList();
 }
 
-/// How an open analysis stands.
-enum AnalysisStanding {
-  /// Its agents are not started.
-  notStarted,
-
-  /// Its agents work, and nothing of it waits for the person.
-  running,
-
-  /// It waits for an answer of the person.
-  question,
-
-  /// Nothing holds its acceptance.
-  ready,
-
-  /// A bound stopped it before it was ready.
-  stopped,
-}
-
-/// How the open [analysis] stands, the one place the screen works it out.
-AnalysisStanding analysisStandingOf(Analysis analysis) {
-  if (analysis.state == AnalysisState.made) return AnalysisStanding.notStarted;
-  if (analysis.waiting.isEmpty) return AnalysisStanding.ready;
-  if (analysis.state == AnalysisState.stopped) return AnalysisStanding.stopped;
-  return analysis.questionsOpen > 0 ? AnalysisStanding.question : AnalysisStanding.running;
-}
-
-/// The analysis of [story] among [analyses] that is neither accepted nor ended, the one told last where several are;
-/// null for none.
-Analysis? openAnalysisOf(List<Analysis> analyses, String story) => analyses
-    .where(
-      (analysis) =>
-          analysis.state != AnalysisState.accepted &&
-          analysis.state != AnalysisState.ended &&
-          analysis.stories.contains(story),
-    )
-    .lastOrNull;
+/// How an open analysis stands, a word of [AnalysisStanding], as the screen says it: the short word beside its row in
+/// the window's menu, what its story's card says, and why the story's work cannot start meanwhile. A word this screen
+/// does not know is shown as it is.
+({String row, String card, String hold}) analysisWords(String standing) => switch (standing) {
+  AnalysisStanding.running => (row: 'running', card: 'running', hold: 'its analysis is running'),
+  AnalysisStanding.question => (
+    row: 'question for you',
+    card: 'a question for you',
+    hold: 'its analysis has a question for you',
+  ),
+  AnalysisStanding.ready => (
+    row: 'ready to accept',
+    card: 'ready to be accepted',
+    hold: 'its analysis waits for you to accept it',
+  ),
+  AnalysisStanding.stopped => (row: 'stopped', card: 'stopped', hold: 'its analysis stopped'),
+  AnalysisStanding.notStarted => (row: 'not started', card: 'not started', hold: 'its analysis is not started yet'),
+  _ => switch (planningShown(standing, multiline: false)) {
+    final word => (row: word, card: word, hold: 'its analysis is $word'),
+  },
+};
 
 /// What the screen reads of a release beyond its members.
 extension AnalysisReleaseView on AnalysisRelease {

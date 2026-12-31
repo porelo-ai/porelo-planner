@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.core;
 
 import java.util.List;
 import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.ScrubbedText;
 import org.fuin.porelo.planner.store.StoreException;
 
 /** What a queue's answer is thrown on as to whoever waits for the save. */
@@ -24,6 +25,20 @@ final class SaveOutcomes {
                         + " of the save's commands were written, and the rest may stand or is held"
                         + " for the owner account: "
                         + held.why());
+    }
+
+    /**
+     * Why a group was not written, in the store's own words.
+     *
+     * @param outcome what the queue answered
+     * @return the refusal's cause or why the group is held
+     */
+    static String why(final CommandOutcome outcome) {
+        return switch (outcome) {
+            case CommandOutcome.Refused refused -> ScrubbedText.of(refused.cause().toString());
+            case CommandOutcome.Held held -> held.why();
+            case CommandOutcome.Done done -> "written";
+        };
     }
 
     /**

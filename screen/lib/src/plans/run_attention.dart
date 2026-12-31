@@ -21,7 +21,6 @@ String planningReasonWords(String reason) => switch (reason) {
   'NO_CERTIFIED_KEY' => 'it has started all the tasks you released',
   'NOT_RELEASED' => 'its repository is not released',
   'RESULT_WAITS' => 'its result waits until the planner may reach the forge',
-  'ANALYSIS_WAITS' => 'the analysis of its story waits for you to start and accept it',
   planningReported => 'its task was stopped on a report of the deputy',
   _ => reason,
 };
@@ -116,13 +115,13 @@ class PlanningRunAttention {
   /// The issues that need attention, in the order reported.
   final List<PlanningIssueAttention> issues;
 
-  /// The story's analysis, where it alone is what waits and the screen knows it; null otherwise.
-  final ({String id, AnalysisStanding standing})? analysis;
+  /// The story's open analysis with its standing, where the run waits for it alone; null otherwise.
+  final ({String id, String standing})? analysis;
 
   /// What needs attention, in words: the analysis's for the story, a reason all its issues share once, and different
   /// ones by issue.
   String get words {
-    if (analysis case (id: _, :final standing)?) return _analysisWords(standing);
+    if (analysis case (id: _, :final standing)?) return analysisWords(standing).hold;
     final causes = [for (final issue in issues) issue.causes.join(', ')];
     final named = [
       if (ended) 'the run ended',
@@ -133,14 +132,6 @@ class PlanningRunAttention {
     ];
     return named.isEmpty ? 'the run needs attention' : 'the run needs attention - ${named.join('; ')}';
   }
-
-  static String _analysisWords(AnalysisStanding standing) => switch (standing) {
-    AnalysisStanding.notStarted => 'its analysis is not started yet',
-    AnalysisStanding.running => 'its analysis is running',
-    AnalysisStanding.question => 'its analysis has a question for you',
-    AnalysisStanding.ready => 'its analysis waits for you to accept it',
-    AnalysisStanding.stopped => 'its analysis stopped',
-  };
 
   @override
   bool operator ==(Object other) =>

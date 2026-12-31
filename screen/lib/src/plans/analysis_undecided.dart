@@ -2,53 +2,48 @@ part of 'analysis_view.dart';
 
 String _many(int count, String one) => '$count $one${count == 1 ? '' : 's'}';
 
-/// What holds the acceptance of [read], in the design's words; empty exactly where the planner names nothing.
-///
-/// Each line of the planner's stands for one thing of the analysis. Where the things it tells do not add up to those
-/// lines, the planner's own lines are shown, so the page never says less or other than what the planner holds it by;
-/// [issues] are those of its stories.
-List<String> analysisWaits(Analysis read, List<String> issues) {
-  final lines = read.waiting;
-  if (lines.isEmpty) return const [];
-  final refused = [
-    for (final agent in read.agents)
-      if (agent.refused.isNotEmpty) agent.name,
-  ];
-  final open = {
-    for (final question in read.questions)
-      if (question.open) question.agent,
-  };
-  final asking = {for (final question in read.between) question.from};
-  final console = <String>[];
-  final working = <String>[];
-  for (final agent in read.agents) {
-    if (agent.refused.isNotEmpty) continue;
-    if (agent.resultRevision != read.revision) {
-      working.add(agent.name);
-    } else if (agent.live != AnalysisAgentLive.resultGiven &&
-        !open.contains(agent.name) &&
-        !asking.contains(agent.name)) {
-      (_waitsInConsole(read, agent) ? console : working).add(agent.name);
-    }
+/// The planner's lines on what holds an acceptance, each one thing of the analysis.
+final _refusedResult = RegExp(r'^The newest result of (.+) was refused\.$');
+final _noResult = RegExp(r'^(.+) has no (?:finished )?result (?:to revision \d+|since your answer)\.$');
+final _inConsole = RegExp(r'^(.+) asks without a question; it waits in its console\.$');
+final _noAnalysis = RegExp(r'^The issue \S+ has no analysis\.$');
+final _blockingFinding = RegExp(r'^The finding .+ blocks\.$');
+final _openQuestion = RegExp(r'^The question .+ to you is open\.$');
+final _openBetween = RegExp(r'^.+ asks .+ \(.+\)\.$');
+
+/// What holds the acceptance of [read], in the design's words: the planner's lines in `waiting` alone, those of one
+/// kind together, and a line of a kind this screen does not know as the planner words it.
+List<String> analysisWaits(Analysis read) {
+  final left = [...read.waiting];
+  List<String> take(RegExp kind) {
+    final taken = [
+      for (final line in left)
+        if (kind.firstMatch(line) case final match?) match.groupCount == 0 ? line : match[1]!,
+    ];
+    left.removeWhere(kind.hasMatch);
+    return taken;
   }
-  final covered = {for (final point in read.points) ?point.issue};
-  final uncovered = {...issues}
-      .where((issue) => !covered.contains(issue) && lines.any((line) => line.split(' ').contains(issue)))
-      .length;
-  final blocking = read.points.where((point) => _blocks(read, point)).length;
-  final between = read.between.length;
-  final questions = read.questionsOpen;
-  final told = working.length + refused.length + console.length + uncovered + blocking + between + questions;
-  if (told != lines.length) return [for (final line in lines) planningShown(line, multiline: false)];
+
+  final refused = take(_refusedResult);
+  final working = take(_noResult);
+  final console = take(_inConsole);
+  final uncovered = take(_noAnalysis).length;
+  final blocking = take(_blockingFinding).length;
+  final questions = take(_openQuestion).length;
+  final between = take(_openBetween).length;
   return [
-    if (working.isNotEmpty) 'the finished result of ${working.join(', ')} to revision ${read.revision}',
-    if (refused.isNotEmpty) 'a corrected result of ${refused.join(', ')}, whose newest one was refused',
-    for (final agent in console) '$agent, which waits in its console',
-    if (uncovered > 0) 'the analysis of ${_many(uncovered, 'issue')}',
-    if (blocking > 0) _many(blocking, 'blocking finding'),
-    if (between == 1) 'one open question between agents',
-    if (between > 1) '$between open questions between agents',
-    if (questions > 0) '${_many(questions, 'question')} for you',
+    for (final words in [
+      if (working.isNotEmpty) 'the finished result of ${working.join(', ')} to revision ${read.revision}',
+      if (refused.isNotEmpty) 'a corrected result of ${refused.join(', ')}, whose newest one was refused',
+      for (final agent in console) '$agent, which waits in its console',
+      if (uncovered > 0) 'the analysis of ${_many(uncovered, 'issue')}',
+      if (blocking > 0) _many(blocking, 'blocking finding'),
+      if (between == 1) 'one open question between agents',
+      if (between > 1) '$between open questions between agents',
+      if (questions > 0) '${_many(questions, 'question')} for you',
+      for (final line in left) line.endsWith('.') ? line.substring(0, line.length - 1) : line,
+    ])
+      planningShown(words, multiline: false),
   ];
 }
 
@@ -57,14 +52,6 @@ bool _waitsInConsole(Analysis read, AnalysisAgent agent) =>
     agent.live == AnalysisAgentLive.asking &&
     !read.questions.any((question) => question.open && question.agent == agent.name) &&
     !read.between.any((question) => question.from == agent.name);
-
-/// Whether the finding [point] holds the acceptance: it blocks, is not rejected, and no question that carries it was
-/// answered.
-bool _blocks(Analysis read, AnalysisPoint point) =>
-    point.kind == AnalysisPointKind.finding &&
-    (point.blocks ?? false) &&
-    point.standing != AnalysisPointStanding.rejected &&
-    !read.questions.any((question) => question.agent == point.agent && question.finding == point.id && !question.open);
 
 /// Asks whether the analysis [read] is accepted together with [undecided], its points not decided yet, and answers
 /// true for yes; nothing is asked where there are none.

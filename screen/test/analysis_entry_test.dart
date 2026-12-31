@@ -23,6 +23,7 @@ import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans/analysis_entry.dart';
 import 'package:porelo_planning/src/plans/analysis_source.dart';
 import 'package:porelo_planning/src/plans/board_runs.dart';
+import 'package:porelo_planning/src/plans/open_analyses.dart';
 
 import 'support/analysis_support.dart';
 import 'support/fake_planning.dart';
@@ -60,7 +61,6 @@ class _Tracker extends Fake implements TrackerSource {
 /// The planner's analyses: each make is kept and answers the analysis `a1`, which a test tells as made.
 class _Source implements AnalysisSource {
   final made = <(List<String>, Map<String, String>)>[];
-  final list = ValueNotifier<List<Analysis>>(const []);
   final live = ValueNotifier<Analysis?>(null);
 
   @override
@@ -78,7 +78,7 @@ class _Source implements AnalysisSource {
   ValueListenable<Analysis?> watchAnalysis(String project, String analysis) => live;
 
   @override
-  ValueListenable<List<Analysis>> analysesOf(String project) => list;
+  final open = OpenAnalyses();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -187,26 +187,20 @@ void main() {
   testWidgets('a story with an analysis not yet accepted offers Open analysis in place of Analyze', (tester) async {
     final (host, source) = await _shown(tester, story: 'S1');
 
-    source.list.value = [
-      _analysis(['S1'], state: AnalysisState.running),
-    ];
+    source.open.told('demo', _analysis(['S1'], state: AnalysisState.running));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('planning-story-analyze S1')), findsNothing);
     await tester.tap(find.byKey(const Key('planning-story-open-analysis S1')));
     await tester.pumpAndSettle();
     expect(host.place, const BoardPlace(project: 'demo', source: 'local', story: 'S1', analysis: 'a1'));
 
-    source.list.value = [
-      _analysis(['S1'], state: AnalysisState.accepted),
-    ];
+    source.open.told('demo', _analysis(['S1'], state: AnalysisState.accepted));
     host.go(const BoardPlace(project: 'demo', source: 'local', story: 'S1'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('planning-story-analyze S1')), findsOneWidget);
 
     // Harm: a story whose analysis ended leads to it for good and is never analyzed again.
-    source.list.value = [
-      _analysis(['S1'], state: AnalysisState.ended),
-    ];
+    source.open.told('demo', _analysis(['S1'], state: AnalysisState.ended));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('planning-story-analyze S1')), findsOneWidget);
   });

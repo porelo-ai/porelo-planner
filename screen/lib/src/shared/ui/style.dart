@@ -78,6 +78,9 @@ abstract final class PlanningStyle {
   /// The least height of a button in the line of an assistant's start.
   static const double lineButton = 44;
 
+  /// The least height of a line on a card that opens what it names.
+  static const double cardLine = 32;
+
   /// The mark of the line of an assistant's start.
   static const double lineMark = 24;
 

@@ -574,13 +574,16 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     final oldSource = _source;
     final oldConnection = _connection;
     _source = source;
-    _sides = (tracker: HttpTrackerSource(source), planner: HttpPlannerSource(source));
     _connection = connection;
     _runningRead = false;
     _notReached = null;
     _notReachedDetails = null;
-    projectList.use(source.listProjects);
-    _sides?.tracker.boardsMoved.addListener(projectList.renew);
+    final sides = _sides = (tracker: HttpTrackerSource(source), planner: HttpPlannerSource(source));
+    projectList.use(() => sides.planner.analyses.listing(source.listProjects));
+    sides.tracker
+      ..boardsMoved.addListener(projectList.renew)
+      // A stream lost and opened again may have missed the end of an analysis, which only the list tells then.
+      ..addListener(projectList.renew);
     notifyListeners();
     oldSource?.close();
     oldConnection?.close();
@@ -644,7 +647,9 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
     _sides = null;
     _connection = null;
     projectList.use(null);
-    sides?.tracker.boardsMoved.removeListener(projectList.renew);
+    sides?.tracker
+      ?..boardsMoved.removeListener(projectList.renew)
+      ..removeListener(projectList.renew);
     source?.close();
     connection?.close();
   }

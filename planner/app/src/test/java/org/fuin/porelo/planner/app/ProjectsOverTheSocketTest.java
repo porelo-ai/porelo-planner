@@ -131,6 +131,7 @@ class ProjectsOverTheSocketTest {
                         planned,
                         new WorkService(projects, changes),
                         projects.tracker()::held,
+                        project -> List.of(),
                         null);
         final PoreloConnection connection =
                 new PoreloConnection(runtime, PrivateFiles.ofSystem(), LimitFactors.DEFAULT);

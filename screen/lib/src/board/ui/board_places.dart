@@ -34,8 +34,9 @@ enum BoardLineKind {
 /// One line the other side puts on a story's card.
 @immutable
 class BoardLine {
-  /// A line of [texts], each on a line of its own, that leads to Needs you where [needsYou] says so.
-  const BoardLine(this.texts, {this.kind = BoardLineKind.text, this.needsYou = false, this.key});
+  /// A line of [texts], each on a line of its own, that leads to Needs you where [needsYou] says so, or to what it
+  /// names by [open].
+  const BoardLine(this.texts, {this.kind = BoardLineKind.text, this.needsYou = false, this.key, this.open});
 
   /// What it says.
   final List<String> texts;
@@ -49,16 +50,20 @@ class BoardLine {
   /// Names it apart on the board.
   final String? key;
 
+  /// Opens what the line names as it stands when pressed; null where it names nothing to open.
+  final VoidCallback? open;
+
   @override
   bool operator ==(Object other) =>
       other is BoardLine &&
+      (other.open == null) == (open == null) &&
       listEquals(other.texts, texts) &&
       other.kind == kind &&
       other.needsYou == needsYou &&
       other.key == key;
 
   @override
-  int get hashCode => Object.hash(Object.hashAll(texts), kind, needsYou, key);
+  int get hashCode => Object.hash(Object.hashAll(texts), kind, needsYou, key, open == null);
 }
 
 /// The action behind the Start assistant button, which shows the start under way too.
@@ -92,6 +97,9 @@ abstract interface class BoardAnalyses {
   /// Makes an analysis of [stories], at the versions the board shows, and opens its page over the page shown; a
   /// refusal reaches the caller.
   Future<void> analyze(List<String> stories);
+
+  /// Analyzes [story] alone: through Start work where its state goes on to an analysis, else as [analyze] does.
+  Future<void> analyzeStory(BuildContext context, String story);
 
   /// Opens [analysis]'s page over the page shown, the board or a story, to which its way back returns.
   void open(String analysis);

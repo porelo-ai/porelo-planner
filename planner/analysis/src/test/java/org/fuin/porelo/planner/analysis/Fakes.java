@@ -316,6 +316,12 @@ final class Fakes {
         /** While set, every newest read waits until it is counted down. */
         volatile @Nullable CountDownLatch held;
 
+        /** Counted down by the first start while starts are held. */
+        final CountDownLatch starting = new CountDownLatch(1);
+
+        /** While set, every start waits until it is counted down. */
+        volatile @Nullable CountDownLatch startsHeld;
+
         /** Counted down by the first stop while stops are held. */
         final CountDownLatch stopping = new CountDownLatch(1);
 
@@ -329,6 +335,14 @@ final class Fakes {
             held = new CountDownLatch(1);
         }
 
+        /** Lets the held starts go on. */
+        void freeStarts() {
+            final CountDownLatch latch = startsHeld;
+            if (latch != null) {
+                latch.countDown();
+            }
+        }
+
         /** Lets the held reads go on. */
         void free() {
             final CountDownLatch latch = held;
@@ -338,13 +352,20 @@ final class Fakes {
         }
 
         @Override
-        public synchronized Task start(final Start start) {
-            if (starts.size() + 1 == failStart) {
-                starts.add(start);
-                throw new IllegalStateException("start failed");
+        public Task start(final Start start) {
+            final CountDownLatch latch = startsHeld;
+            if (latch != null) {
+                starting.countDown();
+                waitFor(latch);
             }
-            starts.add(start);
-            return new Task("box", "project", "analysis-" + start.analysis() + "-" + ++next);
+            synchronized (this) {
+                if (starts.size() + 1 == failStart) {
+                    starts.add(start);
+                    throw new IllegalStateException("start failed");
+                }
+                starts.add(start);
+                return new Task("box", "project", "analysis-" + start.analysis() + "-" + ++next);
+            }
         }
 
         @Override

@@ -599,7 +599,10 @@ final class RunSaves {
                             if (!run.stopped()) {
                                 draft.stopped = true;
                                 draft.voidOffers();
-                                draft.progress.replaceAll((id, p) -> p.attention("STOPPED"));
+                                if (run.analysis() == null) {
+                                    // An analysis's end moves its issues back by itself.
+                                    draft.progress.replaceAll((id, p) -> p.attention("STOPPED"));
+                                }
                             }
                             if (!MoveReactions.letGo(draft, moved) && run.stopped()) {
                                 return java.util.Optional.of(run);
@@ -1732,9 +1735,10 @@ final class RunSaves {
         draft.stopped = true;
         draft.voidOffers();
         final boolean owes =
-                draft.offers.stream()
-                        .map(Offer::claim)
-                        .anyMatch(claim -> claim != null && claim.owedBack());
+                draft.taken != null
+                        || draft.offers.stream()
+                                .map(Offer::claim)
+                                .anyMatch(claim -> claim != null && claim.owedBack());
         return owes ? draft.freeze() : null;
     }
 

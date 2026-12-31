@@ -24,7 +24,7 @@ class BlockRows {
   }
 
   static Object _row(BlockEntry entry) =>
-      (entry.id, entry.parent, entry.place, entry.label, entry.count, entry.countWords);
+      (entry.id, entry.parent, entry.place, entry.label, entry.count, entry.countWords, entry.badge);
 
   /// Lets go of the rows.
   void dispose() {

@@ -72,7 +72,8 @@ class StoryCard extends StatelessWidget {
   /// The board shown.
   ProjectBoard get board => model.board;
 
-  /// A line that fills a place of the card, drawn by its kind; one that leads to Needs you is a button.
+  /// A line that fills a place of the card, drawn by its kind; one that opens something or leads to Needs you is a
+  /// button.
   Widget _line(BuildContext context, BoardLine line) {
     final key = line.key == null ? null : Key(line.key!);
     if (line.kind == BoardLineKind.warning) {
@@ -80,6 +81,19 @@ class StoryCard extends StatelessWidget {
         key: key,
         onPressed: model.settings.onNeedsYou,
         icon: const Icon(Icons.warning_amber, size: PlanningStyle.mark),
+        label: Text(line.texts.join(' ')),
+      );
+    }
+    if (line.open case final open?) {
+      return TextButton.icon(
+        key: key,
+        onPressed: open,
+        style: TextButton.styleFrom(
+          padding: EdgeInsets.zero,
+          minimumSize: const Size(0, PlanningStyle.cardLine),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        icon: const Icon(Icons.manage_search, size: PlanningStyle.mark),
         label: Text(line.texts.join(' ')),
       );
     }

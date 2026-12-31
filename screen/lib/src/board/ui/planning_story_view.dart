@@ -281,7 +281,7 @@ class _BoardStoryViewState extends State<BoardStoryView> {
       _analysisProblem = null;
     });
     try {
-      await analyses.analyze([story]);
+      await analyses.analyzeStory(context, story);
     } on Object catch (error) {
       if (mounted) setState(() => _analysisProblem = '$error');
     } finally {

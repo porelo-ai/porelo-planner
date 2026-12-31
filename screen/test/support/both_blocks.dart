@@ -17,7 +17,7 @@ import 'package:porelo_planning/src/shared/hooks.dart';
 import 'package:porelo_planning/src/shared/planning_machines.dart';
 
 /// Whether [text] is a place of the plans' block: its places always name their view.
-bool isPlansPlace(String? text) => text != null && text.contains('view=plan');
+bool isPlansPlace(String? text) => text != null && PlansView.values.any((view) => text.contains('view=${view.name}'));
 
 /// The place [text] names, of the block it belongs to.
 PlanningPlace placeOf(String? text) => isPlansPlace(text) ? PlansPlace.of(text) : BoardPlace.of(text);

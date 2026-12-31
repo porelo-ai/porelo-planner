@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,7 @@ import '../shared/client.dart';
 import '../shared/http/planner_connection.dart';
 import '../shared/http/planner_wire.dart';
 import 'analysis_models.dart';
+import 'open_analyses.dart';
 
 /// A planner source that also analyzes stories; the screen finds it by `planner is AnalysesOffered`.
 abstract interface class AnalysesOffered {
@@ -25,8 +27,8 @@ abstract interface class AnalysisSource {
   /// The analysis as last read or told, null before the first; the planner's events keep it live.
   ValueListenable<Analysis?> watchAnalysis(String project, String analysis);
 
-  /// Every analysis of [project] read or told so far, each as it stands last.
-  ValueListenable<List<Analysis>> analysesOf(String project);
+  /// The open analyses of its projects.
+  OpenAnalyses get open;
 
   /// Starts its agents.
   Future<void> startAnalysis(String project, String analysis);
@@ -58,7 +60,7 @@ class HttpAnalysisSource implements AnalysisSource {
     connection.events.take('analysis', (origin, project, data) {
       try {
         final read = Analysis.fromJson(jsonDecode(data))..release.check();
-        _events.update((project, read.analysis), (told) => told + 1, ifAbsent: () => 1);
+        _outdates[(project, read.analysis)] = ++_clock;
         _told(project, read);
       } on Object {
         // An event this screen cannot read changes nothing; the next read says what stands.
@@ -74,35 +76,71 @@ class HttpAnalysisSource implements AnalysisSource {
   PlannerWire get _wire => connection.wire;
 
   final _watched = <(String, String), ValueNotifier<Analysis?>>{};
-  final _projects = <String, ValueNotifier<List<Analysis>>>{};
 
-  /// How many events told each analysis so far.
-  final _events = <(String, String), int>{};
+  /// Counts the calls and what is told, so that of two the later one is known.
+  int _clock = 0;
+
+  /// When each analysis was told by an event, or the list that named it no longer was asked for: every answer asked for
+  /// before may be older.
+  final _outdates = <(String, String), int>{};
+
+  /// When the newest read shown of each analysis was asked for.
+  final _reads = <(String, String), int>{};
+
+  /// The analyses shown as open that the list named no longer, until a read says how each ended.
+  final _gone = <(String, String)>{};
 
   ValueNotifier<Analysis?> _of(String project, String analysis) =>
       _watched.putIfAbsent((project, analysis), () => ValueNotifier(null));
 
-  ValueNotifier<List<Analysis>> _listOf(String project) =>
-      _projects.putIfAbsent(project, () => ValueNotifier(const []));
-
   Analysis _told(String project, Analysis read) {
     _of(project, read.analysis).value = read;
-    final list = _listOf(project);
-    list.value = List.unmodifiable([
-      for (final each in list.value)
-        if (each.analysis != read.analysis) each,
-      read,
-    ]);
+    open.told(project, read);
     return read;
   }
 
-  /// Reads the planner's [answer] to a call about one analysis and answers what stands. An event told while the call
-  /// was under way stands over its answer, which may be older: nothing tells an ended analysis again.
-  Future<Analysis> _read(String project, String analysis, Future<Analysis> answer) async {
-    final before = _events[(project, analysis)];
+  /// The analyses with a question that are read after a list, until each read is over.
+  final _asking = <(String, String)>{};
+
+  /// Reads the planner's list of projects with [read] and takes the open analyses it names. An analysis it names no
+  /// longer is read once more where it was shown as open, so its page says how it ended. One with a question is read
+  /// too, since the list does not say which questions wait and an event that told a new one may have been missed.
+  Future<List<ProjectRow>> listing(Future<List<ProjectRow>> Function() read) async {
+    final since = open.now;
+    final asked = ++_clock;
+    final rows = await read();
+    for (final key in open.listed(rows, since)) {
+      if ((_outdates[key] ?? 0) < asked) _outdates[key] = asked;
+      if (_watched[key]?.value?.standing != null) _gone.add(key);
+    }
+    for (final key in [..._gone]) {
+      _gone.remove(key);
+      // One that could not be read is asked for again with the next list.
+      unawaited(readAnalysis(key.$1, key.$2).then((_) {}, onError: (_) => _gone.add(key)));
+    }
+    for (final row in rows) {
+      for (final each in open.of(row.name)) {
+        final key = (row.name, each.analysis);
+        if (each.standing != AnalysisStanding.question || !_asking.add(key)) continue;
+        // One that could not be read is asked for again with the next list.
+        unawaited(readAnalysis(key.$1, key.$2).then((_) {}, onError: (_) {}).whenComplete(() => _asking.remove(key)));
+      }
+    }
+    return rows;
+  }
+
+  /// Reads the planner's [answer] to a call about one analysis and answers what stands. What an event or a list told
+  /// while the call was under way stands over its answer, which may be older: nothing tells an ended analysis again. So
+  /// does, over a mere read, one asked for later; the answer to a [write] is as new as its end.
+  Future<Analysis> _read(String project, String analysis, Future<Analysis> answer, {bool write = true}) async {
+    final key = (project, analysis);
+    final asked = ++_clock;
     final read = await answer;
     _check(read.release);
-    return _events[(project, analysis)] == before ? _told(project, read) : _of(project, analysis).value ?? read;
+    final older = (_outdates[key] ?? 0) > asked || (!write && (_reads[key] ?? 0) > asked);
+    if (older) return _of(project, analysis).value ?? read;
+    _reads[key] = write ? ++_clock : asked;
+    return _told(project, read);
   }
 
   /// Refuses an answer whose [release] no keys can be released with.
@@ -123,14 +161,18 @@ class HttpAnalysisSource implements AnalysisSource {
   }
 
   @override
-  Future<Analysis> readAnalysis(String project, String analysis) =>
-      _read(project, analysis, _wire.ofProject(project, (client) => client.getAnalysis(project, analysis)));
+  Future<Analysis> readAnalysis(String project, String analysis) => _read(
+    project,
+    analysis,
+    _wire.ofProject(project, (client) => client.getAnalysis(project, analysis)),
+    write: false,
+  );
 
   @override
   ValueListenable<Analysis?> watchAnalysis(String project, String analysis) => _of(project, analysis);
 
   @override
-  ValueListenable<List<Analysis>> analysesOf(String project) => _listOf(project);
+  final open = OpenAnalyses();
 
   @override
   Future<void> startAnalysis(String project, String analysis) async {

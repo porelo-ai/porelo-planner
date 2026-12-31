@@ -226,6 +226,21 @@ final class RecordCodec {
             if (run instanceof ObjectNode placed && !placed.has("analysis")) {
                 placed.putNull("analysis");
             }
+            // A run written before an analysis moved its issues with the Start moved none, and the
+            // ask its issues carry for the analysis is answered by nothing.
+            if (run instanceof ObjectNode placed && !placed.has("taken")) {
+                placed.putNull("taken");
+                for (final JsonNode progress : run.path("issues")) {
+                    if (progress instanceof ObjectNode asking
+                            && asking.path("reason").asString("").equals("ANALYSIS_WAITS")) {
+                        asking.put("needsYou", false).put("reason", "NONE");
+                    }
+                }
+            }
+            // A run written before a failed Start was kept with it is none.
+            if (run instanceof ObjectNode placed && !placed.has("failed")) {
+                placed.putNull("failed");
+            }
             // A place kept before reviewers ran there names no head a reviewer was offered at.
             for (final JsonNode place : run.path("places")) {
                 if (place instanceof ObjectNode kept && !kept.has("reviewed")) {

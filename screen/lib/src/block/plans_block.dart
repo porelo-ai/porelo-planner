@@ -11,7 +11,9 @@ import '../plans/plans_pages.dart';
 import '../plans/plans_place.dart';
 import '../plans/project_work.dart';
 import '../shared/reading.dart';
+import '../shared/ui/style.dart';
 import 'block_rows.dart';
+import 'block_window.dart';
 import 'kept_plans_sort.dart';
 import 'local_planner.dart';
 import 'machine_planner.dart';
@@ -63,6 +65,9 @@ class PlansBlock implements Block {
   final _rows = BlockRows();
   final _about = ValueNotifier<List<String>>(const []);
   final _tasks = ValueNotifier<int>(0);
+
+  /// The tasks of the open analyses, by machine, project and name, each with its analysis.
+  Set<(String, String, String, String)> _analyzed = const {};
   bool _disposed = false;
 
   PlanTools get _tools => core.tools!;
@@ -87,6 +92,15 @@ class PlansBlock implements Block {
     }
     _followWorks();
     _rows.take(host.machines.value, _entriesOf);
+    final worked = {
+      for (final machine in host.machines.value)
+        for (final each in core.analysesOn(machine))
+          for (final task in each.analysis.tasks) (machine.id, task.project, task.name, each.analysis.analysis),
+    };
+    if (!setEquals(worked, _analyzed)) {
+      _analyzed = worked;
+      _tasksChanged();
+    }
   }
 
   /// The row under [machine] with how many plans its planner keeps, once read; an unread count is none, never 0. One
@@ -107,6 +121,7 @@ class PlansBlock implements Block {
         },
         startsOpen: true,
       ),
+      ...side.analysesUnder('plans', machine),
       if (machine.isThisComputer) ?side.openedUnder('plans'),
     ];
   }
@@ -214,8 +229,24 @@ class PlansBlock implements Block {
           style: Theme.of(context).textTheme.bodySmall,
         ),
       if (planned case final planned?) BlockSlot.detailFields: (context) => TaskRoleField(planned.task.role),
+      if (_analysisPlaceOf(task) != null)
+        BlockSlot.terminalBar: (context) => TextButton.icon(
+          key: const Key('terminal-open-analysis'),
+          onPressed: () {
+            // Asked anew, since the analysis may have ended since the bar was drawn.
+            final shown = _analysisPlaceOf(task);
+            shown?.window.go(BlockPlace(machine: task.machine, place: shown.place.written));
+          },
+          icon: const Icon(Icons.manage_search, size: PlanningStyle.rowIcon),
+          label: const Text('Open analysis'),
+        ),
     };
   }
+
+  AnalysisPlace? _analysisPlaceOf(BlockTask task) => switch (core.analysisOf(task)) {
+    final shown? => core.placeOfAnalysis(shown),
+    null => null,
+  };
 
   /// The running work of each project a board shows or a task asks about, by its source, read while the block lives.
   final _works = <(PlannerSource, String), ProjectWork>{};
@@ -284,21 +315,13 @@ class PlansBlock implements Block {
   }
 
   /// What the planner's running work says of [task], found by the key its row says it was started by; null where the
-  /// work is not known, its machine has no planner reached, or no task of the work has that key. A machine is matched
-  /// to its planner by its name, which the window keeps unique.
+  /// work is not known, its machine has no planner reached, or no task of the work has that key.
   ({ProjectWorkRun run, ProjectWorkTask task})? _plannedOf(BlockTask task) {
     final machine = host.machines.value.where((each) => each.id == task.machine).firstOrNull;
     if (machine == null) return null;
     final row = host.tasks(task.machine).value?.where((each) => each.task == task).firstOrNull;
     if (row == null || row.callerKey.isEmpty) return null;
-    final providers = core.here.client.providers.where((each) => each.connected);
-    final source =
-        (providers.where((each) => each.name == machine.name).firstOrNull ??
-                (machine.isThisComputer
-                    ? providers.where((each) => each.name == LocalPlanner.name).firstOrNull
-                    : null) ??
-                core.others[machine.id]?.client.providers.where((each) => each.connected).firstOrNull)
-            ?.planner;
+    final source = core.providerOf(machine)?.planner;
     if (source == null) return null;
     _sweepWorks();
     return switch (_workOf(source, task.project)?.value) {

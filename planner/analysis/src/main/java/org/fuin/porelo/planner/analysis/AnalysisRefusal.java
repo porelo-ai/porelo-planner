@@ -31,6 +31,10 @@ public final class AnalysisRefusal extends RuntimeException {
         NOT_STOPPED,
         /** Hours outside 1 to 168 or tokens per issue not above 0. */
         BOUNDS,
+        /** The choices do not name each agent the analysis has exactly once. */
+        AGENTS,
+        /** An agent program the work rules do not offer that agent. */
+        NOT_OFFERED,
         /** The analysis cannot be accepted yet; the reasons say why. */
         NOT_ACCEPTABLE,
         /** The analysis was accepted and takes no more answers. */

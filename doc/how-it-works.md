@@ -224,19 +224,34 @@ answers the rules and their faults; the event stream carries neither, and names 
 [Task roles in the work rules](task-roles.md) shows.
 
 A work rule whose `result` is `ANALYSIS` or `ESTIMATE` starts no stage task: a Start into its working state makes an
-analysis of that one story in the analysis module and records its id with the story's run. The run offers nothing and
-draws no key of its own or of its plan; each of the story's issues it names asks the person, under Needs you, with the
-reason `ANALYSIS_WAITS`, until the person starts the analysis, which releases the analysis's own keys, and accepts it.
+analysis of the issues it orders, of that one story, in the analysis module. Its proposal names the agents, hours and
+tokens per issue of that analysis and makes nothing; the Start takes the person's choice of each agent's program, model
+and effort and of the bounds, and its comment reaches every agent. Each agent is offered its own program first, then
+every other the project's `stories/work.yml`, or the built-in rules where it has none, names: the analysis's lane and
+reviewers, then the `models` of the rules; any other program is refused, while any model may be named. An agent keeps its role, repositories and rights whatever
+program it runs with, and the choices hold for *Analyze again* too.
+The Start checks everything first, then writes the run with the state each issue came from, moves the issues to the
+working state and makes the analysis, and answers its id; its agents start once the person releases the analysis's own
+keys and starts it, so the run offers nothing and draws no key of its own or of its plan. A Start that fails on the way
+undoes what it did. While the analysis is open, another Start of the story and its proposal are refused.
+An open analysis asks the person once under Needs you, whoever made it, by where it stands: not started, with an open
+question, stopped by a bound or ready to be accepted; one that runs or is being accepted asks nothing. Its issues ask
+nothing for it. *Seen* puts its card away for what it asks then: for the questions open at that moment, so a further
+question shows the card again.
 Only the acceptance moves the issues on to the rule's done state, so a story of a running plan stops there until then;
 an issue whose analysis the person rejected stays where it stands, at the acceptance and at every later try.
-The acceptance stands and ends the analysis's keys whatever its moves do: moves that fail, or that a stop cuts off, are
-written again on the planner's next poll of the analyses and when the project is opened, and an issue that stands in
-the done state already is only recorded.
-Such a Start is refused as making an analysis is, and records nothing: without the Matrix homeserver as
-AnalysisNeedsChat (403), for a story or issue changed since the versions it was judged on as AnalysisChanged (409),
-and for a story no longer on the board as NoStory (404). The acceptance first judges everything it writes together, the
-texts, the fields, the new issues and the blockers; what cannot be written refuses the acceptance with nothing written,
-and the analysis stays open.
+*Stop work*, or the end of the analysis in any other way, moves them back to where each came from; an acceptance that
+has begun wins over a stop. An issue is moved on or back only while the planner's own move is its last one: one that
+somebody moved since stays where it is. The run keeps what is still to be moved, so moves that fail, whose outcome is
+not known or that a stop of the planner cuts off are settled on the next poll of the analyses and when the project is
+opened. There too, a run whose analysis was never made is stopped and its issues go back, and an analysis whose run is
+gone is ended. The acceptance stands and ends the analysis's keys whatever its moves do.
+A run that keeps no such moves, as one of a planner that moved the issues only at the acceptance, moves nothing on:
+accept or stop an open analysis before an update from such a planner.
+Such a Start and its proposal are refused as making an analysis is, and record nothing: without the Matrix homeserver as
+AnalysisNeedsChat (403), and for a story no longer on the board as NoStory (404). The acceptance first judges everything
+it writes together, the texts, the fields, the new issues and the blockers; what cannot be written refuses the
+acceptance with nothing written, and the analysis stays open.
 An analysis checks each line of every issue's proposed plan and Acceptance against the issue's What must be true, its
 story and the approved designs the story names; a part none of them names is a blocking SCOPE finding, carried by a
 question to the person, and the analysis is not accepted while that question is open. The answer settles the finding
@@ -1275,12 +1290,23 @@ the person answers each point before the analysis is accepted and written to the
 - **Only the person answers.** `getAnalysis` is offered to a task; every write answers a task `NotForAgents`.
 - **The stream.** Event `analysis` carries one analysis as `getAnalysis` answers it: once after the first board for
   each analysis not accepted, then whenever one changes.
-- **The page asks for what is not decided.** *Accept analysis* can be pressed only while the planner names nothing in
-  `waiting`; until then the page says what is missing, in the planner's own lines where it has no words of its own for
-  them. An agent whose newest result was refused is *Result refused* and shows the faults it was told. With points not
-  decided yet a question before the acceptance says how many there are, by kind, and sends those very keys on a yes. A
-  point or a question whose key is gone is read anew: what the person was writing there stays at the same one of the
-  same agent where it only changed, and is said to be gone, with its words, where there is none.
+- **The page asks for what is not decided.** *Accept analysis* can be pressed only while the planner's `standing`
+  is READY; until then the page says what the planner names in `waiting`, a line it has no words of its own for as the
+  planner words it. An agent whose newest result was refused is *Result refused* and shows the faults it was told.
+  With points not decided yet a question before the acceptance says how many there are, by kind, and sends those very
+  keys on a yes. A point or a question whose key is gone is read anew: what the person was writing there stays at the
+  same one of the same agent where it only changed, and is said to be gone, with its words, where there is none or
+  several could be meant.
+- **An open analysis is one click away.** The window's menu has a row for each open analysis under the *Board* of the
+  machine whose planner has it, whatever page is shown, with how it stands beside it; one of a plan's draft stands under
+  *Plans* and opens at its plan. The card of each of its stories says the same in a line that opens it, that of the
+  oldest where several cover the story, and the terminal of each of its agents under *Work* has a link to it, found by
+  the task's project and name on the machine of that planner. *Start work*, *Open analysis* and *Stop work* of a story
+  go by the analysis its run waits for, never by one of a plan's draft. How it stands, `standing`, comes from the
+  planner alone.
+  The project list names each project's whole set of open analyses, which the screen takes at every read and after a
+  lost stream, so one whose end it missed goes everywhere; the event `analysis` stands over a list read before it, and
+  a list that names no set for a project leaves what stands.
 - **Without the Matrix homeserver**, which carries the chat, and in the mock mode, every analysis path answers
   `AnalysisNeedsChat`.
 

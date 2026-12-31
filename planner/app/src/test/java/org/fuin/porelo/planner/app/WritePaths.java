@@ -5,8 +5,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.planner.core.AnalysisChoices;
 import org.fuin.porelo.planner.core.PlaceRead;
 import org.fuin.porelo.planner.core.RunPlace;
+import org.fuin.porelo.planner.core.StoryAnalyses;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.Scope;
@@ -1379,24 +1381,41 @@ final class WritePaths {
                         "It writes the plan's task in the work record alone, with the plan's event"
                                 + " of it, and asks no store or tracker."));
         all.add(
-                new Entry(
+                path(
                         "the moves of a story's accepted analysis",
-                        Set.of(),
-                        Set.of("StartOrders.movedOnAccepted", "StartOrders.recordedMovedOn"),
-                        null,
-                        "The person's acceptance of a story's analysis makes it, through"
-                                + " acceptAnalysis, whose rows count no moves; the analyses'"
-                                + " poll and a project's opening make it again for moves that"
-                                + " failed or a stop cut off. It reads the record under its lock"
-                                + " and asks the analysis module whether each waiting run's"
-                                + " analysis is accepted, from its journal and with no call of the"
-                                + " tracker; then, holding no lock, it writes one group of moves of"
-                                + " the run's waiting issues to their rule's done state, one write"
-                                + " per issue as saveMoves writes a move, leaving out an issue that"
-                                + " stands there already, and none at all when every one does;"
-                                + " then it records under the lock, with no call of the tracker,"
-                                + " that the issues ask nothing more. Its cost is saveMoves' rows"
-                                + " for as many issues, and no call while the lock is held."));
+                        "",
+                        "StartOrders.movedOnAccepted AnalysisMoves.standing AnalysisMoves.changed",
+                        (rig, n) -> {
+                            final StandInAnalyses analyses = analyzed(rig, n);
+                            analyses.state = StoryAnalyses.State.ACCEPTED;
+                            return () ->
+                                    rig.work().analysisAccepted(WritePathRig.story(storyOf(n)));
+                        }));
+        // What the poll does for an analysis that ended while its issues still stand moved.
+        all.add(
+                path(
+                        "the moves back of a story's ended analysis",
+                        "",
+                        "AnalysisMoves.settle AnalysisMoves.endLeft",
+                        (rig, n) -> {
+                            final StandInAnalyses analyses = analyzed(rig, n);
+                            analyses.state = StoryAnalyses.State.ENDED;
+                            return () -> rig.work().analysesAccepted();
+                        }));
+        all.add(
+                path(
+                        "stopStoryWork, of a story being analyzed",
+                        "stopStoryWork",
+                        "",
+                        (rig, n) -> {
+                            analyzed(rig, n);
+                            return () ->
+                                    rig.call(
+                                            "POST",
+                                            "/stories/{id}/work/stop",
+                                            List.of(WritePathRig.story(storyOf(n))),
+                                            "{}");
+                        }));
         all.add(
                 new Entry(
                         "a held save leaving on its own",
@@ -1633,22 +1652,89 @@ final class WritePaths {
                                             "{\"undecided\":[]}");
                         }));
         all.add(
-                new Entry(
+                path(
                         "orderStoryWork, into a state whose rule asks for the story's analysis",
-                        Set.of(),
-                        Set.of(),
-                        null,
-                        "The rig's runs ask no analysis module, so a Start into such a state is"
-                                + " refused there as one with no analysis is. Under the work record's lock,"
-                                + " in StartOrders.ordered, it reads the installation as the planner"
-                                + " keeps it, which asks Porelo once only where the kept answer"
-                                + " refused plans and is old; reads the story and its issues from"
-                                + " the board in memory; and writes the analysis's first event to"
-                                + " its journal on this computer. One item or four add no call of"
-                                + " the tracker and no helper to orderStoryWork's rows, and no"
-                                + " tracker write, since the issues stay where they stand until"
-                                + " the acceptance."));
+                        "orderStoryWork",
+                        "AnalysisMoves.gone",
+                        (rig, n) -> {
+                            rig.rules = StandInBoard.analyzing();
+                            rig.work().analyses(new StandInAnalyses());
+                            final String body = order(rig, "In analysis", n);
+                            return () ->
+                                    rig.call(
+                                            "POST",
+                                            "/stories/{id}/work",
+                                            List.of(WritePathRig.story(storyOf(n))),
+                                            body);
+                        }));
         return all;
+    }
+
+    /** The analyses of the story's runs, kept in memory: the module's own files are no call. */
+    private static final class StandInAnalyses implements StoryAnalyses {
+
+        volatile State state = State.NONE;
+
+        @Override
+        public Proposal proposed(final String story, final List<String> issues) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public String checked(
+                final String story,
+                final List<String> issues,
+                final @Nullable AnalysisChoices choices) {
+            return "a1";
+        }
+
+        @Override
+        public void make(
+                final String id,
+                final String story,
+                final List<String> issues,
+                final @Nullable AnalysisChoices choices,
+                final String comment) {
+            state = State.OPEN;
+        }
+
+        @Override
+        public State state(final String id) {
+            return state;
+        }
+
+        @Override
+        public Set<String> ofRuns() {
+            return state == State.OPEN ? Set.of("a1") : Set.of();
+        }
+
+        @Override
+        public boolean accepted(final String id) {
+            return state == State.ACCEPTED;
+        }
+
+        @Override
+        public Set<String> kept(final String id) {
+            return Set.of();
+        }
+
+        @Override
+        public void end(final String id) {
+            state = State.ENDED;
+        }
+    }
+
+    /** The story of n issues with its analysis made and its issues moved. */
+    private static StandInAnalyses analyzed(final WritePathRig rig, final int n) throws Exception {
+        rig.rules = StandInBoard.analyzing();
+        final StandInAnalyses analyses = new StandInAnalyses();
+        rig.work().analyses(analyses);
+        rig.call(
+                "POST",
+                "/stories/{id}/work",
+                List.of(WritePathRig.story(storyOf(n))),
+                order(rig, "In analysis", n));
+        return analyses;
     }
 
     /** The planner stopped, which nothing on the way catches. */

@@ -4,7 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart'
-    show Analysis, AnalysisAgentLive, AnalysisAnswered, AnalysisQuestionAnswer, AnalysisRelease, AnalysisState;
+    show
+        Analysis,
+        AnalysisAgentLive,
+        AnalysisStanding,
+        AnalysisAnswered,
+        AnalysisQuestionAnswer,
+        AnalysisRelease,
+        AnalysisState;
 import 'package:porelo_planning/src/plans/analysis_source.dart';
 import 'package:porelo_planning/src/plans/analysis_view.dart';
 
@@ -82,25 +89,30 @@ class _Board extends Fake implements AnalysisBoard {
 }
 
 /// A running analysis of the issues I1 and I2 by the agent alpha, whose finished result is to the current revision,
-/// with [more] of the planner's members in place of its own.
-Analysis acceptance([Map<String, Object?> more = const {}]) => Analysis.fromJson({
-  ...analysisOf(
-    analysis: 'a1',
-    stories: const ['S1'],
-    chat: 'analysis-a1',
-    state: AnalysisState.running,
-    bound: 1,
-    release: const AnalysisRelease(
-      stock: 'planner/analysis/a1',
-      tasksWanted: 1,
-      releaseRepositories: [],
-      wholeProject: true,
-      until: '2026-12-21T23:00:00Z',
-    ),
-  ).toJson(),
-  'agents': [acceptanceAgent()],
-  ...more,
-});
+/// with [more] of the planner's members in place of its own. It stands as ready unless [more] says that it waits, is
+/// being accepted or is over.
+Analysis acceptance([Map<String, Object?> more = const {}]) => Analysis.fromJson(
+  {
+    ...analysisOf(
+      analysis: 'a1',
+      stories: const ['S1'],
+      chat: 'analysis-a1',
+      state: AnalysisState.running,
+      bound: 1,
+      release: const AnalysisRelease(
+        stock: 'planner/analysis/a1',
+        tasksWanted: 1,
+        releaseRepositories: [],
+        wholeProject: true,
+        until: '2026-12-21T23:00:00Z',
+      ),
+    ).toJson(),
+    'agents': [acceptanceAgent()],
+    if (more['accepting'] != null || (more['waiting'] as List<Object?>? ?? const []).isNotEmpty)
+      'standing': AnalysisStanding.running,
+    ...more,
+  }..removeWhere((key, _) => key == 'standing' && more['state'] == AnalysisState.accepted),
+);
 
 /// The agent alpha as the planner answers it.
 Map<String, Object?> acceptanceAgent({String live = AnalysisAgentLive.resultGiven, List<String> refused = const []}) =>

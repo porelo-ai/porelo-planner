@@ -275,6 +275,20 @@ class ApiMatchesDescriptionTest {
                     Map.entry(
                             "PrioritySaved", org.fuin.porelo.contracts.planner.PrioritySaved.class),
                     Map.entry(
+                            "AnalysisAcceptStep",
+                            org.fuin.porelo.contracts.planner.AnalysisAcceptStep.class),
+                    Map.entry(
+                            "AnalysisAccepting",
+                            org.fuin.porelo.contracts.planner.AnalysisAccepting.class),
+                    Map.entry("OpenAnalysis", org.fuin.porelo.contracts.planner.OpenAnalysis.class),
+                    Map.entry("AnalysisNeed", org.fuin.porelo.contracts.planner.AnalysisNeed.class),
+                    Map.entry(
+                            "ProposedAnalysis",
+                            org.fuin.porelo.contracts.planner.ProposedAnalysis.class),
+                    Map.entry(
+                            "ProposedAnalysisAgent",
+                            org.fuin.porelo.contracts.planner.ProposedAnalysisAgent.class),
+                    Map.entry(
                             "StoryWorkProposal",
                             org.fuin.porelo.contracts.planner.StoryWorkProposal.class),
                     Map.entry(

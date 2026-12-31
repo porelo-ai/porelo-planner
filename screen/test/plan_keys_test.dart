@@ -577,6 +577,20 @@ void main() {
       await tester.runAsync(source.end);
     });
 
+    // Harm: the step says 8 hours from now beside an end the latest end of a release cut, or says nothing where none did.
+    test('an end is cut only where the latest end comes first, on a clock that goes on', () {
+      var now = _now;
+      final certifier = FakeKeyCertifier()..latestEnd = _now.add(const Duration(days: 3));
+      final keys = PlanKeys(
+        certifier,
+        machineOf: (_, _) => 'laptop',
+        now: () => now = now.add(const Duration(milliseconds: 1)),
+      );
+      expect(keys.endCut(480), isFalse);
+      certifier.latestEnd = _now.add(const Duration(hours: 7));
+      expect(keys.endCut(480), isTrue);
+    });
+
     // Harm: the person sets the limits without reading what they release, as the box stands only once an end does.
     testWidgets('keeps the box You release while no end is typed, and does not go on', (tester) async {
       final (source, work, _, _) = await opened(tester);

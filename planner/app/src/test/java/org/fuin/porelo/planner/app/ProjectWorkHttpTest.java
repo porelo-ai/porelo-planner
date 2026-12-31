@@ -125,7 +125,12 @@ class ProjectWorkHttpTest {
         listing =
                 MockMvcBuilders.standaloneSetup(
                                 new ProjectsController(
-                                        rule, planned, service, projects.tracker()::held, null))
+                                        rule,
+                                        planned,
+                                        service,
+                                        projects.tracker()::held,
+                                        project -> List.of(),
+                                        null))
                         .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))

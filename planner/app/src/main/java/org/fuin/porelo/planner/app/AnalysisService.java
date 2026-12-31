@@ -26,8 +26,11 @@ import org.fuin.porelo.planner.analysis.Analyses;
 import org.fuin.porelo.planner.analysis.AnalysisRefusal;
 import org.fuin.porelo.planner.analysis.AnalysisView;
 import org.fuin.porelo.planner.analysis.Answer;
+import org.fuin.porelo.planner.analysis.Choices;
 import org.fuin.porelo.planner.analysis.IssueWrites;
 import org.fuin.porelo.planner.analysis.Made;
+import org.fuin.porelo.planner.analysis.Open;
+import org.fuin.porelo.planner.analysis.Proposed;
 import org.fuin.porelo.planner.analysis.QuestionAnswer;
 import org.fuin.porelo.planner.analysis.Rules;
 import org.fuin.porelo.planner.analysis.Scope;
@@ -38,6 +41,7 @@ import org.fuin.porelo.planner.app.porelo.AnalysisStartRefused;
 import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.StoryAnalyses;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRefusal;
@@ -69,7 +73,7 @@ import org.springframework.stereotype.Service;
  * refusals to the planner's.
  */
 @Service
-public class AnalysisService {
+public class AnalysisService implements OpenAnalysesOf {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisService.class);
 
@@ -159,7 +163,12 @@ public class AnalysisService {
                         () -> analyses(project).make(new Scope(stories), new Seen(seen)));
         return AnalysisAnswers.made(
                 made,
-                release(made.id(), made.agents(), 0, fromNow(project, null), () -> keys(project)));
+                release(
+                        made.id(),
+                        made.agents(),
+                        0,
+                        fromNow(project, made.id()),
+                        () -> keys(project)));
     }
 
     /**
@@ -209,7 +218,7 @@ public class AnalysisService {
         final AnalysisView view = view(project, id);
         if (view.state() == AnalysisView.State.MADE) {
             requireTools(project, view);
-            requireKeys(project, view, fromNow(project, null));
+            requireKeys(project, view, fromNow(project, id));
         }
         refused(project, id, () -> analyses(project).start(id));
         return AnalysisAnswers.started(view(project, id));
@@ -320,10 +329,7 @@ public class AnalysisService {
         try {
             final AnalysisView accepted = view(project, id);
             if (accepted.extension() != null && accepted.state() == AnalysisView.State.ACCEPTED) {
-                final List<String> issues = new ArrayList<>();
-                accepted.stories()
-                        .forEach(story -> story.issues().forEach(i -> issues.add(i.id())));
-                projects.work(project).draftAnalysisAccepted(id, issues);
+                projects.work(project).draftAnalysisAccepted(id, issues(accepted));
             }
         } catch (final RuntimeException unmoved) {
             LOG.warn(
@@ -347,7 +353,7 @@ public class AnalysisService {
         if (view.state() == AnalysisView.State.RUNNING
                 || view.state() == AnalysisView.State.STOPPED) {
             requireTools(project, view);
-            requireKeys(project, view, fromNow(project, null));
+            requireKeys(project, view, fromNow(project, id));
         }
         refused(project, id, () -> analyses(project).again(id));
         return AnalysisAnswers.started(view(project, id));
@@ -370,7 +376,7 @@ public class AnalysisService {
                 && hours <= 168
                 && tokensPerIssue >= 1) {
             requireTools(project, view);
-            requireKeys(project, view, fromNow(project, hours));
+            requireKeys(project, view, fromNow(hours));
         }
         refused(project, id, () -> analyses(project).extend(id, hours, tokensPerIssue));
         return AnalysisAnswers.started(view(project, id));
@@ -550,10 +556,13 @@ public class AnalysisService {
                 until.toString());
     }
 
-    /** The end an analysis gets when it starts now: the hours given, else the rules' hours. */
-    private Instant fromNow(final String project, final @Nullable Integer hours) {
-        final int asked = hours != null ? hours : rules(work(project)).hoursOrBuiltIn();
-        return clock.instant().plus(Duration.ofHours(asked));
+    /** The end an analysis gets when it starts now: the hours of its order, else the rules'. */
+    private Instant fromNow(final String project, final String id) {
+        return fromNow(refused(project, id, () -> analyses(project).startHours(id)));
+    }
+
+    private Instant fromNow(final int hours) {
+        return clock.instant().plus(Duration.ofHours(hours));
     }
 
     private static List<Agent> agents(final AnalysisView view) {
@@ -565,15 +574,35 @@ public class AnalysisService {
     private Analysis answer(final String project, final String id) {
         final AnalysisView view = view(project, id);
         // The release a start now asks for: Start and Analyze again both end at now and the
-        // rules' hours; the analysis's own end stays its own.
+        // hours of its order, else of the rules; the analysis's own end stays its own.
         return AnalysisAnswers.analysis(
                 view,
                 release(
                         id,
                         agents(view),
                         view.tasksStarted(),
-                        fromNow(project, null),
-                        () -> keys(project)));
+                        fromNow(project, id),
+                        () -> keys(project)),
+                movesTo(project, view));
+    }
+
+    /**
+     * The state an open analysis's acceptance would move its issues to. It asks the board the store
+     * holds and the record's last state alone, so an answer costs no read of the tracker.
+     */
+    private @Nullable String movesTo(final String project, final AnalysisView view) {
+        if (view.standing() == null) {
+            return null;
+        }
+        return projects.work(project)
+                .analysisMovesTo(view.id(), view.extension() == null ? null : issues(view));
+    }
+
+    private static List<String> issues(final AnalysisView view) {
+        return view.stories().stream()
+                .flatMap(story -> story.issues().stream())
+                .map(Story.Issue::id)
+                .toList();
     }
 
     /** The project's analyses where they were opened already, for the test that asks their lock. */
@@ -596,26 +625,136 @@ public class AnalysisService {
      * @param project the project's checked name
      * @return the story analyses of the project
      */
-    public org.fuin.porelo.planner.core.StoryAnalyses ofStory(final String project) {
+    public StoryAnalyses ofStory(final String project) {
         return new StoryAnalysesOver(this, project);
     }
 
     /**
-     * Makes an analysis of one story for a Start whose working state's rule asks for it, refused as
-     * {@link #make} refuses it; starts nothing.
+     * The analysis a Start into a working state whose rule asks for one would make; makes nothing.
      *
      * @param project the project's checked name
      * @param story the story
-     * @param seen the versions the Start was judged on, by item
-     * @return the analysis's id
+     * @param issues the issues its order names
+     * @return its agents and bounds
      * @throws Refusal AnalysisNeedsChat without the homeserver, or the module's refusal
      */
-    String makeOfStory(final String project, final String story, final Map<String, String> seen) {
+    Proposed proposedOfRun(final String project, final String story, final List<String> issues) {
+        requireChat(project);
+        return refused(project, null, () -> analyses(project).proposed(story, issues));
+    }
+
+    /**
+     * Checks the person's choices for such an analysis and draws its id; makes nothing.
+     *
+     * @param project the project's checked name
+     * @param story the story
+     * @param issues the issues its order names
+     * @param choices the choices, or null for the proposal
+     * @return the id
+     * @throws WorkRefusal InvalidSettings where the choices do not fit the proposal
+     */
+    String checkedOfRun(
+            final String project,
+            final String story,
+            final List<String> issues,
+            final @Nullable Choices choices) {
         requireChat(project);
         return refused(
                 project,
                 null,
-                () -> analyses(project).make(new Scope(List.of(story)), new Seen(seen)).id());
+                () -> {
+                    try {
+                        return analyses(project).checked(story, issues, choices);
+                    } catch (final AnalysisRefusal refusal) {
+                        final String detail = String.valueOf(refusal.getMessage());
+                        throw switch (refusal.code()) {
+                            case AGENTS, BOUNDS -> WorkRefusal.invalidSettings(detail);
+                            case NOT_OFFERED -> new StoryAnalyses.NotOffered(detail);
+                            default -> refusal;
+                        };
+                    }
+                });
+    }
+
+    /**
+     * Makes the analysis of a run under the id drawn before; starts none of its agents.
+     *
+     * @param project the project's checked name
+     * @param id the id
+     * @param story the story
+     * @param issues the issues the run's order names
+     * @param choices the choices, or null for the proposal
+     * @param comment the person's words to every agent, empty for none
+     */
+    void makeOfRun(
+            final String project,
+            final String id,
+            final String story,
+            final List<String> issues,
+            final @Nullable Choices choices,
+            final String comment) {
+        requireChat(project);
+        refused(
+                project,
+                id,
+                () -> analyses(project).makeOfRun(id, story, issues, choices, comment));
+    }
+
+    /**
+     * Where the analysis of a run stands.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @return its state, unread where the analyses cannot be read now
+     */
+    StoryAnalyses.State stateOfRun(final String project, final String id) {
+        try {
+            final Analyses analyses = analyses(project);
+            if (analyses.standing(id) != null) {
+                return StoryAnalyses.State.OPEN;
+            }
+            return analyses.accepted(id) ? StoryAnalyses.State.ACCEPTED : StoryAnalyses.State.ENDED;
+        } catch (final AnalysisRefusal refusal) {
+            return refusal.code() == AnalysisRefusal.Code.UNKNOWN_ANALYSIS
+                    ? StoryAnalyses.State.NONE
+                    : StoryAnalyses.State.UNREAD;
+        } catch (final RuntimeException unread) {
+            LOG.warn(
+                    "The analysis {} of {} cannot be read now: {}",
+                    LogText.of(id),
+                    LogText.of(project),
+                    LogText.of(String.valueOf(unread.getMessage())));
+            return StoryAnalyses.State.UNREAD;
+        }
+    }
+
+    @Override
+    public @Nullable List<Open> openAnalyses(final String project) {
+        // Those not held yet are read by the next poll: opening them here could read the board.
+        final @Nullable Analyses now = held.get(project);
+        return now == null ? null : now.open();
+    }
+
+    /**
+     * Each analysis of a project that is neither accepted nor ended, whoever made it.
+     *
+     * @param project the project's checked name
+     * @return the analyses with where each stands, none in the mock mode or where they cannot be
+     *     read now
+     */
+    List<Open> open(final String project) {
+        if (ports.mock()) {
+            return List.of();
+        }
+        try {
+            return analyses(project).open();
+        } catch (final RuntimeException unread) {
+            LOG.warn(
+                    "The open analyses of {} cannot be read now: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(unread.getMessage())));
+            return List.of();
+        }
     }
 
     /**
@@ -744,7 +883,7 @@ public class AnalysisService {
     }
 
     private Analyses analyses(final String project) {
-        final Analyses analyses = held.computeIfAbsent(project, this::open);
+        final Analyses analyses = held.computeIfAbsent(project, this::opening);
         // Outside the map's hold: a revision left unformed applies the draft's order through the
         // work run, which may itself ask for the project's analyses.
         if (resumed.add(project)) {
@@ -761,7 +900,7 @@ public class AnalysisService {
         return analyses;
     }
 
-    private Analyses open(final String project) {
+    private Analyses opening(final String project) {
         // A start reads its stories first, and names the stories and each lane's repository from
         // that same read.
         final AtomicReference<@Nullable Board> read = new AtomicReference<>();
@@ -846,7 +985,27 @@ public class AnalysisService {
                         analysis.lane().model()),
                 reviewers,
                 analysis.hours(),
-                analysis.tokensPerIssue());
+                analysis.tokensPerIssue(),
+                offers(work, analysis));
+    }
+
+    /**
+     * Each agent program the project's work rules name, once, with the model first named for it:
+     * the analysis's lane and reviewers, then the models of the rules in the file's order.
+     */
+    private static List<Rules.Offer> offers(final Work work, final Work.AnalysisRules analysis) {
+        final Map<String, String> models = new LinkedHashMap<>();
+        if (!WorkReader.carried(analysis.lane())) {
+            models.put(analysis.lane().agent(), analysis.lane().model());
+        }
+        analysis.reviewers()
+                .forEach(reviewer -> models.putIfAbsent(reviewer.agent(), reviewer.model()));
+        for (final org.fuin.porelo.planner.core.WorkRule rule : work.rules().values()) {
+            rule.models().forEach(models::putIfAbsent);
+        }
+        return models.entrySet().stream()
+                .map(each -> new Rules.Offer(each.getKey(), each.getValue()))
+                .toList();
     }
 
     /** The role a role name stands for: the analysis's own first, then the project's. */

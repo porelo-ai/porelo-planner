@@ -1,24 +1,25 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:porelo_contracts_planner/planner.dart' show Analysis, Issue, TaskRefusal;
+import 'package:porelo_contracts_planner/planner.dart' show Issue, OpenAnalysis, Story, TaskRefusal;
+import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
 import '../board/board_place.dart';
 import '../board/planning_board.dart';
 import '../board/ui/board_places.dart';
+import '../shared/client.dart' show PlanningRefusal;
 import '../shared/hooks.dart';
-import 'analysis_models.dart';
 import 'analysis_source.dart';
 import 'analysis_view.dart';
 import 'board_runs.dart';
 import 'plan_keys.dart';
+import 'work_rule.dart';
 
 /// The analyses of one board's stories, the one place their entries are wired: a story's Analyze or Open analysis, the
 /// board's chosen stories, and the page of one analysis, over the planner's [source].
 class AnalysisEntry implements BoardAnalyses {
   /// The analyses of [board]'s project from [source]; [host] is the window its pages stand in, [keys] its certify and
-  /// [provider] the planner's name, as the window opens its chats.
-  AnalysisEntry(this.board, this.source, {required this.host, required this.keys, required this.provider}) {
-    _list = source.analysesOf(board.project)..addListener(board.placesChanged);
+  /// [provider] the planner's name, as the window opens its chats. [start] opens Start work of a story toward a state.
+  AnalysisEntry(this.board, this.source, {required this.host, required this.keys, required this.provider, this.start}) {
+    source.open.addListener(board.placesChanged);
   }
 
   /// The board whose stories are analyzed.
@@ -36,13 +37,22 @@ class AnalysisEntry implements BoardAnalyses {
   /// The planner's name, as the window opens its chats.
   final String provider;
 
-  late final ValueListenable<List<Analysis>> _list;
+  /// Opens Start work of a story toward a state; null where the page starts none.
+  final Future<void> Function(BuildContext context, Story story, planner.State state)? start;
 
   /// Stops following the project's analyses.
-  void dispose() => _list.removeListener(board.placesChanged);
+  void dispose() => source.open.removeListener(board.placesChanged);
 
+  /// The one the story's run waits for, so it is the one Start work names and Stop work ends; without such a run the
+  /// one its card shows.
   @override
-  String? openOf(String story) => openAnalysisOf(_list.value, story)?.analysis;
+  String? openOf(String story) {
+    final held = board.stories.where((each) => each.id == story).firstOrNull;
+    return ((held == null ? null : board.runs.analysisOf(held)) ?? shownOf(story))?.analysis;
+  }
+
+  /// The open analysis the card of [story] shows, or null for none.
+  OpenAnalysis? shownOf(String story) => source.open.covering(board.project, story);
 
   @override
   String? get unavailable => board.snapshot == null ? board.waitingWords : null;
@@ -55,9 +65,48 @@ class AnalysisEntry implements BoardAnalyses {
   }
 
   @override
+  Future<void> analyzeStory(BuildContext context, String story) async {
+    final held = board.stories.where((each) => each.id == story).firstOrNull;
+    final state = held == null ? null : board.state(board.runs.rules?.analysisFrom(held.state)?.state ?? '');
+    final start = this.start;
+    if (held == null || state == null || start == null) return analyze([story]);
+    if (board.runs.startUnavailable(held) case final why?) {
+      throw PlanningRefusal('StartUnavailable', const {}, 'It cannot be analyzed now: $why.');
+    }
+    await start(context, held, state);
+  }
+
+  /// Opens the page of [analysis], made for this project on the planner named [machine], over the story shown now.
+  void openOn(String? machine, String analysis) {
+    final place = host.place;
+    if (place is BoardPlace) {
+      return host.go(
+        BoardPlace(
+          project: board.project,
+          source: machine,
+          story: place.story,
+          issue: place.issue,
+          filter: place.filter,
+        ).analyzing(analysis),
+      );
+    }
+    if (host case final PlanningAnalyses pages) {
+      return pages.openAnalysis(project: board.project, source: machine, analysis: analysis);
+    }
+    host.go(BoardPlace(project: board.project, source: machine).analyzing(analysis));
+  }
+
+  @override
   void open(String analysis) {
     final place = host.place;
-    host.go(place is BoardPlace ? place.analyzing(analysis) : BoardPlace(project: board.project).analyzing(analysis));
+    final plan = source.open.of(board.project).where((each) => each.analysis == analysis).firstOrNull?.plan;
+    if (place is BoardPlace && plan == null) return host.go(place.analyzing(analysis));
+    // A plan's draft's stands at its plan, and one opened from a plan's own pages on the board: each on other pages than
+    // the one shown.
+    if (host case final PlanningAnalyses pages) {
+      return pages.openAnalysis(project: board.project, source: place.source, analysis: analysis, plan: plan);
+    }
+    host.go(BoardPlace(project: board.project).analyzing(analysis));
   }
 
   @override
@@ -73,6 +122,7 @@ class AnalysisEntry implements BoardAnalyses {
       provider: provider,
       window: host,
       certifier: keys?.certifier,
+      starts: board.runs.analysisStarts,
       plan: planTitle == null || onViewWholePlan == null
           ? null
           : AnalysisPlan(title: planTitle, onViewWhole: onViewWholePlan),

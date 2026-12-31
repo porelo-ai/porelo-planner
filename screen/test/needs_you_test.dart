@@ -643,7 +643,7 @@ void main() {
   test('a task shows what the planner\'s running work says of its key, and none where the work is unknown', () async {
     final env = _Environment(_Planning(_snapshot('initial')));
     addTearDown(env.close);
-    env.window.machines.value = [machineOf('builder'), machineOf('laptop')];
+    env.window.machines.value = [machineOf('builder', here: true), machineOf('laptop', here: false)];
     env.planning.projectWork['demo'] = {
       'runs': [
         {

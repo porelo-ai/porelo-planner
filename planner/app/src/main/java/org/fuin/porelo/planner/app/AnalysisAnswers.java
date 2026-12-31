@@ -13,10 +13,12 @@ import org.fuin.porelo.contracts.planner.AnalysisQuestionAnswer;
 import org.fuin.porelo.contracts.planner.AnalysisRelease;
 import org.fuin.porelo.contracts.planner.AnalysisStarted;
 import org.fuin.porelo.contracts.planner.AnalysisTask;
+import org.fuin.porelo.contracts.planner.OpenAnalysis;
 import org.fuin.porelo.planner.analysis.Agent;
 import org.fuin.porelo.planner.analysis.AnalysisView;
 import org.fuin.porelo.planner.analysis.Event;
 import org.fuin.porelo.planner.analysis.Made;
+import org.fuin.porelo.planner.analysis.Open;
 import org.fuin.porelo.planner.analysis.QuestionAnswer;
 import org.fuin.porelo.planner.analysis.Result;
 import org.fuin.porelo.planner.analysis.Story;
@@ -41,7 +43,10 @@ final class AnalysisAnswers {
                 view.id(), view.agents().stream().map(AnalysisAnswers::agent).toList());
     }
 
-    static Analysis analysis(final AnalysisView view, final AnalysisRelease release) {
+    static Analysis analysis(
+            final AnalysisView view,
+            final AnalysisRelease release,
+            final @Nullable String movesTo) {
         final Event.@Nullable Bound stopped = view.stoppedBy();
         return new Analysis(
                 view.id(),
@@ -65,9 +70,9 @@ final class AnalysisAnswers {
                         .map(change -> new AnalysisChange(change.revision(), change.line()))
                         .toList(),
                 view.waiting(),
+                view.standing() == null ? null : view.standing().name(),
                 null,
-                null,
-                null);
+                movesTo);
     }
 
     private static AnalysisAgent agent(final AnalysisView.AgentView view) {
@@ -101,6 +106,18 @@ final class AnalysisAnswers {
                 0,
                 List.of(),
                 null);
+    }
+
+    /** An open analysis, as the list of projects names it. */
+    static OpenAnalysis open(final Open open) {
+        return new OpenAnalysis(
+                open.id(),
+                open.stories(),
+                open.standing().name(),
+                open.tasks().stream()
+                        .map(task -> new AnalysisTask(task.machine(), task.project(), task.name()))
+                        .toList(),
+                open.extension());
     }
 
     private static @Nullable AnalysisTask task(final @Nullable Task task) {

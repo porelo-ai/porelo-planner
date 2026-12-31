@@ -1,22 +1,14 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart'
-    show
-        Analysis,
-        AnalysisQuestion,
-        AnalysisQuestionStanding,
-        AnalysisRelease,
-        AnalysisState,
-        PlanWorkTask,
-        ReadingReply,
-        TaskEnded;
+    show Analysis, AnalysisRelease, AnalysisStanding, AnalysisState, PlanWorkTask, ReadingReply, Story, TaskEnded;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/plans/analysis_source.dart';
+import 'package:porelo_planning/src/plans/open_analyses.dart';
 
 import 'support/analysis_support.dart';
 import 'support/read_work.dart';
@@ -91,12 +83,10 @@ class _HeldResolve extends MockPlanningSource {
   }
 }
 
-/// The project's analyses, as a test lists them.
+/// The project's analyses, as a test tells them.
 class _Analyses extends Fake implements AnalysisSource {
-  final list = ValueNotifier<List<Analysis>>(const []);
-
   @override
-  ValueListenable<List<Analysis>> analysesOf(String project) => list;
+  final open = OpenAnalyses();
 }
 
 /// A planner that also analyzes stories.
@@ -105,12 +95,13 @@ class _Analyzing extends MockPlanningSource implements AnalysesOffered {
   final _Analyses analyses = _Analyses();
 }
 
-/// The analysis of the story ST1, held by [waiting].
-Analysis _analysis(String state, {List<String> waiting = const [], bool asks = false}) => analysisOf(
-  analysis: 'a1',
+/// The analysis [id] of the story ST1 as it stands, or accepted without a [standing].
+Analysis _analysis(String? standing, {String id = 'a1'}) => analysisOf(
+  analysis: id,
   stories: const ['ST1'],
-  chat: 'analysis-a1',
-  state: state,
+  chat: 'analysis-$id',
+  state: standing == null ? AnalysisState.accepted : AnalysisState.running,
+  standing: standing,
   bound: 1,
   release: const AnalysisRelease(
     stock: 'planner/analysis/a1',
@@ -119,22 +110,9 @@ Analysis _analysis(String state, {List<String> waiting = const [], bool asks = f
     wholeProject: false,
     until: '2026-12-21T23:00:00Z',
   ),
-  questions: [
-    if (asks)
-      const AnalysisQuestion(
-        key: 'q1',
-        agent: 'An agent',
-        issues: ['I1'],
-        standing: AnalysisQuestionStanding.open,
-        text: 'Which?',
-        example: '',
-        choices: [],
-      ),
-  ],
-  waiting: waiting,
 );
 
-/// A board whose story ST1 has seven issues, each held for [reason].
+/// A board whose story ST1 has a run with no task and seven issues, each with [reason].
 Map<String, dynamic> _sevenHeld(String reason) => {
   ..._board(),
   'stories': [
@@ -149,7 +127,7 @@ Map<String, dynamic> _sevenHeld(String reason) => {
         'atWork': false,
         'tasks': <Map<String, dynamic>>[],
         'issues': [
-          for (var i = 1; i <= 7; i++) {'issue': 'I$i', 'reason': reason, 'needsYou': true},
+          for (var i = 1; i <= 7; i++) {'issue': 'I$i', 'reason': reason, 'needsYou': reason != 'NONE'},
         ],
       },
     },
@@ -164,8 +142,8 @@ void _desktop(WidgetTester tester) {
 }
 
 void main() {
-  group("a story whose analysis waits", () {
-    Future<(ProjectBoard, _Analyzing, BoardAction Function(), TestHost, List<String>)> shown(String reason) async {
+  group('a story whose run waits for its analysis', () {
+    Future<(_Analyzing, RunPlaces, Story, TestHost, List<String>)> shown(String reason) async {
       final backend = _Analyzing()..boards['checkout'] = _sevenHeld(reason);
       final board = ProjectBoard(backend, 'checkout')..runs.planner = backend;
       await Future<void>.delayed(Duration.zero);
@@ -175,51 +153,78 @@ void main() {
       });
       final host = TestHost();
       final places = RunPlaces(board, hooks: null, host: host, machine: 'local', work: null);
-      final runs = <String>[];
-      BoardAction start() => places
-          .actions(() => throw StateError('no page'), board.stories.single, open: () => runs.add('run'))
-          .firstWhere((action) => action.id == 'planning-start ST1');
-      return (board, backend, start, host, runs);
+      return (backend, places, board.stories.single, host, <String>[]);
     }
 
-    // Harm: the person is led to the run, where nothing can be done, and never to the analysis that waits for them.
-    test('says once what the analysis wants and leads to it, not to the run', () async {
-      final (_, backend, start, host, runs) = await shown('ANALYSIS_WAITS');
-      final told = <String>{};
-      for (final analysis in [
-        _analysis(AnalysisState.made, waiting: const ['not started']),
-        _analysis(AnalysisState.running),
-        _analysis(AnalysisState.running, waiting: const ['a question'], asks: true),
-        _analysis(AnalysisState.stopped, waiting: const ['no result']),
-        _analysis(AnalysisState.running, waiting: const ['no result']),
-      ]) {
-        backend.analyses.list.value = [analysis];
-        final words = start().unavailable!;
-        for (var i = 1; i <= 7; i++) {
-          expect(words, isNot(contains('I$i')), reason: 'told for the story');
-        }
-        told.add(words);
-      }
-      expect(told, hasLength(5), reason: 'each standing asks something else');
+    BoardAction action(RunPlaces places, Story story, String id, List<String> runs) => places
+        .actions(() => throw StateError('no page'), story, open: () => runs.add('run'))
+        .firstWhere((action) => action.id == '$id ST1');
 
-      start().wayOn!.run();
+    BoardLine? lineOf(RunPlaces places, Story story) =>
+        places.lines(story).where((line) => line.key == 'planning-analysis ST1').firstOrNull;
+
+    // Harm: the person is led to the run, where nothing can be done, and never to the analysis that waits for them; or
+    // a second run is started beside the analysis.
+    test('holds the start, says once what the analysis wants and leads to it, not to the run', () async {
+      final (backend, places, story, host, runs) = await shown('NONE');
+      final told = <String>{};
+      for (final standing in AnalysisStanding.values) {
+        backend.analyses.open.told('checkout', _analysis(standing));
+        told.add(action(places, story, 'planning-start', runs).unavailable!);
+      }
+      expect(told, hasLength(AnalysisStanding.values.length), reason: 'each standing asks something else');
+
+      action(places, story, 'planning-start', runs).wayOn!.run();
       expect((host.place as BoardPlace).analysis, 'a1');
       expect(runs, isEmpty);
     });
 
-    test('that no list of analyses names still leads to the run', () async {
-      final (_, _, start, host, runs) = await shown('ANALYSIS_WAITS');
-      start().wayOn!.run();
+    // Harm: the person cannot end an analysis they no longer want, since its run has no task at work.
+    test('can be stopped while its analysis is open', () async {
+      final (backend, places, story, _, runs) = await shown('NONE');
+      backend.analyses.open.told('checkout', _analysis(AnalysisStanding.running));
+      expect(action(places, story, 'planning-stop', runs).unavailable, isNull);
+      backend.analyses.open.told('checkout', _analysis(null));
+      expect(action(places, story, 'planning-stop', runs).unavailable, isNotNull);
+    });
+
+    test('while its issues are held for another reason leads to the run', () async {
+      final (backend, places, story, host, runs) = await shown('FAILED');
+      backend.analyses.open.told('checkout', _analysis(AnalysisStanding.running));
+      action(places, story, 'planning-start', runs).wayOn!.run();
       expect(runs, ['run']);
       expect(host.history, isEmpty);
     });
 
-    test('while its issues are held for another reason leads to the run', () async {
-      final (_, backend, start, host, runs) = await shown('FAILED');
-      backend.analyses.list.value = [_analysis(AnalysisState.running)];
-      start().wayOn!.run();
-      expect(runs, ['run']);
-      expect(host.history, isEmpty);
+    // Harm: the card leads to whichever analysis spoke last, so the person answers another one than they meant.
+    test("the card's line keeps to the oldest of two analyses, and goes with the last", () async {
+      final (backend, places, story, host, _) = await shown('NONE');
+      final open = backend.analyses.open;
+      open
+        ..told('checkout', _analysis(AnalysisStanding.running))
+        ..told('checkout', _analysis(AnalysisStanding.running, id: 'a2'));
+      final before = lineOf(places, story)!;
+      open.told('checkout', _analysis(AnalysisStanding.question));
+      expect(lineOf(places, story), isNot(before), reason: 'the card is drawn anew for another standing');
+      open.told('checkout', _analysis(AnalysisStanding.ready, id: 'a2'));
+      lineOf(places, story)!.open!();
+      expect((host.place as BoardPlace).analysis, 'a1');
+
+      open.told('checkout', _analysis(null));
+      lineOf(places, story)!.open!();
+      expect((host.place as BoardPlace).analysis, 'a2');
+      open.told('checkout', _analysis(null, id: 'a2'));
+      expect(lineOf(places, story), isNull);
+    });
+
+    // Harm: what else of the story needs the person is lost behind the line of its analysis.
+    test('another need of the story keeps its line beside the one of the analysis', () async {
+      final (backend, places, story, _, _) = await shown('FAILED');
+      backend.analyses.open.told('checkout', _analysis(AnalysisStanding.question));
+      expect(
+        places.lines(story).map((line) => line.key),
+        containsAll(['planning-analysis ST1', 'planning-warning ST1']),
+      );
     });
   });
 

@@ -50,6 +50,17 @@ final class AnalysisCodec {
                 made.agents().forEach(agent -> agent(agents.addObject(), agent));
                 node.put("chat", made.chat());
                 putIf(node, "extension", made.extension());
+                final Event.@Nullable Order order = made.order();
+                if (order != null) {
+                    final ObjectNode of = node.putObject("order");
+                    if (order.hours() != null) {
+                        of.put("hours", order.hours());
+                    }
+                    if (order.tokensPerIssue() != null) {
+                        of.put("tokensPerIssue", order.tokensPerIssue());
+                    }
+                    of.put("comment", order.comment());
+                }
             }
             case Event.Started started -> {
                 node.put("kind", "started");
@@ -154,7 +165,8 @@ final class AnalysisCodec {
                             seen,
                             agents,
                             text(node, "chat"),
-                            optional(node, "extension"));
+                            optional(node, "extension"),
+                            order(node.path("order")));
                 }
                 case "started" -> {
                     final Map<String, Task> tasks = new LinkedHashMap<>();
@@ -294,6 +306,17 @@ final class AnalysisCodec {
         node.put("role", agent.role());
         node.put("agent", agent.agent());
         node.put("model", agent.model());
+        putIf(node, "effort", agent.effort());
+    }
+
+    /** The order of the run an analysis was made for, or null for one no run has. */
+    private static Event.@Nullable Order order(final JsonNode node) {
+        return node.isObject()
+                ? new Event.Order(
+                        node.has("hours") ? (int) number(node, "hours") : null,
+                        node.has("tokensPerIssue") ? number(node, "tokensPerIssue") : null,
+                        text(node, "comment"))
+                : null;
     }
 
     private static Agent agent(final JsonNode node) {
@@ -304,7 +327,8 @@ final class AnalysisCodec {
                 node.path("wholeProject").asBoolean(),
                 text(node, "role"),
                 text(node, "agent"),
-                text(node, "model"));
+                text(node, "model"),
+                optional(node, "effort"));
     }
 
     private static void task(final ObjectNode node, final Task task) {

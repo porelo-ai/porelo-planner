@@ -3,7 +3,15 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_contracts_planner/planner.dart'
-    show IssueWork, PlanWork, PlanWorkTask, ProjectWorkNeed, ProjectWorkReply, StoryWork;
+    show
+        AnalysisNeed,
+        AnalysisStanding,
+        IssueWork,
+        PlanWork,
+        PlanWorkTask,
+        ProjectWorkNeed,
+        ProjectWorkReply,
+        StoryWork;
 
 import '../board/planning_board.dart';
 import '../plans/board_runs.dart';
@@ -19,6 +27,7 @@ import '../plans/story_work.dart' hide StoryWork;
 import '../plans/ui/plan_keys_notice.dart';
 import '../plans/ui/story_work_attention.dart';
 import '../shared/reading.dart';
+import '../shared/ui/style.dart';
 import 'needs_you.dart';
 import 'seen_marks.dart';
 import '../plans/run_models.dart';
@@ -270,6 +279,106 @@ class NeedsYouPlan extends NeedsYouPanel {
   Widget? resolved(BuildContext context) => Text(planningShown('Plan “$name” no longer needs you.'));
 }
 
+/// An analysis that asks the person: it is ready to be accepted, has a question, stopped or is not started. One row for
+/// the whole analysis, whatever number of issues it analyzes.
+class NeedsYouAnalysis extends NeedsYouPanel {
+  /// Shows [need] of the stories [stories] names; [open] opens the analysis's page and [onSeen] marks the row seen.
+  NeedsYouAnalysis({
+    required super.id,
+    required super.machine,
+    required super.provider,
+    required super.since,
+    required this.project,
+    required this.need,
+    required this.stories,
+    required this.open,
+    required this.onSeen,
+  });
+
+  @override
+  final String project;
+
+  /// What the analysis asks for.
+  final AnalysisNeed need;
+
+  /// The stories it analyzes, each by its id and, where the board shows it, its title.
+  final List<String> stories;
+
+  /// Opens the analysis's page.
+  final VoidCallback open;
+
+  /// Marks the row seen, until the analysis asks for something else.
+  final VoidCallback onSeen;
+
+  String get _stories => stories.length == 1 ? stories.single : '${stories.length} stories';
+
+  @override
+  String get title => planningShown(
+    'The analysis of $_stories ${switch (need.standing) {
+      AnalysisStanding.ready => 'is ready to be accepted',
+      AnalysisStanding.question => 'has a question for you',
+      AnalysisStanding.stopped => 'stopped',
+      AnalysisStanding.notStarted => 'is not started yet',
+      _ => 'needs you',
+    }}',
+    multiline: false,
+  );
+
+  /// What is wanted, in words.
+  String get _wanted => switch (need.standing) {
+    AnalysisStanding.ready => 'Every agent has given its result. Read what they found and accept the analysis.',
+    AnalysisStanding.question => 'The analysis has a question for you.',
+    AnalysisStanding.stopped => 'The analysis stopped.',
+    AnalysisStanding.notStarted => 'The analysis is not started yet.',
+    _ => 'The analysis needs you.',
+  };
+
+  @override
+  String get words => '${stories.join(' ')} $_wanted $project $provider';
+
+  @override
+  BlockUrgency get urgency => BlockUrgency.waiting;
+
+  @override
+  Object get shown => (id, machine, since, title);
+
+  Widget _card(String state, [List<Widget> below = const []]) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(Space.normal),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: below.isEmpty ? 0 : Space.small,
+        children: [
+          Text(planningShown('$state · $project · $provider', multiline: false)),
+          for (final story in stories) Text(planningShown(story, multiline: false)),
+          ...below,
+        ],
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _card('Needs you', [
+          Text(_wanted),
+          FilledButton(key: ValueKey('analysis-open $id'), onPressed: open, child: const Text('Open analysis')),
+        ]),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(key: ValueKey('story-seen $id'), onPressed: onSeen, child: const Text('Seen')),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget? resolved(BuildContext context) => SingleChildScrollView(child: _card('Resolved'));
+}
+
 /// The runs that ended and the issues that wait for the person.
 class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
   /// Follows the runs of [plans] and [marks].
@@ -330,6 +439,47 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
         );
       }
     }
+    // An analysis that asks is one row too, in a project not shown while its listed count says anything waits there.
+    for (final board in boards.sources) {
+      if (!board.live && boards.entryOf(board)?.needsYou == 0) continue;
+      final provider = boards.machineOf(board);
+      for (final asking in plans.analysesAsking(board)) {
+        final need = asking.analysis!;
+        final id = 'analysis $provider/${board.project}/${need.analysis}';
+        if (plans.analysisSeen(board, need)) continue;
+        yield NeedsYouAnalysis(
+          id: id,
+          machine: machineOf(id, board),
+          provider: provider,
+          since: sinceOf(id, asking.since),
+          project: board.project,
+          need: need,
+          stories: [
+            for (final story in need.stories)
+              switch (board.stories.where((each) => each.id == story).firstOrNull?.title) {
+                final title? when title.isNotEmpty => '$story — $title',
+                _ => story,
+              },
+          ],
+          open: () => host.go(
+            BlockPlace(
+              machine: machineOf(id, board),
+              place: PlansPlace(
+                project: board.project,
+                source: boards.sourceOf(board),
+                view: PlansView.analysis,
+                plan: plans.planOfAnalysis(board, need.analysis),
+                analysis: need.analysis,
+              ).written,
+            ),
+          ),
+          onSeen: () {
+            host.log(BlockLogLevel.info, planningShown('Needs you: put away $id', multiline: false));
+            unawaited(_putAway(board, need));
+          },
+        );
+      }
+    }
     // A project not shown has the items its work read names, those that wait only while its listed count says any.
     for (final board in boards.sources) {
       if (board.live) continue;
@@ -382,7 +532,7 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
     if (waits) {
       for (final item in read.needsYou) {
         final issue = item.issue;
-        // An analysis that asks names no issue.
+        // An analysis that asks names no issue and has a row of its own.
         if (issue == null) continue;
         final answer = answerTo(issue);
         yield (item, answer?.left == true ? answer : null);
@@ -445,6 +595,9 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
     if (old is NeedsYouWork && _marked(old.provider, old.row)) return true;
     // A plan's row stands while its project's work read names it.
     if (old is NeedsYouPlan) return board == null || plans.workOf(board)?.value is ProjectWorkKnown;
+    if (old is NeedsYouAnalysis && board != null && plans.analysisSeen(board, old.need)) {
+      return true;
+    }
     // A project not shown answers for its items by its listed count and its work read, not by a board it no longer
     // reads.
     if (board == null || board.live || old is NeedsYouWork && old.row.issue == null) return false;
@@ -528,15 +681,36 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
         gone(mark.machine, mark.project) || !said.contains(mark) && whole.contains((mark.machine, mark.project));
   }
 
+  /// Puts the row of [need] away for what it asks for now.
+  Future<void> _putAway(ProjectBoard board, AnalysisNeed need) async {
+    for (final mark in await plans.marksToPutAway(board, need) ?? const <PlanningPutAway>[]) {
+      marks.markReading(mark);
+    }
+  }
+
   /// Whether a row put away hides nothing any more: its board, read whole, says it no longer or otherwise; no machine
   /// lists its project, each having answered with its whole list; or its provider is neither a machine nor a provider
   /// any more. What cannot be read now keeps it.
   bool Function(PlanningPutAway) _readingGone() {
-    final said = {for (final (provider, row) in _said) ?row.putAwayOn(provider)};
+    final said = {
+      for (final (provider, row) in _said) ?row.putAwayOn(provider),
+      for (final board in boards.sources)
+        for (final asking in plans.analysesAsking(board)) ...?plans.marksOfAnalysis(board, asking.analysis!),
+    };
+    // The marks of an analysis whose questions are not read yet, as after a restart, are not over.
+    final unread = {
+      for (final board in boards.sources)
+        for (final asking in plans.analysesAsking(board))
+          if (plans.marksOfAnalysis(board, asking.analysis!) == null)
+            (boards.machineOf(board), board.project, MachinePlans.issueOfAnalysis(asking.analysis!.analysis)),
+    };
     final whole = _readWhole;
     final gone = _placeGone();
     return (mark) =>
-        gone(mark.machine, mark.project) || whole.contains((mark.machine, mark.project)) && !said.contains(mark);
+        gone(mark.machine, mark.project) ||
+        whole.contains((mark.machine, mark.project)) &&
+            !said.contains(mark) &&
+            !unread.contains((mark.machine, mark.project, mark.issue));
   }
 
   /// Whether a mark's provider or its project is gone, once the machines, or their lists, are read.

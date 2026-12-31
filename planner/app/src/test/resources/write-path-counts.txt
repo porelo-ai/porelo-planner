@@ -331,6 +331,22 @@ setIssueFields, its look runs inside the save
   one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
   four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2750 ms | looks -
 
+the moves of a story's accepted analysis
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+
+the moves back of a story's ended analysis
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+
+stopStoryWork, of a story being analyzed
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
+
 acceptAnalysis
   one:  saves 2 | before - | writes batches 2, execute 2 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1750 ms | looks -
   four: saves 8 | before - | writes batches 8, execute 8 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 4750 ms | looks -
+
+orderStoryWork, into a state whose rule asks for the story's analysis
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -

@@ -556,8 +556,16 @@ class DraftAnalysisHttpTest {
                                         + "{\"issue\":\"AA3\",\"story\":\"ST2\"}]}"),
                         200);
 
-        accepted(draft.path("draftAnalysis").asString());
+        final String analysis = draft.path("draftAnalysis").asString();
+        assertThat(json(read(ANALYSES + "/" + analysis), 200).path("movesTo").asString())
+                .as("where its acceptance moves them, told before it")
+                .isEqualTo("Analyzed");
 
+        accepted(analysis);
+
+        assertThat(json(read(ANALYSES + "/" + analysis), 200).has("movesTo"))
+                .as("nothing left to move")
+                .isFalse();
         assertThat(board.issue("AA1").orElseThrow().state()).isEqualTo("Backlog");
         assertThat(board.issue("AA3").orElseThrow().state()).isEqualTo("Analyzed");
     }

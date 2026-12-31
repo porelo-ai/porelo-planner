@@ -7,6 +7,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.stream.Stream;
+import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
@@ -89,8 +90,8 @@ final class RunGuards {
 
     /**
      * The runs of the record that work an issue now: a run of a story holding it, or one whose
-     * offer names it, with a task offered or started. A run whose tasks all ended or stopped holds
-     * nothing.
+     * offer names it, with a task offered or started, or one whose analysis moved it. A run whose
+     * tasks all ended or stopped holds nothing.
      *
      * @param snapshot the work record
      * @return whether a run holds an issue, given its id and the stories that hold it
@@ -100,14 +101,23 @@ final class RunGuards {
                 snapshot.runs().values().stream()
                         .anyMatch(
                                 run ->
-                                        run.offers().stream()
-                                                .filter(RunGuards::working)
-                                                .anyMatch(
-                                                        o ->
-                                                                stories.contains(run.story())
-                                                                        || o.binding()
-                                                                                .issues()
-                                                                                .contains(issue)));
+                                        moved(run, issue)
+                                                || run.offers().stream()
+                                                        .filter(RunGuards::working)
+                                                        .anyMatch(
+                                                                o ->
+                                                                        stories.contains(
+                                                                                        run.story())
+                                                                                || o.binding()
+                                                                                        .issues()
+                                                                                        .contains(
+                                                                                                issue)));
+    }
+
+    /** Whether the run moved the issue for its analysis, which is neither accepted nor ended. */
+    private static boolean moved(final Run run, final String issue) {
+        final @Nullable Claim taken = run.taken();
+        return taken != null && taken.holds(issue);
     }
 
     /** Whether an offer's task is offered or at work, so a hand move would stand beside it. */

@@ -127,6 +127,7 @@ final class PlanWorkService {
             final ProjectWorkNeed need,
             final Run run,
             final Map<String, DeputyAnswers.Need> needs) {
+        // A need of a run names an issue; only an analysis's need, which no run asks, does not.
         final String issue = Objects.requireNonNull(need.issue());
         final DeputyAnswers.Need asked = Objects.requireNonNull(needs.get(issue));
         return new PlanWorkNeed(

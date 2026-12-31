@@ -17,6 +17,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         TaskRefusal;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/plans/analysis_source.dart';
+import 'package:porelo_planning/src/plans/open_analyses.dart';
 import 'package:porelo_planning/src/plans/analysis_view.dart';
 import 'package:porelo_planning/src/plans/draft_analysis.dart';
 import 'package:porelo_planning/src/plans/machine_plans.dart';
@@ -41,7 +42,7 @@ class _Analyses implements AnalysisSource {
   ValueListenable<Analysis?> watchAnalysis(String project, String analysis) => live;
 
   @override
-  ValueListenable<List<Analysis>> analysesOf(String project) => ValueNotifier([?live.value]);
+  final open = OpenAnalyses();
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

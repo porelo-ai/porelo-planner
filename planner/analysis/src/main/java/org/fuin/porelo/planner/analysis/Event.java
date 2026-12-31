@@ -34,6 +34,8 @@ public sealed interface Event
      * @param agents the agents it starts
      * @param chat its chat's name
      * @param extension the key of its extension, or null for loose stories
+     * @param order what the order of the run it was made for says, or null for an analysis no run
+     *     has
      */
     record Made(
             Instant at,
@@ -41,7 +43,8 @@ public sealed interface Event
             Map<String, String> seen,
             List<Agent> agents,
             String chat,
-            @Nullable String extension)
+            @Nullable String extension,
+            @Nullable Order order)
             implements Event {
 
         /** Keeps its lists and map as they are. */
@@ -50,7 +53,37 @@ public sealed interface Event
             seen = Map.copyOf(seen);
             agents = List.copyOf(agents);
         }
+
+        /**
+         * One made for no run.
+         *
+         * @param at when
+         * @param stories the stories as the board showed them
+         * @param seen the versions the person saw
+         * @param agents the agents it starts
+         * @param chat its chat's name
+         * @param extension the key of its extension, or null for loose stories
+         */
+        public Made(
+                final Instant at,
+                final List<Story> stories,
+                final Map<String, String> seen,
+                final List<Agent> agents,
+                final String chat,
+                final @Nullable String extension) {
+            this(at, stories, seen, agents, chat, extension, null);
+        }
     }
+
+    /**
+     * What the order of a story's run says of its analysis. The analysis reads the issues of its
+     * order alone, never the story's others.
+     *
+     * @param hours how long each start of its agents runs, or null for the work rules' hours
+     * @param tokensPerIssue its usage bound per issue, or null for the work rules'
+     * @param comment the person's words to every agent, empty for none
+     */
+    record Order(@Nullable Integer hours, @Nullable Long tokensPerIssue, String comment) {}
 
     /** Why the agents were started. */
     enum Why {

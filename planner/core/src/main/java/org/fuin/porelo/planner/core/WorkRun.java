@@ -808,9 +808,28 @@ public final class WorkRun implements RefusedEventResave {
      * @param release what the stock's release has to name
      * @param issue the one issue the work is for: the one the Start names, where it names exactly
      *     one and the run would hold back no other; null for the work of a story
+     * @param analysis the analysis the Start would make, or null for a stage's work
      */
     public record Proposed(
-            WorkProposal proposal, ReleaseRepositories release, @Nullable String issue) {}
+            WorkProposal proposal,
+            ReleaseRepositories release,
+            @Nullable String issue,
+            StoryAnalyses.@Nullable Proposal analysis) {
+
+        /**
+         * A proposal of a stage's work.
+         *
+         * @param proposal the proposal
+         * @param release what the stock's release has to name
+         * @param issue the one issue the work is for, or null
+         */
+        public Proposed(
+                final WorkProposal proposal,
+                final ReleaseRepositories release,
+                final @Nullable String issue) {
+            this(proposal, release, issue, null);
+        }
+    }
 
     /**
      * Returns a proposal as {@link #propose(String, String, List)} does, with what the stock of its
@@ -1356,8 +1375,21 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * The state the acceptance of an open analysis would move its issues to now.
+     *
+     * @param analysis the analysis's id
+     * @param ofDraft the issues of a plan draft's analysis, or null for any other
+     * @return the state, or null where nothing would move or the issues would go to different ones
+     */
+    public @Nullable String analysisMovesTo(
+            final String analysis, final @Nullable List<String> ofDraft) {
+        return parts.orders.movesTo(analysis, ofDraft);
+    }
+
+    /**
      * Moves on the issues of every run whose analysis the person accepted and whose moves did not
-     * stand yet: tried again on the analyses' poll and at the project's opening.
+     * stand yet, and moves back those of a run whose analysis ended without it: tried again on the
+     * analyses' poll and at the project's opening.
      */
     public void analysesAccepted() {
         parts.orders.analysesAccepted();

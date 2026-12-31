@@ -3138,6 +3138,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
         "Review"
       ],
       "done": "Review",
+      "result": "ANALYSIS",
       "then": null,
       "blocked": "Reworking",
       "per": "REPOSITORY",
@@ -3161,6 +3162,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
         "Review"
       ],
       "done": "Review",
+      "result": "ESTIMATE",
       "then": null,
       "blocked": "Reworking",
       "per": "REPOSITORY",

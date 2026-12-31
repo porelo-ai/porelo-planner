@@ -58,7 +58,7 @@ class AnalysisFramesTest {
                 List.of(),
                 List.of(),
                 List.of(),
-                null,
+                state.equals("MADE") ? "NOT_STARTED" : state,
                 null,
                 null);
     }

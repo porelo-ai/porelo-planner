@@ -1071,6 +1071,44 @@ void main() {
   });
 
   // Harm: a person who goes back to the step has to find and open again the repository they were working on.
+  // Harm: the agent chosen is not to be read, as what the window knows of its sign-in fills the field.
+  testWidgets('the closed Agent field shows the name alone, and its open list what the window says of each', (
+    tester,
+  ) async {
+    await _whoOfTwo(
+      tester,
+      agents: const [
+        BlockAgent('codex', choice: Text('codex, signed in there')),
+        BlockAgent('claude', choice: Text('claude, signed in there')),
+      ],
+    );
+    Future<void> named(String what) async {
+      final field = find.byKey(Key('story-work-main-agent $what'));
+      expect(field, findsOneWidget);
+      final chosen = tester
+          .widget<DropdownButton<String>>(find.descendant(of: field, matching: find.byType(DropdownButton<String>)))
+          .value!;
+      expect(
+        find.descendant(of: field, matching: find.text(chosen)),
+        findsOneWidget,
+        reason: what,
+      );
+      expect(find.descendant(of: field, matching: find.textContaining('signed in')).hitTestable(), findsNothing);
+      await tester.tap(field);
+      await settle(tester);
+      expect(find.text('$chosen, signed in there').hitTestable(), findsOneWidget, reason: 'the open list says it');
+      await tester.tap(find.text('$chosen, signed in there').last);
+      await settle(tester);
+    }
+
+    await _openRepository(tester, 'repo');
+    await named('repo');
+    await tester.tap(find.byKey(const Key('story-work-all')));
+    await settle(tester);
+    await named('all');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   // Harm: work and its cost go to an agent the person did not choose, or an open block shows another one than is sent.
   testWidgets('Set all to… sends its agent, model and effort for every repository, and Cancel changes nothing', (
     tester,

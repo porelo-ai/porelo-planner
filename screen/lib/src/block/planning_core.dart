@@ -2,16 +2,23 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show OpenAnalysis;
 
+import '../board/board_place.dart';
 import '../board/planning_board.dart';
 import '../board/ui/planning_leave.dart';
+import '../plans/analysis_models.dart';
+import '../plans/analysis_source.dart';
 import '../plans/machine_plans.dart';
+import '../plans/open_analyses.dart';
 import '../plans/plan_keys.dart';
 import '../plans/planner_source.dart';
 import '../plans/planning_client.dart';
+import '../plans/plans_place.dart';
 import '../plans/start_hooks.dart';
 import '../shared/hooks.dart';
 import '../shared/planning_machines.dart';
+import '../shared/reading.dart';
 import 'block_key_certifier.dart';
 import 'block_window.dart';
 import 'block_work.dart';
@@ -21,6 +28,9 @@ import 'local_planner.dart';
 import 'machine_planner.dart';
 import 'planner_project_list.dart';
 import 'seen_marks.dart';
+
+/// An open analysis of [project], which the provider [source] plans.
+typedef ShownAnalysis = ({String project, String source, OpenAnalysis analysis});
 
 /// What the board's and the plans' block of one window share: one connection to each machine's planner and one set of
 /// boards over it, so with both blocks each project is still read once. It lives until the last of its blocks is
@@ -154,6 +164,60 @@ class PlanningCore extends ChangeNotifier {
     return planningMachineOf(host.machines.value, here.client, source, project: project);
   }
 
+  /// The provider whose planner runs on [machine]: this computer's own by the machine's name or the planner's, another
+  /// machine's by the way that machine was reached, whatever its name; null while none is reached.
+  PlanningProvider? providerOf(BlockMachine machine) {
+    final providers = reachedMachine(machine)?.client.providers.where((each) => each.connected);
+    if (!machine.isThisComputer) return providers?.firstOrNull;
+    return providers?.where((each) => each.name == machine.name).firstOrNull ??
+        providers?.where((each) => each.name == LocalPlanner.name).firstOrNull;
+  }
+
+  /// The open analyses of the projects [machine]'s planner plans, each project's oldest first.
+  List<ShownAnalysis> analysesOn(BlockMachine machine) => switch (providerOf(machine)) {
+    final PlanningProvider provider when provider.planner is AnalysesOffered => [
+      for (final project in provider.projects)
+        for (final each in (provider.planner as AnalysesOffered).analyses.open.of(project))
+          (project: project, source: provider.name, analysis: each),
+    ],
+    _ => const [],
+  };
+
+  /// The analysis [task] works for, on the machine that lists the task; null for a task of none.
+  ShownAnalysis? analysisOf(BlockTask task) => switch (host.machines.value
+      .where((each) => each.id == task.machine)
+      .firstOrNull) {
+    // The planner names its machine by the host's own name, which is not the window's: the machine is the planner's.
+    final machine? =>
+      analysesOn(machine)
+          .where((each) => each.analysis.tasks.any((its) => its.project == task.project && its.name == task.name))
+          .firstOrNull,
+    null => null,
+  };
+
+  /// Where an analysis is shown: one of a plan's draft at its plan, any other over the board; null where the window has
+  /// no block for it.
+  AnalysisPlace? analysisPlace(String project, String? source, String analysis, String? plan) {
+    if (tools case final tools? when plan != null) {
+      final place = PlansPlace(
+        project: project,
+        source: source,
+        view: PlansView.analysis,
+        plan: plan,
+        analysis: analysis,
+      );
+      return (window: tools.host, place: place);
+    }
+    return switch (board) {
+      final board? => (window: board, place: BoardPlace(project: project, source: source).analyzing(analysis)),
+      null => null,
+    };
+  }
+
+  /// [analysisPlace] of [shown].
+  AnalysisPlace? placeOfAnalysis(ShownAnalysis shown) =>
+      analysisPlace(shown.project, shown.source, shown.analysis.analysis, shown.analysis.plan);
+
   /// How many items ask the person on [machine], from its planner's list of projects: null where that planner does
   /// not answer.
   int? waitingOn(BlockMachine machine) {
@@ -195,6 +259,9 @@ class PlanningCore extends ChangeNotifier {
       if (machine.watched && !machine.isThisComputer) {
         others.putIfAbsent(machine.id, () => PlanningMachine._(this, machine.id, null));
       }
+    }
+    for (final machine in this.machines) {
+      machine._followAnalyses();
     }
     _selectKept();
     notifyListeners();
@@ -337,6 +404,7 @@ class PlanningSide {
     open: _open,
     listed: machine.projectList,
     machineId: machine.id,
+    analysisPlace: core.analysisPlace,
   );
 
   /// Takes [place] as the one drawn and answers its machine, whose plans are read once from then on.
@@ -378,6 +446,57 @@ class PlanningSide {
             label: '› ${place.story}',
             icon: Icons.article_outlined,
           );
+  }
+
+  /// The rows of [machine]'s open analyses this block shows, under the row [parent], each with how it stands beside it.
+  List<BlockEntry> analysesUnder(String parent, BlockMachine machine) {
+    final open = core.analysesOn(machine);
+    final several = {for (final each in open) each.project}.length > 1;
+    return [
+      for (final each in open)
+        if (core.placeOfAnalysis(each) case final way? when identical(way.window, host))
+          BlockEntry(
+            id: 'analysis ${each.project} ${each.analysis.analysis}',
+            parent: parent,
+            place: (_placeShowing(each, machine) ?? way.place).written,
+            label: [
+              'Analysis',
+              _storiesOf(each, machine),
+              if (several) planningShown(each.project, multiline: false),
+            ].join(' · '),
+            icon: Icons.manage_search,
+            badge: analysisWords(each.analysis.standing).row,
+          ),
+    ];
+  }
+
+  /// The place shown where it is [shown]'s page, however it was reached, so the window marks the row of it; null while
+  /// another page is shown.
+  PlanningPlace? _placeShowing(ShownAnalysis shown, BlockMachine machine) {
+    final at = host.place;
+    if (at == null || (at.machine == null ? !machine.isThisComputer : at.machine != machine.id)) return null;
+    final place = read(at.place);
+    if ((place.project ?? shown.project) != shown.project) return null;
+    return switch (place) {
+      BoardPlace(:final analysis) when analysis == shown.analysis.analysis => place,
+      PlansPlace(:final analysis, :final plan, story: null) when analysis == shown.analysis.analysis => PlansPlace(
+        project: place.project,
+        source: place.source,
+        view: PlansView.analysis,
+        plan: plan,
+        analysis: analysis,
+      ),
+      _ => null,
+    };
+  }
+
+  /// The one story of [shown] by its name on its board, by its id where that board was not read yet; several counted.
+  String _storiesOf(ShownAnalysis shown, BlockMachine machine) {
+    final stories = shown.analysis.stories;
+    if (stories.length != 1) return '${stories.length} stories';
+    final board = core.reachedMachine(machine)?.boards.sources.where((board) => board.project == shown.project);
+    final name = board?.firstOrNull?.snapshot?.storyNames[stories.single] ?? stories.single;
+    return planningShown(name, multiline: false);
   }
 
   /// A place the window holds without a machine, restored from before the machines were listed or gone to before this
@@ -506,6 +625,23 @@ class PlanningMachine {
     _ => null,
   };
 
+  /// The open analyses of each planner reached, whose changes the rows and the tasks' links follow.
+  Set<OpenAnalyses> _analyses = const {};
+
+  void _followAnalyses() {
+    final now = {
+      for (final provider in client.providers)
+        if (provider.planner case final AnalysesOffered offered) offered.analyses.open,
+    };
+    for (final gone in _analyses.difference(now)) {
+      gone.removeListener(_core.changed);
+    }
+    for (final added in now.difference(_analyses)) {
+      added.addListener(_core.changed);
+    }
+    _analyses = now;
+  }
+
   /// How many items of [board]'s project need the person; null while unknown.
   int? needsCount(ProjectBoard board) => _core.servesPlans ? plans!.needsCount(board) : boards.entryOf(board)?.needsYou;
 
@@ -540,5 +676,9 @@ class PlanningMachine {
     client.removeListener(_core.changed);
     projectList?.removeListener(_core.changed);
     _told.removeListener(_core.changed);
+    for (final each in _analyses) {
+      each.removeListener(_core.changed);
+    }
+    _analyses = const {};
   }
 }

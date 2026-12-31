@@ -98,6 +98,7 @@ class BoardBlock implements Block {
         icon: Icons.view_column_outlined,
         startsOpen: true,
       ),
+      ...side.analysesUnder('board', machine),
       if (here) ?side.openedUnder('board'),
     ];
   }

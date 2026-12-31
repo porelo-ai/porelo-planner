@@ -94,198 +94,161 @@ final class RecordValidation {
                             report.issues().forEach(Ids::issue);
                         });
         doc.splits().forEach(RecordValidation::split);
+        runs(doc.runs());
+    }
+
+    private static void runs(final Map<String, Run> runs) {
         final Set<String> ids = new HashSet<>();
-        doc.runs()
-                .forEach(
-                        (key, run) -> {
-                            RunKeys.checked(key);
-                            final String story = run.story();
-                            final @Nullable String plan = run.plan();
-                            if (plan != null) {
-                                planId(plan);
-                            }
-                            present(
-                                    run.to(),
-                                    run.mode(),
-                                    run.comment(),
-                                    run.coordinator(),
-                                    run.since());
-                            if (!key.equals(RunKeys.of(run))
-                                    || !UUID.fromString(run.id()).toString().equals(run.id())
-                                    || run.readingRounds() < 1) {
-                                throw new IllegalArgumentException("a run fails its check");
-                            }
-                            final PendingSave mark = run.pending();
-                            if (mark != null) {
-                                PendingSave.checked(mark);
-                            }
-                            run.issues()
-                                    .forEach(
-                                            (id, progress) -> {
-                                                Ids.issue(id);
-                                                present(progress.reason(), progress.answer());
-                                                progress.findings()
-                                                        .forEach(
-                                                                f ->
-                                                                        present(
-                                                                                f.severity(),
-                                                                                f.text()));
-                                                if (progress.rounds().rounds() < 0
-                                                        || progress.rounds().roundsMost() < 1
-                                                        || progress.findings().size() > 100) {
-                                                    throw new IllegalArgumentException(
-                                                            "an issue fails its check");
-                                                }
-                                            });
-                            for (final Offer offer : run.offers()) {
-                                final String machine = offer.machine();
-                                if (machine != null) {
-                                    WorkInputs.checkedMachine(machine);
-                                }
-                                // The parts Start is handed are the rule's role's, and a role
-                                // the work rules would not load is none a record may hold.
-                                final org.fuin.porelo.planner.core.Role role =
-                                        offer.arguments().role();
-                                if (role == null
-                                        || !role.equals(offer.binding().role())
-                                        || !role.broken().isEmpty()) {
-                                    throw new IllegalArgumentException("an offer fails its check");
-                                }
-                                present(
-                                        offer.arguments().agent(),
-                                        offer.arguments().model(),
-                                        offer.arguments().mode(),
-                                        offer.arguments().prompt(),
-                                        offer.binding().role().name(),
-                                        offer.binding().state(),
-                                        offer.binding().mode(),
-                                        offer.binding().rule().done(),
-                                        offer.binding().rule().per(),
-                                        offer.status(),
-                                        offer.fingerprint(),
-                                        offer.reworkComment());
-                                if (!ids.add(offer.id())
-                                        || offer.reworkComment()
-                                                        .codePointCount(
-                                                                0, offer.reworkComment().length())
-                                                > 4000
-                                        || !UUID.fromString(offer.id())
-                                                .toString()
-                                                .equals(offer.id())
-                                        || !story.equals(offer.binding().story())
-                                        || !offer.arguments()
-                                                .issues()
-                                                .equals(offer.binding().issues())
-                                        || !offer.arguments()
-                                                .repository()
-                                                .equals(offer.binding().repository())
-                                        || !Set.of("OFFERED", "STARTED", "ENDED", "STOPPED", "VOID")
-                                                .contains(offer.status())) {
-                                    throw new IllegalArgumentException("an offer fails its check");
-                                }
-                                final String effort = offer.arguments().effort();
-                                final String used = offer.arguments().used();
-                                if (effort != null && !WorkRule.sound(effort)
-                                        || used != null && !WorkRule.sound(used)
-                                        || offer.arguments().basis().length() > 4000
-                                        || !givenFits(offer.arguments())
-                                        || !offer.arguments().parameters().isEmpty()
-                                                && offer.arguments().withoutRole()) {
-                                    throw new IllegalArgumentException("an offer fails its check");
-                                }
-                                final SaveFailure refusal = offer.refusal();
-                                if (refusal != null) {
-                                    checkedRefusal(refusal);
-                                }
-                                final StartRefusal startRefusal = offer.startRefusal();
-                                if (startRefusal != null) {
-                                    // A refusal stands on an offer never started, or on a started
-                                    // one whose task is not stopped: it holds work, or Porelo has
-                                    // not answered the stop.
-                                    final boolean startedOk =
-                                            offer.status().equals("STARTED")
-                                                    && (startRefusal
-                                                                    .name()
-                                                                    .equals(WorkRun.HOLDS_WORK)
-                                                            || startRefusal
-                                                                    .name()
-                                                                    .equals(WorkRun.STOP_PENDING));
-                                    if (!startedOk
-                                            && !offer.status().equals("OFFERED")
-                                            && !offer.status().equals("VOID")) {
-                                        throw new IllegalArgumentException(
-                                                "an offer fails its check");
-                                    }
-                                    try {
-                                        WorkInputs.checkedStartRefusal(startRefusal);
-                                    } catch (final WorkRefusal invalid) {
-                                        throw new IllegalArgumentException(
-                                                "an offer fails its check", invalid);
-                                    }
-                                }
-                                checkedJudged(offer.judged());
-                                final org.fuin.porelo.planner.core.work.Claim claim = offer.claim();
-                                if (claim != null
-                                        && claim.marks().values().stream()
-                                                .anyMatch(
-                                                        kept ->
-                                                                kept.isBlank()
-                                                                        || kept.length() > 200)) {
-                                    throw new IllegalArgumentException("an offer fails its check");
-                                }
-                                if (claim != null
-                                        && claim.from().entrySet().stream()
-                                                .anyMatch(
-                                                        taken ->
-                                                                taken.getKey().isBlank()
-                                                                        || taken.getKey().length()
-                                                                                > 200
-                                                                        || taken.getValue()
-                                                                                .isBlank()
-                                                                        || taken.getValue().length()
-                                                                                > 200)) {
-                                    throw new IllegalArgumentException("an offer fails its check");
-                                }
-                                final NextStep.Settings rework = offer.rework();
-                                if (rework != null) {
-                                    present(rework.mode(), rework.agent(), rework.model());
-                                    if (rework.mode().length() > 128
-                                            || rework.agent().length() > 128
-                                            || rework.model().length() > 128) {
-                                        throw new IllegalArgumentException(
-                                                "an offer fails its check");
-                                    }
-                                }
-                                if (Set.of("STARTED", "ENDED", "STOPPED")
+        runs.forEach(
+                (key, run) -> {
+                    RunKeys.checked(key);
+                    final String story = run.story();
+                    final @Nullable String plan = run.plan();
+                    if (plan != null) {
+                        planId(plan);
+                    }
+                    present(run.to(), run.mode(), run.comment(), run.coordinator(), run.since());
+                    if (!key.equals(RunKeys.of(run))
+                            || !UUID.fromString(run.id()).toString().equals(run.id())
+                            || run.readingRounds() < 1) {
+                        throw new IllegalArgumentException("a run fails its check");
+                    }
+                    final PendingSave mark = run.pending();
+                    if (mark != null) {
+                        PendingSave.checked(mark);
+                    }
+                    run.issues()
+                            .forEach(
+                                    (id, progress) -> {
+                                        Ids.issue(id);
+                                        present(progress.reason(), progress.answer());
+                                        progress.findings()
+                                                .forEach(f -> present(f.severity(), f.text()));
+                                        if (progress.rounds().rounds() < 0
+                                                || progress.rounds().roundsMost() < 1
+                                                || progress.findings().size() > 100) {
+                                            throw new IllegalArgumentException(
+                                                    "an issue fails its check");
+                                        }
+                                    });
+                    for (final Offer offer : run.offers()) {
+                        final String machine = offer.machine();
+                        if (machine != null) {
+                            WorkInputs.checkedMachine(machine);
+                        }
+                        // The parts Start is handed are the rule's role's, and a role
+                        // the work rules would not load is none a record may hold.
+                        final org.fuin.porelo.planner.core.Role role = offer.arguments().role();
+                        if (role == null
+                                || !role.equals(offer.binding().role())
+                                || !role.broken().isEmpty()) {
+                            throw new IllegalArgumentException("an offer fails its check");
+                        }
+                        present(
+                                offer.arguments().agent(),
+                                offer.arguments().model(),
+                                offer.arguments().mode(),
+                                offer.arguments().prompt(),
+                                offer.binding().role().name(),
+                                offer.binding().state(),
+                                offer.binding().mode(),
+                                offer.binding().rule().done(),
+                                offer.binding().rule().per(),
+                                offer.status(),
+                                offer.fingerprint(),
+                                offer.reworkComment());
+                        if (!ids.add(offer.id())
+                                || offer.reworkComment()
+                                                .codePointCount(0, offer.reworkComment().length())
+                                        > 4000
+                                || !UUID.fromString(offer.id()).toString().equals(offer.id())
+                                || !story.equals(offer.binding().story())
+                                || !offer.arguments().issues().equals(offer.binding().issues())
+                                || !offer.arguments()
+                                        .repository()
+                                        .equals(offer.binding().repository())
+                                || !Set.of("OFFERED", "STARTED", "ENDED", "STOPPED", "VOID")
                                         .contains(offer.status())) {
-                                    present(offer.task(), offer.containerId(), offer.since());
-                                }
-                                // A void offer keeps its end, if it had one, as a carried
-                                // run does; every other bound offer has ended exactly when
-                                // its status says so.
-                                if (offer.task() != null
-                                        && !offer.status().equals("VOID")
-                                        && offer.status().equals("ENDED")
-                                                != (offer.ended() != null)) {
-                                    throw new IllegalArgumentException("an offer fails its check");
-                                }
-                                if (offer.task() != null) {
-                                    WorkInputs.checkedReport(
-                                            offer.task(),
-                                            new Report(
-                                                    offer.id(),
-                                                    offer.ended() != null
-                                                            ? Event.ENDED
-                                                            : Event.STARTED,
-                                                    String.valueOf(offer.containerId()),
-                                                    machine == null ? "unknown" : machine,
-                                                    offer.ended()));
-                                }
+                            throw new IllegalArgumentException("an offer fails its check");
+                        }
+                        final String effort = offer.arguments().effort();
+                        final String used = offer.arguments().used();
+                        if (effort != null && !WorkRule.sound(effort)
+                                || used != null && !WorkRule.sound(used)
+                                || offer.arguments().basis().length() > 4000
+                                || !givenFits(offer.arguments())
+                                || !offer.arguments().parameters().isEmpty()
+                                        && offer.arguments().withoutRole()) {
+                            throw new IllegalArgumentException("an offer fails its check");
+                        }
+                        final SaveFailure refusal = offer.refusal();
+                        if (refusal != null) {
+                            checkedRefusal(refusal);
+                        }
+                        final StartRefusal startRefusal = offer.startRefusal();
+                        if (startRefusal != null) {
+                            // A refusal stands on an offer never started, or on a started
+                            // one whose task is not stopped: it holds work, or Porelo has
+                            // not answered the stop.
+                            final boolean startedOk =
+                                    offer.status().equals("STARTED")
+                                            && (startRefusal.name().equals(WorkRun.HOLDS_WORK)
+                                                    || startRefusal
+                                                            .name()
+                                                            .equals(WorkRun.STOP_PENDING));
+                            if (!startedOk
+                                    && !offer.status().equals("OFFERED")
+                                    && !offer.status().equals("VOID")) {
+                                throw new IllegalArgumentException("an offer fails its check");
                             }
-                            run.places().forEach((id, place) -> checkedPlace(run, id, place));
-                            checkedPlaceOffers(run);
-                            checkedHeldBack(run);
-                        });
+                            try {
+                                WorkInputs.checkedStartRefusal(startRefusal);
+                            } catch (final WorkRefusal invalid) {
+                                throw new IllegalArgumentException(
+                                        "an offer fails its check", invalid);
+                            }
+                        }
+                        checkedJudged(offer.judged());
+                        final org.fuin.porelo.planner.core.work.Claim claim = offer.claim();
+                        if (claim != null && !sound(claim)) {
+                            throw new IllegalArgumentException("an offer fails its check");
+                        }
+                        final NextStep.Settings rework = offer.rework();
+                        if (rework != null) {
+                            present(rework.mode(), rework.agent(), rework.model());
+                            if (rework.mode().length() > 128
+                                    || rework.agent().length() > 128
+                                    || rework.model().length() > 128) {
+                                throw new IllegalArgumentException("an offer fails its check");
+                            }
+                        }
+                        if (Set.of("STARTED", "ENDED", "STOPPED").contains(offer.status())) {
+                            present(offer.task(), offer.containerId(), offer.since());
+                        }
+                        // A void offer keeps its end, if it had one, as a carried
+                        // run does; every other bound offer has ended exactly when
+                        // its status says so.
+                        if (offer.task() != null
+                                && !offer.status().equals("VOID")
+                                && offer.status().equals("ENDED") != (offer.ended() != null)) {
+                            throw new IllegalArgumentException("an offer fails its check");
+                        }
+                        if (offer.task() != null) {
+                            WorkInputs.checkedReport(
+                                    offer.task(),
+                                    new Report(
+                                            offer.id(),
+                                            offer.ended() != null ? Event.ENDED : Event.STARTED,
+                                            String.valueOf(offer.containerId()),
+                                            machine == null ? "unknown" : machine,
+                                            offer.ended()));
+                        }
+                    }
+                    run.places().forEach((id, place) -> checkedPlace(run, id, place));
+                    checkedPlaceOffers(run);
+                    checkedHeldBack(run);
+                    checkedFailed(run);
+                });
     }
 
     /**
@@ -458,6 +421,26 @@ final class RecordValidation {
         }
     }
 
+    /** Refuses a failed Start of no analysis, and a run it replaced that no record may hold. */
+    private static void checkedFailed(final Run run) {
+        final org.fuin.porelo.planner.core.work.@Nullable FailedStart failed = run.failed();
+        if (failed == null) {
+            return;
+        }
+        final @Nullable Run replaced = failed.replaced();
+        if (run.analysis() == null
+                || replaced != null
+                        && (!replaced.story().equals(run.story())
+                                || replaced.pending() != null
+                                || replaced.failed() != null)) {
+            throw new IllegalArgumentException("a run's failed Start fails its check");
+        }
+        if (replaced != null) {
+            // Judged apart, since the failed run may carry offers of the one it replaced.
+            runs(Map.of(RunKeys.of(replaced), replaced));
+        }
+    }
+
     /**
      * Refuses an issue held back, or the one a Start named, that is no issue's id, an analysis
      * named by no analysis's id, an issue held back named twice, and what one waited for that names
@@ -480,6 +463,10 @@ final class RecordValidation {
         final @Nullable String analysis = run.analysis();
         if (analysis != null && !org.fuin.porelo.planner.analysis.Analyses.named(analysis)) {
             throw new IllegalArgumentException("a run's analysis fails its check");
+        }
+        final org.fuin.porelo.planner.core.work.@Nullable Claim taken = run.taken();
+        if (taken != null && (analysis == null || !sound(taken))) {
+            throw new IllegalArgumentException("a run's moves for its analysis fail their check");
         }
         run.heldBack().forEach(Ids::issue);
         if (Set.copyOf(run.heldBack()).size() != run.heldBack().size()) {
@@ -562,5 +549,16 @@ final class RecordValidation {
                     planId(plan);
                     task.acts().forEach(act -> Ids.issue(act.issue()));
                 });
+    }
+
+    /** Whether a take names issues, states and marks a record could have written. */
+    private static boolean sound(final org.fuin.porelo.planner.core.work.Claim claim) {
+        return claim.marks().values().stream().allMatch(RecordValidation::kept)
+                && claim.from().entrySet().stream()
+                        .allMatch(taken -> kept(taken.getKey()) && kept(taken.getValue()));
+    }
+
+    private static boolean kept(final String text) {
+        return !text.isBlank() && text.length() <= 200;
     }
 }

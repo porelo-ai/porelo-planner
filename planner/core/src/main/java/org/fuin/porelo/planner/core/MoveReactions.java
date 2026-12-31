@@ -579,8 +579,8 @@ final class MoveReactions implements WorkRun.Record {
     }
 
     /**
-     * Takes issues out of every owed take of a run, since whoever moves them answers for them: the
-     * give-back neither moves them nor asks about them again.
+     * Takes issues out of every owed take of a run and out of the moves of its analysis, since
+     * whoever moves them answers for them: nothing moves them back or asks about them again.
      *
      * @param draft the run
      * @param issues the issues moved, or about to be
@@ -594,6 +594,13 @@ final class MoveReactions implements WorkRun.Record {
                 draft.set(offer.withClaim(without(taken, issues)));
                 changed = true;
             }
+        }
+        final @Nullable Claim analyzed = draft.taken;
+        if (analyzed != null && issues.stream().anyMatch(analyzed::holds)) {
+            // Owed back or not: an issue somebody moved is theirs, so the end of its analysis
+            // moves it neither on nor back.
+            draft.taken = AnalysisMoves.without(analyzed, issues);
+            changed = true;
         }
         return changed;
     }

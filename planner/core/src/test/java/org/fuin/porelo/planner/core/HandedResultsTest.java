@@ -1936,6 +1936,15 @@ class HandedResultsTest {
                                     List.of("alpha")));
         }
 
+        /** When the next issue saved enters its state, or null for a store that cannot tell. */
+        @Nullable Instant stamps;
+
+        private @Nullable Instant stamp() {
+            final Instant now = stamps;
+            stamps = now == null ? null : now.plusSeconds(60);
+            return now;
+        }
+
         String state(final String id) {
             return current.issue(id).orElseThrow().state();
         }
@@ -1981,7 +1990,10 @@ class HandedResultsTest {
         @Override
         public Board save(final Revision revision, final Writes writes) {
             saves++;
-            writes.issues().forEach((id, state) -> change(id, i -> inState(i, state)));
+            writes.issues()
+                    .forEach(
+                            (id, state) ->
+                                    change(id, i -> inState(i, state).withStateSince(stamp())));
             return current;
         }
 

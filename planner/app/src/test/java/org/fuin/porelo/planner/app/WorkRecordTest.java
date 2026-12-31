@@ -1672,6 +1672,10 @@ class WorkRecordTest {
         run.putArray("seenDone").add("AA1");
         run.put("issue", "AA1");
         run.put("lastReleaseEnd", "2026-12-21T18:00:00Z");
+        run.put("analysis", "analysis-1");
+        final ObjectNode moved = run.putObject("taken").put("startSent", false);
+        moved.put("owedBack", true).putObject("from").put("AA1", "Backlog");
+        moved.putObject("marks").put("AA1", "since 2026-12-21T18:00:00Z");
         final String sound = json.writeValueAsString(document);
         Files.writeString(file, sound);
         try (WorkRecord records =
@@ -1686,6 +1690,14 @@ class WorkRecordTest {
             assertThat(read.lastReleaseEnd())
                     .as("and the end of the release it saw")
                     .isEqualTo("2026-12-21T18:00:00Z");
+            assertThat(read.taken())
+                    .as("and the moves its analysis owes back")
+                    .isEqualTo(
+                            new org.fuin.porelo.planner.core.work.Claim(
+                                    Map.of("AA1", "Backlog"),
+                                    false,
+                                    true,
+                                    Map.of("AA1", "since 2026-12-21T18:00:00Z")));
             assertThat(WorkRun.placeStarts(read))
                     .as("the freed offer read back as a start")
                     .extracting(Offered::offer)
@@ -1699,7 +1711,8 @@ class WorkRecordTest {
                                     "waitedFor",
                                     "seenDone",
                                     "issue",
-                                    "lastReleaseEnd"));
+                                    "lastReleaseEnd",
+                                    "taken"));
             Files.writeString(file, json.writeValueAsString(older));
             records.forget("project");
             assertThat(run(records).heldBack()).as("an older record holds none back").isEmpty();
@@ -1707,6 +1720,7 @@ class WorkRecordTest {
             assertThat(run(records).seenDone()).as("nor what of it was done").isEmpty();
             assertThat(run(records).issue()).as("and is a story's work, naming no issue").isNull();
             assertThat(run(records).lastReleaseEnd()).as("nor a release it saw").isNull();
+            assertThat(run(records).taken()).as("nor moves of an analysis").isNull();
 
             final Map<String, java.util.function.Consumer<ObjectNode>> forged =
                     new java.util.LinkedHashMap<>();
@@ -1753,6 +1767,10 @@ class WorkRecordTest {
             forged.put("a named issue that is none", at -> at.put("issue", "not an id"));
             forged.put(
                     "a release end that is no instant", at -> at.put("lastReleaseEnd", "tomorrow"));
+            forged.put("moves for no analysis", at -> at.putNull("analysis"));
+            forged.put(
+                    "a move from no state",
+                    at -> ((ObjectNode) at.path("taken").path("from")).put("AA1", " "));
             forged.put("a held id twice", at -> at.putArray("heldBack").add("AA2").add("AA2"));
             forged.put(
                     "a blocker that is no issue",
@@ -1803,6 +1821,79 @@ class WorkRecordTest {
                         .as("refused: " + forged)
                         .isInstanceOf(WorkRefusal.class);
             }
+        }
+    }
+
+    @Test
+    void aFailedStartIsReadBackWithTheRunItReplacedAndAForgedOneIsNot() throws Exception {
+        // Harm: after a restart a Start that failed no longer knows the run it replaced, whose
+        // readings are lost; an older record no longer opens; or a record changed on disk puts a
+        // run of another story in its place.
+        writePlaceRecord();
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final var document = json.readTree(Files.readString(file));
+        final ObjectNode run = (ObjectNode) document.path("runs").iterator().next();
+        final ObjectNode earlier = run.deepCopy();
+        run.put("id", "00000000-0000-0000-0000-000000000009").put("analysis", "a1b2-c3");
+        run.putObject("failed").set("replaced", earlier);
+        final String sound = json.writeValueAsString(document);
+        Files.writeString(file, sound);
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            final var failed = java.util.Objects.requireNonNull(run(records).failed());
+            assertThat(java.util.Objects.requireNonNull(failed.replaced()).id())
+                    .as("the run it replaced")
+                    .isEqualTo(earlier.path("id").asString());
+
+            final var older = json.readTree(sound);
+            ((ObjectNode) older.path("runs").iterator().next()).remove("failed");
+            Files.writeString(file, json.writeValueAsString(older));
+            records.forget("project");
+            assertThat(run(records).failed()).as("an older record's run did not fail").isNull();
+
+            final Map<String, java.util.function.Consumer<ObjectNode>> forged =
+                    Map.of(
+                            "of no analysis",
+                            at -> at.putNull("analysis"),
+                            "of another story",
+                            at -> ((ObjectNode) at.at("/failed/replaced")).put("story", "ST2"),
+                            "a replaced run that fails its own check",
+                            at -> ((ObjectNode) at.at("/failed/replaced")).put("readingRounds", 0));
+            for (final var each : forged.entrySet()) {
+                final var tampered = json.readTree(sound);
+                each.getValue().accept((ObjectNode) tampered.path("runs").iterator().next());
+                Files.writeString(file, json.writeValueAsString(tampered));
+                records.forget("project");
+                assertThatThrownBy(() -> run(records))
+                        .as("refused: " + each.getKey())
+                        .isInstanceOf(WorkRefusal.class);
+            }
+        }
+    }
+
+    @Test
+    void anOlderRunsIssuesNoLongerAskForAnAnalysisThatWaits() throws Exception {
+        // Harm: a run written before an analysis moved its issues with the Start keeps an ask that
+        // nothing answers any more, and every new Start of its story is refused for it.
+        writePlaceRecord();
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final var document = json.readTree(Files.readString(file));
+        final ObjectNode run = (ObjectNode) document.path("runs").iterator().next();
+        run.remove("taken");
+        run.put("analysis", "a1b2-c3");
+        final ObjectNode progress = (ObjectNode) run.path("issues").path("AA1");
+        final var stopped = progress.deepCopy().put("needsYou", true).put("reason", "BLOCKED");
+        progress.put("needsYou", true).put("reason", "ANALYSIS_WAITS");
+        ((ObjectNode) run.path("issues")).set("AA2", stopped);
+        Files.writeString(file, json.writeValueAsString(document));
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            final var issues = run(records).issues();
+            assertThat(issues.get("AA1").needsYou()).as("asks nothing").isFalse();
+            assertThat(issues.get("AA1").reason()).isEqualTo("NONE");
+            assertThat(issues.get("AA2").needsYou()).as("another ask stays").isTrue();
         }
     }
 

@@ -95,6 +95,8 @@ class RequestBodiesCorpusTest {
                     "putVariant inputs/issueOrder/0: another text: the answer",
                     "makeAnalysis seen: an unknown member: the answer",
                     "answerAnalysisPoint point: another text: the answer",
+                    "orderStoryWork-analysis analysis/agents/0/agent: another text: the"
+                            + " answer",
                     "answerAnalysisQuestions answers/0/choice: another text: the answer",
                     "answerAnalysisQuestions answers/0/question: another text: the answer",
                     "moveIssues moves/0/to: another text: an item's refusal",

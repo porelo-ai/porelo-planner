@@ -22,7 +22,14 @@ const poreloStates = [
   {'name': 'Rejected', 'kind': 'CLOSED', 'box': 'Prepare rejection'},
 ];
 
-Map<String, dynamic> _rule(String state, List<String> from, String done, {String? then, String? blocked}) => {
+Map<String, dynamic> _rule(
+  String state,
+  List<String> from,
+  String done, {
+  String? then,
+  String? blocked,
+  String? result,
+}) => {
   'state': state,
   'from': from,
   'done': done,
@@ -31,12 +38,13 @@ Map<String, dynamic> _rule(String state, List<String> from, String done, {String
   'per': 'REPOSITORY',
   'modes': ['UNATTENDED'],
   'order': '',
+  'result': ?result,
 };
 
 /// The work rules, as the planner serves them.
 final poreloWork = [
-  _rule('In analysis', ['New', 'Accepted'], 'Analyzed'),
-  _rule('Under estimation', ['Analyzed'], 'Estimated'),
+  _rule('In analysis', ['New', 'Accepted'], 'Analyzed', result: 'ANALYSIS'),
+  _rule('Under estimation', ['Analyzed'], 'Estimated', result: 'ESTIMATE'),
   _rule('Implementing', ['Backlog'], 'Review', then: 'Reading'),
   _rule('Reading', ['Implementing', 'Reworking', 'Review'], 'Review', blocked: 'Reworking'),
   _rule('Reworking', ['Reading', 'Review'], 'Review', then: 'Reading'),

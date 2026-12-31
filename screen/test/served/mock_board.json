@@ -3134,6 +3134,7 @@
         "Review"
       ],
       "done": "Review",
+      "result": "ANALYSIS",
       "then": null,
       "blocked": "Reworking",
       "per": "REPOSITORY",
@@ -3157,6 +3158,7 @@
         "Review"
       ],
       "done": "Review",
+      "result": "ESTIMATE",
       "then": null,
       "blocked": "Reworking",
       "per": "REPOSITORY",

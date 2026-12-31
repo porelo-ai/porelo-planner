@@ -436,7 +436,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
           passOver: passOver,
         );
         try {
-          await showStoryWork(context, work, wizards: given.wizards);
+          await showStoryWork(context, work, wizards: given.wizards, stateNamed: true);
         } finally {
           work.dispose();
         }

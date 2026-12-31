@@ -14,13 +14,16 @@ import org.jspecify.annotations.Nullable;
  * @param hours how long an analysis runs, 1 to 168, or null where the rules name none
  * @param tokensPerIssue its usage bound per issue in its scope, above 0, or null where the rules
  *     name none
+ * @param offers each agent program the project names with its model, once, in the order the person
+ *     is offered them
  */
 public record Rules(
         Map<String, String> owners,
         Agent lane,
         List<Reviewer> reviewers,
         @Nullable Integer hours,
-        @Nullable Long tokensPerIssue) {
+        @Nullable Long tokensPerIssue,
+        List<Offer> offers) {
 
     /** The hours an analysis runs where the rules name none, or none in range. */
     public static final int HOURS = 1;
@@ -32,6 +35,25 @@ public record Rules(
     public Rules {
         owners = Map.copyOf(owners);
         reviewers = List.copyOf(reviewers);
+        offers = List.copyOf(offers);
+    }
+
+    /**
+     * Rules that offer each agent its own program alone.
+     *
+     * @param owners the agent responsible for each repository
+     * @param lane the role, agent program and model of a lane's agent
+     * @param reviewers the whole-set reviewers
+     * @param hours how long an analysis runs, or null
+     * @param tokensPerIssue its usage bound per issue, or null
+     */
+    public Rules(
+            final Map<String, String> owners,
+            final Agent lane,
+            final List<Reviewer> reviewers,
+            final @Nullable Integer hours,
+            final @Nullable Long tokensPerIssue) {
+        this(owners, lane, reviewers, hours, tokensPerIssue, List.of());
     }
 
     /**
@@ -70,4 +92,12 @@ public record Rules(
      * @param model the model
      */
     public record Reviewer(String name, String role, String agent, String model) {}
+
+    /**
+     * An agent program an analysis's agent may run with instead of its own.
+     *
+     * @param agent the agent program
+     * @param model the model the project names for it
+     */
+    public record Offer(String agent, String model) {}
 }

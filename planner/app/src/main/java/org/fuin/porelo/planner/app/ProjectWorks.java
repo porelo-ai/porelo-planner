@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import org.fuin.porelo.contracts.planner.AnalysisNeed;
 import org.fuin.porelo.contracts.planner.HeldGroup;
 import org.fuin.porelo.contracts.planner.PlanBoundReached;
 import org.fuin.porelo.contracts.planner.PlanHeldReason;
@@ -17,6 +18,8 @@ import org.fuin.porelo.contracts.planner.ProjectWorkReply;
 import org.fuin.porelo.contracts.planner.ProjectWorkRun;
 import org.fuin.porelo.contracts.planner.ProjectWorkTask;
 import org.fuin.porelo.contracts.planner.ReleaseRepository;
+import org.fuin.porelo.planner.analysis.AnalysisStanding;
+import org.fuin.porelo.planner.analysis.Open;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.PlanHeld;
@@ -138,28 +141,14 @@ final class ProjectWorks {
                             final boolean over = over(run, endedPlans);
                             final List<ProjectWorkNeed> asking = needs(board, run, over);
                             final @Nullable String ofPlan = over ? null : run.plan();
-                            if (ofPlan != null
-                                    && asking.stream()
-                                            .anyMatch(
-                                                    need ->
-                                                            WorkRun.forKey(
-                                                                    java.util.Objects
-                                                                            .requireNonNull(
-                                                                                    need
-                                                                                            .reason())))) {
+                            if (ofPlan != null && asking.stream().anyMatch(ProjectWorks::forKey)) {
                                 plansAsking.add(ofPlan);
                             }
                             needs.addAll(
                                     ofPlan == null
                                             ? asking
                                             : asking.stream()
-                                                    .filter(
-                                                            need ->
-                                                                    !WorkRun.forKey(
-                                                                            java.util.Objects
-                                                                                    .requireNonNull(
-                                                                                            need
-                                                                                                    .reason())))
+                                                    .filter(need -> !forKey(need))
                                                     .toList());
                             final List<ProjectWorkTask> tasks = tasks(board, run, asking, held);
                             final int wanted = over ? 0 : wanting(run, board, work);
@@ -180,10 +169,11 @@ final class ProjectWorks {
                                             snapshot.builds(),
                                             named == null ? RepositoryKeys.NONE : named);
                             // A run that waits for keys or for its placement is listed though none
-                            // of its tasks started.
+                            // of its tasks started, and so is one whose analysis is open.
                             if (!tasks.isEmpty()
                                     || !asking.isEmpty()
                                     || wanted > 0
+                                    || run.taken() != null
                                     || !waiting.isEmpty()) {
                                 // The run's own stock, read once for its count and its releases.
                                 final KeyStocks.@Nullable StockLeft stock =
@@ -256,6 +246,34 @@ final class ProjectWorks {
         }
         reasons.addAll(WorkAnswers.planHeld(agents.stream().map(PlanHeld::signInNeeded).toList()));
         return reply.toBuilder().planHeld(reasons).build();
+    }
+
+    /**
+     * The answer with one item for each open analysis that asks the person, whoever made it.
+     *
+     * @param reply the answer
+     * @param open the project's open analyses
+     * @return the answer naming them after the issues
+     */
+    static ProjectWorkReply withAnalyses(final ProjectWorkReply reply, final List<Open> open) {
+        final List<ProjectWorkNeed> needs = new ArrayList<>(reply.needsYou());
+        for (final Open analysis : open) {
+            if (analysis.standing() != AnalysisStanding.RUNNING) {
+                needs.add(
+                        new ProjectWorkNeed(
+                                null,
+                                null,
+                                null,
+                                new AnalysisNeed(
+                                        analysis.id(),
+                                        analysis.stories(),
+                                        analysis.standing().name()),
+                                analysis.since().toString()));
+            }
+        }
+        return needs.size() == reply.needsYou().size()
+                ? reply
+                : reply.toBuilder().needsYou(needs).build();
     }
 
     /**
@@ -417,6 +435,10 @@ final class ProjectWorks {
                                         null,
                                         askedSince(run, entry.getKey())))
                 .toList();
+    }
+
+    private static boolean forKey(final ProjectWorkNeed need) {
+        return need.reason() != null && WorkRun.forKey(need.reason());
     }
 
     /** When the latest task that worked the issue ended, else when its run started. */

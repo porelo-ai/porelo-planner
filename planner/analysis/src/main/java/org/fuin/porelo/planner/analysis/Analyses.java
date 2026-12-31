@@ -166,9 +166,7 @@ public final class Analyses {
                     List.copyOf(changed));
         }
         final String id = ids.get();
-        if (!ID.matcher(id).matches() || analyses.containsKey(id) || unreadable.containsKey(id)) {
-            throw new IllegalStateException("The id " + id + " cannot name a new analysis.");
-        }
+        unused(id);
         final Extension extension = scope.extension();
         final String chat = extension == null ? "analysis-" + id : extension.chat();
         final List<Agent> made = agentsOf(stories, rules.analysis(), rules.own());
@@ -188,20 +186,237 @@ public final class Analyses {
     }
 
     /**
-     * Starts every agent of a made analysis in its chat, with the work rules' bounds.
+     * The analysis the run of a story would get with the work rules' values. It makes nothing.
+     *
+     * @param story the story
+     * @param issues the issues of the run's order, the only ones it analyzes
+     * @return its agents and bounds
+     */
+    public Proposed proposed(final String story, final List<String> issues) {
+        final Rules now = rules.analysis();
+        return new Proposed(
+                agentsOf(ordered(board.stories(List.of(story)), issues), now, rules.own()),
+                now.hoursOrBuiltIn(),
+                now.tokensPerIssueOrBuiltIn(),
+                now.offers());
+    }
+
+    /**
+     * Checks the person's choices for the analysis of a story's run and draws its id, making
+     * nothing yet.
+     *
+     * @param story the story
+     * @param issues the issues of the run's order
+     * @param choices the choices, or null for the proposal as it is
+     * @return an id {@link #makeOfRun} takes
+     * @throws AnalysisRefusal where the choices do not fit the proposal
+     */
+    public String checked(
+            final String story, final List<String> issues, final @Nullable Choices choices) {
+        chosen(proposed(story, issues), choices, issues.size());
+        final String id = ids.get();
+        synchronized (this) {
+            unused(id);
+        }
+        return id;
+    }
+
+    /**
+     * Makes the analysis of a story's run under an id drawn before, and starts nothing. It reads
+     * the issues of the run's order as the board holds them now, after the run moved them.
+     *
+     * @param id the id {@link #checked} drew
+     * @param story the story
+     * @param issues the issues of the run's order, the only ones it analyzes
+     * @param choices the person's choices, or null for the proposal as it is
+     * @param comment the person's words to every agent, empty for none
+     * @return the analysis made
+     * @throws AnalysisRefusal where the choices do not fit the proposal
+     */
+    public Made makeOfRun(
+            final String id,
+            final String story,
+            final List<String> issues,
+            final @Nullable Choices choices,
+            final String comment) {
+        final List<Story> stories = ordered(board.stories(List.of(story)), issues);
+        final List<Agent> made = chosen(proposed(story, issues), choices, issues.size());
+        final String chat = "analysis-" + id;
+        synchronized (this) {
+            unused(id);
+            final State state = new State(id);
+            record(
+                    state,
+                    new Event.Made(
+                            now(),
+                            stories,
+                            Map.of(),
+                            made,
+                            chat,
+                            null,
+                            new Event.Order(
+                                    choices == null ? null : choices.hours(),
+                                    choices == null ? null : choices.tokensPerIssue(),
+                                    comment.strip())));
+            analyses.put(id, state);
+        }
+        return new Made(id, chat, made);
+    }
+
+    private void unused(final String id) {
+        if (!ID.matcher(id).matches() || analyses.containsKey(id) || unreadable.containsKey(id)) {
+            throw new IllegalStateException("The id " + id + " cannot name a new analysis.");
+        }
+    }
+
+    /** The stories with the named issues alone. */
+    private static List<Story> ordered(final List<Story> stories, final Collection<String> issues) {
+        return stories.stream()
+                .map(
+                        story ->
+                                new Story(
+                                        story.id(),
+                                        story.title(),
+                                        story.version(),
+                                        story.issues().stream()
+                                                .filter(issue -> issues.contains(issue.id()))
+                                                .toList()))
+                .toList();
+    }
+
+    /** The proposed agents with the person's choices put over them by name. */
+    private static List<Agent> chosen(
+            final Proposed proposed, final @Nullable Choices choices, final int issues) {
+        if (choices == null) {
+            return proposed.agents();
+        }
+        bounds(choices.hours(), choices.tokensPerIssue());
+        bound(choices.tokensPerIssue(), issues);
+        final Map<String, Choices.Choice> byName = new HashMap<>();
+        for (final Choices.Choice choice : choices.agents()) {
+            if (byName.put(choice.name(), choice) != null) {
+                throw new AnalysisRefusal(
+                        Code.AGENTS, "The agent " + choice.name() + " is chosen twice.");
+            }
+        }
+        final List<Agent> agents = new ArrayList<>();
+        for (final Agent agent : proposed.agents()) {
+            final Choices.Choice choice = byName.remove(agent.name());
+            if (choice == null) {
+                throw new AnalysisRefusal(
+                        Code.AGENTS, "The choices leave out the agent " + agent.name() + ".");
+            }
+            if (proposed.offered(agent).stream()
+                    .noneMatch(offer -> offer.agent().equals(choice.agent()))) {
+                throw new AnalysisRefusal(
+                        Code.NOT_OFFERED,
+                        "The project names no agent "
+                                + choice.agent()
+                                + ", which was chosen for "
+                                + agent.name()
+                                + ".");
+            }
+            agents.add(
+                    new Agent(
+                            agent.name(),
+                            agent.kind(),
+                            agent.repositories(),
+                            agent.wholeProject(),
+                            agent.role(),
+                            choice.agent(),
+                            choice.model(),
+                            choice.effort()));
+        }
+        if (!byName.isEmpty()) {
+            throw new AnalysisRefusal(
+                    Code.AGENTS,
+                    "The analysis has no agent " + byName.keySet().iterator().next() + ".");
+        }
+        return agents;
+    }
+
+    private static void bounds(final int hours, final long tokensPerIssue) {
+        if (hours < 1 || hours > 168 || tokensPerIssue < 1) {
+            throw new AnalysisRefusal(
+                    Code.BOUNDS, "The hours are 1 to 168 and the tokens per issue above 0.");
+        }
+    }
+
+    private static long bound(final long tokensPerIssue, final int issues) {
+        try {
+            return Math.multiplyExact(tokensPerIssue, Math.max(1, issues));
+        } catch (final ArithmeticException tooLarge) {
+            throw new AnalysisRefusal(
+                    Code.BOUNDS, "The usage bound is too large for the analysis's issues.");
+        }
+    }
+
+    /**
+     * How long a start of the analysis's agents runs now: what the person chose for its run, else
+     * the work rules' hours.
+     *
+     * @param id the analysis
+     * @return the hours
+     */
+    public int startHours(final String id) {
+        final Rules now = rules.analysis();
+        synchronized (this) {
+            return state(id).ownBounds(now).hours();
+        }
+    }
+
+    /**
+     * How the analysis stands for the person: the one answer every page gives.
+     *
+     * @param id the analysis
+     * @return its standing, or null once it is accepted or ended
+     */
+    public synchronized @Nullable AnalysisStanding standing(final String id) {
+        return state(id).standing();
+    }
+
+    /**
+     * Every analysis neither accepted nor ended.
+     *
+     * @return them, in the order they were made
+     */
+    public synchronized List<Open> open() {
+        final List<Open> open = new ArrayList<>();
+        for (final State state : analyses.values()) {
+            final AnalysisStanding standing = state.standing();
+            if (standing != null) {
+                open.add(
+                        new Open(
+                                state.id,
+                                state.storyIds(),
+                                standing,
+                                state.since,
+                                state.order != null,
+                                List.copyOf(state.tasks.values()),
+                                state.extensionKey));
+            }
+        }
+        return open;
+    }
+
+    /**
+     * Starts every agent of a made analysis in its chat, with the bounds the person chose for its
+     * run, else the work rules'.
      *
      * @param id the analysis
      * @return each agent's task, by the agent's name
      */
-    public synchronized Map<String, Task> start(final String id) {
-        final State state = state(id);
-        state.open();
-        if (state.started) {
-            throw new AnalysisRefusal(Code.STARTED, "The analysis's agents were started already.");
-        }
-        final Rules now = rules.analysis();
+    public Map<String, Task> start(final String id) {
         return startAll(
-                state, Event.Why.START, now.hoursOrBuiltIn(), now.tokensPerIssueOrBuiltIn(), 0);
+                id,
+                Event.Why.START,
+                state -> {
+                    if (state.started) {
+                        throw new AnalysisRefusal(
+                                Code.STARTED, "The analysis's agents were started already.");
+                    }
+                    return state.ownBounds(rules.analysis());
+                });
     }
 
     /**
@@ -234,7 +449,7 @@ public final class Analyses {
         final Set<String> uncovered;
         synchronized (this) {
             final State state = state(id);
-            if (!state.started || state.closed() || state.accepting) {
+            if (!state.started || state.closed() || state.accepting || state.starting) {
                 return;
             }
             tasks = new LinkedHashMap<>(state.tasks);
@@ -258,7 +473,7 @@ public final class Analyses {
         long reachedAt = 0;
         synchronized (this) {
             final State state = state(id);
-            if (state.starts == starts && !state.closed() && !state.accepting) {
+            if (state.starts == starts && !state.closed() && !state.accepting && !state.starting) {
                 final Set<String> closedNow = closed.issues;
                 boolean found = closedNow != null && !closedNow.equals(state.closedIssues);
                 if (closedNow != null) {
@@ -335,7 +550,9 @@ public final class Analyses {
     /**
      * Takes an agent's newest result: a newer one replaces its older one, and a refused one is kept
      * as that agent's refused result with its faults, which the agent is told. One given while an
-     * acceptance writes is kept, the newest of each agent, and taken once the acceptance failed.
+     * acceptance writes is kept, the newest of each agent, and taken once the acceptance failed;
+     * one given while the agents are started is taken once that is over, unless they were started
+     * anew, whose results the next poll reads.
      *
      * @param id the analysis
      * @param agent the agent's name
@@ -343,6 +560,10 @@ public final class Analyses {
      */
     public synchronized void resultGiven(final String id, final String agent, final String file) {
         final State state = state(id);
+        if (state.starting && state.agents.stream().anyMatch(each -> each.name().equals(agent))) {
+            state.meanwhile.put(agent, file);
+            return;
+        }
         if (!state.started) {
             throw new AnalysisRefusal(Code.NOT_STARTED, "The analysis's agents are not started.");
         }
@@ -941,27 +1162,29 @@ public final class Analyses {
     }
 
     /**
-     * Starts every agent anew at the current revision and stops the ones it replaces, with the work
-     * rules' bounds read anew; the person's answers stay and are handed to the new agents.
+     * Starts every agent anew at the current revision and stops the ones it replaces, with the
+     * bounds the person chose for its run, else the work rules' read anew; the person's answers
+     * stay and are handed to the new agents.
      *
      * @param id the analysis
      * @return each agent's new task, by the agent's name
      */
-    public synchronized Map<String, Task> again(final String id) {
-        final State state = state(id);
-        state.open();
-        if (!state.started) {
-            throw new AnalysisRefusal(Code.NOT_STARTED, "The analysis's agents are not started.");
-        }
-        final List<Task> old = state.running() ? List.copyOf(state.tasks.values()) : List.of();
-        final Rules now = rules.analysis();
+    public Map<String, Task> again(final String id) {
+        final List<Task> old = new ArrayList<>();
         final Map<String, Task> started =
                 startAll(
-                        state,
+                        id,
                         Event.Why.AGAIN,
-                        now.hoursOrBuiltIn(),
-                        now.tokensPerIssueOrBuiltIn(),
-                        usageNow(state));
+                        state -> {
+                            if (!state.started) {
+                                throw new AnalysisRefusal(
+                                        Code.NOT_STARTED, "The analysis's agents are not started.");
+                            }
+                            if (state.running()) {
+                                old.addAll(state.tasks.values());
+                            }
+                            return state.ownBounds(rules.analysis());
+                        });
         stopAll(old).throwFirst();
         return started;
     }
@@ -975,19 +1198,18 @@ public final class Analyses {
      * @param tokensPerIssue its new usage bound per issue, above 0
      * @return each agent's new task, by the agent's name
      */
-    public synchronized Map<String, Task> extend(
-            final String id, final int hours, final long tokensPerIssue) {
-        final State state = state(id);
-        state.open();
-        if (state.stoppedBy == null) {
-            throw new AnalysisRefusal(
-                    Code.NOT_STOPPED, "Only an analysis a bound stopped is extended.");
-        }
-        if (hours < 1 || hours > 168 || tokensPerIssue < 1) {
-            throw new AnalysisRefusal(
-                    Code.BOUNDS, "The hours are 1 to 168 and the tokens per issue above 0.");
-        }
-        return startAll(state, Event.Why.EXTEND, hours, tokensPerIssue, usageNow(state));
+    public Map<String, Task> extend(final String id, final int hours, final long tokensPerIssue) {
+        return startAll(
+                id,
+                Event.Why.EXTEND,
+                state -> {
+                    if (state.stoppedBy == null) {
+                        throw new AnalysisRefusal(
+                                Code.NOT_STOPPED, "Only an analysis a bound stopped is extended.");
+                    }
+                    bounds(hours, tokensPerIssue);
+                    return new Bounds(hours, tokensPerIssue);
+                });
     }
 
     /**
@@ -1014,7 +1236,8 @@ public final class Analyses {
     /**
      * Ends an analysis that is no longer wanted: each agent is stopped as an acceptance stops it,
      * the end is journaled, and the analysis takes no more answers. Ending an ended one changes
-     * nothing. One asked while an acceptance writes is kept, and ends the analysis after it.
+     * nothing. One asked while an acceptance writes or the agents are started is kept, and ends the
+     * analysis after it; no further agent is started then.
      *
      * @param id the analysis
      */
@@ -1023,7 +1246,7 @@ public final class Analyses {
         if (state.ended) {
             return;
         }
-        if (state.accepting) {
+        if (state.accepting || state.starting) {
             state.ending = true;
             return;
         }
@@ -1075,12 +1298,13 @@ public final class Analyses {
         final String agent = state.pendingAgent;
         final Extension extension = state.extension;
         final Result result = agent == null ? null : state.results.get(agent);
-        // One left while an acceptance writes is formed after it, where it failed.
+        // One left while an acceptance writes or the agents are started is formed after it.
         if (agent == null
                 || extension == null
                 || result == null
                 || state.closed()
-                || state.accepting) {
+                || state.accepting
+                || state.starting) {
             return;
         }
         final List<String> lines = new ArrayList<>();
@@ -1204,7 +1428,8 @@ public final class Analyses {
                 questions,
                 between,
                 state.changes,
-                state.closed() ? List.of() : state.waiting());
+                state.closed() ? List.of() : state.waiting(),
+                state.standing());
     }
 
     // -- What the calls share --
@@ -1255,58 +1480,134 @@ public final class Analyses {
         return issues.isEmpty() ? Set.of() : Set.copyOf(board.closed(issues));
     }
 
+    /** The bounds of one start of the agents. */
+    private record Bounds(int hours, long tokensPerIssue) {}
+
+    /**
+     * Starts every agent at the current revision. The board is read and the agents are started
+     * while no analysis is held, so a slow Porelo keeps nobody from the others; the analysis takes
+     * no other call of the person until then, a second start among them.
+     *
+     * @param judge refuses the start by throwing, or gives its bounds; called while the analysis is
+     *     held
+     */
     private Map<String, Task> startAll(
-            final State state,
-            final Event.Why why,
-            final int hours,
-            final long tokensPerIssue,
-            final long base) {
+            final String id, final Event.Why why, final Function<State, Bounds> judge) {
+        final State state;
+        final Bounds bounds;
         final long bound;
-        try {
-            bound = Math.multiplyExact(tokensPerIssue, Math.max(1, state.issueCount()));
-        } catch (final ArithmeticException tooLarge) {
-            throw new AnalysisRefusal(
-                    Code.BOUNDS, "The usage bound is too large for the analysis's issues.");
+        synchronized (this) {
+            state = state(id);
+            state.open();
+            bounds = judge.apply(state);
+            bound = bound(bounds.tokensPerIssue(), state.issueCount());
+            state.starting = true;
+            changes.accept(id);
         }
-        final List<Story> stories = board.stories(state.storyIds());
+        final Map<String, Task> started = new LinkedHashMap<>();
+        boolean done = false;
+        try {
+            // Nothing else changes the state's journaled part while it is being started.
+            final long base = why == Event.Why.START ? 0 : usageNow(state);
+            final List<Agent> all = state.agents;
+            final Map<String, String> given = given(state);
+            for (final Agent agent : all) {
+                wanted(state);
+                started.put(
+                        agent.name(),
+                        agents.start(
+                                new AgentTasks.Start(
+                                        id,
+                                        state.storyIds(),
+                                        agent,
+                                        state.chat,
+                                        firstTurn(state, agent),
+                                        given,
+                                        RESULT_FILE)));
+            }
+            synchronized (this) {
+                wanted(state);
+                final Instant now = now();
+                record(
+                        state,
+                        new Event.Started(
+                                now,
+                                why,
+                                started,
+                                now.plus(Duration.ofHours(bounds.hours())),
+                                bound,
+                                base));
+                done = true;
+            }
+        } catch (final RuntimeException failed) {
+            // A start nothing journals is one no poll, bound or acceptance ever stops.
+            if (!done) {
+                stopAll(started.values()).suppressInto(failed);
+            }
+            startOver(state, done && why == Event.Why.AGAIN).suppressInto(failed);
+            throw failed;
+        } catch (final Error broken) {
+            startOver(state, false).suppressInto(new IllegalStateException(broken));
+            throw broken;
+        }
+        startOver(state, why == Event.Why.AGAIN).throwFirst();
+        return Map.copyOf(started);
+    }
+
+    /** Refuses to go on with a start whose analysis is to end. */
+    private synchronized void wanted(final State state) {
+        if (state.ending) {
+            throw new AnalysisRefusal(Code.ENDED, "The analysis was ended.");
+        }
+    }
+
+    /** The files every agent is given at a start. */
+    private Map<String, String> given(final State state) {
+        final List<Story> read = board.stories(state.storyIds());
         final Map<String, String> given = new LinkedHashMap<>();
-        given.put("stories.md", Prompts.stories(stories, state.revision));
+        given.put(
+                "stories.md",
+                Prompts.stories(
+                        state.order == null ? read : ordered(read, state.issueIds()),
+                        state.revision));
         given.put("answers.md", Prompts.answers(state));
         given.put("format.md", Prompts.FORMAT_GUIDE);
         if (state.extension != null) {
             given.putAll(state.extension.given());
         }
-        final Map<String, Task> started = new LinkedHashMap<>();
-        try {
-            for (final Agent agent : state.agents) {
-                started.put(
-                        agent.name(),
-                        agents.start(
-                                new AgentTasks.Start(
-                                        state.id,
-                                        state.storyIds(),
-                                        agent,
-                                        state.chat,
-                                        Prompts.prompt(state.id, agent, state.revision),
-                                        given,
-                                        RESULT_FILE)));
+        return given;
+    }
+
+    private static String firstTurn(final State state, final Agent agent) {
+        final String prompt = Prompts.prompt(state.id, agent, state.revision);
+        return state.order == null || state.order.comment().isEmpty()
+                ? prompt
+                : prompt + "\n\nThe person adds:\n" + state.order.comment();
+    }
+
+    /**
+     * Takes what came while the agents were started, and ends the analysis where that was asked.
+     */
+    private Failures startOver(final State state, final boolean anew) {
+        final Failures failures = new Failures();
+        final List<Runnable> tells = new ArrayList<>();
+        synchronized (this) {
+            state.starting = false;
+            changes.accept(state.id);
+            final Map<String, String> meanwhile = new LinkedHashMap<>(state.meanwhile);
+            state.meanwhile.clear();
+            failures.run(() -> formPending(state, tells));
+            if (!anew && state.started) {
+                meanwhile.forEach(
+                        (agent, file) -> failures.run(() -> taken(state, agent, file, tells)));
             }
-        } catch (final RuntimeException failed) {
-            stopAll(started.values()).suppressInto(failed);
-            throw failed;
+            if (state.ending) {
+                state.ending = false;
+                failures.run(() -> end(state.id));
+            }
         }
-        final Instant now = now();
-        try {
-            record(
-                    state,
-                    new Event.Started(
-                            now, why, started, now.plus(Duration.ofHours(hours)), bound, base));
-        } catch (final RuntimeException failed) {
-            // A start nothing journals is one no poll, bound or acceptance ever stops.
-            stopAll(started.values()).suppressInto(failed);
-            throw failed;
-        }
-        return Map.copyOf(started);
+        tells.forEach(failures::run);
+        return failures;
     }
 
     /** Stops each task, each tried even where an earlier one failed. */
@@ -1773,6 +2074,20 @@ public final class Analyses {
         boolean accepted;
         boolean ended;
 
+        /** What the order of its run says, or null for an analysis no run has. */
+        Event.@Nullable Order order;
+
+        /**
+         * Whether its agents are being started now. No event holds it, so it is false after a
+         * restart of the planner.
+         */
+        boolean starting;
+
+        /** Where the journaled part stood last, and since when. */
+        private @Nullable AnalysisStanding stood;
+
+        Instant since = Instant.EPOCH;
+
         /** A result taken whose extension members were not yet formed into a revision. */
         @Nullable String pendingAgent;
 
@@ -1816,10 +2131,12 @@ public final class Analyses {
         /** Its view as it stood when the acceptance that writes now began, or null for none. */
         @Nullable AnalysisView before;
 
-        /** Each agent's newest result given while an acceptance writes. */
+        /**
+         * Each agent's newest result given while an acceptance writes or the agents are started.
+         */
         final Map<String, String> meanwhile = new LinkedHashMap<>();
 
-        /** Whether its end was asked while an acceptance writes. */
+        /** Whether its end was asked while an acceptance writes or the agents are started. */
         boolean ending;
 
         /** The questions as they read when the person answered them, by their keys. */
@@ -1850,6 +2167,7 @@ public final class Analyses {
                     stories = made.stories();
                     agents = made.agents();
                     chat = made.chat();
+                    order = made.order();
                     extensionKey = made.extension();
                     if (extension == null && extensionKey != null) {
                         extension = extensions.apply(extensionKey);
@@ -1971,6 +2289,72 @@ public final class Analyses {
                     unstopped.addAll(done.unstopped());
                 }
             }
+            final AnalysisStanding now = journaled();
+            if (now != stood) {
+                stood = now;
+                since = event.at();
+            }
+        }
+
+        /** The bounds its order chose, else the work rules'. */
+        Bounds ownBounds(final Rules now) {
+            final Integer hours = order == null ? null : order.hours();
+            final Long tokens = order == null ? null : order.tokensPerIssue();
+            return new Bounds(
+                    hours == null ? now.hoursOrBuiltIn() : hours,
+                    tokens == null ? now.tokensPerIssueOrBuiltIn() : tokens);
+        }
+
+        /** The issues it analyzes, those its accepted proposals filed among them. */
+        Set<String> issueIds() {
+            final Set<String> issues = new HashSet<>(filed);
+            stories.forEach(story -> story.issues().forEach(issue -> issues.add(issue.id())));
+            return issues;
+        }
+
+        /** How it stands for the person, null once accepted or ended; the first that holds. */
+        @Nullable AnalysisStanding standing() {
+            return !closed() && (starting || accepting) ? AnalysisStanding.RUNNING : journaled();
+        }
+
+        /** How it stands by its events alone, whatever runs beside them. */
+        private @Nullable AnalysisStanding journaled() {
+            if (closed()) {
+                return null;
+            }
+            if (!started) {
+                return AnalysisStanding.NOT_STARTED;
+            }
+            if (waiting().isEmpty()) {
+                return AnalysisStanding.READY;
+            }
+            if (stoppedBy != null) {
+                return AnalysisStanding.STOPPED;
+            }
+            final boolean asked =
+                    questions().stream().anyMatch(question -> answerOf(question) == null);
+            return asked || !working() && blocked()
+                    ? AnalysisStanding.QUESTION
+                    : AnalysisStanding.RUNNING;
+        }
+
+        private boolean working() {
+            return agents.stream()
+                    .map(agent -> live(agent.name()))
+                    .anyMatch(live -> live == Live.RUNNING || live == Live.REVISING);
+        }
+
+        /** Whether a blocking finding waits for the person. */
+        private boolean blocked() {
+            return points().stream()
+                    .anyMatch(
+                            point -> {
+                                final Event.Answered answer = answerOf(point);
+                                return point.point() instanceof Result.Finding finding
+                                        && finding.blocks()
+                                        && (answer == null || answer.kind() != Kind.REJECTED)
+                                        && !settled(point.agent(), finding);
+                            });
         }
 
         ResultReader.Reading read(final String agent, final String content) {
@@ -2030,6 +2414,11 @@ public final class Analyses {
                 throw new AnalysisRefusal(
                         Code.NOT_ACCEPTABLE,
                         "The analysis is being accepted; try again in a moment.");
+            }
+            if (starting) {
+                throw new AnalysisRefusal(
+                        Code.STARTED,
+                        "The analysis's agents are being started; try again in a moment.");
             }
         }
 

@@ -16,9 +16,21 @@ final class RunOperations {
             final ChangesRegistry changes,
             final CommandQueues queues,
             final RunStops stops) {
+        return over(
+                projects,
+                changes,
+                queues,
+                new WorkService(projects, changes, new TaskHelds(), stops));
+    }
+
+    static StoryWorkController over(
+            final Projects projects,
+            final ChangesRegistry changes,
+            final CommandQueues queues,
+            final WorkService work) {
         return new StoryWorkController(
                 BoardService.of(
                         projects.tracker(), changes, queues, Problems.ITEMS, CallBudget.DEFAULT),
-                new WorkService(projects, changes, new TaskHelds(), stops));
+                work);
     }
 }

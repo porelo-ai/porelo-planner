@@ -59,7 +59,8 @@ class AnalysisCodecTest {
                                         false,
                                         "author",
                                         "claude",
-                                        "opus"),
+                                        "opus",
+                                        "high"),
                                 new Agent(
                                         "Architect",
                                         Agent.Kind.REVIEWER,
@@ -71,6 +72,22 @@ class AnalysisCodecTest {
                         "plan-d1",
                         "plan:d1"),
                 new Event.Made(AT, List.of(), Map.of(), List.of(), "analysis-a1", null),
+                new Event.Made(
+                        AT,
+                        List.of(),
+                        Map.of(),
+                        List.of(),
+                        "analysis-a2",
+                        null,
+                        new Event.Order(5, 7L, "Mind the old pages.")),
+                new Event.Made(
+                        AT,
+                        List.of(),
+                        Map.of(),
+                        List.of(),
+                        "analysis-a3",
+                        null,
+                        new Event.Order(null, null, "")),
                 new Event.Started(
                         AT,
                         Event.Why.AGAIN,

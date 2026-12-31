@@ -374,6 +374,7 @@ class WriteBlockingTest {
                     "moveIssues, one the store cannot hold",
                     "orderStoryWork",
                     "orderStoryWork, a rework from Review with findings",
+                    "orderStoryWork, into a state whose rule asks for the story's analysis",
                     "previewCorrection, labels (four: 4 calls)",
                     "releasePlan, of one story",
                     "releasePlan, with the blockers its analysis set",
@@ -400,10 +401,14 @@ class WriteBlockingTest {
                     "setWorker (four: 4 calls)",
                     "issues a split made join a running plan",
                     "splitStory (four: 4 calls)",
+                    // The stop stands in the record before; what waits is its issues' moves back.
+                    "stopStoryWork, of a story being analyzed",
                     "takeStageResult",
                     "taskEvent ENDED",
                     "taskEvent STARTED, of a task started by hand",
+                    "the moves back of a story's ended analysis",
                     "the moves of a draft's accepted analysis",
+                    "the moves of a story's accepted analysis",
                     "the place watch, a take given back",
                     "the place watch, an issue freed",
                     "the take of an offer's issues before its Start");

@@ -1,16 +1,23 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show immutable;
-import 'package:porelo_contracts_planner/planner.dart' show WorkRule, WorkRules;
+import 'package:porelo_contracts_planner/planner.dart' show WorkRule, WorkRuleResult, WorkRules;
 
 /// What the screen asks of a project's work rules.
 extension WorkRulesView on WorkRules {
   /// The rule of the working state [state]; null where the project has no sound one.
   WorkRule? of(String? state) => rules.where((rule) => rule.state == state).firstOrNull;
+
+  /// The rule by which a story standing in [state] is analyzed; null where none is.
+  WorkRule? analysisFrom(String state) =>
+      rules.where((rule) => rule.result == WorkRuleResult.analysis && rule.from.contains(state)).firstOrNull;
 }
 
 /// What the screen asks of one work rule.
 extension WorkRuleView on WorkRule {
+  /// Whether a start by the rule makes an analysis in place of tasks.
+  bool get analyzes => result == WorkRuleResult.analysis || result == WorkRuleResult.estimate;
+
   /// The rule in one text: two rules are the same exactly when their texts are equal.
   String get basis => jsonEncode(toJson());
 }

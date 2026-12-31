@@ -196,6 +196,10 @@ public final class AnalysisTasks implements AgentTasks {
         if (!takingNoModel.get().contains(agent.agent()) && !agent.model().isBlank()) {
             request.model(agent.model());
         }
+        final @Nullable String effort = agent.effort();
+        if (effort != null && !effort.isBlank()) {
+            request.effort(effort);
+        }
         // A lane of one repository reads that one; any other agent reads them all, which Porelo
         // takes as read only by itself and refuses readOnly beside.
         final List<String> stories = start.stories().stream().map(numbers).toList();

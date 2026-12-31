@@ -21,8 +21,10 @@ import org.jspecify.annotations.Nullable;
  * Start named, where the Start named exactly one; a run of a story's work names none. It keeps the
  * end of the latest release it saw in its stock when a Start was sent, so a run whose keys are used
  * up is told from one never released, also after a restart. A run whose working state's rule asks
- * for the story's analysis or estimate names the analysis it made, whose acceptance moves its
- * issues on; any other run names none.
+ * for the story's analysis or estimate names the analysis it made and keeps the planner's own move
+ * of its issues to that state, each with the state it came from, until the acceptance moved them on
+ * or they were moved back; any other run names none. A run whose Start failed keeps that, with the
+ * run it replaced, until what it moved is back.
  */
 public record Run(
         String id,
@@ -48,7 +50,9 @@ public record Run(
         List<String> seenDone,
         @Nullable String issue,
         @Nullable String lastReleaseEnd,
-        @Nullable String analysis) {
+        @Nullable String analysis,
+        @Nullable Claim taken,
+        @Nullable FailedStart failed) {
     /** Makes each published run a snapshot rather than a shared mutable object. */
     public Run {
         issueReadingRounds = List.copyOf(issueReadingRounds);
@@ -113,6 +117,8 @@ public record Run(
                 seenDone,
                 issue,
                 lastReleaseEnd,
+                null,
+                null,
                 null);
     }
 
@@ -124,6 +130,61 @@ public record Run(
      */
     public boolean ofNoStory() {
         return issues.containsKey(story) || heldBack.contains(story);
+    }
+
+    /** A run whose analysis moved nothing that is still open. */
+    public Run(
+            final String id,
+            final @Nullable String plan,
+            final String story,
+            final String to,
+            final String mode,
+            final String comment,
+            final String coordinator,
+            final int readingRounds,
+            final List<WorkProposal.IssueRounds> issueReadingRounds,
+            final List<WorkProposal.Repository> repositories,
+            final String since,
+            final List<Offer> offers,
+            final Map<String, NextStep.Progress> issues,
+            final boolean stopped,
+            final boolean halted,
+            final @Nullable PendingSave pending,
+            final Map<String, IssuePlace> places,
+            final List<String> placeOffers,
+            final List<String> heldBack,
+            final Map<String, List<String>> waitedFor,
+            final List<String> seenDone,
+            final @Nullable String issue,
+            final @Nullable String lastReleaseEnd,
+            final @Nullable String analysis) {
+        this(
+                id,
+                plan,
+                story,
+                to,
+                mode,
+                comment,
+                coordinator,
+                readingRounds,
+                issueReadingRounds,
+                repositories,
+                since,
+                offers,
+                issues,
+                stopped,
+                halted,
+                pending,
+                places,
+                placeOffers,
+                heldBack,
+                waitedFor,
+                seenDone,
+                issue,
+                lastReleaseEnd,
+                analysis,
+                null,
+                null);
     }
 
     /** A run of a story's work, or one whose Start named more than one issue. */
@@ -173,6 +234,8 @@ public record Run(
                 seenDone,
                 null,
                 null,
+                null,
+                null,
                 null);
     }
 
@@ -207,7 +270,9 @@ public record Run(
                 seenDone,
                 issue,
                 end,
-                analysis);
+                analysis,
+                taken,
+                failed);
     }
 
     /**

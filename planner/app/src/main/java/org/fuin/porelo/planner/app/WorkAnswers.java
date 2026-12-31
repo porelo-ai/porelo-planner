@@ -21,6 +21,8 @@ import org.fuin.porelo.contracts.planner.PlanWorkTask;
 import org.fuin.porelo.contracts.planner.PlanWorker;
 import org.fuin.porelo.contracts.planner.PlanningStartParameters;
 import org.fuin.porelo.contracts.planner.PlanningStartTask;
+import org.fuin.porelo.contracts.planner.ProposedAnalysis;
+import org.fuin.porelo.contracts.planner.ProposedAnalysisAgent;
 import org.fuin.porelo.contracts.planner.StartedTask;
 import org.fuin.porelo.contracts.planner.StartsHold;
 import org.fuin.porelo.contracts.planner.StoryWorkOrder;
@@ -34,6 +36,7 @@ import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.StageOrder;
 import org.fuin.porelo.planner.core.StartParameters;
+import org.fuin.porelo.planner.core.StoryAnalyses;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
@@ -135,7 +138,10 @@ public final class WorkAnswers {
         final WorkProposal proposal = proposed.proposal();
         return new StoryWorkProposal(
                 proposal.modes(),
-                proposal.repositories().stream().map(WorkAnswers::repository).toList(),
+                // An analysis has agents of its own, so its story's repositories get no main.
+                proposed.analysis() == null
+                        ? proposal.repositories().stream().map(WorkAnswers::repository).toList()
+                        : List.of(),
                 proposal.coordinator(),
                 proposal.comment(),
                 proposal.readingRounds(),
@@ -157,7 +163,38 @@ public final class WorkAnswers {
                 Objects.requireNonNull(ProjectWorks.repositories(proposed.release(), null, keys)),
                 proposed.release().wholeProject(),
                 proposed.issue(),
-                null);
+                analysis(proposed.analysis()));
+    }
+
+    /** The analysis a Start would make, each agent with the programs it may run with. */
+    private static @Nullable ProposedAnalysis analysis(
+            final StoryAnalyses.@Nullable Proposal analysis) {
+        return analysis == null
+                ? null
+                : new ProposedAnalysis(
+                        analysis.agents().stream()
+                                .map(
+                                        agent ->
+                                                new ProposedAnalysisAgent(
+                                                        agent.name(),
+                                                        agent.reviewer() ? "REVIEWER" : "LANE",
+                                                        agent.repositories(),
+                                                        agent.wholeProject(),
+                                                        agent.agent(),
+                                                        agent.model(),
+                                                        agent.effort(),
+                                                        agent.offered().stream()
+                                                                .map(
+                                                                        offer ->
+                                                                                new PlanOffer(
+                                                                                        offer
+                                                                                                .agent(),
+                                                                                        offer
+                                                                                                .model()))
+                                                                .toList()))
+                                .toList(),
+                        analysis.hours(),
+                        analysis.tokensPerIssue());
     }
 
     /**
@@ -232,7 +269,7 @@ public final class WorkAnswers {
                                                 started.getOrDefault(
                                                         offer.offer(), new StartResult.Starting())))
                         .toList(),
-                null);
+                order.analysis());
     }
 
     /**

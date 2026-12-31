@@ -377,7 +377,8 @@ final class StartAcceptance {
                                 .filter(id -> !waiting.contains(id))
                                 .sorted(java.util.Comparator.comparingInt(order::indexOf))
                                 .toList(),
-                        left.findings()),
+                        left.findings(),
+                        left.analysis()),
                 waiting,
                 after);
     }
@@ -501,7 +502,8 @@ final class StartAcceptance {
                         ? null
                         : limits.stream().filter(l -> !held.contains(l.issue())).toList(),
                 named == null ? null : named.stream().filter(id -> !held.contains(id)).toList(),
-                null);
+                null,
+                decision.analysis());
     }
 
     /**

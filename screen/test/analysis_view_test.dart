@@ -11,6 +11,7 @@ import 'package:porelo_planning/src/board/board_place.dart';
 import 'package:porelo_planning/src/fake/key_certifier.dart';
 import 'package:porelo_planning/src/plans/analysis_models.dart';
 import 'package:porelo_planning/src/plans/analysis_source.dart';
+import 'package:porelo_planning/src/plans/open_analyses.dart';
 import 'package:porelo_planning/src/plans/analysis_view.dart';
 import 'package:porelo_planning/src/shared/client.dart';
 import 'package:porelo_planning/src/shared/hooks.dart';
@@ -56,7 +57,7 @@ class _Source implements AnalysisSource {
   ValueListenable<Analysis?> watchAnalysis(String project, String analysis) => live;
 
   @override
-  ValueListenable<List<Analysis>> analysesOf(String project) => ValueNotifier([?live.value]);
+  final open = OpenAnalyses();
 
   @override
   Future<void> startAnalysis(String project, String analysis) async {
@@ -456,6 +457,7 @@ void main() {
       Analysis.fromJson({
         ..._analysis(points: [_blocking]).toJson(),
         'waiting': ['The finding p3 blocks.'],
+        'standing': AnalysisStanding.question,
       }),
     );
     await _show(tester, source);

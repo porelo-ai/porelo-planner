@@ -1,10 +1,13 @@
 import 'package:flutter/foundation.dart';
-import 'package:porelo_contracts_planner/planner.dart' show PlanOverBound;
+import 'package:porelo_contracts_planner/planner.dart'
+    show AnalysisNeed, AnalysisStanding, OpenAnalysis, PlanOverBound, ProjectWorkNeed;
 
 import '../board/board_client.dart';
 import '../board/planning_board.dart';
 import '../shared/hooks.dart';
+import 'analysis_source.dart';
 import 'board_runs.dart';
+import 'open_analyses.dart';
 import 'plan_keys.dart';
 import 'plan_read.dart';
 import 'planner_source.dart';
@@ -116,7 +119,16 @@ class MachinePlans extends ChangeNotifier {
 
   /// The `needsYou` and `atWork` each board's project was listed with last.
   final _listedCounts = <ProjectBoard, (int?, int?)>{};
+
+  /// The open analyses each board's project was listed with last, each with its standing.
+  final _listedAnalyses = <ProjectBoard, Set<(String, String)>>{};
   ProjectBoard? _following;
+
+  /// The open analyses of the shown project's planner, or null where it analyzes no stories.
+  OpenAnalyses? _analyses;
+
+  /// The open analyses heard: those of every board's planner, since a further question shows a row put away again.
+  Set<OpenAnalyses> _heard = const {};
   bool _disposed = false;
 
   void _bind(ProjectBoard board, BoardProvider provider) {
@@ -131,10 +143,28 @@ class MachinePlans extends ChangeNotifier {
       ..keys = keys
       ..planNamed = ((plan) => _planNamed(board, plan))
       ..rowSeen = (row) => _seenRow(board, row);
+    _followAnalyses();
     if (before != null && identical(before.source, planner) && before.project == board.project) return;
     before?.dispose();
     _works[board] = ProjectWork(planner, board.project)..addListener(_changed);
+    _followAnalyses();
     if (identical(board, _following)) _works[board]!.followBoard(board);
+  }
+
+  void _followAnalyses() {
+    OpenAnalyses? of(ProjectBoard? board) => switch (board?.runs.planner) {
+      final AnalysesOffered planner => planner.analyses.open,
+      _ => null,
+    };
+    _analyses = of(_following);
+    final next = {?_analyses, for (final board in _works.keys) ?of(board)};
+    for (final gone in _heard.difference(next)) {
+      gone.removeListener(_changed);
+    }
+    for (final come in next.difference(_heard)) {
+      come.addListener(_changed);
+    }
+    _heard = next;
   }
 
   /// The name of the plan [id] of [board]'s project, or null where the plans read hold none.
@@ -149,6 +179,7 @@ class MachinePlans extends ChangeNotifier {
   RunPlaces placesOf(ProjectBoard board, {required PlanningStartHooks hooks, required PlanningHost host}) {
     final held = _places[(board, host)];
     if (held != null && identical(held.work, _works[board])) return held..hooks = hooks;
+    held?.dispose();
     return _places[(board, host)] = RunPlaces(
       board,
       hooks: hooks,
@@ -159,13 +190,14 @@ class MachinePlans extends ChangeNotifier {
   }
 
   /// How many items of [board]'s project need the person: for the one shown, the items its Needs-you rows show, those
-  /// of its stories and those in no story, each running plan that asks once, and its held saves, null while the board
+  /// of its stories and those in no story, each running plan and each analysis that asks once, and its held saves, null while the board
   /// is not live or read whole or its held saves are not read yet; from the planner's list for every other.
   int? needsCount(ProjectBoard board) {
     if (!identical(board, boards.following)) return boards.entryOf(board)?.needsYou;
     if (!board.live || board.snapshot?.complete != true || !board.heldSavesReported) return null;
     if (!board.runs.known && board.runs.planner is! NoPlanner) return null;
-    return board.runs.needing + plansAsking(board).length + board.heldSaves.length;
+    final analyses = analysesAsking(board).where((each) => !analysisSeen(board, each.analysis!)).length;
+    return board.runs.needing + plansAsking(board).length + analyses + board.heldSaves.length;
   }
 
   /// The items of [board]'s project that are a running plan's, one per plan, as its work was read last: a plan whose
@@ -179,6 +211,84 @@ class MachinePlans extends ChangeNotifier {
       for (final over in read.overBound) PlanAsking(over.plan, overBound: over),
     ],
     _ => const [],
+  };
+
+  /// The analyses of [board]'s project that ask the person, one item each, whatever number of issues they analyze: in
+  /// the shown project the open ones, in every other project those its work named when it was read last. None asks while a start of this window still brings its agents up.
+  List<ProjectWorkNeed> analysesAsking(ProjectBoard board) {
+    final read = switch (_works[board]?.value) {
+      ProjectWorkKnown(:final read) => read.needsYou,
+      _ => const <ProjectWorkNeed>[],
+    };
+    final starts = board.runs.analysisStarts;
+    final open = identical(board, _following) ? _analyses : null;
+    if (open == null) {
+      return [
+        for (final need in read)
+          if (need.analysis case final asks? when !starts.underWay(asks.analysis)) need,
+      ];
+    }
+    return [
+      for (final each in open.of(board.project))
+        if (each.standing != AnalysisStanding.running && !starts.underWay(each.analysis))
+          ProjectWorkNeed(
+            analysis: AnalysisNeed(analysis: each.analysis, stories: each.stories, standing: each.standing),
+            since:
+                read
+                    .where(
+                      (need) => need.analysis?.analysis == each.analysis && need.analysis?.standing == each.standing,
+                    )
+                    .firstOrNull
+                    ?.since ??
+                '',
+          ),
+    ];
+  }
+
+  /// The marks of the row of an analysis put away: one for each question the person has yet to answer, so a later one
+  /// shows the row again, and one for any other standing. Null where the questions are not known.
+  List<PlanningPutAway>? marksOfAnalysis(ProjectBoard board, AnalysisNeed need) {
+    PlanningPutAway mark(String question) => PlanningPutAway(
+      machine: boards.machineOf(board),
+      project: board.project,
+      issue: issueOfAnalysis(need.analysis),
+      reason: need.standing,
+      state: question,
+    );
+    if (need.standing != AnalysisStanding.question) return [mark('')];
+    final open = switch (board.runs.planner) {
+      final AnalysesOffered planner => planner.analyses.open.questionsOf(board.project, need.analysis),
+      _ => null,
+    };
+    return open == null || open.isEmpty ? null : [for (final question in open) mark(question)];
+  }
+
+  /// What the marks of an analysis's row name in place of an issue.
+  static String issueOfAnalysis(String analysis) => 'analysis $analysis';
+
+  /// Whether the window marked everything [need] asks for seen; false where its questions are not known.
+  bool analysisSeen(ProjectBoard board, AnalysisNeed need) =>
+      marksOfAnalysis(board, need)?.every((mark) => seen?.putAwaySeen(mark) ?? false) ?? false;
+
+  /// The marks that put the row of [need] away now. Where its questions are not known the analysis is read first; null
+  /// where that fails, so the row stays.
+  Future<List<PlanningPutAway>?> marksToPutAway(ProjectBoard board, AnalysisNeed need) async {
+    if (marksOfAnalysis(board, need) case final marks?) return marks;
+    if (board.runs.planner case final AnalysesOffered planner) {
+      try {
+        await planner.analyses.readAnalysis(board.project, need.analysis);
+      } on Object {
+        return null;
+      }
+    }
+    return marksOfAnalysis(board, need);
+  }
+
+  /// The plan whose draft the open [analysis] of [board]'s project analyzes; null for one of loose stories.
+  String? planOfAnalysis(ProjectBoard board, String analysis) => switch (board.runs.planner) {
+    final AnalysesOffered planner =>
+      planner.analyses.open.of(board.project).where((each) => each.analysis == analysis).firstOrNull?.plan,
+    _ => null,
   };
 
   /// The runs at work over every project, one planning provider each: the shown board's own count, and each other
@@ -247,7 +357,12 @@ class MachinePlans extends ChangeNotifier {
     for (final gone in [..._works.keys.where((board) => !sources.contains(board))]) {
       _works.remove(gone)?.dispose();
       _listedCounts.remove(gone);
-      _places.removeWhere((key, _) => identical(key.$1, gone));
+      _listedAnalyses.remove(gone);
+      _places.removeWhere((key, places) {
+        if (!identical(key.$1, gone)) return false;
+        places.dispose();
+        return true;
+      });
     }
     final next = boards.following;
     if (!identical(next, _following)) {
@@ -256,12 +371,14 @@ class MachinePlans extends ChangeNotifier {
         work.followBoard(identical(board, next) ? board : null);
       }
     }
+    _followAnalyses();
     _changed();
   }
 
   /// A project not shown has its work read only when a listed count changed, never on each list: its items when
   /// `needsYou` changed, to none too, since a plan's deputy may have answered the last one, its runs and tasks when
-  /// `atWork` changed while known. One first listed with none is not read.
+  /// `atWork` changed while known, and all of it when its open analyses or how one stands changed. One first listed
+  /// with none is not read.
   void _listed() {
     if (_disposed) return;
     for (final board in boards.sources) {
@@ -269,10 +386,15 @@ class MachinePlans extends ChangeNotifier {
       final (needs, runs) = (entry?.needsYou, entry?.atWork);
       final before = _listedCounts[board];
       _listedCounts[board] = (needs, runs);
+      // A row that names none could not read them, which changes nothing.
+      final open = {for (final each in entry?.analyses ?? const <OpenAnalysis>[]) (each.analysis, each.standing)};
+      final openBefore = _listedAnalyses[board];
+      if (entry?.analyses != null) _listedAnalyses[board] = open;
       if (identical(board, boards.following)) continue;
+      final openChanged = entry?.analyses != null && !setEquals(open, openBefore ?? const {});
       final needsChanged = needs != null && needs != before?.$1 && (needs > 0 || before?.$1 != null);
       final runsChanged = runs != null && runs != before?.$2 && (before?.$2 != null || runs > 0);
-      if (needsChanged || runsChanged) _works[board]?.renew();
+      if (needsChanged || runsChanged || openChanged) _works[board]?.renew();
     }
   }
 
@@ -292,6 +414,9 @@ class MachinePlans extends ChangeNotifier {
     _disposed = true;
     client.removeListener(_listed);
     seen?.removeListener(_seenChanged);
+    for (final each in _heard) {
+      each.removeListener(_changed);
+    }
     boards
       ..removeListener(_boardsChanged)
       ..dispose();
@@ -299,6 +424,9 @@ class MachinePlans extends ChangeNotifier {
       work.dispose();
     }
     _works.clear();
+    for (final places in _places.values) {
+      places.dispose();
+    }
     _places.clear();
     plans
       ..removeListener(_changed)

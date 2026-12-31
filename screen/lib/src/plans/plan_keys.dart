@@ -237,6 +237,12 @@ class PlanKeys extends ChangeNotifier {
     return _earlier(past == 0 ? end : floored.add(const Duration(minutes: 15)), latestEnd() ?? _bound);
   }
 
+  /// Whether [proposedEnd] of [minutes] lies earlier than they do, since no release may hold longer.
+  bool endCut(double minutes) => (latestEnd() ?? _bound).isBefore(_now().add(Duration(minutes: minutes.floor())));
+
+  /// The end [length] from now, and never past the latest end a release may have.
+  DateTime endIn(Duration length) => _earlier(_now().add(length), latestEnd() ?? _bound);
+
   DateTime get _bound => _now().add(releaseLongest);
 
   static DateTime _earlier(DateTime one, DateTime other) => other.isBefore(one) ? other : one;
@@ -496,6 +502,29 @@ class PlanKeys extends ChangeNotifier {
     // The plans of every project stand on one page, where no board's change reads a project's work again: the numbers
     // beside what was made are read once after it.
     if (!plan.certifying) await _readWork(source, project);
+  }
+
+  /// Signs exactly [release], the keys of the [stock] of an analysis a start just made; a refusal, the person's own
+  /// among them, is the window's words in a [PlanningRefusal] named `NotCertified`.
+  Future<void> certifyAnalysis({
+    required PlannerSource source,
+    required String project,
+    required String stock,
+    required PlanRelease release,
+  }) async {
+    final machine = machineOf(source, project) ?? (throw PlanningRefusal('NoMachine', const {}, _noMachine(project)));
+    try {
+      await certifier.certify(
+        machine: machine,
+        project: project,
+        purpose: stock,
+        count: release.tasks,
+        until: release.until,
+        release: release.toBlock(stock),
+      );
+    } on Object catch (error) {
+      throw PlanningRefusal('NotCertified', const {}, _words(error));
+    }
   }
 
   /// Certifies one key for the start the person pressed for [offer], valid for [runLength] from now, released for

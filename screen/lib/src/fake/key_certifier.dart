@@ -17,6 +17,9 @@ class FakeKeyCertifier implements KeyCertifier {
   /// Every call, in the order it was made.
   final calls = <CertifyCall>[];
 
+  /// Called at each certify, while the person is asked; null for nothing.
+  void Function()? asked;
+
   /// What the next calls fail with, or null to make them succeed.
   Object? refuses;
 
@@ -34,6 +37,7 @@ class FakeKeyCertifier implements KeyCertifier {
     void Function(int done, int count)? progress,
   }) async {
     calls.add((machine: machine, project: project, purpose: purpose, count: count, until: until, release: release));
+    asked?.call();
     if (refuses case final error?) throw error;
     for (var done = 1; done <= count; done++) {
       progress?.call(done, count);

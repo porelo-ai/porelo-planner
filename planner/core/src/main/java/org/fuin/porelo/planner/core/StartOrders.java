@@ -57,6 +57,7 @@ final class StartOrders {
     private final StartAcceptance acceptance;
     private final RunParts parts;
     private final Supplier<StoryAnalyses> analyses;
+    private final AnalysisMoves moves;
 
     StartOrders(
             final RunParts parts,
@@ -69,6 +70,7 @@ final class StartOrders {
             final Function<Snapshot, Map<String, String>> holds,
             final Supplier<StoryAnalyses> analyses) {
         this.analyses = analyses;
+        this.moves = new AnalysisMoves(parts, store, record, told, analyses);
         this.parts = parts;
         this.holds = holds;
         this.store = store;
@@ -80,19 +82,10 @@ final class StartOrders {
         this.acceptance = new StartAcceptance(store);
     }
 
-    /** The versions of the story and its issues the order was judged on, by id. */
-    private static Map<String, String> seen(
-            final Board board, final String story, final List<String> issues) {
-        final Map<String, String> versions = new LinkedHashMap<>();
-        board.story(story).ifPresent(s -> versions.put(story, s.version().value()));
-        issues.forEach(id -> versions.put(id, board.issue(id).orElseThrow().version().value()));
-        return versions;
-    }
-
     /**
      * Moves the issues of the story's runs whose analysis the person accepted on to their rule's
-     * done, and asks the person nothing more about them; a run whose analysis is not accepted stays
-     * as it is.
+     * done, each that still stands where the Start moved it; a run whose analysis is not accepted
+     * stays as it is.
      *
      * @param story the story
      */
@@ -103,17 +96,20 @@ final class StartOrders {
 
     /**
      * Moves on the issues of every run whose analysis the person accepted and whose moves did not
-     * stand yet, as after moves refused or cut off by a stop; issues standing in their rule's done
-     * already are only recorded.
+     * stand yet, as after moves refused or cut off by a stop, and moves back the issues of every
+     * run whose analysis ended without an acceptance or was never made. A stopped run's analysis is
+     * ended, and so is one whose run is gone.
      */
     void analysesAccepted() {
         movedOnAccepted(run -> true);
+        moves.settle(run -> true);
+        moves.endLeft();
     }
 
     /**
      * Moves on the runs given whose analysis is accepted, each on its own: a run whose moves fail
-     * is told and left waiting for the next try. The moves are written holding no lock of the
-     * record, then recorded under it, on a run that still stands as it was read.
+     * is told and left for the next try. The moves are written holding no lock of the record, then
+     * recorded under it, on a run that still stands as it was read.
      */
     private void movedOnAccepted(final java.util.function.Predicate<Run> of) {
         final List<Run> waiting =
@@ -126,9 +122,14 @@ final class StartOrders {
                                         .toList());
         for (final Run run : waiting) {
             try {
-                if (analyses.get().accepted(java.util.Objects.requireNonNull(run.analysis()))
-                        && movedOn(run)) {
-                    recordedMovedOn(run);
+                if (analyses.get().accepted(java.util.Objects.requireNonNull(run.analysis()))) {
+                    moves.onAccepted(
+                            run,
+                            now -> {
+                                if (movedOn(now)) {
+                                    moves.over(now);
+                                }
+                            });
                 }
             } catch (final RuntimeException failed) {
                 told.accept(
@@ -140,51 +141,17 @@ final class StartOrders {
         }
     }
 
-    /** Records that the run's waiting issues ask nothing more, on the run as it was read. */
-    private void recordedMovedOn(final Run run) {
-        record.locked(
-                session -> {
-                    final Snapshot snapshot = parts.saves.read(session);
-                    final Run now = snapshot.runs().get(RunKeys.of(run));
-                    if (now == null || !now.id().equals(run.id())) {
-                        return false;
-                    }
-                    final Draft draft = new Draft(now);
-                    analysisWaits(now)
-                            .forEach(
-                                    issue ->
-                                            draft.progress.computeIfPresent(
-                                                    issue,
-                                                    (id, progress) ->
-                                                            new NextStep.Progress(
-                                                                    progress.rounds(),
-                                                                    progress.findings(),
-                                                                    false,
-                                                                    "NONE",
-                                                                    progress.answer())));
-                    final Snapshot next = RunSaves.replace(snapshot, draft.freeze());
-                    session.preflight(next);
-                    session.write(next);
-                    return true;
-                });
-    }
-
-    /** The issues of a run that wait for the person to start or accept the story's analysis. */
+    /** The issues of a run whose story's analysis is neither moved on nor given back. */
     private static List<String> analysisWaits(final Run run) {
-        if (run.analysis() == null) {
-            return List.of();
-        }
-        return run.issues().entrySet().stream()
-                .filter(e -> e.getValue().reason().equals(StoryAnalyses.WAITS))
-                .map(Map.Entry::getKey)
-                .toList();
+        final @Nullable Claim taken = run.taken();
+        return taken == null || taken.owedBack() ? List.of() : List.copyOf(taken.from().keySet());
     }
 
     /**
-     * Writes the moves of a run's waiting issues to its rule's done state, as one group checked
-     * against the board as read, leaving out each issue that stands there already; answers whether
-     * every issue stands there now, and tells why not where the tracker did not take them, so the
-     * issues still ask the person.
+     * Writes the moves of a run's analyzed issues to its rule's done state, as one group checked
+     * against the board as read, leaving out each issue that somebody moved since the Start did;
+     * answers whether nothing is left to move, and tells why not where the tracker did not take
+     * them.
      */
     private boolean movedOn(final Run run) {
         final WorkRule rule = rules.current().rules().get(run.to());
@@ -193,18 +160,13 @@ final class StartOrders {
                     "The work rule of " + run.to() + " no longer asks for an analysis.");
         }
         final Board board = store.board();
-        final Map<String, String> moves = new LinkedHashMap<>();
-        final Set<String> kept = analyses.get().kept(Objects.requireNonNull(run.analysis()));
-        // An issue standing in the rule's done already, as after moves whose record a stop cut
-        // off, is not written again; one whose analysis the person rejected stays.
-        analysisWaits(run).stream()
-                .filter(issue -> !kept.contains(issue))
-                .filter(
-                        issue ->
-                                board.issue(issue)
-                                        .map(found -> !found.state().equals(rule.done()))
-                                        .orElse(true))
-                .forEach(issue -> moves.put(issue, rule.done()));
+        final @Nullable Claim taken = run.taken();
+        if (taken != null && AnalysisMoves.unread(taken, board)) {
+            // An issue not read may still stand where the Start put it.
+            return false;
+        }
+        final Map<String, String> moves = targets(run, rule, board);
+        moves.keySet().removeAll(analyses.get().kept(Objects.requireNonNull(run.analysis())));
         if (moves.isEmpty()) {
             return true;
         }
@@ -229,7 +191,7 @@ final class StartOrders {
                 "The moves of story "
                         + run.story()
                         + "'s accepted analysis were not written: "
-                        + outcome.getClass().getSimpleName());
+                        + SaveOutcomes.why(outcome));
         return false;
     }
 
@@ -281,20 +243,7 @@ final class StartOrders {
 
     private boolean moved(final String analysis, final List<String> issues) {
         final Board board = store.board();
-        final Map<String, String> moves = new LinkedHashMap<>();
-        for (final String id : issues) {
-            board.issue(id)
-                    .ifPresent(
-                            issue -> {
-                                for (final WorkRule rule : rules.current().rules().values()) {
-                                    if (StoryAnalyses.asks(rule)
-                                            && rule.from().contains(issue.state())) {
-                                        moves.put(id, rule.done());
-                                        return;
-                                    }
-                                }
-                            });
-        }
+        final Map<String, String> moves = targets(issues, board);
         if (moves.isEmpty()) {
             return true;
         }
@@ -319,8 +268,66 @@ final class StartOrders {
                 "The moves of the accepted analysis "
                         + analysis
                         + " were not written: "
-                        + outcome.getClass().getSimpleName());
+                        + SaveOutcomes.why(outcome));
         return false;
+    }
+
+    /** Where the acceptance of a run's analysis moves each issue that still stands. */
+    private static Map<String, String> targets(
+            final Run run, final WorkRule rule, final Board board) {
+        final Map<String, String> moves = new LinkedHashMap<>();
+        // One standing in the rule's done already, as after moves whose record a stop cut off,
+        // is not written again either.
+        AnalysisMoves.stood(run, board).forEach(issue -> moves.put(issue, rule.done()));
+        return moves;
+    }
+
+    /** Where the acceptance of a draft's analysis moves each of its issues it moves at all. */
+    private Map<String, String> targets(final List<String> issues, final Board board) {
+        final Map<String, String> moves = new LinkedHashMap<>();
+        for (final String id : issues) {
+            board.issue(id)
+                    .ifPresent(
+                            issue -> {
+                                for (final WorkRule rule : rules.current().rules().values()) {
+                                    if (StoryAnalyses.asks(rule)
+                                            && rule.from().contains(issue.state())) {
+                                        moves.put(id, rule.done());
+                                        return;
+                                    }
+                                }
+                            });
+        }
+        return moves;
+    }
+
+    /**
+     * The one state the acceptance of an open analysis would move issues to now, by the rules the
+     * moves themselves take, or null where it would move none or to different states.
+     *
+     * @param analysis the analysis
+     * @param ofDraft the issues of a plan draft's analysis, or null for any other
+     */
+    @Nullable String movesTo(final String analysis, final @Nullable List<String> ofDraft) {
+        final Map<String, String> moves;
+        if (ofDraft != null) {
+            moves = targets(ofDraft, store.board());
+        } else {
+            final @Nullable Run run =
+                    record.latest().runs().values().stream()
+                            .filter(each -> analysis.equals(each.analysis()))
+                            .filter(each -> !each.stopped() && !analysisWaits(each).isEmpty())
+                            .findFirst()
+                            .orElse(null);
+            final @Nullable WorkRule rule =
+                    run == null ? null : rules.current().rules().get(run.to());
+            if (run == null || rule == null || !StoryAnalyses.asks(rule)) {
+                return null;
+            }
+            moves = targets(run, rule, store.board());
+        }
+        final Set<String> states = Set.copyOf(moves.values());
+        return states.size() == 1 ? states.iterator().next() : null;
     }
 
     /** Returns a proposal using recorded activity and refusing lost runs. */
@@ -359,6 +366,7 @@ final class StartOrders {
                             NoStoryRuns.with(store.board(), story, snapshot.runs().values());
                     final Work work = rules.current();
                     allowed(board, snapshot, story, key, to, true, null);
+                    analyzing(board, snapshot, story, to);
                     final WorkProposal proposal =
                             WorkProposal.propose(
                                     board,
@@ -380,6 +388,11 @@ final class StartOrders {
                                                     .isEmpty()
                                     ? issues.getFirst()
                                     : null;
+                    if (rule != null && StoryAnalyses.asks(rule)) {
+                        final StoryAnalyses.Proposal analysis =
+                                analyses.get().proposed(story, issues(proposal));
+                        return new WorkRun.Proposed(proposal, needs(analysis), issue, analysis);
+                    }
                     return new WorkRun.Proposed(
                             proposal,
                             rule == null
@@ -392,6 +405,54 @@ final class StartOrders {
                                             NextStep.Settings.UNATTENDED),
                             issue);
                 });
+    }
+
+    /** The issues a proposal's work is for, in its order. */
+    private static List<String> issues(final WorkProposal proposal) {
+        return proposal.repositories().stream()
+                .flatMap(repository -> repository.issues().stream())
+                .distinct()
+                .toList();
+    }
+
+    /** What the stock of an analysis has to name: one task for each agent. */
+    private static ReleaseRepositories needs(final StoryAnalyses.Proposal analysis) {
+        final Map<String, Integer> wanted = new LinkedHashMap<>();
+        boolean whole = false;
+        for (final StoryAnalyses.Agent agent : analysis.agents()) {
+            // As its agent is started: in its one repository, else over the whole project.
+            if (agent.wholeProject() || agent.repositories().size() != 1) {
+                whole = true;
+            } else {
+                wanted.merge(agent.repositories().getFirst(), 1, Integer::sum);
+            }
+        }
+        return new ReleaseRepositories(wanted, whole, true);
+    }
+
+    /**
+     * Refuses a Start and its proposal while the analysis of a run of the story is open, or its
+     * issues are still on their way: the person accepts it or stops the work first.
+     */
+    private void analyzing(
+            final Board board, final Snapshot snapshot, final String story, final String to) {
+        for (final Run run : snapshot.runs().values()) {
+            final @Nullable String analysis = run.analysis();
+            if (!run.story().equals(story)
+                    || analysis == null
+                    || run.taken() == null
+                            && (run.stopped()
+                                    || analyses.get().state(analysis)
+                                            != StoryAnalyses.State.OPEN)) {
+                continue;
+            }
+            throw WorkRefusal.notAllowed(
+                    WorkProposal.story(board, story).state(),
+                    to,
+                    run.stopped()
+                            ? "The issues of the story's ended analysis still go back."
+                            : "The story's analysis is open; accept it or stop the work first.");
+        }
     }
 
     /**
@@ -643,6 +704,12 @@ final class StartOrders {
                 throw WorkRefusal.invalidSettings("A Start passes over no such reason.");
             }
         }
+        if (record.latest().runs().values().stream()
+                .anyMatch(run -> run.story().equals(storyId) && run.taken() != null)) {
+            // What an earlier analysis still owes is settled before a new Start is judged.
+            movedOnAccepted(run -> run.story().equals(storyId));
+            moves.settle(run -> run.story().equals(storyId));
+        }
         return asked(
                 storyId,
                 () -> waits(storyId, to, decision, start, true),
@@ -661,60 +728,32 @@ final class StartOrders {
             final WorkOrder.Decision decision,
             final Start start,
             final StartAcceptance.Waits waits) {
-        // A story's analysis made for a run that was not written, or of a run a Start replaced,
-        // is ended outside the lock, its agents stopped.
-        final List<String> made = new ArrayList<>();
-        final List<String> replaced = new ArrayList<>();
+        final List<AnalysisMoves.Begun> begun = new ArrayList<>();
         final Optional<Order> order;
         try {
-            order = ordered(storyId, to, decision, start, waits, made, replaced);
+            order = ordered(storyId, to, decision, start, waits, begun);
         } catch (final RuntimeException | Error failed) {
-            made.forEach(analysis -> ended(analysis, failed));
+            begun.forEach(each -> moves.started(String.valueOf(each.run().analysis())));
             throw failed;
         }
-        // An accepted analysis stays as the person accepted it.
-        replaced.stream()
-                .filter(analysis -> !accepted(analysis))
-                .forEach(analysis -> ended(analysis, null));
+        // The run stands; its issues are moved and its analysis is made holding no lock.
+        begun.forEach(moves::begin);
         return order;
     }
 
     /**
-     * Ends the analysis of a run that was stopped: its agents stop, and it takes no more answers.
+     * Ends the analysis of a run that was stopped: its agents stop, it takes no more answers, and
+     * its issues go back to where they came from. What is not done now is done by a later pass.
      *
      * @param stopped the run, or null for none
-     * @return the run
+     * @return the run as it stands now
      */
     @Nullable Run ended(final @Nullable Run stopped) {
-        final @Nullable String analysis = stopped == null ? null : stopped.analysis();
-        if (analysis != null && !accepted(analysis)) {
-            ended(analysis, null);
+        if (stopped == null || stopped.analysis() == null) {
+            return stopped;
         }
-        return stopped;
-    }
-
-    private boolean accepted(final String analysis) {
-        try {
-            return analyses.get().accepted(analysis);
-        } catch (final RuntimeException unread) {
-            return false;
-        }
-    }
-
-    private void ended(final String analysis, final @Nullable Throwable cause) {
-        try {
-            analyses.get().end(analysis);
-        } catch (final RuntimeException failed) {
-            if (cause != null) {
-                cause.addSuppressed(failed);
-            } else {
-                told.accept(
-                        "The analysis "
-                                + analysis
-                                + " of a run that ended could not be ended: "
-                                + failed.getMessage());
-            }
-        }
+        moves.settle(run -> run.id().equals(stopped.id()));
+        return Objects.requireNonNullElse(record.latest().runs().get(RunKeys.of(stopped)), stopped);
     }
 
     private Optional<Order> ordered(
@@ -723,8 +762,7 @@ final class StartOrders {
             final WorkOrder.Decision decision,
             final Start start,
             final StartAcceptance.Waits waits,
-            final List<String> made,
-            final List<String> replaced) {
+            final List<AnalysisMoves.Begun> begun) {
         return record.locked(
                 session -> {
                     final Snapshot stood = parts.saves.read(session);
@@ -735,6 +773,7 @@ final class StartOrders {
                     final Board read = ordered(snapshot, storyId);
                     final Work work = rules.current();
                     final Run earlier = snapshot.runs().get(key);
+                    analyzing(read, snapshot, storyId, to);
                     final Board board =
                             startable(snapshot, read, storyId, key, to, decision, start);
                     final StartAcceptance.Accepted accepted =
@@ -785,10 +824,20 @@ final class StartOrders {
                                             .toList();
                     final Map<String, NextStep.Progress> progress =
                             new LinkedHashMap<>(old == null ? Map.of() : old.issues());
+                    if (!StoryAnalyses.asks(rule) && decision.analysis() != null) {
+                        throw WorkRefusal.invalidSettings(
+                                "The work rule of " + to + " asks for no analysis to choose for.");
+                    }
                     if (StoryAnalyses.asks(rule)) {
                         // The story's analysis or estimate runs in the analysis module, which
                         // has its own keys; the run makes no offer and waits for its acceptance.
                         final List<String> issues = ordered(order);
+                        if (issues.isEmpty()) {
+                            throw WorkRefusal.notAllowed(
+                                    WorkProposal.story(board, storyId).state(),
+                                    to,
+                                    "No issue of the story can be analyzed now.");
+                        }
                         final List<Offer> owed = owing(old, read, List.of(), Set.of());
                         for (final String id : issues) {
                             progress.put(
@@ -796,13 +845,19 @@ final class StartOrders {
                                     new NextStep.Progress(
                                             ReadingCycle.Rounds.start(rounds),
                                             List.of(),
-                                            true,
-                                            StoryAnalyses.WAITS,
+                                            false,
+                                            "NONE",
                                             ""));
                         }
-                        final String analysis =
-                                analyses.get().make(storyId, issues, seen(board, storyId, issues));
-                        made.add(analysis);
+                        final String analysis;
+                        try {
+                            analysis = analyses.get().checked(storyId, issues, decision.analysis());
+                        } catch (final StoryAnalyses.NotOffered chosen) {
+                            throw WorkRefusal.notAllowed(
+                                    WorkProposal.story(board, storyId).state(),
+                                    to,
+                                    String.valueOf(chosen.getMessage()));
+                        }
                         final Run run =
                                 new Run(
                                         UUID.randomUUID().toString(),
@@ -830,7 +885,9 @@ final class StartOrders {
                                                 ? decision.issues().getFirst()
                                                 : null,
                                         null,
-                                        analysis);
+                                        analysis,
+                                        AnalysisMoves.before(read, issues),
+                                        null);
                         final Snapshot next =
                                 withoutEnded(
                                         RunSaves.replace(snapshot, old, run),
@@ -838,17 +895,13 @@ final class StartOrders {
                                         RunKeys.of(run),
                                         endedPlans.apply(plansOf(snapshot, storyId)));
                         session.preflight(next);
+                        begun.add(
+                                new AnalysisMoves.Begun(
+                                        run, old, read, issues, decision.analysis()));
+                        moves.starts(analysis);
                         session.write(next);
-                        made.remove(analysis);
-                        if (old != null
-                                && old.analysis() != null
-                                && !analysis.equals(old.analysis())) {
-                            replaced.add(old.analysis());
-                        }
                         return Optional.of(
-                                new Order(
-                                        board.revision().value(),
-                                        RunSaves.offered(run, List.of())));
+                                new Order(board.revision().value(), List.of(), analysis));
                     }
                     final List<Offer> offers = new ArrayList<>();
                     if (rule.blocked() != null) {
@@ -1075,9 +1128,6 @@ final class StartOrders {
                                     endedPlans.apply(plansOf(snapshot, storyId)));
                     session.preflight(next);
                     session.write(next);
-                    if (old != null && old.analysis() != null) {
-                        replaced.add(old.analysis());
-                    }
                     if (accepted.waiting() != null) {
                         told.accept(
                                 "Story "
@@ -1488,6 +1538,7 @@ final class StartOrders {
     private static boolean owesNothing(final Run run) {
         return run.pending() == null
                 && RunSaves.atWork(run).isEmpty()
+                && run.taken() == null
                 && run.places().isEmpty()
                 && run.placeOffers().isEmpty()
                 && run.issues().values().stream().noneMatch(NextStep.Progress::needsYou)

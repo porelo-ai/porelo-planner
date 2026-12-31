@@ -52,12 +52,16 @@ class AnalysisConfiguration {
      *
      * @param analyses the analyses
      * @param projects the projects the planner plans
+     * @param work the project's work, which tells each analysis that waits for the person
      * @return the hook that gives it once every bean stands
      */
     @Bean
     org.springframework.beans.factory.SmartInitializingSingleton storyAnalyses(
-            final AnalysisService analyses, final Projects projects) {
-        return () -> projects.storyAnalyses(analyses::ofStory);
+            final AnalysisService analyses, final Projects projects, final WorkService work) {
+        return () -> {
+            work.analyses(analyses::open);
+            projects.storyAnalyses(analyses::ofStory);
+        };
     }
 
     /**

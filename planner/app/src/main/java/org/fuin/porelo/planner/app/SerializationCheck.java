@@ -281,6 +281,23 @@ final class SerializationCheck {
                         // A run the person started by hand works at the forwarded place.
                         .runAgain(WHEN.toString());
         final Map<String, Run> runs = new LinkedHashMap<>(filled.runs());
+        final Run plain =
+                new Run(
+                        "00000000-0000-0000-0000-000000000003",
+                        "ST1",
+                        "Building",
+                        "AGENT",
+                        "",
+                        "START",
+                        2,
+                        List.of(),
+                        List.of(),
+                        WHEN.toString(),
+                        List.of(),
+                        Map.of("AA4", NextStep.Progress.start(2)),
+                        false,
+                        false,
+                        null);
         // A story's run of a plan beside its run of no plan, each under its own key.
         runs.put(
                 "ST1@plan-1",
@@ -312,25 +329,11 @@ final class SerializationCheck {
                         List.of("AA1"),
                         "AA1",
                         WHEN.toString(),
-                        "analysis-1"));
-        runs.put(
-                "ST1",
-                new Run(
-                        "00000000-0000-0000-0000-000000000003",
-                        "ST1",
-                        "Building",
-                        "AGENT",
-                        "",
-                        "START",
-                        2,
-                        List.of(),
-                        List.of(),
-                        WHEN.toString(),
-                        List.of(),
-                        Map.of("AA4", NextStep.Progress.start(2)),
-                        false,
-                        false,
-                        null));
+                        "analysis-1",
+                        new org.fuin.porelo.planner.core.work.Claim(
+                                Map.of("AA1", "Backlog"), false, true, Map.of("AA1", "since")),
+                        new org.fuin.porelo.planner.core.work.FailedStart(plain)));
+        runs.put("ST1", plain);
         return new WorkRecord.Document(
                 filled.version(),
                 filled.project(),

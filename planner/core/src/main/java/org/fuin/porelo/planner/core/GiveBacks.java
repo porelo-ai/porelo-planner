@@ -237,7 +237,7 @@ final class GiveBacks {
      * Whether an issue is another offer's now, in any run: one at work that binds it, or one whose
      * own take holds it and is not owed back.
      */
-    private static boolean heldElsewhere(
+    static boolean heldElsewhere(
             final Snapshot snapshot, final Board board, final String offer, final String issue) {
         return snapshot.runs().values().stream()
                 .flatMap(r -> r.offers().stream())

@@ -122,7 +122,7 @@ final class BodiesRig {
         projects =
                 new Projects(
                         tracker,
-                        (project, given) -> BodiesRig::rules,
+                        (project, given) -> () -> rules(worlds.get(project)),
                         records,
                         PlanVelocities.NONE,
                         Installation.READY,
@@ -140,8 +140,9 @@ final class BodiesRig {
                 PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
     }
 
-    private static Work rules() {
-        final Work plain = StandInBoard.rules();
+    private static Work rules(final @Nullable World world) {
+        final Work plain =
+                world != null && world.analyzes ? StandInBoard.analyzing() : StandInBoard.rules();
         final Map<String, Role> roles = new HashMap<>(plain.roles());
         roles.put(Roles.ANALYST.name(), Roles.ANALYST);
         return new Work(
@@ -249,6 +250,9 @@ final class BodiesRig {
 
         private final List<TaskRecord> spent = new ArrayList<>();
 
+        /** Whether the analysis state's rule asks for the story's analysis. */
+        private volatile boolean analyzes;
+
         private World(final String project, final boolean local, final boolean keyed) {
             this.project = project;
             this.local = local;
@@ -351,6 +355,12 @@ final class BodiesRig {
                 return locals.open(project, own, () -> own);
             }
             final TrackedProject tracked = StandInBoard.project(StandInBoard.PLANNABLE);
+            // A rule is sound only for a state its workflow marks as working.
+            final TrackedProject analyzing =
+                    StandInBoard.project(
+                            StandInBoard.PLANNABLE.marked(
+                                    List.of("In analysis", "Building", "Reading", "Reworking"),
+                                    "Review"));
             return StoreConfiguration.adapters(
                             StoreConfiguration.tokenHold(
                                     origin -> "github_pat_stand_in_0123456789",
@@ -362,7 +372,7 @@ final class BodiesRig {
                                     opener.timed(clock::nanos)
                                             .refreshing(refresh -> {})
                                             .labelling(Runnable::run))
-                    .open(project, tracked, () -> tracked);
+                    .open(project, tracked, () -> analyzes ? analyzing : tracked);
         }
 
         /** The unlisted issue's id. */
@@ -387,6 +397,12 @@ final class BodiesRig {
             new TreeMap<>(Basis.of(projects.store(project).board()).items())
                     .forEach((id, version) -> seen.put(there(id), version.value()));
             return seen;
+        }
+
+        /** Has the analysis state's rule ask for the story's analysis from now on. */
+        void analyzes() {
+            analyzes = true;
+            projects.store(project).refresh();
         }
 
         /** The tracker refuses every write unsent while this is on. */
