@@ -30,4 +30,21 @@ public interface Journal {
      * @return the events
      */
     List<Event> events(String analysis);
+
+    /**
+     * A point as the journal writes it: the same text for the same content, also after a restart.
+     *
+     * @param point the point
+     * @return its text
+     */
+    String text(Result.Point point);
+
+    /**
+     * A question to the person as the journal writes it: the same text for the same content, also
+     * after a restart.
+     *
+     * @param question the question
+     * @return its text
+     */
+    String text(Result.Question question);
 }

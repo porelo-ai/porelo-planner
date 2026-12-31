@@ -18,10 +18,15 @@ final class Prompts {
 
             - `format`: "porelo-analysis-result-1".
             - `revision`: the revision of the stories you read (a whole number).
-            - `state`: "RUNNING" while you work, "ASKING" while you wait for the person's answer,
-              "ANSWERING" while you answer another agent.
+            - `state`: "RUNNING" while you work, "ASKING" while a question of yours to the person is
+              open, "ANSWERING" while you answer another agent, "DONE" once every issue is analyzed and
+              no question of yours to the person or to another agent is open. Only a "DONE" to the
+              current revision, given after the person's last answer to you, finishes your part.
             - `issues`: per issue you analyzed, `{"id", "issue", "plan", "size", "estimate", "toCheck",
-              "acceptance"}`:
+              "acceptance"}`; `id` is a name you give the point: 1 to 64 letters, digits, '.', '_' or
+              '-', so no '#', such as "plan-979" for the issue porelo-planner#979. Every open issue of
+              your repositories needs one: where you find nothing to build, its plan says that, and
+              where you cannot analyze it, you ask. It holds
               your plan, the size (XS, S, M, L or XL), the estimate in minutes and what is still to be
               checked (a list of lines); and `acceptance`, the issue's Acceptance apart from its plan,
               which is written into the issue's Acceptance section. Leave it out only where you give
@@ -35,9 +40,11 @@ final class Prompts {
             - `questions`: to the person, `{"id", "text", "example", "issues", "choices"}` and,
               for a question that carries a SCOPE finding, `"finding"` with that finding's id; each
               choice `{"id", "text", "line", "recommended"}`, two to nine choices, exactly one
-              recommended.
-            - `agentQuestions`: your open questions to other agents, `{"id", "to", "text"}`; drop one
-              once it is answered.
+              recommended. A question for a fact has an empty list of choices, and the person answers it
+              in words. A question to the person counts only here: what you write in your terminal or in
+              the chat reaches nobody. Leave an answered question as it is; one you change is open again.
+            - `agentQuestions`: your open questions to other agents, `{"id", "to", "text"}`, `to` one of
+              the analysis's agents; drop one once it is answered.
 
             """
                     + Prompts.SCOPE_CHECK
@@ -91,9 +98,10 @@ final class Prompts {
                 + " are in stories.md, the person's answers so far in answers.md, and format.md says"
                 + " how you write your result to "
                 + Analyses.RESULT_FILE
-                + ". Ask the person through questions in your result, other agents through"
-                + " agentQuestions and the chat. A new revision reaches your inbox; read it and give a"
-                + " new result to it.";
+                + ". Ask the person through questions in your result alone: what you write in your"
+                + " terminal or in the chat does not reach the person. While such a question is open"
+                + " your state is ASKING, never DONE. Ask other agents through agentQuestions and the"
+                + " chat. A new revision reaches your inbox; read it and give a new result to it.";
     }
 
     /**

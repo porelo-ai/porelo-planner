@@ -152,6 +152,6 @@ public class ProjectsController {
             final @Nullable Integer atWork,
             final @Nullable String host) {
         return new ProjectRow(
-                name, state, AnswerValues.whole(needsYou), AnswerValues.whole(atWork), host);
+                name, state, AnswerValues.whole(needsYou), AnswerValues.whole(atWork), host, null);
     }
 }

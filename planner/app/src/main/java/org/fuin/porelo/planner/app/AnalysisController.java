@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.fuin.porelo.contracts.planner.Analysis;
+import org.fuin.porelo.contracts.planner.AnalysisAcceptRequest;
 import org.fuin.porelo.contracts.planner.AnalysisAnswerRequest;
 import org.fuin.porelo.contracts.planner.AnalysisAnswered;
 import org.fuin.porelo.contracts.planner.AnalysisExtendRequest;
@@ -223,14 +224,25 @@ public class AnalysisController {
      *
      * @param project the project's name
      * @param analysis the analysis's id
+     * @param request the request, whose body names the points the person had not decided
      * @return the analysis accepted
      */
     @PostMapping("/projects/{project}/analyses/{analysis}/accept")
     public Analysis acceptAnalysis(
             @PathVariable("project") final String project,
-            @PathVariable("analysis") final String analysis) {
+            @PathVariable("analysis") final String analysis,
+            final HttpServletRequest request) {
         final String name = checked(project);
-        return analyses.accept(name, id(analysis, name));
+        final String id = id(analysis, name);
+        final SentBody.Draft<AnalysisAcceptRequest.Draft> body =
+                SentBody.of(request, SentBody.MOST).as(AnalysisAcceptRequest::readDraft);
+        final @Nullable List<String> undecided = body.read().undecided();
+        if (body.unknown("")
+                || undecided == null
+                || undecided.stream().anyMatch(java.util.Objects::isNull)) {
+            throw refused("An acceptance names the undecided points alone.");
+        }
+        return analyses.accept(name, id, undecided);
     }
 
     /**

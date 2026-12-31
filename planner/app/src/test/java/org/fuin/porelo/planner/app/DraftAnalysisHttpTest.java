@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.analysis.AgentTasks;
 import org.fuin.porelo.planner.analysis.Event;
 import org.fuin.porelo.planner.analysis.Journal;
+import org.fuin.porelo.planner.analysis.Result;
 import org.fuin.porelo.planner.app.porelo.AnalysisTasks;
 import org.fuin.porelo.planner.app.porelo.PoreloKeyStocks;
 import org.fuin.porelo.planner.core.Plans;
@@ -166,6 +167,22 @@ class DraftAnalysisHttpTest {
                     @Override
                     public Board save(final Revision revision, final Writes writes) {
                         board = PlanDraftHttpTest.written(board, writes);
+                        return board;
+                    }
+
+                    @Override
+                    public Board setText(
+                            final Revision revision,
+                            final String id,
+                            final org.fuin.porelo.planner.store.TextEdit edit) {
+                        return board;
+                    }
+
+                    @Override
+                    public Board setFields(
+                            final Revision revision,
+                            final String id,
+                            final org.fuin.porelo.planner.store.Fields edit) {
                         return board;
                     }
 
@@ -371,6 +388,28 @@ class DraftAnalysisHttpTest {
         assertThat(board.issue("AA1").orElseThrow().blockedBy())
                 .as("the blocker written at the release")
                 .containsExactly("AA2");
+    }
+
+    @Test
+    void aProposedBlockerThatClosesACircleWithTheDraftsBlockersRefusesTheAccept() throws Exception {
+        // Harm: the board takes a blocker that waits the other way round than the draft's own, and
+        // the plan's release fails, or its issues wait for each other.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+        giveAll(ORDER);
+        hand(
+                2,
+                plans(json(read(ANALYSES + "/" + analysis), 200))
+                        + ",\"proposals\":[{\"id\":\"b1\",\"kind\":\"BLOCKER_ADDED\","
+                        + "\"issue\":\"AA2\",\"blocker\":\"AA1\",\"text\":\"t\"}]");
+        service.tick(List.of("project"));
+
+        final JsonNode refused = json(accepting(analysis), 409);
+
+        assertThat(refused.path("parameters").path("reasons").get(0).asString())
+                .contains("AA2 waits on AA1: AA1 waits on AA2 in the plan");
+        assertThat(blockersSet).as("nothing written").isEmpty();
     }
 
     @Test
@@ -863,7 +902,7 @@ class DraftAnalysisHttpTest {
                     "{\"format\":\"porelo-analysis-result-1\",\"revision\":"
                             + revision
                             + ","
-                            + "\"state\":\"RUNNING\","
+                            + "\"state\":\"DONE\","
                             + member
                             + "}");
         }
@@ -878,9 +917,45 @@ class DraftAnalysisHttpTest {
         if ("MADE".equals(view.path("state").asString())) {
             json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
         }
-        hand(view.path("revision").asInt(), "\"findings\":[]");
+        hand(view.path("revision").asInt(), plans(view));
         service.tick(List.of("project"));
-        json(send(post(ANALYSES + "/" + analysis + "/accept"), ""), 200);
+        json(accepting(analysis), 200);
+    }
+
+    /** An analysis of each issue of the analysis's stories. */
+    private String plans(final JsonNode view) {
+        final List<String> plans = new ArrayList<>();
+        view.path("stories")
+                .forEach(
+                        story ->
+                                board.story(story.asString())
+                                        .orElseThrow()
+                                        .issues()
+                                        .forEach(
+                                                issue ->
+                                                        plans.add(
+                                                                "{\"id\":\"i-"
+                                                                        + issue
+                                                                        + "\",\"issue\":\""
+                                                                        + issue
+                                                                        + "\",\"plan\":\"Do it.\","
+                                                                        + "\"size\":\"S\","
+                                                                        + "\"estimate\":30,"
+                                                                        + "\"toCheck\":[]}")));
+        return "\"issues\":[" + String.join(",", plans) + "]";
+    }
+
+    /** Accepts the analysis with each point the person has not decided. */
+    private RequestBuilder accepting(final String analysis) throws Exception {
+        final List<String> undecided = new ArrayList<>();
+        for (final JsonNode point : json(read(ANALYSES + "/" + analysis), 200).path("points")) {
+            if (point.path("standing").asString().equals("OPEN")) {
+                undecided.add(point.path("key").asString());
+            }
+        }
+        return send(
+                post(ANALYSES + "/" + analysis + "/accept"),
+                JSON.writeValueAsString(Map.of("undecided", undecided)));
     }
 
     private List<PlanEvent> kept(final String id) {
@@ -996,6 +1071,16 @@ class DraftAnalysisHttpTest {
         @Override
         public synchronized List<Event> events(final String analysis) {
             return List.copyOf(events.getOrDefault(analysis, List.of()));
+        }
+
+        @Override
+        public String text(final Result.Point point) {
+            return AnalysisCodec.text(point);
+        }
+
+        @Override
+        public String text(final Result.Question question) {
+            return AnalysisCodec.text(question);
         }
     }
 }

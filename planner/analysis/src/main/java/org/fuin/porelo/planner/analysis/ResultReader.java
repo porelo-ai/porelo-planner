@@ -313,9 +313,9 @@ final class ResultReader {
         }
         final List<Result.Choice> choices = new ArrayList<>();
         final Object list = entry.get("choices");
-        if (!(list instanceof List<?> values) || values.size() < 2 || values.size() > 9) {
-            faults.add(at + ".choices: A question has two to nine choices.");
-        } else {
+        if (!(list instanceof List<?> values) || values.size() == 1 || values.size() > 9) {
+            faults.add(at + ".choices: A question has two to nine choices, or none for a fact.");
+        } else if (!values.isEmpty()) {
             final Set<String> choiceIds = new HashSet<>();
             for (int i = 0; i < values.size(); i++) {
                 final String c = at + ".choices[" + i + "]";
@@ -374,6 +374,9 @@ final class ResultReader {
         only(entry, at, "id", "to", "text");
         final String id = id(entry.get("id"), at + ".id", questionIds);
         final String to = known(entry, at, "to", context.agents());
+        if (to == null) {
+            faults.add(at + ".to: A question to the person belongs into questions.");
+        }
         if (context.agent().equals(to)) {
             faults.add(at + ".to: An agent does not ask itself.");
         }

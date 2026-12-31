@@ -842,6 +842,25 @@ class DraftAnalysisReleaseTest {
     }
 
     @Test
+    void anIssueWhoseAnalysisThePersonRejectedStaysAlsoAtTheFirstPollAfterARestart() {
+        // Harm: an issue whose plan the person rejected is moved to analyzed and released without
+        // a plan, at the acceptance or once a restarted planner tries the moves again.
+        final PlanReleases.Draft draft = drafted("AA3");
+        final String analysis = Objects.requireNonNull(run.draftAnalysis(draft.plan()));
+        drafts.accepted.add(analysis);
+        drafts.kept.add("AA3");
+
+        assertThat(run.draftAnalysisAccepted(analysis, List.of("AA3")))
+                .as("nothing left to move")
+                .isTrue();
+        run.draftAnalysesAccepted();
+
+        assertThat(f.store.board().issue("AA3").orElseThrow().state())
+                .as("where it stood")
+                .isEqualTo("Idea");
+    }
+
+    @Test
     void refusedMovesOfAnAcceptedDraftAnalysisAreTriedAgainOnThePoll() {
         // Harm: the tracker refuses the moves once at the acceptance, and the issues wait for an
         // analysis forever, though nobody can accept it again.
@@ -1176,6 +1195,7 @@ class DraftAnalysisReleaseTest {
         final List<String> made = new ArrayList<>();
         final List<String> ended = new ArrayList<>();
         final Set<String> accepted = new HashSet<>();
+        final Set<String> kept = new HashSet<>();
         final Map<String, String> standing = new HashMap<>();
         final Map<String, List<String>> stories = new HashMap<>();
 
@@ -1211,6 +1231,11 @@ class DraftAnalysisReleaseTest {
         @Override
         public boolean accepted(final String analysis) {
             return accepted.contains(analysis);
+        }
+
+        @Override
+        public Set<String> kept(final String analysis) {
+            return kept;
         }
 
         @Override

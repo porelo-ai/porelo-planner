@@ -442,7 +442,9 @@ final class BodiesRig {
                 results.put(
                         agent.path("task").path("name").asString(),
                         "{\"format\":\"porelo-analysis-result-1\",\"revision\":1,"
-                                + "\"state\":\"RUNNING\","
+                                + (members.contains("\"questions\"")
+                                        ? "\"state\":\"ASKING\","
+                                        : "\"state\":\"DONE\",")
                                 + here(members)
                                 + "}");
             }

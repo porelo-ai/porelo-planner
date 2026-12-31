@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.core;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The analysis module as the planner runs it for one story at a time: a working state whose rule
@@ -28,6 +29,11 @@ public interface StoryAnalyses {
                 @Override
                 public boolean accepted(final String id) {
                     return false;
+                }
+
+                @Override
+                public Set<String> kept(final String id) {
+                    return Set.of();
                 }
 
                 @Override
@@ -66,6 +72,15 @@ public interface StoryAnalyses {
      * @return true once accepted
      */
     boolean accepted(String id);
+
+    /**
+     * The issues an accepted analysis leaves in their states, since the person rejected their
+     * analysis.
+     *
+     * @param id the analysis's id
+     * @return the issues' ids
+     */
+    Set<String> kept(String id);
 
     /**
      * Ends an analysis whose run is gone: its agents stop, and it takes no more answers. An ended

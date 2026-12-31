@@ -74,4 +74,12 @@ public interface Extension {
      *     stays out of the change list and blocks nothing.
      */
     List<String> apply(String analysis, int revision, String agent, String member, Object value);
+
+    /**
+     * The blockers this extension holds beside the board's, which an accepted blocker must not
+     * close a circle with.
+     *
+     * @return each issue's blockers, by the issue's id
+     */
+    Map<String, List<String>> blockers();
 }

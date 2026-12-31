@@ -57,7 +57,10 @@ class AnalysisFramesTest {
                 List.of(),
                 List.of(),
                 List.of(),
-                List.of());
+                List.of(),
+                null,
+                null,
+                null);
     }
 
     private static AnalysisRelease release(final long tasks, final String until) {

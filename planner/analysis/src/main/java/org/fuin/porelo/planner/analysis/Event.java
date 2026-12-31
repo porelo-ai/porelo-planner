@@ -183,11 +183,13 @@ public sealed interface Event
      *
      * @param at when
      * @param unstopped the tasks whose Stop failed, stopped again at each poll until they stop
+     * @param kept the issues whose analysis the person rejected, which stay in their states
      */
-    record Accepted(Instant at, List<Task> unstopped) implements Event {
-        /** Keeps the tasks. */
+    record Accepted(Instant at, List<Task> unstopped, List<String> kept) implements Event {
+        /** Keeps the tasks and issues. */
         public Accepted {
             unstopped = List.copyOf(unstopped);
+            kept = List.copyOf(kept);
         }
 
         /**
@@ -196,7 +198,7 @@ public sealed interface Event
          * @param at when
          */
         public Accepted(final Instant at) {
-            this(at, List.of());
+            this(at, List.of(), List.of());
         }
     }
 

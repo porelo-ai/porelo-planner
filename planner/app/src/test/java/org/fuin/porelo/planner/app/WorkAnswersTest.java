@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReadingCycle;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -1060,6 +1061,42 @@ class WorkAnswersTest {
                                 true,
                                 false,
                                 null)));
+    }
+
+    // Harm: the window takes a state whose rule makes an analysis for one that starts tasks, since
+    // it can go by the state's name alone, which a project chooses.
+    @Test
+    void aWorkRuleSaysWhichResultItsWorkMakesAndNothingWhereItNamesNone() {
+        final Role analyst =
+                new Role(
+                        "analyst",
+                        Role.End.HANDS_BACK_RESULT,
+                        Role.Workspace.READ_ONLY,
+                        false,
+                        false,
+                        List.of());
+        for (final WorkRule.Result result : WorkRule.Result.values()) {
+            final WorkRule build = build();
+            assertThat(
+                            WorkViews.rule(
+                                            "Digging",
+                                            new WorkRule(
+                                                    build.from(),
+                                                    build.done(),
+                                                    build.then(),
+                                                    build.blocked(),
+                                                    build.per(),
+                                                    build.modes(),
+                                                    build.order(),
+                                                    build.models(),
+                                                    build.risks(),
+                                                    result,
+                                                    analyst,
+                                                    build.repository()))
+                                    .result())
+                    .isEqualTo(result.name());
+        }
+        assertThat(WorkViews.rule("Building", build()).result()).isNull();
     }
 
     private static WorkRule build() {

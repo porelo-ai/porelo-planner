@@ -1,6 +1,6 @@
 {
   "call": "POST /projects/{project}/analyses/{analysis}/answer",
-  "body": {"point":"example-app/f1","answer":"REJECT","reason":"It does not."},
+  "body": {"point":"example-app/f1~39bc73e2ae71","answer":"REJECT","reason":"It does not."},
   "answers": {
     "the good body": {"status":200,"type":"application/json"},
     "answer: accepted without a reason": {"status":200,"type":"application/json"},

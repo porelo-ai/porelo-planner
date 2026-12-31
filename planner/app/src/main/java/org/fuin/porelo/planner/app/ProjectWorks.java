@@ -140,14 +140,26 @@ final class ProjectWorks {
                             final @Nullable String ofPlan = over ? null : run.plan();
                             if (ofPlan != null
                                     && asking.stream()
-                                            .anyMatch(need -> WorkRun.forKey(need.reason()))) {
+                                            .anyMatch(
+                                                    need ->
+                                                            WorkRun.forKey(
+                                                                    java.util.Objects
+                                                                            .requireNonNull(
+                                                                                    need
+                                                                                            .reason())))) {
                                 plansAsking.add(ofPlan);
                             }
                             needs.addAll(
                                     ofPlan == null
                                             ? asking
                                             : asking.stream()
-                                                    .filter(need -> !WorkRun.forKey(need.reason()))
+                                                    .filter(
+                                                            need ->
+                                                                    !WorkRun.forKey(
+                                                                            java.util.Objects
+                                                                                    .requireNonNull(
+                                                                                            need
+                                                                                                    .reason())))
                                                     .toList());
                             final List<ProjectWorkTask> tasks = tasks(board, run, asking, held);
                             final int wanted = over ? 0 : wanting(run, board, work);
@@ -402,6 +414,7 @@ final class ProjectWorks {
                                         entry.getKey(),
                                         run.story(),
                                         entry.getValue().reason(),
+                                        null,
                                         askedSince(run, entry.getKey())))
                 .toList();
     }

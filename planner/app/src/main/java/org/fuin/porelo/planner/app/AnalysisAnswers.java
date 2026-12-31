@@ -64,7 +64,10 @@ final class AnalysisAnswers {
                 view.changes().stream()
                         .map(change -> new AnalysisChange(change.revision(), change.line()))
                         .toList(),
-                view.waiting());
+                view.waiting(),
+                null,
+                null,
+                null);
     }
 
     private static AnalysisAgent agent(final AnalysisView.AgentView view) {

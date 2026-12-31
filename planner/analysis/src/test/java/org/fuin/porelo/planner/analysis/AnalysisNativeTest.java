@@ -29,7 +29,8 @@ class AnalysisNativeTest {
                         Fakes.finding("f1", true),
                         Fakes.question("q1"),
                         "\"proposals\":[{\"id\":\"s1\",\"kind\":\"SIZE\",\"issue\":\"o/porelo#11\",\"size\":\"L\",\"text\":\"t\"}]"));
-        analyses.answer(made.id(), "porelo/f1", new Answer.Reject("No."));
+        analyses.answer(
+                made.id(), Fakes.key(analyses, made.id(), "porelo/f1"), new Answer.Reject("No."));
 
         assertThat(analyses.view(made.id()).points())
                 .extracting(AnalysisView.PointView::standing)

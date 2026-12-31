@@ -194,9 +194,11 @@ final class StartOrders {
         }
         final Board board = store.board();
         final Map<String, String> moves = new LinkedHashMap<>();
+        final Set<String> kept = analyses.get().kept(Objects.requireNonNull(run.analysis()));
         // An issue standing in the rule's done already, as after moves whose record a stop cut
-        // off, is not written again.
+        // off, is not written again; one whose analysis the person rejected stays.
         analysisWaits(run).stream()
+                .filter(issue -> !kept.contains(issue))
                 .filter(
                         issue ->
                                 board.issue(issue)

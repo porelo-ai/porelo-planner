@@ -134,7 +134,7 @@ class AnalysisCodecTest {
                 new Event.Revised(AT, 3, List.of("o/porelo#11: size M"), true),
                 new Event.BoundReached(AT, Event.Bound.USAGE, 7000L),
                 new Event.Accepted(AT),
-                new Event.Accepted(AT, List.of(TASK)),
+                new Event.Accepted(AT, List.of(TASK), List.of("o/porelo#11")),
                 new Event.Stopped(AT, List.of(TASK)),
                 new Event.Ended(AT, List.of(TASK)));
     }

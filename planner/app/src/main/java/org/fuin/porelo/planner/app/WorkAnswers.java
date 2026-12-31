@@ -156,7 +156,8 @@ public final class WorkAnswers {
                 // so it is known.
                 Objects.requireNonNull(ProjectWorks.repositories(proposed.release(), null, keys)),
                 proposed.release().wholeProject(),
-                proposed.issue());
+                proposed.issue(),
+                null);
     }
 
     /**
@@ -230,7 +231,8 @@ public final class WorkAnswers {
                                                 offer.offer(),
                                                 started.getOrDefault(
                                                         offer.offer(), new StartResult.Starting())))
-                        .toList());
+                        .toList(),
+                null);
     }
 
     /**

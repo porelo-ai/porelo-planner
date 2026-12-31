@@ -227,15 +227,16 @@ A work rule whose `result` is `ANALYSIS` or `ESTIMATE` starts no stage task: a S
 analysis of that one story in the analysis module and records its id with the story's run. The run offers nothing and
 draws no key of its own or of its plan; each of the story's issues it names asks the person, under Needs you, with the
 reason `ANALYSIS_WAITS`, until the person starts the analysis, which releases the analysis's own keys, and accepts it.
-Only the acceptance moves the issues on to the rule's done state, so a story of a running plan stops there until then.
+Only the acceptance moves the issues on to the rule's done state, so a story of a running plan stops there until then;
+an issue whose analysis the person rejected stays where it stands, at the acceptance and at every later try.
 The acceptance stands and ends the analysis's keys whatever its moves do: moves that fail, or that a stop cuts off, are
 written again on the planner's next poll of the analyses and when the project is opened, and an issue that stands in
 the done state already is only recorded.
 Such a Start is refused as making an analysis is, and records nothing: without the Matrix homeserver as
 AnalysisNeedsChat (403), for a story or issue changed since the versions it was judged on as AnalysisChanged (409),
-and for a story no longer on the board as NoStory (404). The acceptance first checks that every issue's text can take
-all it writes into it, its plan, Acceptance and Operator decisions; an issue whose text cannot refuses the acceptance
-with nothing written, and the analysis stays open.
+and for a story no longer on the board as NoStory (404). The acceptance first judges everything it writes together, the
+texts, the fields, the new issues and the blockers; what cannot be written refuses the acceptance with nothing written,
+and the analysis stays open.
 An analysis checks each line of every issue's proposed plan and Acceptance against the issue's What must be true, its
 story and the approved designs the story names; a part none of them names is a blocking SCOPE finding, carried by a
 question to the person, and the analysis is not accepted while that question is open. The answer settles the finding
@@ -461,7 +462,7 @@ baselines and forecasts are kept per story, and per issue of no story.
   draft's stories as they are now stands; an agent's read and the plan list make none. The reason is kept in memory
   alone, so after a restart the check stands without one until the next try. A draft deleted while its analysis is
   made has it ended. The acceptance moves each of the draft's issues that stands where an analysis rule takes from to
-  that rule's done state; an issue in the backlog stays. At the release, after the marks and before the plan starts,
+  that rule's done state; an issue in the backlog stays, and so does one whose analysis the person rejected. At the release, after the marks and before the plan starts,
   the draft's blockers are written to the board, each issue's added to those it has, so they hold their issues as any
   blocker does. The work record notes which blockers the release adds before they are sent. A release that is refused,
   at any point, takes each of them off the board again beside clearing its marks: at once, or, where the tracker did
@@ -1233,17 +1234,36 @@ the person answers each point before the analysis is accepted and written to the
 - **Results.** Every 15 seconds, scaled by the planner's limits, the planner takes each running agent's newest result
   through Porelo's `Result`, and Porelo's word where its latest take found no usable file (`missing`, `too-large`,
   `unreadable`). A
-  result's points are issue analyses, findings and proposals, beside questions to the person.
+  result's points are issue analyses, findings and proposals, beside questions to the person. A question offers two to
+  nine choices, or none where it asks for a fact, which the person answers in words. A result says how its agent stands;
+  only `DONE`, with every issue analyzed and no question open, is a finished one, and a `DONE` with an open question to
+  the person is refused, so an agent hands in a new result after each answer.
+- **Keys.** The key a point or a question is answered by carries a short digest of its content, the same after a
+  restart. One that a newer result changed has another key and is open again, and its old key is `UNKNOWN_POINT`, so an
+  answer holds only for what the person was shown.
 - **Answers.** Each point is accepted, rejected with a reason, or discussed: a discussion tells the agent the point's
   words; an accepted proposal makes a new revision, whose fixed line `Revision <n> of the analysis, from the planner:`
   every running agent is told. `acceptAllAnalysisPoints` accepts every open point. An accepted issue analysis may still
   be rejected until the analysis is accepted, as a finding that blocks may; one its agent left out of a newer result is
-  still shown, since the acceptance writes it. `acceptAnalysis` is refused while a finding that blocks stands open, and
-  as `NOT_ACCEPTABLE` with one reason for each issue the board would refuse, such as for a dated line, before anything
-  is written; a refusal that comes only at a write names its issue, the board's code and the issues written already. An
+  still shown, since the acceptance writes it, and so is an answered question that carries a SCOPE finding.
+- **What holds the acceptance.** `waiting` names it line by line, and `acceptAnalysis` is refused as `NOT_ACCEPTABLE`
+  with the same lines: an agent without a finished result to the current revision, also one that asks without a
+  question and so waits in its console, or one whose newest result was refused; an open issue without an analysis; a
+  finding that blocks; an open question to the person or between agents. An issue counts as long as the board does not
+  hold it in a closed state, which each poll and the acceptance read; an issue in a repository no lane works, and one
+  added to the story or filed since, is waited for by nobody.
+- **The acceptance.** The request names in `undecided` each point the person has not decided, and the acceptance takes
+  these along; blocking findings are not among them. A key that is none any more, or an undecided point it does not
+  name, refuses it with their number. All it writes is judged first, over the board as it would then be, blockers taken
+  out before blockers are added, and with the blockers the draft holds: a text, a field or a new issue the board would
+  refuse, a circle of blockers, and two points that set different values for one issue each refuse it with one reason,
+  and nothing is written. Then the proposals are applied, each recorded at once, so a next try files no issue twice;
+  they form no revision. A refusal that comes only at a write names its issue, the board's code and the issues written
+  already. An
   answer whose decision would be written into an issue is refused as `TextDated`, naming the question and the line, when
   it is given. The acceptance writes each accepted issue analysis to its issue, the sections Plan and To be checked and
-  then size and estimate, as the board's own writes do, stops the tasks and ends the key stock. A stock Porelo does
+  then size and estimate, as the board's own writes do, stops the tasks and ends the key stock. An issue whose analysis
+  the person rejected is not written and not moved on. A stock Porelo does
   not answer for, of an ended analysis too, is ended by the next polls until it answers; a restart of the planner
   forgets that. A task whose Stop fails keeps nothing from the acceptance: each poll stops it again until it stops.
   While the acceptance writes and stops the tasks, `getAnalysis` and the stream answer the analysis as it stood
@@ -1255,6 +1275,12 @@ the person answers each point before the analysis is accepted and written to the
 - **Only the person answers.** `getAnalysis` is offered to a task; every write answers a task `NotForAgents`.
 - **The stream.** Event `analysis` carries one analysis as `getAnalysis` answers it: once after the first board for
   each analysis not accepted, then whenever one changes.
+- **The page asks for what is not decided.** *Accept analysis* can be pressed only while the planner names nothing in
+  `waiting`; until then the page says what is missing, in the planner's own lines where it has no words of its own for
+  them. An agent whose newest result was refused is *Result refused* and shows the faults it was told. With points not
+  decided yet a question before the acceptance says how many there are, by kind, and sends those very keys on a yes. A
+  point or a question whose key is gone is read anew: what the person was writing there stays at the same one of the
+  same agent where it only changed, and is said to be gone, with its words, where there is none.
 - **Without the Matrix homeserver**, which carries the chat, and in the mock mode, every analysis path answers
   `AnalysisNeedsChat`.
 

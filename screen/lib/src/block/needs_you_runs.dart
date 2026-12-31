@@ -139,7 +139,7 @@ class NeedsYouProjectItem extends NeedsYouPanel {
   final DeputyAnswer? answer;
 
   /// Why it waits, in words.
-  String get _why => refused ?? planningReasonWords(item.reason);
+  String get _why => refused ?? planningReasonWords(item.reason ?? '');
 
   /// Whether the plan's deputy answered the item, so nothing waits for the person.
   bool get answered => answer?.left == false;
@@ -356,7 +356,7 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
                 project: board.project,
                 source: boards.sourceOf(board),
                 // An issue of no story has its run under its own id, which no story of the board has.
-                story: item.story == item.issue ? '' : item.story,
+                story: item.story == item.issue ? '' : item.story ?? '',
                 issue: item.issue,
               ).written,
             ),
@@ -381,7 +381,10 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
     };
     if (waits) {
       for (final item in read.needsYou) {
-        final answer = answerTo(item.issue);
+        final issue = item.issue;
+        // An analysis that asks names no issue.
+        if (issue == null) continue;
+        final answer = answerTo(issue);
         yield (item, answer?.left == true ? answer : null);
       }
     }

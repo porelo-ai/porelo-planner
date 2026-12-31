@@ -93,7 +93,7 @@ class _Source implements AnalysisSource {
   }
 
   @override
-  Future<Analysis> acceptAnalysis(String project, String analysis) async {
+  Future<Analysis> acceptAnalysis(String project, String analysis, {required List<String> undecided}) async {
     calls.add('accept');
     await _through();
     if (acceptFail case final failure?) throw failure;
@@ -452,7 +452,12 @@ void main() {
   });
 
   testWidgets('Accept analysis stays off while a blocking finding is open', (tester) async {
-    final source = _Source(_analysis(points: [_blocking]));
+    final source = _Source(
+      Analysis.fromJson({
+        ..._analysis(points: [_blocking]).toJson(),
+        'waiting': ['The finding p3 blocks.'],
+      }),
+    );
     await _show(tester, source);
 
     expect(_enabled(tester, 'analysis-accept'), isFalse);

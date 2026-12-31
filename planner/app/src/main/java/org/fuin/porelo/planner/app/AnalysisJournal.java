@@ -17,6 +17,7 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.fuin.porelo.planner.analysis.Event;
 import org.fuin.porelo.planner.analysis.Journal;
+import org.fuin.porelo.planner.analysis.Result;
 import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.files.DiskForce;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
@@ -100,6 +101,16 @@ final class AnalysisJournal implements Journal {
                     "The analysis " + analysis + " could not be written: " + failed.getMessage(),
                     failed);
         }
+    }
+
+    @Override
+    public String text(final Result.Point point) {
+        return AnalysisCodec.text(point);
+    }
+
+    @Override
+    public String text(final Result.Question question) {
+        return AnalysisCodec.text(question);
     }
 
     @Override

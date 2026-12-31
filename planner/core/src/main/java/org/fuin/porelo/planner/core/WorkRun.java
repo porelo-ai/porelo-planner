@@ -1344,14 +1344,15 @@ public final class WorkRun implements RefusedEventResave {
     /**
      * Moves on the issues of an accepted draft's analysis that stand where a rule asking for an
      * analysis or an estimate takes from, each to that rule's done state, as an accepted story
-     * analysis moves its issues; an issue standing anywhere else stays.
+     * analysis moves its issues; an issue standing anywhere else stays, and so does one whose
+     * analysis the person rejected.
      *
      * @param analysis the analysis's id
      * @param issues the issues of its stories
      * @return whether the moves were written, or there were none
      */
     public boolean draftAnalysisAccepted(final String analysis, final List<String> issues) {
-        return parts.orders.analyzed(analysis, issues);
+        return parts.orders.analyzed(analysis, moving(analysis, issues));
     }
 
     /**
@@ -1387,11 +1388,17 @@ public final class WorkRun implements RefusedEventResave {
                                 ? null
                                 : draftAnalysis(plan);
                 if (plan != null && analysis != null && drafts.accepted(analysis)) {
-                    more.put(analysis, plan.scope().ids());
+                    more.put(analysis, moving(analysis, plan.scope().ids()));
                 }
             }
         }
         parts.orders.draftAnalysesAccepted(more);
+    }
+
+    /** The issues an accepted draft's analysis moves: all but those it leaves where they stand. */
+    private List<String> moving(final String analysis, final List<String> issues) {
+        final Set<String> kept = drafts.kept(analysis);
+        return issues.stream().filter(issue -> !kept.contains(issue)).toList();
     }
 
     /** Whether the drafts' accepted analyses were looked at once since the project opened. */

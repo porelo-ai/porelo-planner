@@ -11,6 +11,13 @@ extension AnalysisModelView on Analysis {
   /// The points still to decide.
   int get toDecide => points.where((point) => point.toDecide).length;
 
+  /// The points not decided yet that its acceptance takes along: never a blocking finding, which only its rejection or
+  /// the answer to its question lifts.
+  List<AnalysisPoint> get undecided => [
+    for (final point in points)
+      if (point.toDecide && !(point.kind == AnalysisPointKind.finding && (point.blocks ?? false))) point,
+  ];
+
   /// The open questions to the person.
   int get questionsOpen => questions.where((question) => question.open).length;
 

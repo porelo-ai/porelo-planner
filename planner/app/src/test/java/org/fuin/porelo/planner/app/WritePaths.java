@@ -1612,8 +1612,10 @@ final class WritePaths {
                                 + " blocker is written as setIssueFields and setBlockedBy write,"
                                 + " one write of one issue, whose rows count it, and a new issue as"
                                 + " createIssue writes, whose rows count it."));
-        // Judged on the board as last read, then each accepted issue analysis is two writes of that
-        // issue, its sections and its size and estimate, with no analysis held. The moves of a
+        // Judged on the board as last read, with every proposal it takes along; none here. Then
+        // each
+        // accepted issue analysis is two writes of that issue, its sections and its size and
+        // estimate, with no analysis held. The moves of a
         // story's or a draft's accepted analysis come after it, in entries of their own; this
         // analysis was made for no run and no draft.
         all.add(
@@ -1623,7 +1625,12 @@ final class WritePaths {
                         "",
                         (rig, n) -> {
                             final String id = rig.answeredAnalysis(storyOf(n));
-                            return () -> rig.call("POST", "/analyses/{id}/accept", List.of(id), "");
+                            return () ->
+                                    rig.call(
+                                            "POST",
+                                            "/analyses/{id}/accept",
+                                            List.of(id),
+                                            "{\"undecided\":[]}");
                         }));
         all.add(
                 new Entry(

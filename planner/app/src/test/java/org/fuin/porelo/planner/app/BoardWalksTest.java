@@ -47,6 +47,10 @@ class BoardWalksTest {
                     entry("app.PendingBoard", "lays the queued states over the board once"),
                     entry("app.PlanService", "keys the board's items once for a plan's facts"),
                     entry(
+                            "app.ProposalChecks",
+                            "keys every issue's blockers once per acceptance for circles, and maps"
+                                    + " the board once per blocker an analysis proposes"),
+                    entry(
                             "app.UnknownOutcomes",
                             "looks a held create up by its title over all items, only for a held"
                                     + " save whose write the tracker did not tell, past the lag:"

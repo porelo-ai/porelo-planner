@@ -105,6 +105,7 @@ final class AnalysisCodec {
                 node.put("kind", "accepted");
                 final ArrayNode unstopped = node.putArray("unstopped");
                 accepted.unstopped().forEach(task -> task(unstopped.addObject(), task));
+                strings(node.putArray("kept"), accepted.kept());
             }
             case Event.Stopped stopped -> {
                 node.put("kind", "stopped");
@@ -206,7 +207,9 @@ final class AnalysisCodec {
                                 at,
                                 Event.Bound.valueOf(text(node, "bound")),
                                 number(node, "usage"));
-                case "accepted" -> new Event.Accepted(at, tasks(node.path("unstopped")));
+                case "accepted" ->
+                        new Event.Accepted(
+                                at, tasks(node.path("unstopped")), strings(node.path("kept")));
                 case "stopped" -> new Event.Stopped(at, tasks(node.path("tasks")));
                 case "ended" -> new Event.Ended(at, tasks(node.path("unstopped")));
                 default ->
@@ -217,6 +220,32 @@ final class AnalysisCodec {
             throw new IllegalArgumentException(
                     "An analysis's event cannot be read: " + unread.getMessage(), unread);
         }
+    }
+
+    /** A point's content as an event holds it. */
+    static String text(final Result.Point point) {
+        final ObjectNode node = JSON.createObjectNode();
+        point(node, point);
+        return JSON.writeValueAsString(node);
+    }
+
+    /** A question's content, each member an answer is given to. */
+    static String text(final Result.Question question) {
+        final ObjectNode node = JSON.createObjectNode();
+        node.put("id", question.id());
+        node.put("text", question.text());
+        node.put("example", question.example());
+        strings(node.putArray("issues"), question.issues());
+        final ArrayNode choices = node.putArray("choices");
+        for (final Result.Choice choice : question.choices()) {
+            final ObjectNode each = choices.addObject();
+            each.put("id", choice.id());
+            each.put("text", choice.text());
+            each.put("line", choice.line());
+            each.put("recommended", choice.recommended());
+        }
+        putIf(node, "finding", question.finding());
+        return JSON.writeValueAsString(node);
     }
 
     private static void story(final ObjectNode node, final Story story) {

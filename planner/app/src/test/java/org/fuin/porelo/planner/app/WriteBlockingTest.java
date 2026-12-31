@@ -175,7 +175,12 @@ class WriteBlockingTest {
             try (StandingSave standing =
                     standing(
                             rig,
-                            () -> rig.call("POST", "/analyses/{id}/accept", List.of(id), ""))) {
+                            () ->
+                                    rig.call(
+                                            "POST",
+                                            "/analyses/{id}/accept",
+                                            List.of(id),
+                                            "{\"undecided\":[]}"))) {
                 assertThat(
                                 standing.beside(
                                         () ->

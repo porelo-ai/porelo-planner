@@ -93,6 +93,44 @@ class _QuestionWalk {
     }
   }
 
+  /// Keeps what the person gave and did not send for the questions of [before] whose keys [now] holds no longer: at the
+  /// question of the same agent with the same text, a choice only where it is offered there as it was. Answers what the
+  /// person is told of each.
+  List<String> carry(List<AnalysisQuestion> before, List<AnalysisQuestion> now) {
+    final held = {for (final question in before) question.key};
+    final keys = {for (final question in now) question.key};
+    final told = <String>[];
+    for (final old in before) {
+      if (!old.open || keys.contains(old.key)) continue;
+      final next = now
+          .where((each) => !held.contains(each.key) && each.agent == old.agent && each.text == old.text)
+          .firstOrNull;
+      if (next != null) {
+        if (question == old.key) question = next.key;
+        last = [for (final key in last) key == old.key ? next.key : key];
+      }
+      final taken = choices.remove(old.key);
+      final choice = old.choices.where((each) => each.id == taken).firstOrNull;
+      final text = words[old.key]?.text.trim() ?? '';
+      if (choice == null && text.isEmpty) continue;
+      if (next == null || !next.answerable) {
+        final given = [?choice?.text, if (text.isNotEmpty) text].join(' · ');
+        told.add('The question "${old.text}" is asked no longer; your answer to it was not sent: "$given"');
+        continue;
+      }
+      if (text.isNotEmpty) wordsOf(next).text = text;
+      final offered = next.choices.any(
+        (each) => each.id == choice?.id && each.text == choice?.text && each.line == choice?.line,
+      );
+      if (offered) choices[next.key] = choice!.id;
+      told.add(
+        'The question "${old.text}" changed: read it again. '
+        '${choice == null || offered ? 'Your answer is kept, not sent yet.' : 'Your choice "${choice.text}" is offered no longer.'}',
+      );
+    }
+    return told;
+  }
+
   /// Whether [question] is open and in no block the person is through with.
   bool _waits(AnalysisQuestion question) => question.open && !through.contains(question.key);
 
@@ -538,9 +576,10 @@ class _QuestionsTabState extends State<_QuestionsTab> {
             child: _choice(question, choice, chosen: choice.id == chosen, enabled: open),
           ),
         const SizedBox(height: 4),
-        const Text(
-          'Or in your own words, also as an addition to your choice',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+        Text(
+          // A question for a fact offers no choices.
+          question.choices.isEmpty ? 'Your answer' : 'Or in your own words, also as an addition to your choice',
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 6),
         TextField(

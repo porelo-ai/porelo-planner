@@ -251,6 +251,22 @@ class StoryAnalysisTest {
     }
 
     @Test
+    void anIssueWhoseAnalysisThePersonRejectedStaysAtTheAcceptanceAndAtEveryLaterTry() {
+        // Harm: an issue whose plan the person rejected goes on to be built without one.
+        s.order();
+        analyses.accepted.add("analysis-1");
+        analyses.kept.add("AA1");
+
+        s.run.analysisAccepted("ST1");
+        s.run.analysesAccepted();
+
+        assertThat(s.store.state("AA1")).as("it stays").isEqualTo("Backlog");
+        assertThat(waiting(Objects.requireNonNull(s.run.work("ST1"), "the run")))
+                .as("nobody is asked to accept the accepted analysis again")
+                .isEmpty();
+    }
+
+    @Test
     void movesThatStoodAlreadyAreOnlyRecorded() {
         // Harm: a try after the moves stood writes them again, or the run keeps asking the person
         // because there was nothing left to move.
@@ -343,6 +359,7 @@ class StoryAnalysisTest {
         final List<String> made = new ArrayList<>();
         final Set<String> accepted = new HashSet<>();
         final List<String> ended = new ArrayList<>();
+        final Set<String> kept = new HashSet<>();
 
         /** Runs at the next make, once. */
         @org.jspecify.annotations.Nullable Runnable onMake;
@@ -375,6 +392,11 @@ class StoryAnalysisTest {
                 hook.run();
             }
             return accepted.contains(id);
+        }
+
+        @Override
+        public Set<String> kept(final String id) {
+            return kept;
         }
     }
 }

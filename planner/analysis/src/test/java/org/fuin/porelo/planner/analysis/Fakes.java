@@ -176,11 +176,68 @@ final class Fakes {
                 + "{\"id\":\"b\",\"text\":\"Keep it\",\"line\":\"Build the setting too.\"}]}]";
     }
 
-    /** Hands every agent a result to the given revision with nothing open. */
+    /** The analyses of the lane's own issues of story one, each with an id of its own. */
+    static String analysesOf(final String agent) {
+        return switch (agent) {
+            case "porelo" -> analysesOf("a11", "o/porelo#11", "a13", "o/porelo#13");
+            case "Frontend" -> analysesOf("a12", "o/porelo-frontend#12");
+            default -> "\"issues\":[]";
+        };
+    }
+
+    /** The analyses of the issues named, as pairs of a point's id and its issue. */
+    static String analysesOf(final String id, final String issue, final String... more) {
+        final StringBuilder all = new StringBuilder(analysisOf(id, issue));
+        for (int at = 0; at < more.length; at += 2) {
+            final String next = analysisOf(more[at], more[at + 1]);
+            all.setLength(all.length() - 1);
+            all.append(',').append(next, "\"issues\":[".length(), next.length());
+        }
+        return all.toString();
+    }
+
+    /** Hands every agent a finished result to the given revision with nothing open. */
     void allGive(final Analyses analyses, final String id, final int revision) {
         for (final AnalysisView.AgentView agent : analyses.view(id).agents()) {
-            analyses.resultGiven(id, agent.agent().name(), result(revision, "RUNNING"));
+            final String name = agent.agent().name();
+            analyses.resultGiven(id, name, result(revision, "DONE", analysesOf(name)));
         }
+    }
+
+    /** The key the view gives a point or question now, by its agent's name and its id. */
+    static String key(final Analyses analyses, final String id, final String plain) {
+        final AnalysisView view = analyses.view(id);
+        return java.util.stream.Stream.concat(
+                        view.points().stream().map(AnalysisView.PointView::key),
+                        view.questions().stream().map(AnalysisView.QuestionView::key))
+                .filter(key -> plain(key).equals(plain))
+                .findFirst()
+                .orElse(plain);
+    }
+
+    /** A key without its content's mark. */
+    static String plain(final String key) {
+        final int mark = key.indexOf('~');
+        return mark < 0 ? key : key.substring(0, mark);
+    }
+
+    /** The keys of the points the person has not decided, as the question to them counts them. */
+    static List<String> undecided(final Analyses analyses, final String id) {
+        return analyses.view(id).points().stream()
+                .filter(
+                        point ->
+                                (point.standing() == AnalysisView.Standing.OPEN
+                                                || point.standing()
+                                                        == AnalysisView.Standing.IN_DISCUSSION)
+                                        && !(point.point() instanceof Result.Finding finding
+                                                && finding.blocks()))
+                .map(AnalysisView.PointView::key)
+                .toList();
+    }
+
+    /** Accepts the analysis with every point the person has not decided. */
+    static void acceptWhole(final Analyses analyses, final String id) {
+        analyses.accept(id, undecided(analyses, id));
     }
 
     /** Waits until a held call may go on. */
@@ -213,6 +270,26 @@ final class Fakes {
                 found.add(story);
             }
             return found;
+        }
+
+        /** The issues the board holds as closed. */
+        final Set<String> closed = new java.util.HashSet<>();
+
+        /** While true, the closed issues cannot be read. */
+        boolean closedFails;
+
+        /** Run by each read of the closed issues. */
+        Runnable onClosed = () -> {};
+
+        @Override
+        public Set<String> closed(final java.util.Collection<String> issues) {
+            onClosed.run();
+            if (closedFails) {
+                throw new IllegalStateException("board failed");
+            }
+            return issues.stream()
+                    .filter(closed::contains)
+                    .collect(java.util.stream.Collectors.toSet());
         }
     }
 
@@ -336,7 +413,10 @@ final class Fakes {
         @Nullable String unfit;
 
         /** What each check was asked, by issue. */
-        final List<java.util.Map<String, IssueWrites.Accepted>> checked = new ArrayList<>();
+        final List<IssueWrites.Whole> checked = new ArrayList<>();
+
+        /** The proposal the board cannot take, by its point, or null for none. */
+        @Nullable String unfitPoint;
 
         /** Counted down by the first write of an issue's analysis while held. */
         final CountDownLatch entered = new CountDownLatch(1);
@@ -394,10 +474,18 @@ final class Fakes {
         }
 
         @Override
-        public void check(final java.util.Map<String, IssueWrites.Accepted> issues) {
-            checked.add(java.util.Map.copyOf(issues));
+        public void check(final IssueWrites.Whole whole) {
+            checked.add(whole);
+            final String point = unfitPoint;
+            if (point != null
+                    && whole.changes().stream().anyMatch(change -> change.point().equals(point))) {
+                throw new AnalysisRefusal(
+                        AnalysisRefusal.Code.NOT_ACCEPTABLE,
+                        "A proposal cannot be applied.",
+                        List.of(point));
+            }
             final String refused = unfit;
-            if (refused != null && issues.containsKey(refused)) {
+            if (refused != null && whole.issues().containsKey(refused)) {
                 throw new AnalysisRefusal(
                         AnalysisRefusal.Code.NOT_ACCEPTABLE,
                         "An issue's text cannot take the analysis.",
@@ -474,6 +562,16 @@ final class Fakes {
             }
             return List.copyOf(events.getOrDefault(analysis, List.of()));
         }
+
+        @Override
+        public String text(final Result.Point point) {
+            return point.toString();
+        }
+
+        @Override
+        public String text(final Result.Question question) {
+            return question.toString();
+        }
     }
 
     static final class MovingClock extends Clock {
@@ -502,6 +600,14 @@ final class Fakes {
 
         /** Each application asked, as "analysis@revision". */
         final List<String> asked = new ArrayList<>();
+
+        /** The blockers the plan's draft holds. */
+        final Map<String, List<String>> blockers = new HashMap<>();
+
+        @Override
+        public Map<String, List<String>> blockers() {
+            return blockers;
+        }
 
         /** Fails each application while set, as a stop before it was written. */
         boolean failing;

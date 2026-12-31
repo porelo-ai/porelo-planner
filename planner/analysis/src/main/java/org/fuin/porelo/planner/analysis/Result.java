@@ -46,7 +46,9 @@ public record Result(
         /** It waits for the person's answer to a question. */
         ASKING,
         /** It answers another agent's question. */
-        ANSWERING
+        ANSWERING,
+        /** Every issue is analyzed, with no question to the person or to another agent open. */
+        DONE
     }
 
     /** A point the person accepts, rejects or discusses. */
@@ -186,7 +188,8 @@ public record Result(
      * @param text the question
      * @param example an example that shows what it means
      * @param issues the issues it is tied to, one or several
-     * @param choices two or more choices, one of them recommended
+     * @param choices two or more choices, one of them recommended; none for a question for a fact,
+     *     which the person answers in words alone
      * @param finding the id of the blocking SCOPE finding of the same result the question carries,
      *     which the answer settles; null for a question that carries none
      */

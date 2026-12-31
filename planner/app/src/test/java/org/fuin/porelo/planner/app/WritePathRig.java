@@ -987,6 +987,16 @@ final class WritePathRig implements AutoCloseable {
                 final String analysis) {
             return List.copyOf(events.getOrDefault(analysis, List.of()));
         }
+
+        @Override
+        public String text(final org.fuin.porelo.planner.analysis.Result.Point point) {
+            return AnalysisCodec.text(point);
+        }
+
+        @Override
+        public String text(final org.fuin.porelo.planner.analysis.Result.Question question) {
+            return AnalysisCodec.text(question);
+        }
     }
 
     /**
@@ -1021,7 +1031,7 @@ final class WritePathRig implements AutoCloseable {
                 call("POST", "/analyses", List.of(), asked.toString()).path("analysis").asString();
         call("POST", "/analyses/{id}/start", List.of(id), "");
         final ObjectNode result = JSON.createObjectNode();
-        result.put("format", "porelo-analysis-result-1").put("revision", 1).put("state", "RUNNING");
+        result.put("format", "porelo-analysis-result-1").put("revision", 1).put("state", "DONE");
         for (final String issue : issuesOf(story)) {
             result.withArray("issues")
                     .addObject()

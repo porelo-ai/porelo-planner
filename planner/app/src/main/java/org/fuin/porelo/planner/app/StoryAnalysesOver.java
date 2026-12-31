@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.fuin.porelo.planner.core.StoryAnalyses;
 
 /**
@@ -35,6 +36,11 @@ final class StoryAnalysesOver implements StoryAnalyses {
     @Override
     public boolean accepted(final String id) {
         return analyses.accepted(project, id);
+    }
+
+    @Override
+    public Set<String> kept(final String id) {
+        return analyses.kept(project, id);
     }
 
     @Override

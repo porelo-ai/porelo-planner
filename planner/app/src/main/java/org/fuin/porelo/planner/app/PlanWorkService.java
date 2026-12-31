@@ -127,16 +127,17 @@ final class PlanWorkService {
             final ProjectWorkNeed need,
             final Run run,
             final Map<String, DeputyAnswers.Need> needs) {
-        final DeputyAnswers.Need asked = Objects.requireNonNull(needs.get(need.issue()));
+        final String issue = Objects.requireNonNull(need.issue());
+        final DeputyAnswers.Need asked = Objects.requireNonNull(needs.get(issue));
         return new PlanWorkNeed(
-                need.issue(),
-                need.story(),
-                need.reason(),
+                issue,
+                Objects.requireNonNull(need.story()),
+                Objects.requireNonNull(need.reason()),
                 need.since(),
                 new NeedVersions(asked.issueVersion(), asked.itemMark()),
                 asked.answers().stream().map(DeputyAnswer::name).toList(),
                 WorkAnswers.startRefusal(
-                        run, need.issue(), Objects.requireNonNull(run.issues().get(need.issue()))));
+                        run, issue, Objects.requireNonNull(run.issues().get(issue))));
     }
 
     /** The record with the runs of one plan alone. */

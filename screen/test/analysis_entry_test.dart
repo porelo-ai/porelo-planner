@@ -22,6 +22,7 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans/analysis_entry.dart';
 import 'package:porelo_planning/src/plans/analysis_source.dart';
+import 'package:porelo_planning/src/plans/board_runs.dart';
 
 import 'support/analysis_support.dart';
 import 'support/fake_planning.dart';
@@ -272,5 +273,82 @@ void main() {
       expect(find.textContaining('   story $shown', findRichText: true), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     }
+  });
+
+  // Harm: the person accepts for a move that does not come, or is not told of one that does.
+  testWidgets('the page names the state the planner says the acceptance moves to, whatever run the story has', (
+    tester,
+  ) async {
+    final small = smallBoard();
+    final [first as Map<String, dynamic>, ...others] = small['stories'] as List;
+    final backend = FakePlanningSource({
+      ...small,
+      'work': [
+        {
+          'state': 'Building',
+          'from': ['Backlog'],
+          'done': 'Review',
+          'then': null,
+          'blocked': null,
+          'per': 'STORY',
+          'modes': ['UNATTENDED'],
+          'order': '',
+          'models': <String, String>{},
+        },
+      ],
+      'stories': [
+        {
+          ...first,
+          'issues': [
+            {...(first['issues'] as List).single as Map<String, dynamic>, 'state': 'Building'},
+          ],
+          'work': {
+            'atWork': false,
+            'tasks': <Object>[],
+            'issues': [
+              {'issue': 'I1', 'reason': 'NONE'},
+            ],
+          },
+        },
+        ...others,
+      ],
+    });
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
+    final source = _Source()..live.value = _analysis(['S1'], state: AnalysisState.running);
+    final entry = AnalysisEntry(board, source, host: TestHost(), keys: null, provider: 'local');
+    addTearDown(() async {
+      entry.dispose();
+      board.dispose();
+      await backend.close();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: ListenableBuilder(listenable: board, builder: (context, _) => entry.page(context, 'a1')),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(board.runs.workOf(board.stories.first), isNotNull);
+    Analysis moving(String state) => Analysis.fromJson({
+      ..._analysis(['S1'], state: state).toJson(),
+      'movesTo': 'Estimated',
+    });
+    String said(String start) => tester.widget<Text>(find.textContaining(start)).data!;
+    expect(said('Ready. '), isNot(contains('moves the issues')));
+
+    source.live.value = moving(AnalysisState.running);
+    await tester.pumpAndSettle();
+    expect(said('Ready. '), contains('moves the issues to Estimated'));
+
+    source.live.value = moving(AnalysisState.accepted);
+    await tester.pumpAndSettle();
+    expect(said('Accepted. '), contains('the issues stand in Estimated'));
+
+    source.live.value = _analysis(['S1'], state: AnalysisState.accepted);
+    await tester.pumpAndSettle();
+    expect(said('Accepted. '), isNot(contains('the issues stand in')));
   });
 }

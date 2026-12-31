@@ -77,11 +77,11 @@ public record AnalysisView(
     public enum Live {
         /** Not started yet. */
         WAITING,
-        /** It works, or answers another agent. */
+        /** It works, or answers another agent; its newest result is not finished or was refused. */
         RUNNING,
         /** It waits for the person's answer. */
         ASKING,
-        /** Its result is to the current revision and it runs on. */
+        /** Its newest result is finished and to the current revision, and it runs on. */
         RESULT_GIVEN,
         /** Its newest result is to an older revision. */
         REVISING,
@@ -132,7 +132,7 @@ public record AnalysisView(
     /**
      * One point.
      *
-     * @param key its key, which an answer names
+     * @param key its key, which an answer names; it changes with the point's content
      * @param agent the agent that gave it
      * @param task that agent's task, or null
      * @param point the point
@@ -154,7 +154,7 @@ public record AnalysisView(
     /**
      * One question to the person.
      *
-     * @param key its key, which an answer names
+     * @param key its key, which an answer names; it changes with the question's content
      * @param agent the agent that asks
      * @param task that agent's task, or null
      * @param question the question

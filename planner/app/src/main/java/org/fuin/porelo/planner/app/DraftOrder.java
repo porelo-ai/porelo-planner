@@ -224,6 +224,23 @@ final class DraftOrder implements Extension {
                 : List.of();
     }
 
+    @Override
+    public Map<String, List<String>> blockers() {
+        final @Nullable Plans found = plans.apply(draft);
+        final @Nullable Plan plan = found == null ? null : found.plan();
+        if (plan == null || plan.state() != PlanState.DRAFT) {
+            return Map.of();
+        }
+        final Map<String, List<String>> held = new LinkedHashMap<>();
+        for (final Map<String, List<String>> each :
+                List.of(plan.inputs().blockers(), plan.inputs().planBlockers())) {
+            each.keySet()
+                    .forEach(
+                            issue -> held.put(issue, List.copyOf(plan.inputs().blockersOf(issue))));
+        }
+        return held;
+    }
+
     /** The draft's issues and blockers as an order leaves them, with a line for each proposal. */
     private record Ordered(
             List<Scope.Entry> entries, Map<String, List<String>> blockers, List<String> lines) {}

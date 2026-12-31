@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import java.io.UncheckedIOException;
 import java.util.List;
+import java.util.Set;
 import org.fuin.porelo.planner.core.DraftAnalyses;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.store.StoreException;
@@ -65,6 +66,11 @@ final class DraftAnalysesOver implements DraftAnalyses {
     @Override
     public boolean accepted(final String analysis) {
         return analyses.accepted(project, analysis);
+    }
+
+    @Override
+    public Set<String> kept(final String analysis) {
+        return analyses.kept(project, analysis);
     }
 
     @Override

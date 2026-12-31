@@ -1,6 +1,9 @@
 package org.fuin.porelo.planner.analysis;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /** The port through which an analysis writes what the person accepted, implemented outside it. */
@@ -22,13 +25,42 @@ public interface IssueWrites {
     }
 
     /**
-     * Checks, before the acceptance writes anything, that the board takes all of it, so everything
-     * the board is known to refuse refuses the acceptance with nothing written.
+     * A proposal the acceptance applies.
      *
-     * @param issues what the acceptance writes, by issue
-     * @throws AnalysisRefusal NOT_ACCEPTABLE, with one reason for each issue the board refuses
+     * @param point the point, as a refusal names it
+     * @param proposal the proposal
      */
-    void check(java.util.Map<String, Accepted> issues);
+    record Change(String point, Result.Proposal proposal) {}
+
+    /**
+     * Everything one acceptance writes.
+     *
+     * @param issues what it writes into each issue, by issue
+     * @param changes the proposals it applies, the blockers taken out before those added
+     * @param blockers the blockers held beside the board's, by the issue that waits
+     */
+    record Whole(
+            Map<String, Accepted> issues,
+            List<Change> changes,
+            Map<String, List<String>> blockers) {
+
+        /** Keeps the issues in their order, and copies. */
+        public Whole {
+            issues = Collections.unmodifiableMap(new LinkedHashMap<>(issues));
+            changes = List.copyOf(changes);
+            blockers = Map.copyOf(blockers);
+        }
+    }
+
+    /**
+     * Checks, before the acceptance writes anything, that the board takes all of it together, so
+     * everything the board is known to refuse refuses the acceptance with nothing written.
+     *
+     * @param whole what the acceptance writes
+     * @throws AnalysisRefusal NOT_ACCEPTABLE, with one reason for each issue and each proposal the
+     *     board refuses
+     */
+    void check(Whole whole);
 
     /**
      * Writes an issue's analysis into its sections: its plan, size, estimate and what is still to

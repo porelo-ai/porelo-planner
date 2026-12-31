@@ -1249,6 +1249,39 @@ final class RequestBodiesCorpus {
                         }));
         forms.add(
                 form(
+                        "acceptAnalysis",
+                        analyses + "/{analysis}/accept",
+                        calls -> {
+                            final JsonNode analysis = analysis(calls);
+                            final List<String> plans = new ArrayList<>();
+                            for (final String issue :
+                                    List.of(ISSUE, "example-app#2", "example-app#4")) {
+                                plans.add(
+                                        "{\"id\":\"i"
+                                                + (plans.size() + 1)
+                                                + "\",\"issue\":\""
+                                                + issue
+                                                + "\",\"plan\":\"Do it.\",\"size\":\"S\","
+                                                + "\"estimate\":30,\"toCheck\":[]}");
+                            }
+                            calls.world.handsIn(
+                                    analysis, "\"issues\":[" + String.join(",", plans) + "]");
+                            final ObjectNode body = json("{'undecided':[]}");
+                            after(calls, analysis)
+                                    .path("points")
+                                    .forEach(
+                                            point ->
+                                                    list(body, "undecided")
+                                                            .add(point.path("key").asString()));
+                            return new Prepared(
+                                    calls.path(
+                                            "/analyses/{}/accept",
+                                            analysis.path("analysis").asString()),
+                                    body,
+                                    null);
+                        }));
+        forms.add(
+                form(
                         "extendAnalysis",
                         analyses + "/{analysis}/extend",
                         calls -> {

@@ -247,7 +247,7 @@ class AnalysesTest {
                 id, "porelo", Fakes.result(1, "RUNNING", Fakes.analysisOf("p2", "o/porelo#13")));
 
         assertThat(analyses.view(id).points())
-                .extracting(AnalysisView.PointView::key)
+                .extracting(point -> Fakes.plain(point.key()))
                 .as("only the newest result's points")
                 .containsExactly("porelo/p2");
         assertThat(analyses.view(id).agents().get(1).results())
@@ -275,7 +275,7 @@ class AnalysesTest {
 
         final AnalysisView view = analyses.view(id);
         assertThat(view.points())
-                .extracting(AnalysisView.PointView::key)
+                .extracting(point -> Fakes.plain(point.key()))
                 .as("the newest result read by the poll")
                 .containsExactly("porelo/p1");
         assertThat(view.agents().get(1).results()).as("the same result is taken once").isEqualTo(1);
@@ -291,10 +291,16 @@ class AnalysesTest {
         analyses.resultGiven(id, "porelo", Fakes.result(1, "RUNNING", Fakes.newIssue("n1")));
         analyses.resultGiven(id, "Frontend", Fakes.result(1, "RUNNING", Fakes.newIssue("n2")));
 
-        analyses.answer(id, "porelo/n1", new Answer.Accept());
-        analyses.answer(id, "Frontend/n2", new Answer.Reject("Not needed."));
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/n1"), new Answer.Accept());
+        analyses.answer(
+                id, Fakes.key(analyses, id, "Frontend/n2"), new Answer.Reject("Not needed."));
         analyses.resultGiven(id, "porelo", Fakes.result(2, "RUNNING", Fakes.newIssue("n1")));
-        assertThatThrownBy(() -> analyses.answer(id, "porelo/n1", new Answer.Accept()))
+        assertThatThrownBy(
+                        () ->
+                                analyses.answer(
+                                        id,
+                                        Fakes.key(analyses, id, "porelo/n1"),
+                                        new Answer.Accept()))
                 .as("a point accepted is not accepted again")
                 .isInstanceOf(AnalysisRefusal.class);
         analyses.acceptAll(id);
@@ -314,7 +320,7 @@ class AnalysesTest {
     void anIssueFiledInTheAnalysisIsOneOfItsIssuesFromThen() {
         final String id = fakes.started(analyses);
         analyses.resultGiven(id, "porelo", Fakes.result(1, "RUNNING", Fakes.newIssue("n1")));
-        analyses.answer(id, "porelo/n1", new Answer.Accept());
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/n1"), new Answer.Accept());
 
         analyses.resultGiven(
                 id,
@@ -328,7 +334,7 @@ class AnalysesTest {
         final AnalysisView view = analyses.view(id);
         assertThat(view.agents().get(1).refused()).as("the filed issue is known").isEmpty();
         assertThat(view.points())
-                .extracting(AnalysisView.PointView::key)
+                .extracting(point -> Fakes.plain(point.key()))
                 .as("the analysis of the filed issue is a point")
                 .contains("porelo/p9");
         assertThat(analyses.again(id)).as("the agents start anew over it").hasSize(3);
@@ -348,9 +354,8 @@ class AnalysesTest {
     void aRejectedBlockingFindingNoLongerHoldsTheAcceptance() {
         final String id = fakes.started(analyses);
         fakes.allGive(analyses, id, 1);
-        analyses.resultGiven(
-                id, "Architect", Fakes.result(1, "RUNNING", Fakes.finding("f1", true)));
-        assertThatThrownBy(() -> analyses.accept(id))
+        analyses.resultGiven(id, "Architect", Fakes.result(1, "DONE", Fakes.finding("f1", true)));
+        assertThatThrownBy(() -> Fakes.acceptWhole(analyses, id))
                 .as("the blocking finding refuses the acceptance")
                 .isInstanceOfSatisfying(
                         AnalysisRefusal.class,
@@ -359,8 +364,11 @@ class AnalysesTest {
                                         .as("the refusal names the finding")
                                         .containsExactly("The finding Architect/f1 blocks."));
 
-        analyses.answer(id, "Architect/f1", new Answer.Reject("It is agreed already."));
-        analyses.accept(id);
+        analyses.answer(
+                id,
+                Fakes.key(analyses, id, "Architect/f1"),
+                new Answer.Reject("It is agreed already."));
+        Fakes.acceptWhole(analyses, id);
 
         assertThat(analyses.view(id).state())
                 .as("accepted once the finding is rejected")
@@ -373,15 +381,14 @@ class AnalysesTest {
     void anAcceptedBlockingFindingCanStillBeRejectedToLiftIt() {
         final String id = fakes.started(analyses);
         fakes.allGive(analyses, id, 1);
-        analyses.resultGiven(
-                id, "Architect", Fakes.result(1, "RUNNING", Fakes.finding("f1", true)));
+        analyses.resultGiven(id, "Architect", Fakes.result(1, "DONE", Fakes.finding("f1", true)));
         analyses.acceptAll(id);
         assertThat(analyses.view(id).waiting())
                 .as("an accepted blocking finding still blocks")
                 .containsExactly("The finding Architect/f1 blocks.");
 
-        analyses.answer(id, "Architect/f1", new Answer.Reject("Settled."));
-        analyses.accept(id);
+        analyses.answer(id, Fakes.key(analyses, id, "Architect/f1"), new Answer.Reject("Settled."));
+        Fakes.acceptWhole(analyses, id);
 
         assertThat(analyses.view(id).state())
                 .as("the rejection lifts it")
@@ -393,10 +400,10 @@ class AnalysesTest {
     void theAcceptanceIsRefusedWhileAnAgentHasNoResultToTheCurrentRevision() {
         final String id = fakes.started(analyses);
         analyses.resultGiven(id, "porelo", Fakes.result(1, "RUNNING", Fakes.newIssue("n1")));
-        analyses.answer(id, "porelo/n1", new Answer.Accept());
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/n1"), new Answer.Accept());
         fakes.allGive(analyses, id, 1);
 
-        assertThatThrownBy(() -> analyses.accept(id))
+        assertThatThrownBy(() -> Fakes.acceptWhole(analyses, id))
                 .as("refused while results are to revision 1")
                 .isInstanceOfSatisfying(
                         AnalysisRefusal.class,
@@ -408,7 +415,7 @@ class AnalysesTest {
                                                 "porelo has no result to revision 2.",
                                                 "Architect has no result to revision 2."));
         fakes.allGive(analyses, id, 2);
-        analyses.accept(id);
+        Fakes.acceptWhole(analyses, id);
         assertThat(analyses.accepted(id)).as("accepted once all read revision 2").isTrue();
     }
 
@@ -419,9 +426,12 @@ class AnalysesTest {
         final String id = fakes.started(analyses);
         fakes.allGive(analyses, id, 1);
         analyses.resultGiven(
-                id, "porelo", Fakes.result(1, "ASKING", Fakes.scopeFinding("f1", "q1")));
+                id,
+                "porelo",
+                Fakes.result(
+                        1, "ASKING", Fakes.scopeFinding("f1", "q1"), Fakes.analysesOf("porelo")));
 
-        assertThatThrownBy(() -> analyses.accept(id))
+        assertThatThrownBy(() -> Fakes.acceptWhole(analyses, id))
                 .as("refused while the SCOPE finding's question is open")
                 .isInstanceOfSatisfying(
                         AnalysisRefusal.class,
@@ -436,11 +446,19 @@ class AnalysesTest {
                 .isEqualTo("f1");
 
         analyses.answerQuestions(
-                id, List.of(new QuestionAnswer("porelo/q1", "a", null)), Fakes.ANY_DECISION);
-        analyses.accept(id);
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "a", null)),
+                Fakes.ANY_DECISION);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1, "DONE", Fakes.scopeFinding("f1", "q1"), Fakes.analysesOf("porelo")));
+        Fakes.acceptWhole(analyses, id);
 
         assertThat(analyses.accepted(id)).as("answering the question settles the finding").isTrue();
         assertThat(fakes.writes.done)
+                .filteredOn(line -> line.startsWith("decision"))
                 .as("the chosen choice under the issue's Operator decisions")
                 .containsExactly(
                         "decision o/porelo#11 Keep the setting? Drop it: Build only the order.");
@@ -451,16 +469,20 @@ class AnalysesTest {
     void theAcceptanceIsRefusedWhileAQuestionToThePersonOrBetweenAgentsIsOpen() {
         final String id = fakes.started(analyses);
         fakes.allGive(analyses, id, 1);
-        analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(1, "ASKING", Fakes.question("q1"), Fakes.analysesOf("porelo")));
         analyses.resultGiven(
                 id,
                 "Frontend",
                 Fakes.result(
                         1,
                         "RUNNING",
+                        Fakes.analysesOf("Frontend"),
                         "\"agentQuestions\":[{\"id\":\"a1\",\"to\":\"porelo\",\"text\":\"Which API?\"}]"));
 
-        assertThatThrownBy(() -> analyses.accept(id))
+        assertThatThrownBy(() -> Fakes.acceptWhole(analyses, id))
                 .as("refused while questions are open")
                 .isInstanceOfSatisfying(
                         AnalysisRefusal.class,
@@ -471,9 +493,15 @@ class AnalysesTest {
                                                 "The question porelo/q1 to you is open.",
                                                 "Frontend asks porelo (Frontend/a1)."));
         analyses.answerQuestions(
-                id, List.of(new QuestionAnswer("porelo/q1", "a", null)), Fakes.ANY_DECISION);
-        analyses.resultGiven(id, "Frontend", Fakes.result(1, "RUNNING"));
-        analyses.accept(id);
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "a", null)),
+                Fakes.ANY_DECISION);
+        analyses.resultGiven(id, "Frontend", Fakes.result(1, "DONE", Fakes.analysesOf("Frontend")));
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(1, "DONE", Fakes.question("q1"), Fakes.analysesOf("porelo")));
+        Fakes.acceptWhole(analyses, id);
         assertThat(analyses.accepted(id)).as("accepted once both are answered").isTrue();
     }
 
@@ -505,11 +533,13 @@ class AnalysesTest {
                 "porelo",
                 Fakes.result(1, "ASKING", Fakes.newIssue("n1"), Fakes.question("q1")));
         analyses.resultGiven(id, "Frontend", Fakes.result(1, "RUNNING", Fakes.finding("f1", true)));
-        analyses.answer(id, "porelo/n1", new Answer.Accept());
-        analyses.answer(id, "Frontend/f1", new Answer.Reject("No."));
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/n1"), new Answer.Accept());
+        analyses.answer(id, Fakes.key(analyses, id, "Frontend/f1"), new Answer.Reject("No."));
         analyses.answerQuestions(
                 id,
-                List.of(new QuestionAnswer("porelo/q1", null, "My words.")),
+                List.of(
+                        new QuestionAnswer(
+                                Fakes.key(analyses, id, "porelo/q1"), null, "My words.")),
                 Fakes.ANY_DECISION);
 
         final AnalysisView before = analyses.view(id);
@@ -537,7 +567,7 @@ class AnalysesTest {
                                 + "{\"id\":\"b1\",\"kind\":\"BLOCKER_ADDED\",\"issue\":\"o/porelo#13\",\"blocker\":\"o/porelo#11\",\"text\":\"After.\"}]"));
         analyses.resultGiven(
                 id, "Architect", Fakes.result(1, "RUNNING", Fakes.finding("f1", false)));
-        analyses.answer(id, "porelo/b1", new Answer.Reject("Not so."));
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/b1"), new Answer.Reject("Not so."));
 
         analyses.acceptAll(id);
 
@@ -549,7 +579,7 @@ class AnalysesTest {
                         new AnalysisView.Change(2, "o/porelo#11: size M -> L"),
                         new AnalysisView.Change(2, "o/porelo#13: estimate none -> 20 min"));
         assertThat(view.points())
-                .extracting(AnalysisView.PointView::key, AnalysisView.PointView::standing)
+                .extracting(point -> Fakes.plain(point.key()), AnalysisView.PointView::standing)
                 .as("the rejected point stays rejected")
                 .containsExactly(
                         tuple("porelo/s1", Standing.ACCEPTED),
@@ -615,7 +645,7 @@ class AnalysesTest {
                 .as("the failed write is thrown")
                 .isInstanceOf(IllegalStateException.class);
         assertThat(analyses.view(id).points())
-                .extracting(AnalysisView.PointView::key, AnalysisView.PointView::standing)
+                .extracting(point -> Fakes.plain(point.key()), AnalysisView.PointView::standing)
                 .as("the issue filed before the failure is accepted")
                 .containsExactly(
                         tuple("porelo/n1", Standing.ACCEPTED), tuple("porelo/s1", Standing.OPEN));
@@ -648,11 +678,15 @@ class AnalysesTest {
                                 + "\"choices\":[{\"id\":\"a\",\"text\":\"A\",\"line\":\"1\",\"recommended\":true},{\"id\":\"b\",\"text\":\"B\",\"line\":\"2\"}]}]"));
 
         analyses.answerQuestions(
-                id, List.of(new QuestionAnswer("porelo/q1", "b", "And more.")), Fakes.ANY_DECISION);
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "b", "And more.")),
+                Fakes.ANY_DECISION);
 
         final AnalysisView view = analyses.view(id);
         assertThat(view.questions())
-                .extracting(AnalysisView.QuestionView::key, AnalysisView.QuestionView::standing)
+                .extracting(
+                        question -> Fakes.plain(question.key()),
+                        AnalysisView.QuestionView::standing)
                 .as("the answered question, the other still open")
                 .containsExactly(
                         tuple("porelo/q1", Standing.ANSWERED), tuple("porelo/q2", Standing.OPEN));
@@ -666,7 +700,11 @@ class AnalysesTest {
                         () ->
                                 analyses.answerQuestions(
                                         id,
-                                        List.of(new QuestionAnswer("porelo/q2", "z", null)),
+                                        List.of(
+                                                new QuestionAnswer(
+                                                        Fakes.key(analyses, id, "porelo/q2"),
+                                                        "z",
+                                                        null)),
                                         Fakes.ANY_DECISION))
                 .as("a choice the question does not offer")
                 .satisfies(
@@ -691,10 +729,16 @@ class AnalysesTest {
                                 analyses.answerQuestions(
                                         id,
                                         List.of(
-                                                new QuestionAnswer("Frontend/q1", "a", null),
-                                                new QuestionAnswer("porelo/q1", "b", "Yes.")),
+                                                new QuestionAnswer(
+                                                        Fakes.key(analyses, id, "Frontend/q1"),
+                                                        "a",
+                                                        null),
+                                                new QuestionAnswer(
+                                                        Fakes.key(analyses, id, "porelo/q1"),
+                                                        "b",
+                                                        "Yes.")),
                                         (question, decision) -> {
-                                            judged.add(question + ": " + decision);
+                                            judged.add(Fakes.plain(question) + ": " + decision);
                                             throw new IllegalArgumentException("refused");
                                         }))
                 .as("the judge's own refusal")
@@ -721,24 +765,35 @@ class AnalysesTest {
                 id, "Frontend", Fakes.result(1, "ASKING", Fakes.scopeFinding("f1", "q1")));
         final AnalysisView view = analyses.view(id);
         analyses.answerQuestions(
-                id, List.of(new QuestionAnswer("Frontend/q1", "a", null)), Fakes.ANY_DECISION);
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "Frontend/q1"), "a", null)),
+                Fakes.ANY_DECISION);
         final List<String> judged = new java.util.ArrayList<>();
         final List<QuestionAnswer> block =
                 List.of(
-                        new QuestionAnswer("Frontend/q1", "b", "Dropped."),
-                        new QuestionAnswer("porelo/q1", "b", null));
+                        new QuestionAnswer(Fakes.key(analyses, id, "Frontend/q1"), "b", "Dropped."),
+                        new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "b", null));
 
         final List<String> already =
                 analyses.answerQuestions(id, block, (question, decision) -> judged.add(question));
 
-        assertThat(already).as("the one left out").containsExactly("Frontend/q1");
+        assertThat(already)
+                .as("the one left out")
+                .containsExactly(Fakes.key(analyses, id, "Frontend/q1"));
         assertThat(judged).as("no answer that writes nothing is judged").isEmpty();
         assertThat(fakes.analyses().view(id).questions())
-                .extracting(AnalysisView.QuestionView::key, AnalysisView.QuestionView::answer)
+                .extracting(
+                        question -> Fakes.plain(question.key()), AnalysisView.QuestionView::answer)
                 .as("what the journal holds")
                 .containsExactlyInAnyOrder(
-                        tuple("Frontend/q1", new QuestionAnswer("Frontend/q1", "a", null)),
-                        tuple("porelo/q1", new QuestionAnswer("porelo/q1", "b", null)));
+                        tuple(
+                                "Frontend/q1",
+                                new QuestionAnswer(
+                                        Fakes.key(analyses, id, "Frontend/q1"), "a", null)),
+                        tuple(
+                                "porelo/q1",
+                                new QuestionAnswer(
+                                        Fakes.key(analyses, id, "porelo/q1"), "b", null)));
         assertThat(fakes.agents.toldTo(view.agents().get(0).task()))
                 .as("the console's answer once")
                 .hasSize(1);
@@ -748,7 +803,9 @@ class AnalysesTest {
 
         assertThat(analyses.answerQuestions(id, block, Fakes.ANY_DECISION))
                 .as("a block answered already as a whole, in the order sent")
-                .containsExactly("Frontend/q1", "porelo/q1");
+                .containsExactly(
+                        Fakes.key(analyses, id, "Frontend/q1"),
+                        Fakes.key(analyses, id, "porelo/q1"));
         assertThat(fakes.agents.told).as("nobody is told again").hasSize(2);
     }
 
@@ -764,8 +821,14 @@ class AnalysesTest {
                                 analyses.answerQuestions(
                                         id,
                                         List.of(
-                                                new QuestionAnswer("porelo/q1", "a", null),
-                                                new QuestionAnswer("porelo/q1", "b", null)),
+                                                new QuestionAnswer(
+                                                        Fakes.key(analyses, id, "porelo/q1"),
+                                                        "a",
+                                                        null),
+                                                new QuestionAnswer(
+                                                        Fakes.key(analyses, id, "porelo/q1"),
+                                                        "b",
+                                                        null)),
                                         Fakes.ANY_DECISION))
                 .as("a question named twice")
                 .satisfies(
@@ -791,8 +854,14 @@ class AnalysesTest {
                                 analyses.answerQuestions(
                                         id,
                                         List.of(
-                                                new QuestionAnswer("Frontend/q1", "a", null),
-                                                new QuestionAnswer("porelo/q1", "b", null)),
+                                                new QuestionAnswer(
+                                                        Fakes.key(analyses, id, "Frontend/q1"),
+                                                        "a",
+                                                        null),
+                                                new QuestionAnswer(
+                                                        Fakes.key(analyses, id, "porelo/q1"),
+                                                        "b",
+                                                        null)),
                                         Fakes.ANY_DECISION))
                 .as("the failed inbox is thrown")
                 .isInstanceOf(IllegalStateException.class);
@@ -806,10 +875,11 @@ class AnalysesTest {
                 .containsOnly(Standing.ANSWERED);
 
         fakes.agents.failing.clear();
-        final List<QuestionAnswer> again = List.of(new QuestionAnswer("Frontend/q1", "a", null));
+        final List<QuestionAnswer> again =
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "Frontend/q1"), "a", null));
         assertThat(analyses.answerQuestions(id, again, Fakes.ANY_DECISION))
                 .as("answered already")
-                .containsExactly("Frontend/q1");
+                .containsExactly(Fakes.key(analyses, id, "Frontend/q1"));
         assertThat(fakes.agents.toldTo(view.agents().get(0).task()))
                 .as("sent again, the answer that never arrived reaches its agent")
                 .containsExactly("The person answered your questions:\n- q1: A");
@@ -824,15 +894,23 @@ class AnalysesTest {
         analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
         analyses.resultGiven(id, "Frontend", Fakes.result(1, "ASKING", Fakes.question("q1")));
         analyses.answerQuestions(
-                id, List.of(new QuestionAnswer("Frontend/q1", "a", null)), Fakes.ANY_DECISION);
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "Frontend/q1"), "a", null)),
+                Fakes.ANY_DECISION);
 
         assertThatThrownBy(
                         () ->
                                 analyses.answerQuestions(
                                         id,
                                         List.of(
-                                                new QuestionAnswer("Frontend/q1", "z", null),
-                                                new QuestionAnswer("porelo/q1", "b", null)),
+                                                new QuestionAnswer(
+                                                        Fakes.key(analyses, id, "Frontend/q1"),
+                                                        "z",
+                                                        null),
+                                                new QuestionAnswer(
+                                                        Fakes.key(analyses, id, "porelo/q1"),
+                                                        "b",
+                                                        null)),
                                         Fakes.ANY_DECISION))
                 .as("a choice the question does not offer")
                 .satisfies(
@@ -840,7 +918,7 @@ class AnalysesTest {
                                 assertThat(code(thrown))
                                         .isEqualTo(AnalysisRefusal.Code.UNKNOWN_CHOICE));
         assertThat(analyses.view(id).questions())
-                .filteredOn(question -> question.key().equals("porelo/q1"))
+                .filteredOn(question -> Fakes.plain(question.key()).equals("porelo/q1"))
                 .extracting(AnalysisView.QuestionView::standing)
                 .as("the other question stays open")
                 .containsExactly(Standing.OPEN);
@@ -852,7 +930,9 @@ class AnalysesTest {
         final String id = fakes.started(analyses);
         analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
         analyses.answerQuestions(
-                id, List.of(new QuestionAnswer("porelo/q1", "a", null)), Fakes.ANY_DECISION);
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "a", null)),
+                Fakes.ANY_DECISION);
         final List<Task> first =
                 List.copyOf(analyses.view(id).agents().stream().map(a -> a.task()).toList());
 
@@ -902,7 +982,7 @@ class AnalysesTest {
         analyses.resultGiven(
                 id, "Architect", Fakes.result(1, "RUNNING", Fakes.finding("f1", true)));
 
-        analyses.answer(id, "Architect/f1", new Answer.Discuss());
+        analyses.answer(id, Fakes.key(analyses, id, "Architect/f1"), new Answer.Discuss());
 
         final AnalysisView view = analyses.view(id);
         assertThat(view.points().getFirst().standing())
@@ -913,7 +993,10 @@ class AnalysesTest {
                 .containsExactly(
                         "The person wants to discuss this with you in your console:\n"
                                 + "Your finding f1 (CONTRACT): They disagree.");
-        analyses.answer(id, "Architect/f1", new Answer.Reject("Talked it through."));
+        analyses.answer(
+                id,
+                Fakes.key(analyses, id, "Architect/f1"),
+                new Answer.Reject("Talked it through."));
         assertThat(analyses.view(id).points().getFirst().standing())
                 .as("the point is still the person's to decide")
                 .isEqualTo(Standing.REJECTED);
@@ -935,7 +1018,7 @@ class AnalysesTest {
                 .containsExactly("mood: The member mood is not part of the format.");
         assertThat(porelo.results()).as("both results counted").isEqualTo(2);
         assertThat(analyses.view(id).points())
-                .extracting(AnalysisView.PointView::key)
+                .extracting(point -> Fakes.plain(point.key()))
                 .as("the earlier result stays")
                 .containsExactly("porelo/p1");
         assertThat(fakes.agents.toldTo(porelo.task()))
@@ -1210,9 +1293,11 @@ class AnalysesTest {
                 id,
                 "porelo",
                 Fakes.result(1, "ASKING", Fakes.finding("f1", false), Fakes.question("q1")));
-        analyses.answer(id, "porelo/f1", new Answer.Accept());
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/f1"), new Answer.Accept());
         analyses.answerQuestions(
-                id, List.of(new QuestionAnswer("porelo/q1", "a", null)), Fakes.ANY_DECISION);
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "a", null)),
+                Fakes.ANY_DECISION);
 
         fakes.clock.now = Fakes.START.plus(Duration.ofHours(2));
         analyses.poll(id);
@@ -1248,8 +1333,13 @@ class AnalysesTest {
         final int told = fakes.agents.told.size();
 
         analyses.poll(id);
-        analyses.answer(id, "porelo/n1", new Answer.Accept());
-        assertThatThrownBy(() -> analyses.answer(id, "porelo/f1", new Answer.Discuss()))
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/n1"), new Answer.Accept());
+        assertThatThrownBy(
+                        () ->
+                                analyses.answer(
+                                        id,
+                                        Fakes.key(analyses, id, "porelo/f1"),
+                                        new Answer.Discuss()))
                 .as("no discussion with a stopped agent")
                 .satisfies(
                         thrown ->
@@ -1269,7 +1359,9 @@ class AnalysesTest {
         final String id = fakes.started(analyses);
         analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
         analyses.answerQuestions(
-                id, List.of(new QuestionAnswer("porelo/q1", null, "Do B.")), Fakes.ANY_DECISION);
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), null, "Do B.")),
+                Fakes.ANY_DECISION);
         fakes.agents.usage = 120_000_000L;
         fakes.clock.now = Fakes.START.plus(Duration.ofMinutes(30));
         analyses.poll(id);
@@ -1539,21 +1631,26 @@ class AnalysesTest {
                 "porelo",
                 Fakes.result(
                         1,
-                        "RUNNING",
+                        "DONE",
                         "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",\"plan\":\"Do it.\",\"size\":\"M\",\"estimate\":90},"
                                 + "{\"id\":\"p2\",\"issue\":\"o/porelo#13\",\"plan\":\"P.\",\"size\":\"S\",\"estimate\":10}]"));
-        analyses.answer(id, "porelo/p1", new Answer.Accept());
-        analyses.answer(id, "porelo/p2", new Answer.Reject("Later."));
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/p1"), new Answer.Accept());
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/p2"), new Answer.Reject("Later."));
         assertThat(fakes.writes.done).as("nothing written before the acceptance").isEmpty();
 
-        analyses.accept(id);
+        Fakes.acceptWhole(analyses, id);
 
         assertThat(fakes.writes.done)
-                .as("the accepted analysis, the rejected one not")
-                .containsExactly("analysis o/porelo#11 M 90");
+                .as("the accepted and the undecided analysis, the rejected one not")
+                .containsExactly("analysis o/porelo#11 M 90", "analysis o/porelo-frontend#12 M 90");
         assertThat(fakes.agents.stopped).as("every agent stopped").hasSize(3);
         assertThat(analyses.accepted(id)).as("accepted").isTrue();
-        assertThatThrownBy(() -> analyses.answer(id, "porelo/p2", new Answer.Accept()))
+        assertThatThrownBy(
+                        () ->
+                                analyses.answer(
+                                        id,
+                                        Fakes.key(analyses, id, "porelo/p2"),
+                                        new Answer.Accept()))
                 .as("no answer after the acceptance")
                 .satisfies(
                         thrown ->
@@ -1573,17 +1670,17 @@ class AnalysesTest {
                 "porelo",
                 Fakes.result(
                         1,
-                        "RUNNING",
+                        "DONE",
                         "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",\"plan\":\"Do it.\",\"size\":\"M\",\"estimate\":90,\"acceptance\":\"The test passes.\"},"
                                 + "{\"id\":\"p2\",\"issue\":\"o/porelo#13\",\"plan\":\"P.\",\"size\":\"S\",\"estimate\":10}]"));
         analyses.acceptAll(id);
-        fakes.allGive(analyses, id, 1);
 
-        analyses.accept(id);
+        Fakes.acceptWhole(analyses, id);
 
         assertThat(fakes.writes.acceptances)
                 .as("the given Acceptance written, the missing one read as missing")
-                .containsExactly(
+                .containsOnly(
+                        java.util.Map.entry("o/porelo-frontend#12", "missing"),
                         java.util.Map.entry("o/porelo#11", "The test passes."),
                         java.util.Map.entry("o/porelo#13", "missing"));
     }
@@ -1599,26 +1696,28 @@ class AnalysesTest {
                 "porelo",
                 Fakes.result(
                         1,
-                        "RUNNING",
+                        "DONE",
                         "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",\"plan\":\"A.\",\"size\":\"M\",\"estimate\":90},"
                                 + "{\"id\":\"p2\",\"issue\":\"o/porelo#13\",\"plan\":\"B.\",\"size\":\"S\",\"estimate\":10}]"));
         analyses.acceptAll(id);
-        fakes.allGive(analyses, id, 1);
         fakes.writes.unfit = "o/porelo#13";
 
         final AnalysisRefusal refused =
                 org.assertj.core.api.Assertions.catchThrowableOfType(
-                        AnalysisRefusal.class, () -> analyses.accept(id));
+                        AnalysisRefusal.class, () -> Fakes.acceptWhole(analyses, id));
 
         assertThat(refused.code()).as("refused").isEqualTo(AnalysisRefusal.Code.NOT_ACCEPTABLE);
         assertThat(refused.reasons()).as("naming the issue").containsExactly("o/porelo#13");
         assertThat(fakes.writes.checked)
-                .as("both issues checked at once, before any write")
+                .as("every issue checked at once, before any write")
                 .singleElement()
                 .satisfies(
                         each ->
-                                assertThat(each.keySet())
-                                        .containsExactlyInAnyOrder("o/porelo#11", "o/porelo#13"));
+                                assertThat(each.issues().keySet())
+                                        .containsExactlyInAnyOrder(
+                                                "o/porelo#11",
+                                                "o/porelo-frontend#12",
+                                                "o/porelo#13"));
         assertThat(fakes.writes.done).as("nothing written").isEmpty();
         assertThat(analyses.accepted(id)).as("the analysis is not accepted").isFalse();
     }
@@ -1634,14 +1733,21 @@ class AnalysesTest {
         analyses.resultGiven(
                 id,
                 "porelo",
-                Fakes.result(
-                        1, "RUNNING", issues, Fakes.newIssue("n1"), Fakes.finding("f1", false)));
+                Fakes.result(1, "DONE", issues, Fakes.newIssue("n1"), Fakes.finding("f1", false)));
         analyses.acceptAll(id);
 
-        analyses.answer(id, "porelo/p1", new Answer.Reject("Its plan is refused."));
+        analyses.answer(
+                id,
+                Fakes.key(analyses, id, "porelo/p1"),
+                new Answer.Reject("Its plan is refused."));
 
         for (final String other : List.of("porelo/n1", "porelo/f1")) {
-            assertThatThrownBy(() -> analyses.answer(id, other, new Answer.Reject("No.")))
+            assertThatThrownBy(
+                            () ->
+                                    analyses.answer(
+                                            id,
+                                            Fakes.key(analyses, id, other),
+                                            new Answer.Reject("No.")))
                     .as("an accepted point that is no issue analysis stays accepted")
                     .satisfies(
                             thrown ->
@@ -1649,13 +1755,17 @@ class AnalysesTest {
                                             .isEqualTo(AnalysisRefusal.Code.ANSWERED));
         }
         fakes.allGive(analyses, id, 2);
-        // The agent changed the rejected analysis since, which nobody accepted.
+        // The agent changed the rejected analysis since, which is the person's to decide anew.
         analyses.resultGiven(
-                id, "porelo", Fakes.result(2, "RUNNING", issues.replace("\"A.\"", "\"C.\"")));
-        analyses.accept(id);
+                id, "porelo", Fakes.result(2, "DONE", issues.replace("\"A.\"", "\"C.\"")));
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/p1"), new Answer.Reject("Still."));
+        Fakes.acceptWhole(analyses, id);
         assertThat(fakes.writes.done)
-                .as("the other analysis alone, whatever the agent gave since")
-                .containsExactly("file o/porelo#101 Split", "analysis o/porelo#13 S 10");
+                .as("the other analyses alone")
+                .containsExactly(
+                        "file o/porelo#101 Split",
+                        "analysis o/porelo#13 S 10",
+                        "analysis o/porelo-frontend#12 M 90");
     }
 
     // Harm: an analysis the agent changed after the person accepted it is written unread, or one
@@ -1668,20 +1778,20 @@ class AnalysesTest {
                 "porelo",
                 Fakes.result(
                         1,
-                        "RUNNING",
+                        "DONE",
                         "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",\"plan\":\"A.\",\"size\":\"M\",\"estimate\":90},"
                                 + "{\"id\":\"p2\",\"issue\":\"o/porelo#13\",\"plan\":\"B.\",\"size\":\"S\",\"estimate\":10}]"));
-        analyses.answer(id, "porelo/p1", new Answer.Accept());
-        analyses.answer(id, "porelo/p2", new Answer.Accept());
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/p1"), new Answer.Accept());
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/p2"), new Answer.Accept());
         analyses.resultGiven(
                 id,
                 "porelo",
                 Fakes.result(
                         1,
-                        "RUNNING",
+                        "DONE",
                         "\"issues\":[{\"id\":\"p2\",\"issue\":\"o/porelo#13\",\"plan\":\"C.\",\"size\":\"L\",\"estimate\":60}]"));
         assertThat(analyses.view(id).points())
-                .extracting(AnalysisView.PointView::key, AnalysisView.PointView::standing)
+                .extracting(point -> Fakes.plain(point.key()), AnalysisView.PointView::standing)
                 .as("the changed analysis is open again, the one left out stands as accepted")
                 .containsExactly(
                         tuple("porelo/p2", Standing.OPEN), tuple("porelo/p1", Standing.ACCEPTED));
@@ -1691,14 +1801,15 @@ class AnalysesTest {
                 "porelo",
                 Fakes.result(
                         1,
-                        "RUNNING",
+                        "DONE",
                         "\"issues\":[{\"id\":\"p2\",\"issue\":\"o/porelo#13\",\"plan\":\"C.\",\"size\":\"L\",\"estimate\":60}]"));
 
-        analyses.accept(id);
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/p2"), new Answer.Reject("No."));
+        Fakes.acceptWhole(analyses, id);
 
         assertThat(fakes.writes.done)
                 .as("the one left out as accepted, the changed one not")
-                .containsExactly("analysis o/porelo#11 M 90");
+                .containsExactly("analysis o/porelo#11 M 90", "analysis o/porelo-frontend#12 M 90");
     }
 
     // Harm: an accepted analysis its agent left out since is written unseen, and where the board
@@ -1714,25 +1825,29 @@ class AnalysesTest {
                 "porelo",
                 Fakes.result(
                         1,
-                        "RUNNING",
+                        "DONE",
                         "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",\"plan\":\"A.\",\"size\":\"M\",\"estimate\":90},"
                                 + second,
                         Fakes.finding("f1", true)));
         analyses.acceptAll(id);
-        analyses.resultGiven(id, "porelo", Fakes.result(1, "RUNNING", "\"issues\":[" + second));
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "DONE", "\"issues\":[" + second));
 
         final AnalysisView left = analyses.view(id);
         assertThat(left.points())
-                .extracting(AnalysisView.PointView::key, AnalysisView.PointView::standing)
+                .extracting(point -> Fakes.plain(point.key()), AnalysisView.PointView::standing)
                 .as("the analysis left out, as accepted; the finding left out is gone")
                 .containsExactly(
+                        tuple("Frontend/a12", Standing.ACCEPTED),
                         tuple("porelo/p2", Standing.ACCEPTED),
                         tuple("porelo/p1", Standing.ACCEPTED));
         assertThat(left.waiting()).as("the acceptance waits for nothing").isEmpty();
         final Analyses restarted = fakes.analyses();
         assertThat(restarted.view(id)).as("a restart reads the same").isEqualTo(left);
         for (final Answer other : List.of(new Answer.Accept(), new Answer.Discuss())) {
-            assertThatThrownBy(() -> restarted.answer(id, "porelo/p1", other))
+            assertThatThrownBy(
+                            () ->
+                                    restarted.answer(
+                                            id, Fakes.key(restarted, id, "porelo/p1"), other))
                     .as("nothing but a Reject is taken for it")
                     .satisfies(
                             thrown ->
@@ -1740,16 +1855,19 @@ class AnalysesTest {
                                             .isEqualTo(AnalysisRefusal.Code.ANSWERED));
         }
 
-        restarted.answer(id, "porelo/p1", new Answer.Reject("The board refuses it."));
+        restarted.answer(
+                id,
+                Fakes.key(restarted, id, "porelo/p1"),
+                new Answer.Reject("The board refuses it."));
 
         assertThat(restarted.view(id).points())
-                .extracting(AnalysisView.PointView::key)
+                .extracting(point -> Fakes.plain(point.key()))
                 .as("no longer written, no longer shown")
-                .containsExactly("porelo/p2");
-        restarted.accept(id);
+                .containsExactly("Frontend/a12", "porelo/p2");
+        Fakes.acceptWhole(restarted, id);
         assertThat(fakes.writes.done)
-                .as("the other analysis alone")
-                .containsExactly("analysis o/porelo#13 S 10");
+                .as("the other analyses alone")
+                .containsExactly("analysis o/porelo-frontend#12 M 90", "analysis o/porelo#13 S 10");
     }
 
     // Harm: a blocker the person accepted is never written, so the plan starts an issue too early.
@@ -1764,7 +1882,7 @@ class AnalysesTest {
                         "RUNNING",
                         "\"proposals\":[{\"id\":\"b1\",\"kind\":\"BLOCKER_ADDED\",\"issue\":\"o/porelo#13\",\"blocker\":\"o/porelo#11\",\"text\":\"After.\"}]"));
 
-        analyses.answer(id, "porelo/b1", new Answer.Accept());
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/b1"), new Answer.Accept());
 
         assertThat(fakes.writes.done)
                 .as("the blocker written")
@@ -1783,7 +1901,7 @@ class AnalysesTest {
         final String id = fakes.started(analyses);
         analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
 
-        analyses.answer(id, "porelo/q1", new Answer.Discuss());
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/q1"), new Answer.Discuss());
 
         final AnalysisView view = analyses.view(id);
         assertThat(view.questions().getFirst().standing())
@@ -1794,7 +1912,9 @@ class AnalysesTest {
                 .containsExactly(
                         "The person wants to discuss this with you in your console:\nYour question q1: Which?");
         analyses.answerQuestions(
-                id, List.of(new QuestionAnswer("porelo/q1", "a", null)), Fakes.ANY_DECISION);
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "a", null)),
+                Fakes.ANY_DECISION);
         assertThat(analyses.view(id).questions().getFirst().standing())
                 .as("answered after the talk")
                 .isEqualTo(Standing.ANSWERED);
@@ -1896,7 +2016,7 @@ class AnalysesTest {
             assertThat(fakes.agents.entered.await(10, TimeUnit.SECONDS))
                     .as("the poll waits on Porelo")
                     .isTrue();
-            assertThat(CompletableFuture.runAsync(() -> analyses.accept(id)))
+            assertThat(CompletableFuture.runAsync(() -> Fakes.acceptWhole(analyses, id)))
                     .as("the person accepts meanwhile")
                     .succeedsWithin(Duration.ofSeconds(5));
         } finally {
@@ -1931,7 +2051,7 @@ class AnalysesTest {
         assertThat(fakes.changed).as("a new result").containsExactly(id);
 
         fakes.changed.clear();
-        analyses.answer(id, "porelo/p1", new Answer.Reject("No."));
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/p1"), new Answer.Reject("No."));
         assertThat(fakes.changed).as("the person's answer").containsExactly(id);
     }
 
@@ -1958,7 +2078,7 @@ class AnalysesTest {
         final Task left = analyses.view(id).agents().get(0).task();
         fakes.agents.failing.add(left.name());
 
-        analyses.accept(id);
+        Fakes.acceptWhole(analyses, id);
 
         assertThat(analyses.accepted(id)).as("accepted all the same").isTrue();
         assertThat(fakes.agents.stopped).as("the others stopped").hasSize(2).doesNotContain(left);
@@ -1976,7 +2096,7 @@ class AnalysesTest {
         fakes.allGive(analyses, id, 1);
         final Task left = analyses.view(id).agents().get(0).task();
         fakes.agents.failing.add(left.name());
-        analyses.accept(id);
+        Fakes.acceptWhole(analyses, id);
         fakes.agents.failing.clear();
 
         fakes.analyses().pollAll();
@@ -2021,13 +2141,21 @@ class AnalysesTest {
 
     // -- What goes on while an acceptance writes --
 
+    /** Every agent's finished result while the board holds all issues but one as closed. */
+    private void oneIssueOpen(final String id) {
+        fakes.board.closed.addAll(List.of("o/porelo-frontend#12", "o/porelo#13"));
+        for (final AnalysisView.AgentView agent : analyses.view(id).agents()) {
+            analyses.resultGiven(id, agent.agent().name(), Fakes.result(1, "DONE"));
+        }
+    }
+
     /** An analysis of story one whose one issue analysis is accepted, so it can be accepted. */
     private String acceptable() {
         final String id = fakes.started(analyses);
-        fakes.allGive(analyses, id, 1);
+        oneIssueOpen(id);
         analyses.resultGiven(
-                id, "porelo", Fakes.result(1, "RUNNING", Fakes.analysisOf("p1", "o/porelo#11")));
-        analyses.answer(id, "porelo/p1", new Answer.Accept());
+                id, "porelo", Fakes.result(1, "DONE", Fakes.analysisOf("p1", "o/porelo#11")));
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/p1"), new Answer.Accept());
         return id;
     }
 
@@ -2035,7 +2163,7 @@ class AnalysesTest {
     private CompletableFuture<Void> acceptHeldAtItsWrite(final String id) throws Exception {
         fakes.writes.hold();
         final CompletableFuture<Void> accept =
-                CompletableFuture.runAsync(() -> analyses.accept(id));
+                CompletableFuture.runAsync(() -> Fakes.acceptWhole(analyses, id));
         assertThat(fakes.writes.entered.await(10, TimeUnit.SECONDS))
                 .as("the acceptance writes")
                 .isTrue();
@@ -2098,27 +2226,42 @@ class AnalysesTest {
     @Test
     void everyCallOfThePersonIsRefusedWhileAnAcceptanceWritesAndChangesNothing() throws Exception {
         final String id = fakes.started(analyses);
-        fakes.allGive(analyses, id, 1);
+        oneIssueOpen(id);
         analyses.resultGiven(
                 id,
                 "porelo",
                 Fakes.result(
                         1,
-                        "RUNNING",
+                        "ASKING",
                         Fakes.analysisOf("p1", "o/porelo#11"),
                         Fakes.finding("f1", false),
                         Fakes.question("q1")));
-        analyses.answer(id, "porelo/p1", new Answer.Accept());
-        final List<QuestionAnswer> block = List.of(new QuestionAnswer("porelo/q1", "a", null));
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/p1"), new Answer.Accept());
+        final List<QuestionAnswer> block =
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "a", null));
         analyses.answerQuestions(id, block, Fakes.ANY_DECISION);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "DONE",
+                        Fakes.analysisOf("p1", "o/porelo#11"),
+                        Fakes.finding("f1", false),
+                        Fakes.question("q1")));
         final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
         try {
             final List<Event> events = fakes.journal.events(id);
             final List<String> judged = new java.util.ArrayList<>();
             final Map<String, Runnable> calls = new java.util.LinkedHashMap<>();
-            calls.put("a second acceptance", () -> analyses.accept(id));
+            calls.put("a second acceptance", () -> Fakes.acceptWhole(analyses, id));
             calls.put(
-                    "an answer", () -> analyses.answer(id, "porelo/f1", new Answer.Reject("No.")));
+                    "an answer",
+                    () ->
+                            analyses.answer(
+                                    id,
+                                    Fakes.key(analyses, id, "porelo/f1"),
+                                    new Answer.Reject("No.")));
             calls.put(
                     "a block of answers",
                     () -> analyses.answerQuestions(id, block, (key, line) -> judged.add(key)));
@@ -2166,7 +2309,7 @@ class AnalysesTest {
                                                         "Architect",
                                                         Fakes.result(
                                                                 1,
-                                                                "RUNNING",
+                                                                "DONE",
                                                                 Fakes.finding(finding, false)))))
                         .as("the result is not refused")
                         .isNull();
@@ -2182,12 +2325,12 @@ class AnalysesTest {
                 .withMessageContaining("analysis failed");
 
         assertThat(analyses.view(id).points())
-                .extracting(AnalysisView.PointView::key)
+                .extracting(point -> Fakes.plain(point.key()))
                 .as("the newest result given meanwhile stands")
                 .containsExactlyInAnyOrder("porelo/p1", "Architect/f2");
         assertThat(fakes.agents.stopped).as("no agent stopped").isEmpty();
         fakes.writes.failing = null;
-        analyses.accept(id);
+        Fakes.acceptWhole(analyses, id);
         assertThat(analyses.accepted(id)).as("accepted at the next try").isTrue();
         assertThat(fakes.writes.done)
                 .as("written then")
@@ -2234,10 +2377,10 @@ class AnalysesTest {
         final String id =
                 analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of())).id();
         analyses.start(id);
-        fakes.allGive(analyses, id, 1);
+        oneIssueOpen(id);
         analyses.resultGiven(
-                id, "porelo", Fakes.result(1, "RUNNING", Fakes.analysisOf("p1", "o/porelo#11")));
-        analyses.answer(id, "porelo/p1", new Answer.Accept());
+                id, "porelo", Fakes.result(1, "DONE", Fakes.analysisOf("p1", "o/porelo#11")));
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/p1"), new Answer.Accept());
         final CompletableFuture<Void> accept = acceptHeldAtItsWrite(id);
         try {
             assertThat(beside(() -> analyses.end(id))).as("the end is taken").isNull();
@@ -2352,7 +2495,10 @@ class AnalysesTest {
         assertThat(analyses.view(id).stoppedBy())
                 .as("by its end time")
                 .isEqualTo(Event.Bound.END_TIME);
-        assertThat(fakes.analyses().view(id))
+        final Analyses again = fakes.analyses();
+        // Which issues are closed is the board's to tell, read at each poll.
+        again.poll(id);
+        assertThat(again.view(id))
                 .as("a restart reads the same analysis back")
                 .isEqualTo(analyses.view(id));
     }
@@ -2396,13 +2542,19 @@ class AnalysesTest {
         final String second = acceptable();
         final CompletableFuture<Void> accept = acceptHeldAtItsWrite(first);
         final CompletableFuture<Void> other =
-                CompletableFuture.runAsync(() -> analyses.accept(second));
+                CompletableFuture.runAsync(() -> Fakes.acceptWhole(analyses, second));
         try {
             final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             Throwable refused = null;
             while (!(refused instanceof AnalysisRefusal) && System.nanoTime() < until) {
                 // Refused only once the second acceptance is under way, else as answered already.
-                refused = beside(() -> analyses.answer(second, "porelo/p1", new Answer.Accept()));
+                refused =
+                        beside(
+                                () ->
+                                        analyses.answer(
+                                                second,
+                                                Fakes.key(analyses, second, "porelo/p1"),
+                                                new Answer.Accept()));
                 if (refused instanceof AnalysisRefusal answered
                         && answered.code() == AnalysisRefusal.Code.ANSWERED) {
                     refused = null;
@@ -2421,5 +2573,396 @@ class AnalysesTest {
         assertThat(other).as("the second ends").succeedsWithin(Duration.ofSeconds(10));
         assertThat(fakes.writes.mostAtOnce).as("never two at once").hasValue(1);
         assertThat(fakes.writes.done).as("both written").hasSize(2);
+    }
+
+    // -- What may be accepted --
+
+    private List<String> refused(final Runnable call) {
+        final AnalysisRefusal refused =
+                org.assertj.core.api.Assertions.catchThrowableOfType(
+                        AnalysisRefusal.class, call::run);
+        assertThat(refused).as("refused").isNotNull();
+        assertThat(refused.code()).as("the code").isEqualTo(AnalysisRefusal.Code.NOT_ACCEPTABLE);
+        return refused.reasons();
+    }
+
+    // Harm: an analysis whose agents still work is accepted, and its issues move on unanalyzed.
+    @Test
+    void aResultItsAgentStillWorksOnHoldsTheAcceptance() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "RUNNING", Fakes.analysesOf("porelo")));
+
+        assertThat(refused(() -> Fakes.acceptWhole(analyses, id)))
+                .containsExactly("porelo has no finished result to revision 1.");
+        assertThat(analyses.view(id).agents().get(1).live())
+                .as("it works on")
+                .isEqualTo(AnalysisView.Live.RUNNING);
+
+        fakes.allGive(analyses, id, 1);
+        assertThat(analyses.view(id).agents().get(1).live())
+                .as("finished")
+                .isEqualTo(AnalysisView.Live.RESULT_GIVEN);
+        Fakes.acceptWhole(analyses, id);
+        assertThat(analyses.accepted(id)).as("accepted once finished").isTrue();
+    }
+
+    // Harm: the person accepts an older result while the agent's correction of it is still owed.
+    @Test
+    void aRefusedNewestResultHoldsTheAcceptanceUntilACorrectedOne() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "DONE", "\"mood\":\"good\""));
+
+        assertThat(refused(() -> Fakes.acceptWhole(analyses, id)))
+                .containsExactly("The newest result of porelo was refused.");
+
+        fakes.allGive(analyses, id, 1);
+        Fakes.acceptWhole(analyses, id);
+        assertThat(analyses.accepted(id)).as("accepted once corrected").isTrue();
+    }
+
+    // Harm: an issue no agent analyzed is moved on without a plan, or a closed one, or one in a
+    // repository no lane works, holds the acceptance for good.
+    @Test
+    void anOpenIssueWithoutAnAnalysisHoldsTheAcceptanceAndAClosedOneDoesNot() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id, "porelo", Fakes.result(1, "DONE", Fakes.analysisOf("a11", "o/porelo#11")));
+
+        assertThat(refused(() -> Fakes.acceptWhole(analyses, id)))
+                .containsExactly("The issue o/porelo#13 has no analysis.");
+        assertThat(analyses.view(id).agents().get(1).live())
+                .as("its agent has not finished")
+                .isEqualTo(AnalysisView.Live.RUNNING);
+
+        fakes.board.closed.add("o/porelo#13");
+        analyses.poll(id);
+        assertThat(analyses.view(id).waiting()).as("a poll sees it closed").isEmpty();
+        Fakes.acceptWhole(analyses, id);
+        assertThat(analyses.accepted(id)).as("a closed issue needs none").isTrue();
+    }
+
+    @Test
+    void anIssueInARepositoryNoLaneWorksIsWaitedForByNobody() {
+        ownRules("porelo", fakes.rules.owners(), fakes.rules.reviewers());
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(id, "Frontend", Fakes.result(1, "DONE", Fakes.analysesOf("Frontend")));
+        analyses.resultGiven(id, "Architect", Fakes.result(1, "DONE"));
+
+        assertThat(analyses.view(id).waiting()).as("nothing holds the acceptance").isEmpty();
+    }
+
+    // Harm: a board read that hangs while the acceptance is judged keeps everyone from every
+    // analysis of the project.
+    @Test
+    void theClosedIssuesAreReadWhileNoAnalysisIsHeld() {
+        final String id = fakes.started(analyses);
+        final List<Boolean> held = new java.util.ArrayList<>();
+        fakes.board.onClosed = () -> held.add(Thread.holdsLock(analyses));
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "DONE"));
+
+        analyses.poll(id);
+        refused(() -> Fakes.acceptWhole(analyses, id));
+
+        assertThat(held).as("read by the poll and by the acceptance").containsExactly(false, false);
+    }
+
+    // Harm: an agent that waits in its own console looks finished, and nobody learns why the
+    // acceptance is held.
+    @Test
+    void anAgentThatAsksWithoutAQuestionHoldsTheAcceptanceAsWaitingInItsConsole() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.analysesOf("porelo")));
+
+        assertThat(refused(() -> Fakes.acceptWhole(analyses, id)))
+                .containsExactly("porelo asks without a question; it waits in its console.");
+    }
+
+    // Harm: the person's answer changes nothing, since the plan written before it is accepted.
+    @Test
+    void anAnsweredAgentOwesAFinishedResultGivenAfterTheAnswer() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        final String[] members = {Fakes.question("q1"), Fakes.analysesOf("porelo")};
+
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "DONE", members));
+        assertThat(analyses.view(id).agents().get(1).refused())
+                .as("no result is finished with a question of its own open")
+                .containsExactly(
+                        "state: A result with an open question to the person is ASKING, not DONE.");
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", members));
+        analyses.answerQuestions(
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "a", null)),
+                Fakes.ANY_DECISION);
+        assertThat(refused(() -> Fakes.acceptWhole(analyses, id)))
+                .containsExactly("porelo has no finished result since your answer.");
+
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "DONE", members));
+        Fakes.acceptWhole(analyses, id);
+        assertThat(analyses.accepted(id)).as("no new revision is needed").isTrue();
+        assertThat(analyses.view(id).revision()).isEqualTo(1);
+    }
+
+    // Harm: an answer to one question counts for another the agent put in its place.
+    @Test
+    void aChangedQuestionIsOpenAgainUnderANewKey() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
+        final String before = Fakes.key(analyses, id, "porelo/q1");
+        final List<QuestionAnswer> block = List.of(new QuestionAnswer(before, "a", null));
+        analyses.answerQuestions(id, block, Fakes.ANY_DECISION);
+
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(1, "ASKING", Fakes.question("q1").replace("Which?", "Whose?")));
+
+        assertThat(analyses.view(id).questions().getFirst().standing())
+                .as("open again")
+                .isEqualTo(Standing.OPEN);
+        assertThat(fakes.analyses().view(id)).as("a restart reads it").isEqualTo(analyses.view(id));
+        assertThatThrownBy(() -> analyses.answerQuestions(id, block, Fakes.ANY_DECISION))
+                .as("the key of the question as it was")
+                .satisfies(
+                        thrown ->
+                                assertThat(code(thrown))
+                                        .isEqualTo(AnalysisRefusal.Code.UNKNOWN_POINT));
+    }
+
+    // Harm: the choice the person took about a part no order names is lost once the agent leaves
+    // the answered question out.
+    @Test
+    void aDecisionWhoseQuestionItsAgentLeftOutIsShownAndWritten() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1, "ASKING", Fakes.scopeFinding("f1", "q1"), Fakes.analysesOf("porelo")));
+        analyses.answerQuestions(
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "a", null)),
+                Fakes.ANY_DECISION);
+
+        fakes.allGive(analyses, id, 1);
+
+        assertThat(analyses.view(id).questions())
+                .extracting(AnalysisView.QuestionView::standing)
+                .as("still shown")
+                .containsExactly(Standing.ANSWERED);
+        Fakes.acceptWhole(analyses, id);
+        assertThat(fakes.writes.done)
+                .contains("decision o/porelo#11 Keep the setting? Drop it: Build only the order.");
+    }
+
+    // Harm: the person's answer lands on a point that reads otherwise than what they were shown.
+    @Test
+    void aPointThatChangedHasANewKeyAndTheOldOneIsUnknown() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        final String before = Fakes.key(analyses, id, "porelo/a11");
+        final String same = Fakes.key(analyses, id, "porelo/a13");
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1, "DONE", Fakes.analysesOf("porelo").replaceFirst("Do it.", "Do more.")));
+
+        assertThatThrownBy(() -> analyses.answer(id, before, new Answer.Accept()))
+                .satisfies(
+                        thrown ->
+                                assertThat(code(thrown))
+                                        .isEqualTo(AnalysisRefusal.Code.UNKNOWN_POINT));
+        assertThat(Fakes.key(analyses, id, "porelo/a13")).as("an unchanged one").isEqualTo(same);
+        assertThat(Fakes.key(fakes.analyses(), id, "porelo/a13"))
+                .as("also after a restart")
+                .isEqualTo(same);
+    }
+
+    // Harm: the acceptance drops what the person had not decided, or writes a point they were
+    // never shown.
+    @Test
+    void anAcceptanceTakesTheUndecidedPointsAlongAndNoneItDoesNotName() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/a13"), new Answer.Reject("No."));
+        final List<String> shown = Fakes.undecided(analyses, id);
+        final int revision = analyses.view(id).revision();
+        analyses.resultGiven(
+                id,
+                "Architect",
+                Fakes.result(
+                        1,
+                        "DONE",
+                        "\"proposals\":[{\"id\":\"s1\",\"kind\":\"SIZE\",\"issue\":\"o/porelo-frontend#12\",\"size\":\"M\",\"text\":\"t\"}]"));
+
+        assertThat(refused(() -> analyses.accept(id, shown)))
+                .as("a point came in between")
+                .containsExactly("1 undecided point is not named by the acceptance.");
+        assertThat(refused(() -> analyses.accept(id, List.of())))
+                .containsExactly("3 undecided points are not named by the acceptance.");
+        assertThat(fakes.writes.done).as("nothing written").isEmpty();
+
+        final List<String> now = Fakes.undecided(analyses, id);
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/a11"), new Answer.Discuss());
+        analyses.accept(id, now);
+
+        assertThat(fakes.writes.done)
+                .as("each undecided point, the rejected one not")
+                .containsExactlyInAnyOrder(
+                        "size o/porelo-frontend#12 M",
+                        "analysis o/porelo-frontend#12 M 90",
+                        "analysis o/porelo#11 M 90");
+        assertThat(analyses.view(id).points())
+                .extracting(AnalysisView.PointView::standing)
+                .containsExactly(
+                        Standing.ACCEPTED, Standing.ACCEPTED, Standing.REJECTED, Standing.ACCEPTED);
+        assertThat(analyses.view(id).revision()).as("no new revision").isEqualTo(revision);
+        assertThat(analyses.kept(id)).as("the rejected one's issue").containsExactly("o/porelo#13");
+        assertThat(fakes.analyses().kept(id)).as("after a restart").containsExactly("o/porelo#13");
+    }
+
+    // Harm: a yes counts for a point the person has decided otherwise since.
+    @Test
+    void aNamedPointThatIsUndecidedNoMoreRefusesTheAcceptance() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        final List<String> shown = Fakes.undecided(analyses, id);
+        analyses.answer(id, Fakes.key(analyses, id, "porelo/a13"), new Answer.Reject("No."));
+
+        assertThat(refused(() -> analyses.accept(id, shown)))
+                .containsExactly("1 point the acceptance names is no undecided one any more.");
+        assertThat(fakes.writes.done).as("nothing written").isEmpty();
+    }
+
+    private static final String BLOCKERS =
+            "\"proposals\":[{\"id\":\"b1\",\"kind\":\"BLOCKER_ADDED\",\"issue\":\"o/porelo#13\",\"blocker\":\"o/porelo#11\",\"text\":\"t\"},"
+                    + "{\"id\":\"b2\",\"kind\":\"BLOCKER_REMOVED\",\"issue\":\"o/porelo#11\",\"blocker\":\"o/porelo-frontend#12\",\"text\":\"t\"}]";
+
+    // Harm: a proposal the board cannot take is found out only after half of the acceptance is
+    // written.
+    @Test
+    void aProposalThatCannotBeAppliedLeavesTheBoardUntouchedAndIsNamed() {
+        final Fakes.Order order = new Fakes.Order();
+        order.blockers.put("o/porelo#11", List.of("o/porelo#13"));
+        final String id =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of())).id();
+        analyses.start(id);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(id, "Architect", Fakes.result(1, "DONE", BLOCKERS));
+        fakes.writes.unfitPoint = "Architect/b1";
+
+        assertThat(refused(() -> Fakes.acceptWhole(analyses, id))).containsExactly("Architect/b1");
+
+        assertThat(fakes.writes.done).as("nothing written").isEmpty();
+        assertThat(analyses.view(id).points())
+                .extracting(AnalysisView.PointView::standing)
+                .as("no point accepted")
+                .containsOnly(Standing.OPEN);
+        final IssueWrites.Whole judged = fakes.writes.checked.getFirst();
+        assertThat(judged.changes())
+                .extracting(IssueWrites.Change::point)
+                .as("the blocker taken out first")
+                .containsExactly("Architect/b2", "Architect/b1");
+        assertThat(judged.blockers()).as("beside the draft's").isEqualTo(order.blockers);
+        assertThat(judged.issues()).as("with the plans").hasSize(3);
+
+        analyses.answer(id, Fakes.key(analyses, id, "Architect/b1"), new Answer.Reject("Circle."));
+        Fakes.acceptWhole(analyses, id);
+        assertThat(fakes.writes.done)
+                .as("written without it")
+                .contains("blocker- o/porelo#11 o/porelo-frontend#12")
+                .doesNotContain("blocker+ o/porelo#13 o/porelo#11");
+    }
+
+    // Harm: two accepted points overwrite each other, and the board holds what one of them did
+    // not say.
+    @Test
+    void twoPointsThatSetDifferentValuesForOneIssueAreBothNamedAndNothingIsWritten() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id,
+                "Architect",
+                Fakes.result(
+                        1,
+                        "DONE",
+                        "\"proposals\":[{\"id\":\"s1\",\"kind\":\"SIZE\",\"issue\":\"o/porelo#11\",\"size\":\"L\",\"text\":\"t\"},"
+                                + "{\"id\":\"e1\",\"kind\":\"ESTIMATE\",\"issue\":\"o/porelo#13\",\"estimate\":90,\"text\":\"t\"}]"));
+
+        assertThat(refused(() -> Fakes.acceptWhole(analyses, id)))
+                .as("the sizes, not the equal estimates")
+                .containsExactly(
+                        "porelo/a11 and Architect/s1 set different sizes for o/porelo#11: M and L;"
+                                + " reject one of them.");
+        assertThat(fakes.writes.done).as("nothing written").isEmpty();
+    }
+
+    // Harm: two agents' different plans for one issue are accepted and one is lost unseen.
+    @Test
+    void twoDifferentPlansOfOneIssueAreBothNamed() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id,
+                "Architect",
+                Fakes.result(
+                        1,
+                        "DONE",
+                        Fakes.analysisOf("x", "o/porelo#11").replace("Do it.", "Do other.")));
+
+        assertThat(refused(() -> Fakes.acceptWhole(analyses, id)))
+                .containsExactly(
+                        "porelo/a11 and Architect/x give different analyses of o/porelo#11;"
+                                + " reject one of them.");
+    }
+
+    // Harm: the page shows points as accepted that a failing write may leave undone.
+    @Test
+    void whileAnAcceptanceWritesTheAnalysisReadsAsItStoodBefore() throws Exception {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        final AnalysisView before = analyses.view(id);
+        fakes.writes.hold();
+        final CompletableFuture<Void> accept =
+                CompletableFuture.runAsync(() -> Fakes.acceptWhole(analyses, id));
+        try {
+            assertThat(fakes.writes.entered.await(10, TimeUnit.SECONDS)).as("it writes").isTrue();
+            assertThat(analyses.view(id)).isEqualTo(before);
+        } finally {
+            fakes.writes.free();
+        }
+        assertThat(accept).succeedsWithin(Duration.ofSeconds(10));
+        assertThat(analyses.view(id).points())
+                .extracting(AnalysisView.PointView::standing)
+                .as("accepted once it stands")
+                .containsOnly(Standing.ACCEPTED);
+    }
+
+    // Harm: an acceptance that failed on its way files an issue again at the next try.
+    @Test
+    void anAcceptanceThatFailedMidwayAppliesNothingTwice() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(id, "Architect", Fakes.result(1, "DONE", Fakes.newIssue("n1")));
+        fakes.writes.failing = "analysis";
+        assertThatThrownBy(() -> Fakes.acceptWhole(analyses, id))
+                .isInstanceOf(IllegalStateException.class);
+        fakes.writes.failing = null;
+
+        final Analyses restarted = fakes.analyses();
+        Fakes.acceptWhole(restarted, id);
+
+        assertThat(fakes.writes.done)
+                .filteredOn(line -> line.startsWith("file"))
+                .as("filed once")
+                .hasSize(1);
+        assertThat(restarted.view(id).revision()).as("and formed no revision").isEqualTo(1);
     }
 }

@@ -283,18 +283,20 @@ public class AnalysisService {
     }
 
     /**
-     * Accepts the analysis and ends its key stock.
+     * Accepts the analysis with the points the person has not decided, and ends its key stock.
      *
      * @param project the project's checked name
      * @param id the analysis's id
+     * @param undecided the keys of the undecided points the person said yes to
      * @return the analysis accepted
      */
-    public Analysis accept(final String project, final String id) {
+    public Analysis accept(
+            final String project, final String id, final Collection<String> undecided) {
         refused(
                 project,
                 id,
                 () -> {
-                    analyses(project).accept(id);
+                    analyses(project).accept(id, undecided);
                     return null;
                 });
         // The acceptance stands: its stock ends whatever the moves below do.
@@ -628,6 +630,17 @@ public class AnalysisService {
     }
 
     /**
+     * Answers the issues an accepted analysis leaves in their states.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @return the issues whose analysis the person rejected
+     */
+    java.util.Set<String> kept(final String project, final String id) {
+        return refused(project, id, () -> analyses(project).kept(id));
+    }
+
+    /**
      * The analysis module as the project's work run uses it for a plan's draft.
      *
      * @param project the project's checked name
@@ -753,10 +766,19 @@ public class AnalysisService {
         // that same read.
         final AtomicReference<@Nullable Board> read = new AtomicReference<>();
         return new Analyses(
-                stories -> {
-                    final Board now = projects.given(project).store().board();
-                    read.set(now);
-                    return stories(now, stories);
+                new org.fuin.porelo.planner.analysis.Board() {
+                    @Override
+                    public List<Story> stories(final List<String> stories) {
+                        final Board now = projects.given(project).store().board();
+                        read.set(now);
+                        return AnalysisService.stories(now, stories);
+                    }
+
+                    @Override
+                    public java.util.Set<String> closed(final Collection<String> issues) {
+                        return AnalysisService.closed(
+                                projects.given(project).store().board(), issues);
+                    }
                 },
                 new WorkRules() {
                     @Override
@@ -876,6 +898,17 @@ public class AnalysisService {
             stories.add(new Story(story.id(), story.title(), story.version().value(), issues));
         }
         return stories;
+    }
+
+    /** The issues that stand in a closed state. */
+    private static java.util.Set<String> closed(final Board now, final Collection<String> ids) {
+        final java.util.Set<String> closed = new java.util.HashSet<>();
+        for (final String id : ids) {
+            now.issue(id)
+                    .filter(issue -> now.workflow().closed().contains(issue.state()))
+                    .ifPresent(issue -> closed.add(id));
+        }
+        return closed;
     }
 
     /** What the person accepted, written through the board's own writes, each read anew first. */
@@ -1011,21 +1044,24 @@ public class AnalysisService {
 
         /**
          * Judges, as the board's own writes do, every edit the acceptance writes into each issue,
-         * in order and each on the text the one before leaves, writing nothing: what the board
-         * would refuse refuses the acceptance, one reason for each issue.
+         * in order and each on the text the one before leaves, and every proposal over the board as
+         * the acceptance would leave it, writing nothing: what the board would refuse refuses the
+         * acceptance, one reason for each issue and each proposal.
          */
         @Override
-        public void check(final Map<String, IssueWrites.Accepted> issues) {
+        public void check(final IssueWrites.Whole whole) {
             final Board now = projects.given(project).store().board();
             final List<String> refused = new ArrayList<>();
-            issues.forEach(
-                    (issue, accepted) -> {
-                        try {
-                            judge(now, issue, accepted);
-                        } catch (final Moves.Refused | Refusal cannot) {
-                            refused.add(issue + ": " + words(cannot));
-                        }
-                    });
+            whole.issues()
+                    .forEach(
+                            (issue, accepted) -> {
+                                try {
+                                    judge(now, issue, accepted);
+                                } catch (final Moves.Refused | Refusal cannot) {
+                                    refused.add(issue + ": " + words(cannot));
+                                }
+                            });
+            refused.addAll(ProposalChecks.refused(now, whole, Writes::words));
             if (!refused.isEmpty()) {
                 throw new AnalysisRefusal(
                         AnalysisRefusal.Code.NOT_ACCEPTABLE,

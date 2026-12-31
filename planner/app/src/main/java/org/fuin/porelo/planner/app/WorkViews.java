@@ -61,6 +61,7 @@ final class WorkViews {
                 rule.per().name().toLowerCase(Locale.ROOT),
                 rule.modes(),
                 rule.order(),
-                rule.models());
+                rule.models(),
+                rule.result() == null ? null : rule.result().name());
     }
 }

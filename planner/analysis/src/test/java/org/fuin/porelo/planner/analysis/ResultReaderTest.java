@@ -233,4 +233,34 @@ class ResultReaderTest {
                     .isNull();
         }
     }
+
+    // Harm: a question for a fact is refused, so the agent invents choices the person cannot
+    // answer with.
+    @Test
+    void takesAQuestionWithoutChoicesAndRefusesOneChoice() {
+        final String fact =
+                "\"questions\":[{\"id\":\"q\",\"text\":\"Which port?\",\"example\":\"8080\",\"issues\":[\"o/porelo#11\"],\"choices\":[%s]}]";
+
+        assertThat(read(fact.formatted("")).faults()).as("a question for a fact").isEmpty();
+        assertThat(
+                        read(fact.formatted(
+                                        "{\"id\":\"a\",\"text\":\"A\",\"line\":\"l\",\"recommended\":true}"))
+                                .faults())
+                .as("one choice is none")
+                .containsExactly(
+                        "questions[0].choices: A question has two to nine choices, or none for a"
+                                + " fact.");
+    }
+
+    // Harm: a question put to the person among the agents' questions reaches nobody, and its
+    // agent never learns where it belongs.
+    @Test
+    void refusesAnAgentQuestionToNoAgentAndSaysWhereOneToThePersonBelongs() {
+        assertThat(
+                        read("\"agentQuestions\":[{\"id\":\"a\",\"to\":\"person\",\"text\":\"t\"}]")
+                                .faults())
+                .last()
+                .isEqualTo(
+                        "agentQuestions[0].to: A question to the person belongs into questions.");
+    }
 }

@@ -15,6 +15,7 @@ import 'plan_keys.dart' show KeyCertifier;
 import 'ui/run_widgets.dart' show planningUnknownWord;
 
 part 'analysis_questions.dart';
+part 'analysis_undecided.dart';
 
 /// What the view reads of the board: the stories' titles, their issues in the board's order and the issues' titles.
 abstract interface class AnalysisBoard {
@@ -164,6 +165,7 @@ class _AnalysisViewState extends State<AnalysisView> {
   /// The questions of the block sent last that were answered already, in words; shown until the next step.
   String? _notice;
   bool _busy = false;
+
   AnalysisTab _tab = AnalysisTab.issues;
   final _open = <String>{};
   final _agentsOpen = <String>{};
@@ -238,10 +240,32 @@ class _AnalysisViewState extends State<AnalysisView> {
         }
       }
     }
+    final gone = [
+      if (before != null) ...[..._walk.carry(before.questions, now.questions), ?_carryRejection(before, now)],
+    ];
     setState(() {
       _shown = now;
       _failed = null;
+      if (gone.isNotEmpty) _notice = [?_notice, ...gone].join('\n');
     });
+  }
+
+  /// Keeps the reason being written for a point whose key [now] holds no longer: at the same point of the same agent
+  /// where it only reads otherwise. Answers what the person is told, or null where nothing was written.
+  String? _carryRejection(Analysis before, Analysis now) {
+    bool rejected(AnalysisPoint point) => point.key == _rejecting;
+    final old = before.points.where(rejected).firstOrNull;
+    if (old == null || now.points.any(rejected)) return null;
+    final next = now.points
+        .where((point) => point.agent == old.agent && point.id == old.id && point.kind == old.kind && point.toDecide)
+        .firstOrNull;
+    _rejecting = next?.key;
+    final reason = _reason.text.trim();
+    if (next == null) _reason.clear();
+    if (reason.isEmpty) return null;
+    return next == null
+        ? 'The point you were rejecting is gone, and your reason with it: "$reason"'
+        : 'The point you are rejecting changed: read it again. Your reason is kept.';
   }
 
   static ({String project, String name})? _taskOf(AnalysisAgent agent) => switch (agent.task) {
@@ -265,11 +289,26 @@ class _AnalysisViewState extends State<AnalysisView> {
           _problem = _problemWords(error);
           _reasons = _reasonsOf(error);
         });
+        if (_outdated(error)) _readAnew();
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// Whether [error] says that the planner holds the analysis otherwise than this page shows it.
+  static bool _outdated(Object error) =>
+      error is PlanningRefusal &&
+      error.name == 'AnalysisRefused' &&
+      const {
+        AnalysisProblemParametersCode.unknownPoint,
+        AnalysisProblemParametersCode.answered,
+        AnalysisProblemParametersCode.notAcceptable,
+      }.contains(error.parameters['code']);
+
+  /// Reads the analysis once more, beside the refusal shown; a read that fails leaves what is shown.
+  void _readAnew() =>
+      unawaited(widget.source.readAnalysis(widget.project, widget.analysis).then((_) {}, onError: (_) {}));
 
   /// What [error] of a step says; a start Porelo refused is said as on every other page.
   String _problemWords(Object error) => switch (error) {
@@ -578,29 +617,26 @@ class _AnalysisViewState extends State<AnalysisView> {
     return '$stories · $issues issue${issues == 1 ? '' : 's'} · no plan, so no order and no Release · chat ${read.chat}';
   }
 
-  /// What still holds the acceptance, in the design's words; empty where nothing does.
-  List<String> _waits(Analysis read) {
-    final behind = [
-      for (final agent in read.agents)
-        if (agent.resultRevision != read.revision) agent.name,
-    ];
-    final blocking = read.points.where((point) => point.blocking).length;
-    final between = read.between.length;
-    final questions = read.questionsOpen;
-    return [
-      if (behind.isNotEmpty) 'the results of ${behind.join(', ')} to revision ${read.revision}',
-      if (blocking > 0) '$blocking blocking finding${blocking == 1 ? '' : 's'}',
-      if (between == 1) 'one open question between agents',
-      if (between > 1) '$between open questions between agents',
-      if (questions > 0) '$questions question${questions == 1 ? '' : 's'} for you',
-    ];
+  bool _acceptable(Analysis read) =>
+      (read.state == AnalysisState.running || read.state == AnalysisState.stopped) && read.waiting.isEmpty;
+
+  /// Accepts [read] with its points not decided yet, once the person said yes to those; the yes names them as they were
+  /// shown, so the planner refuses it for a point that came in meanwhile.
+  Future<void> _accept(Analysis read) async {
+    final undecided = read.undecided;
+    if (!await _acceptAsked(context, read, undecided) || !mounted) return;
+    await _act(
+      () async => widget.source.acceptAnalysis(
+        widget.project,
+        read.analysis,
+        undecided: [for (final point in undecided) point.key],
+      ),
+    );
   }
 
-  bool _acceptable(Analysis read) =>
-      (read.state == AnalysisState.running || read.state == AnalysisState.stopped) && _waits(read).isEmpty;
-
   Widget _head(Analysis read, bool narrow) {
-    final waits = _waits(read);
+    final waits = analysisWaits(read, [for (final story in read.stories) ...widget.board.issuesOf(story)]);
+    final undecided = read.undecided.length;
     // Made, the analysis shows its state only by Start analysis at the top right.
     final chip = switch (read.state) {
       AnalysisState.made => null,
@@ -611,21 +647,25 @@ class _AnalysisViewState extends State<AnalysisView> {
       // A state this screen does not know is shown as the planner names it, and nothing is offered on it.
       final unknown => (planningUnknownWord(unknown), AnalysisColors.greySoft, AnalysisColors.grey),
     };
+    final movesTo = read.movesTo;
     final (String? why, Color whyColor) = switch (read.state) {
       AnalysisState.made => (null, AnalysisColors.muted),
       _ when read.over => (null, AnalysisColors.muted),
       AnalysisState.accepted => (
-        "Accepted. Each accepted issue's plan, size and estimate is written and its issue moved to Analyzed; the "
-            'agents have ended.',
+        'Accepted. The accepted points are written into the issues'
+            '${movesTo == null ? '' : ', the issues stand in ${planningShown(movesTo, multiline: false)}'}'
+            ', and the agents have ended.',
         AnalysisColors.green,
       ),
       _ when waits.isEmpty => (
-        "Ready. Accepting writes each accepted issue's plan, size and estimate, moves the issues to Analyzed and "
-            'stops the agents.',
+        'Ready. Accepting writes the points into the issues'
+            '${movesTo == null ? '' : ', moves the issues to ${planningShown(movesTo, multiline: false)}'}'
+            ' and stops the agents.'
+            '${undecided == 0 ? '' : ' ${_many(undecided, 'point')} not decided yet ${undecided == 1 ? 'is' : 'are'} accepted with it.'}',
         AnalysisColors.green,
       ),
       _ => (
-        'Accept analysis waits for ${waits.join(', ')}. Unanswered points that do not block may stay open.',
+        'Accept analysis waits for ${waits.join(', ')}. Points not decided until then are accepted with it.',
         AnalysisColors.waits,
       ),
     };
@@ -704,9 +744,7 @@ class _AnalysisViewState extends State<AnalysisView> {
           _filled(
             'Accept analysis',
             key: const Key('analysis-accept'),
-            onPressed: _busy || !_acceptable(read)
-                ? null
-                : () => _act(() async => widget.source.acceptAnalysis(widget.project, read.analysis)),
+            onPressed: _busy || !_acceptable(read) ? null : () => _accept(read),
           ),
       ],
     );
@@ -1283,6 +1321,8 @@ class _AnalysisViewState extends State<AnalysisView> {
     ),
   );
 
+  static const _refusedLine = 'its newest result was refused; it was told why:';
+
   /// An agent's state words, colors and line.
   (String, Color, Color, String) _agentState(Analysis read, AnalysisAgent agent) {
     final result = agent.resultRevision == 0 ? 'no result yet' : 'result to revision ${agent.resultRevision}';
@@ -1293,6 +1333,9 @@ class _AnalysisViewState extends State<AnalysisView> {
         final unknown => planningUnknownWord(unknown),
       };
       return ('Stopped', AnalysisColors.greySoft, AnalysisColors.grey, '$result · stopped at the $bound');
+    }
+    if (agent.refused.isNotEmpty) {
+      return ('Result refused', AnalysisColors.amberSoft, AnalysisColors.waits, _refusedLine);
     }
     return switch (agent.live) {
       AnalysisAgentLive.waiting => (
@@ -1307,7 +1350,12 @@ class _AnalysisViewState extends State<AnalysisView> {
         AnalysisColors.tealDeep,
         'reads the stories and the repositories',
       ),
-      AnalysisAgentLive.asking => ('Asking', AnalysisColors.violetSoft, AnalysisColors.violet, 'waits for you'),
+      AnalysisAgentLive.asking => (
+        'Asking',
+        AnalysisColors.violetSoft,
+        AnalysisColors.violet,
+        _waitsInConsole(read, agent) ? 'waits for you in its console' : 'waits for you',
+      ),
       AnalysisAgentLive.resultGiven => (
         'Result given · running',
         AnalysisColors.greenSoft,
@@ -1362,6 +1410,13 @@ class _AnalysisViewState extends State<AnalysisView> {
                 children: [
                   Text('$where · ${agent.model}', style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
                   Text(line, style: const TextStyle(fontSize: 13, color: AnalysisColors.heading)),
+                  if (agent.refused.isNotEmpty && line != _refusedLine)
+                    const Text(_refusedLine, style: TextStyle(fontSize: 13, color: AnalysisColors.heading)),
+                  for (final fault in agent.refused)
+                    Text(
+                      '• ${planningShown(fault, multiline: false)}',
+                      style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
+                    ),
                   if (console != null && agent.task != null && !read.over) ...[
                     const SizedBox(height: 6),
                     _action(

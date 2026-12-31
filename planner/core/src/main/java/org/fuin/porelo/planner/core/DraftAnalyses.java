@@ -64,6 +64,11 @@ public interface DraftAnalyses {
                 }
 
                 @Override
+                public Set<String> kept(final String analysis) {
+                    return Set.of();
+                }
+
+                @Override
                 public boolean covers(final String analysis, final List<String> stories) {
                     return false;
                 }
@@ -106,6 +111,15 @@ public interface DraftAnalyses {
      * @return true once accepted
      */
     boolean accepted(String analysis);
+
+    /**
+     * The issues an accepted analysis leaves in their states, since the person rejected their
+     * analysis.
+     *
+     * @param analysis the analysis's id
+     * @return the issues' ids
+     */
+    Set<String> kept(String analysis);
 
     /**
      * Whether the analysis analyzes exactly these stories, in any order, so a draft whose stories

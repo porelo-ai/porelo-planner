@@ -42,7 +42,7 @@ abstract interface class AnalysisSource {
   Future<Analysis> acceptAll(String project, String analysis);
 
   /// Accepts the analysis as a whole.
-  Future<Analysis> acceptAnalysis(String project, String analysis);
+  Future<Analysis> acceptAnalysis(String project, String analysis, {required List<String> undecided});
 
   /// Starts every agent anew at the current revision.
   Future<void> analyzeAgain(String project, String analysis);
@@ -165,8 +165,14 @@ class HttpAnalysisSource implements AnalysisSource {
       _read(project, analysis, _wire.ofProject(project, (client) => client.acceptAllAnalysisPoints(project, analysis)));
 
   @override
-  Future<Analysis> acceptAnalysis(String project, String analysis) =>
-      _read(project, analysis, _wire.ofProject(project, (client) => client.acceptAnalysis(project, analysis)));
+  Future<Analysis> acceptAnalysis(String project, String analysis, {required List<String> undecided}) {
+    final request = AnalysisAcceptRequest(undecided: undecided);
+    return _read(
+      project,
+      analysis,
+      _wire.ofProject(project, (client) => client.acceptAnalysis(project, analysis, request)),
+    );
+  }
 
   @override
   Future<void> analyzeAgain(String project, String analysis) async {

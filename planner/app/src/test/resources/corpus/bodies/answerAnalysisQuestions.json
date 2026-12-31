@@ -1,6 +1,6 @@
 {
   "call": "POST /projects/{project}/analyses/{analysis}/questions",
-  "body": {"answers":[{"question":"example-app/q1","choice":"a","words":"The first."}]},
+  "body": {"answers":[{"question":"example-app/q1~76417c52e7d9","choice":"a","words":"The first."}]},
   "answers": {
     "the good body": {"status":200,"type":"application/json"},
     "an unknown member": {"name":"InvalidSettings","parameters":{"detail":"A block of answers names 1 to 100 answers alone."},"status":400,"type":"application/problem+json","words":"A block of answers names 1 to 100 answers alone."},
@@ -26,7 +26,7 @@
     "answers/0/choice: twice": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "answers/0/choice: a number": {"name":"InvalidSettings","parameters":{"detail":"A text that is missing or empty."},"status":400,"type":"application/problem+json","words":"A text that is missing or empty."},
     "answers/0/choice: an object": {"name":"InvalidSettings","parameters":{"detail":"A text that is missing or empty."},"status":400,"type":"application/problem+json","words":"A text that is missing or empty."},
-    "answers/0/choice: another text": {"name":"AnalysisRefused","parameters":{"analysis":"<analysis>","code":"UNKNOWN_CHOICE","project":"<project>"},"status":409,"type":"application/problem+json","words":"The question example-app/q1 offers no choice MARKER-SENT-TEXT."},
+    "answers/0/choice: another text": {"name":"AnalysisRefused","parameters":{"analysis":"<analysis>","code":"UNKNOWN_CHOICE","project":"<project>"},"status":409,"type":"application/problem+json","words":"The question example-app/q1~76417c52e7d9 offers no choice MARKER-SENT-TEXT."},
     "answers/0/words: left out": {"status":200,"type":"application/json"},
     "answers/0/words: null": {"name":"InvalidSettings","parameters":{"detail":"A text that is missing or empty."},"status":400,"type":"application/problem+json","words":"A text that is missing or empty."},
     "answers/0/words: twice": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
