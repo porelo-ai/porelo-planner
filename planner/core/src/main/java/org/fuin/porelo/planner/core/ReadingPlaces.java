@@ -1937,13 +1937,7 @@ final class ReadingPlaces {
                                 task, Event.LANDED, "The task's work has already landed.");
                     }
                     if (!known.binding().role().pushesWork()
-                            || !(WorkEnds.judge(
-                                            false,
-                                            WorkEnds.Outcome.of(
-                                                    ended.finished(),
-                                                    ended.unpushed(),
-                                                    ended.outcome()),
-                                            ended.answer())
+                            || !(WorkEnds.judge(false, WorkEnds.Outcome.of(ended), ended.answer())
                                     instanceof WorkEnds.Done)) {
                         throw RunSaves.conflict(task, Event.LANDED, "The task did not end done.");
                     }

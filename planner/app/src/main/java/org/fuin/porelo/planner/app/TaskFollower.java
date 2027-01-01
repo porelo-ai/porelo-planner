@@ -10,10 +10,15 @@ import java.util.Set;
 import java.util.UUID;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLook;
 import org.fuin.porelo.planner.core.NeverLands;
+import org.fuin.porelo.planner.core.PlaceReviews;
 import org.fuin.porelo.planner.core.ResultTaking;
+import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskFollow;
 import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.TaskRuns;
+import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
@@ -43,8 +48,11 @@ final class TaskFollower implements AutoCloseable {
     /** The pause doubles while nothing goes through, up to this many times the first. */
     private static final int MOST_DOUBLED = 8;
 
-    /** How often a stopped task's result is asked for again when Porelo gives no answer. */
+    /** How often Porelo is asked again for a stopped task's result or a push it does not answer. */
     static final int MOST_NO_ANSWERS = 5;
+
+    /** Porelo's reason for a place where the gate knows of no push. */
+    private static final String NO_PUSH = "NoSuchPush";
 
     private final WorkProjects projects;
 
@@ -52,6 +60,9 @@ final class TaskFollower implements AutoCloseable {
 
     /** How often each stopped task's result was asked for in vain, by offer. */
     private final Map<String, Integer> noAnswers = new HashMap<>();
+
+    /** The ended tasks, by offer, of which it was said that the gate gives no answer. */
+    private final Set<String> noGateAnswers = new HashSet<>();
 
     private final WorkService service;
 
@@ -80,6 +91,9 @@ final class TaskFollower implements AutoCloseable {
 
     /** Takes what each ended run took, whoever started it. */
     private volatile java.util.function.Consumer<String> accounts = project -> {};
+
+    /** What the gate knows of a task's push, or null where no gate is asked. */
+    private volatile @Nullable PlaceReviews gate;
 
     /**
      * A follower of the planner's own tasks.
@@ -168,6 +182,15 @@ final class TaskFollower implements AutoCloseable {
      */
     void accounting(final java.util.function.Consumer<String> each) {
         accounts = each;
+    }
+
+    /**
+     * Has the gate asked, before a building task's end is taken, whether the task pushed at all.
+     *
+     * @param reviews answers what stands at a task's own push
+     */
+    void gate(final PlaceReviews reviews) {
+        gate = reviews;
     }
 
     /**
@@ -315,8 +338,15 @@ final class TaskFollower implements AutoCloseable {
                                     null,
                                     before.landings()));
                 }
+                TaskRecord told = withPush(project, now, record);
+                if (told == null) {
+                    // Whether it pushed is not known yet: its start is taken, and its end, told
+                    // without what the agent answered, waits for a later pass.
+                    waiting = true;
+                    told = record.withClosing(new TaskRecord.Closing(null, List.of()));
+                }
                 follow.take(
-                        new TaskFollow.Seen(List.of(record)),
+                        new TaskFollow.Seen(List.of(told)),
                         event -> service.taskEvent(project, event.task(), event.report()));
             } catch (final RuntimeException refused) {
                 // One task's refusal never keeps the others from being followed; the next pass
@@ -430,6 +460,71 @@ final class TaskFollower implements AutoCloseable {
             }
         }
         return outcome == ResultTaking.Outcome.TAKEN;
+    }
+
+    /**
+     * The record with the finding that its task pushed nothing, where the gate says so. Porelo's
+     * record reads the same for a push that waits at the gate and for none at all, so the gate is
+     * asked before the end of a building task that left nothing behind is taken, once.
+     *
+     * @return the record, or null while the gate gives no answer and is asked again
+     */
+    private @Nullable TaskRecord withPush(
+            final String project, final Snapshot snapshot, final TaskRecord record) {
+        final PlaceReviews asked = gate;
+        final String key = record.callerKey();
+        final TaskRecord.Closing closing = record.closing();
+        final Ended detail = closing == null ? null : closing.detail();
+        final Offer offer = key == null ? null : offer(snapshot, key);
+        if (asked == null
+                || offer == null
+                || closing == null
+                || detail == null
+                || record.end() != TaskRecord.End.DONE
+                || !offer.status().equals("OFFERED") && !offer.status().equals("STARTED")
+                || !offer.binding().role().pushesWork()
+                || record.workspace() != null && record.workspace() != Role.Workspace.OWN
+                || WorkEnds.Outcome.of(detail) != WorkEnds.Outcome.DONE
+                // A task that landed work before handed that in, whatever its last run did.
+                || !closing.landed().isEmpty()
+                || !WorkRun.landed(snapshot, offer).isEmpty()) {
+            return record;
+        }
+        final String mark = project + ' ' + key;
+        try {
+            asked.open(project, RunPlace.gate(null, record.name()), record.name());
+        } catch (final PlaceReviews.Refused refused) {
+            if (NO_PUSH.equals(refused.reason())) {
+                LOG.info(
+                        "Task {} of project {} ended and the gate knows of no push of it",
+                        LogText.of(record.name()),
+                        LogText.of(project));
+                return record.withClosing(
+                        new TaskRecord.Closing(detail.pushedNothing(), closing.landed()));
+            }
+            // Any other refusal says nothing of a push: the later read of the place asks for it.
+        } catch (final PoreloCalls.Refusal answered) {
+            LOG.debug("The gate answered no push's state: {}", LogText.of(answered.error()));
+        } catch (final TaskRecords.Unanswered unanswered) {
+            final boolean first;
+            synchronized (this) {
+                first = noGateAnswers.add(mark);
+            }
+            if (first) {
+                LOG.warn(
+                        "Whether task {} of project {} pushed its work has no answer yet, so its end"
+                                + " waits: {}",
+                        LogText.of(record.name()),
+                        LogText.of(project),
+                        LogText.of(String.valueOf(unanswered.getMessage())));
+            }
+            // No answer is no word that it pushed, so its end is never taken on one.
+            return null;
+        }
+        synchronized (this) {
+            noGateAnswers.remove(mark);
+        }
+        return record;
     }
 
     private static @Nullable Offer offer(final Snapshot snapshot, final String key) {

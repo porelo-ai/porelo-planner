@@ -285,6 +285,10 @@ final class RecordCodec {
                     if (!ended.has("outcome")) {
                         ended.putNull("outcome");
                     }
+                    // An end recorded before the gate was asked for its push says nothing of it.
+                    if (!ended.has("nothingPushed")) {
+                        ended.put("nothingPushed", false);
+                    }
                 }
                 // A record written before runs named a place names none, so Start's default
                 // holds for it.

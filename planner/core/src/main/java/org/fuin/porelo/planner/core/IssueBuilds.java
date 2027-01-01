@@ -187,13 +187,7 @@ final class IssueBuilds {
                 && offer.task() != null
                 && ended != null
                 && (!ended.landed().isEmpty()
-                        || WorkEnds.judge(
-                                        false,
-                                        WorkEnds.Outcome.of(
-                                                ended.finished(),
-                                                ended.unpushed(),
-                                                ended.outcome()),
-                                        ended.answer())
+                        || WorkEnds.judge(false, WorkEnds.Outcome.of(ended), ended.answer())
                                 instanceof WorkEnds.Done);
     }
 

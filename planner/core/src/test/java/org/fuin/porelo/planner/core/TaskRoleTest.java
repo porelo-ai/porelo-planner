@@ -40,7 +40,7 @@ class TaskRoleTest {
                     List.of(Role.Right.REPORT, Role.Right.DECIDE));
 
     private static final Ended ENDED =
-            new Ended("2026-01-01T01:00:00Z", true, "", "", 0, List.of(), null, null);
+            new Ended("2026-01-01T01:00:00Z", true, "", "", 0, List.of());
 
     @Test
     void aTaskOfThePlanPassesWithItsRoleAndRun() {

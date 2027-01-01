@@ -217,6 +217,7 @@ public final class PlanReasons {
                     Map.entry("SAVE_REFUSED", "The store refused the run's save."),
                     Map.entry("STOPPED", "The run was stopped."),
                     Map.entry("FAILED", "The task failed."),
+                    Map.entry("NOTHING_PUSHED", "The task ended without handing in any work."),
                     Map.entry("BLOCKED", "The task said it cannot go on."),
                     Map.entry("PLACE_CHANGED", "What was read names another task or place."),
                     Map.entry(

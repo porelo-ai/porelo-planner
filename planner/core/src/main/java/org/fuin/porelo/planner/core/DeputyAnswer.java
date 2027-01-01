@@ -36,6 +36,7 @@ public enum DeputyAnswer {
                     Map.entry("NEXT_STEP_UNAVAILABLE", PERSON),
                     Map.entry("ROUND_LIMIT", Set.of(OFFER_REWORK, LEAVE)),
                     Map.entry(UNPUSHED, Set.of(RETURN_TO_WORKING, LEAVE)),
+                    Map.entry("NOTHING_PUSHED", PERSON),
                     Map.entry("BLOCKED", PERSON),
                     Map.entry("STOPPED", PERSON),
                     Map.entry("STOPPED_ON_REPORT", PERSON),

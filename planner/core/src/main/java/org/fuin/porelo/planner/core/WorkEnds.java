@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.fuin.porelo.planner.core.work.Ended;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -52,10 +53,23 @@ public final class WorkEnds {
         DONE,
         /** The agent finished but left commits unpushed, so its work did not arrive. */
         UNPUSHED,
+        /** The agent finished and nothing of it ever reached the gate. */
+        NOTHING_PUSHED,
         /** The run did not finish. */
         FAILED,
         /** The task declared its work blocked. */
         BLOCKED;
+
+        /**
+         * Reads the outcome from a whole end, with the planner's finding that nothing was pushed.
+         *
+         * @param ended the end
+         * @return the outcome
+         */
+        public static Outcome of(final Ended ended) {
+            final Outcome said = of(ended.finished(), ended.unpushed(), ended.outcome());
+            return said == DONE && ended.nothingPushed() ? NOTHING_PUSHED : said;
+        }
 
         /**
          * Reads the outcome from Porelo's record, which says no more than this.
@@ -101,6 +115,8 @@ public final class WorkEnds {
     public enum Reason {
         /** The agent finished with work left unpushed. */
         UNPUSHED,
+        /** The agent finished without handing in any work. */
+        NOTHING_PUSHED,
         /** The run did not finish. */
         FAILED,
         /** The task declared its work blocked. */
@@ -178,12 +194,13 @@ public final class WorkEnds {
     public static Judgment judge(
             final boolean reading, final Outcome outcome, final String answer) {
         Objects.requireNonNull(answer, "answer");
-        if (outcome == Outcome.UNPUSHED && reading) {
+        if ((outcome == Outcome.UNPUSHED || outcome == Outcome.NOTHING_PUSHED) && reading) {
             // A reader delivers only its answer; what it checked out to read is no lost work.
             return judge(true, Outcome.DONE, answer);
         }
         return switch (outcome) {
             case UNPUSHED -> new NeedsOperator(Reason.UNPUSHED);
+            case NOTHING_PUSHED -> new NeedsOperator(Reason.NOTHING_PUSHED);
             case FAILED -> new NeedsOperator(Reason.FAILED);
             case BLOCKED -> new NeedsOperator(Reason.BLOCKED);
             case DONE -> {

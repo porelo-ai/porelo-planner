@@ -13,6 +13,7 @@ String planningReasonWords(String reason) => switch (reason) {
   'FAILED' => 'its work failed',
   'BLOCKED' => 'its work is blocked',
   'UNPUSHED' => 'its work was not pushed',
+  'NOTHING_PUSHED' => 'its task handed in no work',
   'INVALID_FINDINGS' => 'its findings could not be read',
   'STOPPED' => 'its work was stopped',
   'SAVE_REFUSED' => 'saving its findings was refused',
@@ -29,8 +30,8 @@ String planningReasonWords(String reason) => switch (reason) {
 const planningStopReasons = {'BLOCKING_FINDINGS', 'ROUND_LIMIT'};
 
 /// The reasons of a task's end whose result the window can open: the task failed, declared its work blocked, left
-/// its work unpushed, or read without a findings block.
-const planningTaskEndReasons = {'FAILED', 'BLOCKED', 'UNPUSHED', 'INVALID_FINDINGS'};
+/// its work unpushed, handed in none, or read without a findings block.
+const planningTaskEndReasons = {'FAILED', 'BLOCKED', 'UNPUSHED', 'NOTHING_PUSHED', 'INVALID_FINDINGS'};
 
 /// Whether [task]'s end is one that raises [reason], so a row may open that task's result.
 bool planningEndRaised(String reason, PlanWorkTask task) {
@@ -41,6 +42,12 @@ bool planningEndRaised(String reason, PlanWorkTask task) {
     'FAILED' => ended.outcome != 'BLOCKED' && (!ended.finished || ended.outcome == 'FAILED'),
     // A task that reads the work delivers only its answer, so what it left unpushed raises nothing.
     'UNPUSHED' => !task.role.readsWork && !ended.declaredStop && ended.finished && ended.unpushed > 0,
+    'NOTHING_PUSHED' =>
+      !task.role.readsWork &&
+          !ended.declaredStop &&
+          ended.finished &&
+          ended.unpushed == 0 &&
+          (ended.landed?.isEmpty ?? true),
     'INVALID_FINDINGS' => task.role.readsWork && !ended.declaredStop && ended.finished,
     _ => false,
   };

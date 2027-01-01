@@ -501,6 +501,7 @@ public class PoreloConfiguration {
                                 AgentTexts::resultFromBytes,
                                 work::takeStageResult),
                         factors);
+        follower.gate(new PoreloReviewOpen(calls));
         work.owingStops(follower::changed);
         follower.accounting(
                 new RunAccounts(

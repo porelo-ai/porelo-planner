@@ -372,13 +372,14 @@ class WorkRecordTest {
                 "workstation",
                 "ENDED",
                 new Ended(
-                        "2026-01-01T00:00:00Z",
-                        true,
-                        "A key is missing",
-                        "Built",
-                        0,
-                        List.of(),
-                        WorkEnds.Declared.BLOCKED));
+                                "2026-01-01T00:00:00Z",
+                                true,
+                                "A key is missing",
+                                "Built",
+                                0,
+                                List.of(),
+                                WorkEnds.Declared.BLOCKED)
+                        .pushedNothing());
         final Path file = directory.resolve("porelo-planner/project/work.json");
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
@@ -397,6 +398,9 @@ class WorkRecordTest {
             assertThat(restored.outcome())
                     .as("the end keeps the outcome its task declared across a restart")
                     .isEqualTo(WorkEnds.Declared.BLOCKED);
+            assertThat(restored.nothingPushed())
+                    .as("the end keeps that nothing was pushed across a restart")
+                    .isTrue();
         }
         final JsonMapper json = JsonMapper.builder().build();
         final var document = json.readTree(Files.readString(file));
@@ -404,6 +408,9 @@ class WorkRecordTest {
                 (ObjectNode) document.path("runs").iterator().next().path("offers").get(0);
         assertThat(((ObjectNode) offer.path("ended")).remove("outcome"))
                 .as("the reference record holds the declared outcome")
+                .isNotNull();
+        assertThat(((ObjectNode) offer.path("ended")).remove("nothingPushed"))
+                .as("the reference record holds that nothing was pushed")
                 .isNotNull();
         Files.writeString(file, json.writeValueAsString(document));
         try (WorkRecord records =
@@ -423,6 +430,9 @@ class WorkRecordTest {
             assertThat(older.outcome())
                     .as("an end recorded before outcomes were kept declared none")
                     .isNull();
+            assertThat(older.nothingPushed())
+                    .as("an end recorded before the gate was asked says nothing of its push")
+                    .isFalse();
             assertThat(older.why())
                     .as("the rest of the end reads as it was")
                     .isEqualTo("A key is missing");

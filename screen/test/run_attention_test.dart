@@ -324,6 +324,31 @@ void main() {
       expect(work.ended?.why, 'A key is missing', reason: 'the story shows the blocked end and its why');
     });
 
+    // Harm: the person is asked about a task that handed in no work and cannot open what its agent said.
+    test('an end that handed in no work opens its result and one that landed does not', () {
+      PlanWorkTask task({List<Object>? landed}) => readRunTask({
+        'role': mockRole('author'),
+        'readLanded': <String>[],
+        'issues': ['A'],
+        'ended': {
+          'at': '2026-01-01T00:00:00Z',
+          'finished': true,
+          'why': '',
+          'answer': 'I made no change.',
+          'unpushed': 0,
+          'landed': ?landed,
+        },
+      });
+      expect(planningTaskEndReasons, contains('NOTHING_PUSHED'), reason: 'its result can be opened');
+      expect(planningEndRaised('NOTHING_PUSHED', task()), isTrue, reason: 'no work was handed in');
+      final landed = task(
+        landed: [
+          {'branch': 'main', 'ref': 'refs/porelo/landed/t/main', 'remote': 'origin/landed/t/main', 'commit': 'a' * 40},
+        ],
+      );
+      expect(planningEndRaised('NOTHING_PUSHED', landed), isFalse, reason: 'its work landed');
+    });
+
     // Harm: the window's declared outcome is lost on the wire, so the planner judges a blocked end done.
     test('a task end sends a declared outcome unchanged and leaves an undeclared one out', () {
       const declared = TaskEnded(at: '', finished: true, why: 'Why', answer: '', unpushed: 0, outcome: 'BLOCKED');
@@ -339,6 +364,7 @@ void main() {
         'FAILED',
         'BLOCKED',
         'UNPUSHED',
+        'NOTHING_PUSHED',
         'INVALID_FINDINGS',
         'STOPPED',
         'SAVE_REFUSED',

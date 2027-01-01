@@ -221,7 +221,7 @@ public final class TaskFollow {
             // made up. A failed run has no answer to wait for.
             return null;
         }
-        final Ended ended =
+        final Ended read =
                 detail == null
                         ? new Ended(String.valueOf(record.endedAt()), false, "", "", 0)
                         : new Ended(
@@ -232,6 +232,7 @@ public final class TaskFollow {
                                 detail.unpushed(),
                                 List.of(),
                                 detail.outcome());
+        final Ended ended = detail != null && detail.nothingPushed() ? read.pushedNothing() : read;
         return event(record, standing, Event.ENDED, ended, List.of());
     }
 

@@ -957,6 +957,156 @@ class WorkServiceTest {
                 .status();
     }
 
+    /** The offer's run after its task's end was taken, with the gate answering as given. */
+    private Run endedWith(
+            final org.fuin.porelo.planner.core.PlaceReviews gate, final AtomicInteger asked)
+            throws Exception {
+        final String offer = offer();
+        final Instant began = Instant.now().minusSeconds(120);
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> List.of(recordOf(offer, began, began.plusSeconds(60))));
+        follower.gate(
+                (project, place, task) -> {
+                    asked.incrementAndGet();
+                    assertThat(place)
+                            .as("the task's own push is asked for")
+                            .isEqualTo(
+                                    org.fuin.porelo.planner.core.RunPlace.gate(
+                                            null, "box-" + offer));
+                    return gate.open(project, place, task);
+                });
+        follower.changed("project");
+        until(() -> statusOf(offer).equals("ENDED"));
+        follower.close();
+        return projects.work("project").snapshot().runs().get("ST1");
+    }
+
+    private static org.fuin.porelo.planner.core.ReviewOpen pushWaits() {
+        return new org.fuin.porelo.planner.core.ReviewOpen(
+                "a".repeat(40),
+                org.fuin.porelo.planner.core.ReviewOpen.Decision.OPEN,
+                null,
+                null,
+                Instant.EPOCH,
+                List.of(),
+                0,
+                0,
+                true,
+                null,
+                "1",
+                null);
+    }
+
+    @Test
+    void aBuildWhoseTaskTheGateKnowsNoPushOfAsksThePerson() throws Exception {
+        // Harm: the issue of a task that changed nothing goes to Review by itself.
+        final Run run =
+                endedWith(
+                        (project, place, task) -> {
+                            throw new org.fuin.porelo.planner.core.PlaceReviews.Refused(
+                                    "PlaceUnreadable", "NoSuchPush");
+                        },
+                        new AtomicInteger());
+
+        assertThat(run.issues().get("AA1").reason())
+                .as("the person is asked")
+                .isEqualTo("NOTHING_PUSHED");
+        assertThat(store.board().issue("AA1").orElseThrow().state())
+                .as("the issue stays where its task worked it")
+                .isEqualTo("Building");
+    }
+
+    @Test
+    void aBuildWhosePushWaitsGoesOnAlsoWhereTheGateAnswersOnlyAtTheNextPass() throws Exception {
+        // Harm: a gate that did not answer once is taken for no push, or holds the work back.
+        final AtomicInteger asked = new AtomicInteger();
+        final Run run =
+                endedWith(
+                        (project, place, task) -> {
+                            if (asked.get() == 1) {
+                                throw new org.fuin.porelo.planner.core.TaskRecords.Unanswered(
+                                        "porelod is silent");
+                            }
+                            return pushWaits();
+                        },
+                        asked);
+
+        assertThat(asked.get()).as("asked again at the next pass, then no more").isEqualTo(2);
+        assertThat(run.issues().get("AA1").needsYou()).as("nobody is asked").isFalse();
+        assertThat(store.board().issue("AA1").orElseThrow().state())
+                .as("the work goes on")
+                .isNotEqualTo("Building");
+    }
+
+    @Test
+    void aBuildWaitsAsLongAsTheGateGivesNoAnswerAndGoesOnOnceItDoes() throws Exception {
+        // Harm: the issue of a task that pushed nothing goes on because the gate was silent for
+        // long enough; or the log fills at every pass while it is.
+        final String offer = offer();
+        final Instant began = Instant.now().minusSeconds(120);
+        final AtomicInteger asked = new AtomicInteger();
+        final var answers = new java.util.concurrent.atomic.AtomicBoolean();
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> List.of(recordOf(offer, began, began.plusSeconds(60))));
+        follower.gate(
+                (project, place, task) -> {
+                    asked.incrementAndGet();
+                    if (!answers.get()) {
+                        throw new org.fuin.porelo.planner.core.TaskRecords.Unanswered("silent");
+                    }
+                    return pushWaits();
+                });
+        final var logger =
+                (ch.qos.logback.classic.Logger)
+                        org.slf4j.LoggerFactory.getLogger(TaskFollower.class);
+        final var lines =
+                new ch.qos.logback.core.read.ListAppender<
+                        ch.qos.logback.classic.spi.ILoggingEvent>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            follower.changed("project");
+            for (int pass = 0; pass < TaskFollower.MOST_NO_ANSWERS + 3; pass++) {
+                final int before = asked.get();
+                follower.changed("project");
+                until(() -> asked.get() > before || statusOf(offer).equals("ENDED"));
+                until(follower::idle);
+            }
+            assertThat(statusOf(offer)).as("its end is not taken").isNotEqualTo("ENDED");
+            assertThat(store.board().issue("AA1").orElseThrow().state())
+                    .as("the issue stays")
+                    .isEqualTo("Building");
+            assertThat(lines.list.stream().map(e -> e.getFormattedMessage()).toList())
+                    .as("the silence is said once")
+                    .filteredOn(line -> line.contains("has no answer yet"))
+                    .hasSize(1);
+
+            answers.set(true);
+            follower.changed("project");
+            until(() -> statusOf(offer).equals("ENDED"));
+        } finally {
+            follower.close();
+            logger.detachAppender(lines);
+        }
+        assertThat(
+                        projects.work("project")
+                                .snapshot()
+                                .runs()
+                                .get("ST1")
+                                .issues()
+                                .get("AA1")
+                                .needsYou())
+                .as("nobody is asked")
+                .isFalse();
+        assertThat(store.board().issue("AA1").orElseThrow().state())
+                .as("the work goes on")
+                .isNotEqualTo("Building");
+    }
+
     @Test
     void theFollowReadsBackToBeforeAStartedTasksStartWhateverWasSavedMeanwhile() throws Exception {
         // Harm: an end that came before the planner noted the start is never read, so the run

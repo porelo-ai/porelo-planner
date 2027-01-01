@@ -9,7 +9,9 @@ import org.jspecify.annotations.Nullable;
  * Porelo's end record, kept unmapped at the boundary; {@code landed} is where the task's work
  * landed as Porelo reports it, empty while that work still waits at the gate, and {@code outcome}
  * the outcome the task declared, null when it declared none. {@code neverLands} says why the work
- * never will land, once the planner settled that, and is null while it still may.
+ * never will land, once the planner settled that, and is null while it still may. {@code
+ * nothingPushed} says the planner found at the end that the gate knew of no push of the task, which
+ * {@code unpushed} and {@code landed} alone do not tell from a push that waits.
  */
 public record Ended(
         String at,
@@ -19,7 +21,8 @@ public record Ended(
         int unpushed,
         List<NextStep.Landing> landed,
         WorkEnds.@Nullable Declared outcome,
-        @Nullable String neverLands) {
+        @Nullable String neverLands,
+        boolean nothingPushed) {
 
     /**
      * Keeps the landings as they were reported.
@@ -32,6 +35,7 @@ public record Ended(
      * @param landed where its work landed
      * @param outcome the outcome it declared, or null for none
      * @param neverLands why its work never lands, or null while it may
+     * @param nothingPushed whether the gate knew of no push of the task at its end
      */
     // Declared in full, since a compact constructor's parameters carry no nullness that the
     // app's NullAway reads from the compiled class.
@@ -43,7 +47,8 @@ public record Ended(
             final int unpushed,
             final List<NextStep.Landing> landed,
             final WorkEnds.@Nullable Declared outcome,
-            final @Nullable String neverLands) {
+            final @Nullable String neverLands,
+            final boolean nothingPushed) {
         this.at = at;
         this.finished = finished;
         this.why = why;
@@ -52,6 +57,7 @@ public record Ended(
         this.landed = List.copyOf(landed);
         this.outcome = outcome;
         this.neverLands = neverLands;
+        this.nothingPushed = nothingPushed;
     }
 
     /** An end that declared an outcome and is not settled as never landing. */
@@ -63,7 +69,7 @@ public record Ended(
             final int unpushed,
             final List<NextStep.Landing> landed,
             final WorkEnds.@Nullable Declared outcome) {
-        this(at, finished, why, answer, unpushed, landed, outcome, null);
+        this(at, finished, why, answer, unpushed, landed, outcome, null, false);
     }
 
     /**
@@ -73,7 +79,17 @@ public record Ended(
      * @return the end
      */
     public Ended neverLanding(final String reason) {
-        return new Ended(at, finished, why, answer, unpushed, landed, outcome, reason);
+        return new Ended(
+                at, finished, why, answer, unpushed, landed, outcome, reason, nothingPushed);
+    }
+
+    /**
+     * This end with the planner's finding that the gate knew of no push of the task.
+     *
+     * @return the end
+     */
+    public Ended pushedNothing() {
+        return new Ended(at, finished, why, answer, unpushed, landed, outcome, neverLands, true);
     }
 
     /** The longest reason an end settled as never landing keeps. */

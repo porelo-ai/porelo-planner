@@ -199,7 +199,7 @@ class PlanWatchTest {
                 .satisfies(task -> assertThat(task.lastSign()).isEqualTo(reports.getLast()));
 
         passes(300);
-        final Ended ended = new Ended(now.toString(), true, "", "", 0, List.of(), null, null);
+        final Ended ended = new Ended(now.toString(), true, "", "", 0, List.of());
         final Snapshot rework =
                 working(
                         offer(BUILD, "AA1", BEGIN, AUTHOR, "ENDED", ended, "box-1"),

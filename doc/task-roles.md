@@ -199,6 +199,8 @@ is refused with `PersonOnly`:
 - **`LEAVE`** leaves the issue to the person: it goes on asking, and the deputy answers it no more until it asks anew.
 - **A plan that reached a usage bound of its own** starts nothing, so it takes `LEAVE` alone; every other answer is
   refused with `PlanNotRunning` and counts nothing.
+- **A task that handed in no work** (`NOTHING_PUSHED`) asks the person alone: it finished, left nothing unpushed, and
+  the gate knows of no push of it. Its issue stays where it was worked, and the agent's words stand with the end.
 - **The person's alone** is also an issue a person works, one that no longer stands where its task worked it, and one
   of a run that was stopped or halted. `NEXT_STEP_UNAVAILABLE` is the person's whole, since the record does not tell a
   step the run could not take from one that followed somebody's move.

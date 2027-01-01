@@ -960,14 +960,7 @@ class PlanEventsHttpTest {
                         held,
                         "ended-offer",
                         new org.fuin.porelo.planner.core.work.Ended(
-                                "2026-01-01T00:00:00Z",
-                                true,
-                                "",
-                                "done",
-                                0,
-                                List.of(),
-                                null,
-                                null));
+                                "2026-01-01T00:00:00Z", true, "", "done", 0, List.of()));
         final Map<String, org.fuin.porelo.planner.core.work.Run> runs = new LinkedHashMap<>();
         for (final List<org.fuin.porelo.planner.core.work.Offer> offers :
                 List.of(List.of(done, held), List.of(held, done))) {

@@ -2670,6 +2670,41 @@ class ReportIntakeTest extends WorkRunSupport {
     }
 
     @Test
+    void aBuildThatPushedNothingMovesNothingCountsAsNoBuildAndAsksThePerson() {
+        // Harm: an issue nobody changed stands in Review as if its work were done.
+        final Fixture f = new Fixture();
+        final var build = f.order().tasks().getFirst();
+        f.start(build);
+        final String before = f.store.board().issue("AA1").orElseThrow().state();
+        final var answer =
+                f.run.report(
+                        "task",
+                        new Report(
+                                build.offer(),
+                                Event.ENDED,
+                                "box",
+                                "workstation",
+                                unlanded("I made no change.").pushedNothing()));
+        assertThat(answer.tasks()).as("nothing follows").isEmpty();
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("the issue stays where its task worked it")
+                .isEqualTo(before);
+        final NextStep.Progress progress = answer.work().issues().get("AA1");
+        assertThat(progress.needsYou()).as("the person is asked").isTrue();
+        assertThat(progress.reason()).as("why").isEqualTo("NOTHING_PUSHED");
+        assertThat(answer.work().places()).as("no push waits anywhere").isEmpty();
+        final var ended =
+                answer.work().offers().stream()
+                        .filter(o -> o.id().equals(build.offer()))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(ended.ended().answer())
+                .as("the agent's words are kept for the person")
+                .isEqualTo("I made no change.");
+        assertThat(IssueBuilds.built(ended)).as("no work to go on from").isFalse();
+    }
+
+    @Test
     void aBlockedEndReplaysAsItselfAndAnEndWithAnotherOutcomeIsAConflict() {
         // An end replayed with another outcome taken as the same would hide which end counted.
         final Fixture f = new Fixture();

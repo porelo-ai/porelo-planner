@@ -11,6 +11,7 @@ import org.fuin.porelo.planner.core.WorkEnds.Outcome;
 import org.fuin.porelo.planner.core.WorkEnds.Read;
 import org.fuin.porelo.planner.core.WorkEnds.Reason;
 import org.fuin.porelo.planner.core.WorkEnds.Severity;
+import org.fuin.porelo.planner.core.work.Ended;
 import org.junit.jupiter.api.Test;
 
 /** A task's end judged once: a reader's findings read strictly, every other end told as it is. */
@@ -49,6 +50,20 @@ class WorkEndsTest {
         assertThat(WorkEnds.judge(false, Outcome.of(true, 0), ""))
                 .as("finished and pushed")
                 .isEqualTo(new Done());
+    }
+
+    // Harm: a build that handed in nothing moves its issue to Review, where there is nothing to
+    // read.
+    @Test
+    void aFinishedBuilderThatPushedNothingNeedsTheOperatorAndAReaderIsStillReadByItsAnswer() {
+        final Ended nothing =
+                new Ended("2026-01-01T00:00:00Z", true, "", "Findings: none", 0).pushedNothing();
+        assertThat(WorkEnds.judge(false, Outcome.of(nothing), nothing.answer()))
+                .as("a builder without any push")
+                .isEqualTo(new NeedsOperator(Reason.NOTHING_PUSHED));
+        assertThat(WorkEnds.judge(true, Outcome.of(nothing), nothing.answer()))
+                .as("a reader delivers its answer and pushes nothing")
+                .isEqualTo(new Read(List.of()));
     }
 
     @Test

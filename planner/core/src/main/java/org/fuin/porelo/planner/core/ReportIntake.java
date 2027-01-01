@@ -838,8 +838,7 @@ final class ReportIntake {
                     final WorkEnds.Judgment judgment =
                             WorkEnds.judge(
                                     known.binding().reading(),
-                                    WorkEnds.Outcome.of(
-                                            ended.finished(), ended.unpushed(), ended.outcome()),
+                                    WorkEnds.Outcome.of(ended),
                                     ended.answer());
                     final boolean authored = judgment instanceof WorkEnds.Done && author(known);
                     final boolean atGate = authored && ended.landed().isEmpty();
