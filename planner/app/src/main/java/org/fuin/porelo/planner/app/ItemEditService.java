@@ -75,7 +75,7 @@ public class ItemEditService {
             final String project,
             final PlanningStore store,
             final Function<String, Command> command) {
-        return CommandGroups.one(queues.queue(project, store), store, command);
+        return CommandGroups.one(queues.queue(project, store), store, command).told();
     }
 
     /**
@@ -88,7 +88,8 @@ public class ItemEditService {
             final Function<String, Command> command,
             final Map<String, String> raised,
             final Basis versions) {
-        return CommandGroups.one(queues.queue(project, store), store, command, raised, versions);
+        return CommandGroups.one(queues.queue(project, store), store, command, raised, versions)
+                .told();
     }
 
     /** Includes the created ids beside the operation's targets, using only the saved board. */

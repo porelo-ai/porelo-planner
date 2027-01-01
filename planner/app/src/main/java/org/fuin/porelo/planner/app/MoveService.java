@@ -149,7 +149,7 @@ public class MoveService {
         // Before anything is judged: a later save of one of the issues waits behind this one.
         try (CommandQueue.Placed _ =
                 queue.arrives(
-                        SaveNames.items(
+                        SaveNames.moves(
                                 given.store().board(),
                                 moves.stream().map(Moves.Move::id).toList()))) {
             final Confirmed batch = confirmed(name, given, moves, basis, digest, confirm);
@@ -234,7 +234,8 @@ public class MoveService {
         }
         // The person's own save written since the window saw an item is no change to refuse for.
         final Basis seen =
-                queues.queue(name, given.store()).seenBy(WINDOW, basis, given.store().board());
+                queues.queue(name, given.store())
+                        .seenBy(WINDOW, given.store().followed(basis), given.store().board());
         return new Confirmed(laid, seen, judged);
     }
 
@@ -424,7 +425,7 @@ public class MoveService {
         // Before anything is judged: a later save of one of the issues waits behind this one.
         try (CommandQueue.Placed _ =
                 queue.arrives(
-                        SaveNames.items(
+                        SaveNames.moves(
                                 store.board(),
                                 asks.stream().map(MoveIssues.Ask::issue).toList()))) {
             return given.saves()
@@ -723,7 +724,7 @@ public class MoveService {
             return given.saves()
                     .inTurn(
                             board ->
-                                    SaveNames.items(
+                                    SaveNames.moves(
                                             board,
                                             asks.stream()
                                                     .map(MoveIssues.Ask::issue)

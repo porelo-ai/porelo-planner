@@ -162,6 +162,9 @@ public class FieldsOfManyService {
                 }
                 final org.fuin.porelo.planner.store.CommandOutcome.Done done =
                         CommandGroups.done(outcome, store);
+                if (done.storyLeft()) {
+                    throw CommandGroups.untold(List.of());
+                }
                 final @Nullable Board read = done.board();
                 final Board saved = read == null ? store.board() : read;
                 LOG.info(

@@ -156,7 +156,7 @@ shows each `Status` change with its time, its actor and the states before and af
     stands in the state its `Status` names, unwarned; a move between the two closed states sets the reason.
 - **Story state:** A story is closed by GitHub's close alone: closed, it stands in the workflow's first closed state,
   or in its second when GitHub closed it as not planned, a duplicate included, and no `Status` is written when it is closed.
-  An open story whose `Status` is empty follows its issues in states of the workflow, and one with no issue left to
+  An open story follows its issues in states of the workflow, and one with no issue left to
   follow stands in the state its `Status` names. When its issues all stand outside the workflow, or those inside it
   are all closed while another stands outside it, it takes no state, warned `NoState`. In a workflow with a
   pre-analysis, one with no issue left whose `Status` names a state after it and before the building keeps that state,
@@ -322,6 +322,13 @@ Every other item a person edited into something the board cannot hold is shown, 
   result is taken again; a stage comment refused after the body was written makes the save partly saved. A
   write cut off between the close or the reopen and the field values leaves the issue warned, closed under its open
   `Status` or open under its closed one, and the same move again writes the `Status`.
+- **A story's `Status` follows its issues:** A save that moves, makes or adds an issue of an open story, or changes the
+  story's list of issues, writes the story's `Status` last, in the same batch, where it is another than its issues give
+  it. An issue moved by hand on GitHub changes its story's `Status` with the next save that moves, makes or adds an
+  issue of that story; the planner goes over no standing story for it. A state the field has no option for is written
+  for no story. Where GitHub refuses the story's `Status` alone, the save stands and says so, the log says why, and the
+  next such save writes it again. The planner's own write of a story's `Status` is no change a save of the story or
+  an analysis is refused for; a change by anyone else is.
 - **Fields and options:** A save sets values and never creates a field or replaces its options.
 
 ### Status options
@@ -357,8 +364,8 @@ Every other item a person edited into something the board cannot hold is shown, 
 - **Rejected text:** Any other *What must be true* holding a heading of the first or second level or leaving a code block open
   is refused.
 - **Idea story:** An idea's story is made first in the project's own repository, of the issue type `Story`, its gain and
-  its test in its body, given `Priority` and `Rank`, and no `Status`, so its state follows its issues; then each issue
-  is made, and they become the story's sub-issues in the idea's order. An idea without issues makes its story alone,
+  its test in its body, given `Priority` and `Rank`; then each issue is made, they become the story's sub-issues in the
+  idea's order, and the story's `Status` is written after them. An idea without issues makes its story alone,
   with the workflow's first state in `Status`.
 - **Issue type permission:** A story made or found without its type stops the write.
 

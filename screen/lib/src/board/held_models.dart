@@ -128,13 +128,12 @@ extension HeldTryView on HeldTry {
 
 /// Where one save stands.
 extension SaveStateView on SaveState {
-  /// What the planner says of a held save it settled or resent itself, which it then wrote whole; null otherwise, and
-  /// for a note without words.
+  /// What the planner says of a save it wrote whole, as one it settled or resent itself; null otherwise, and for a
+  /// note without words.
   String? get noteTold => state == SaveStateState.saved && (note?.trim().isNotEmpty ?? false) ? note : null;
 }
 
-/// A note the planner gave on a held save it settled or resent itself, as the window shows it once: [words] on one
-/// line, made safe to show.
+/// A note the planner gave on a save it wrote, as the window shows it once: [words] on one line, made safe to show.
 @immutable
 class HeldNote {
   /// Takes the save's id and the planner's note, made safe and bounded on one line.

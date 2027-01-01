@@ -248,6 +248,11 @@ final class CommandGroups {
                 whole);
     }
 
+    /** The answer of a save that stands while the tracker did not write its story's state. */
+    static StoreException.PartlySaved untold(final List<String> made) {
+        return StoreException.PartlySaved.following(made, HeldSavesService.STORY_LEFT);
+    }
+
     /**
      * What one command of the window wrote: the board after it when the queue answered one, and
      * what it made when it is a create. Nothing is read after the write here: a read that failed
@@ -255,8 +260,24 @@ final class CommandGroups {
      *
      * @param board the board after it, or null when the queue answered none, as for a comment
      * @param created what a create made, or null for any other command
+     * @param storyLeft whether the tracker did not write the state of the item's story
      */
-    record Written(@Nullable Board board, CommandOutcome.@Nullable Created created) {
+    record Written(
+            @Nullable Board board, CommandOutcome.@Nullable Created created, boolean storyLeft) {
+
+        /**
+         * Answers itself, or throws the sentence on a story's state the tracker did not write, for
+         * a call answered with what it saved.
+         *
+         * @return what was written
+         * @throws StoreException.PartlySaved when a story's state was not written
+         */
+        Written told() {
+            if (storyLeft) {
+                throw untold(created == null ? List.of() : List.of(created.item()));
+            }
+            return this;
+        }
 
         /**
          * Answers the board after an edit judged on the versions the window saw, read now when the
@@ -427,10 +448,10 @@ final class CommandGroups {
         if (created.containsKey(made.id()) && goesOn(outcome, made)) {
             // The item stands and its caller is told so; what is missing of it is sent by the
             // planner itself, or held for the person.
-            return new Written(null, created.get(made.id()));
+            return new Written(null, created.get(made.id()), false);
         }
         final CommandOutcome.Done done = done(outcome, store);
-        return new Written(done.board(), done.created().get(made.id()));
+        return new Written(done.board(), done.created().get(made.id()), done.storyLeft());
     }
 
     /**

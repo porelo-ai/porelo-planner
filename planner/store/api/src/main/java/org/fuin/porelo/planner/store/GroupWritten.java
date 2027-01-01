@@ -10,8 +10,21 @@ import org.jspecify.annotations.Nullable;
  * @param commands what became of each command, one for each, in order
  * @param board the board after the write, built from what the write's own answer read back, or null
  *     when the caller reads the items written itself
+ * @param storyLeft whether the tracker did not write the state of a story whose issue the write
+ *     moved, made or added, though that stands
  */
-public record GroupWritten(List<CommandWritten> commands, @Nullable Board board) {
+public record GroupWritten(
+        List<CommandWritten> commands, @Nullable Board board, boolean storyLeft) {
+
+    /**
+     * What a write of a store that writes no story after its issues came to.
+     *
+     * @param commands the outcomes
+     * @param board the board after the write, or null
+     */
+    public GroupWritten(final List<CommandWritten> commands, final @Nullable Board board) {
+        this(commands, board, false);
+    }
 
     /** Copies the outcomes; refuses a command answered twice. */
     public GroupWritten {

@@ -58,7 +58,7 @@ class _HeldReadProblem extends StatelessWidget {
   );
 }
 
-/// The notes the planner gave on held saves it settled or resent on its own, each in at most three lines with a Close.
+/// The notes the planner gave on saves it wrote, each in at most three lines with a Close.
 class _HeldNotes extends StatelessWidget {
   const _HeldNotes({required this.board});
 

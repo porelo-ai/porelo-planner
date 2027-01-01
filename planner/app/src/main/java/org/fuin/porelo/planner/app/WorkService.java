@@ -347,7 +347,7 @@ public class WorkService {
         final WorkOrder.Decision chosen =
                 new WorkOrder.Decision(
                         parsed.mode(),
-                        parsed.seen(),
+                        given.store().followed(parsed.seen()),
                         repositories == null
                                 ? null
                                 : repositories.stream()

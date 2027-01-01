@@ -1003,7 +1003,9 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
         /** Sent again on its own after its untold try, and written. */
         RESENT,
         /** Held, and left on its own: the board showed it already, or a later save replaced it. */
-        NEEDLESS
+        NEEDLESS,
+        /** Written, but the tracker did not write the state of a story it moves an issue of. */
+        STORY_LEFT
     }
 
     /**
@@ -1667,8 +1669,15 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * @param group the group's id
      * @param revision the board's revision after it, empty when none was read
      * @param left the version it left of each item it wrote whose version showed its write alone
+     * @param storyLeft whether the tracker did not write the state of a story it moves so
      */
-    record Left(String group, String revision, Map<String, String> left) {}
+    record Left(String group, String revision, Map<String, String> left, boolean storyLeft) {
+
+        /** What a group left that moves no story with its issues. */
+        Left(final String group, final String revision, final Map<String, String> left) {
+            this(group, revision, left, false);
+        }
+    }
 
     /**
      * Keeps each group every command of which now stands as ended, in the same write that ends it,
@@ -1746,7 +1755,11 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                             needed.contains(each.getKey()) || !first.window().isEmpty()
                                     ? versions
                                     : Map.of(),
-                            resentUntold.contains(each.getKey()) ? Note.RESENT : Note.NONE,
+                            told && java.util.Objects.requireNonNull(left).storyLeft()
+                                    ? Note.STORY_LEFT
+                                    : resentUntold.contains(each.getKey())
+                                            ? Note.RESENT
+                                            : Note.NONE,
                             ++count,
                             first.caller(),
                             Why.NONE,
@@ -2070,7 +2083,9 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         revision,
                         wrote,
                         needed.contains(group) || !window.isEmpty() ? versions : Map.of(),
-                        resentUntold.contains(group) ? Note.RESENT : Note.NONE,
+                        known != null && known.note() == Note.STORY_LEFT
+                                ? Note.STORY_LEFT
+                                : resentUntold.contains(group) ? Note.RESENT : Note.NONE,
                         known == null ? ended + 1 : known.number(),
                         known == null ? "" : known.caller(),
                         Why.NONE,

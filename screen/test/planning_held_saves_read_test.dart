@@ -33,8 +33,15 @@ class _Planner extends MockPlanningSource {
   /// Whether every read of one save fails.
   bool readSaveFails = false;
 
+  /// The note told with each save this window sent, once it is written; null for none.
+  String? ownNote;
+
   @override
   Future<SaveState> readSave(String project, String save) async {
+    if (ownNote case final note?) {
+      saveReads.add(save);
+      return SaveState.fromJson({'id': save, 'state': 'SAVED', 'revision': 'r2', 'items': <String>[], 'note': note});
+    }
     final state = await super.readSave(project, save);
     if (readSaveFails) throw const PlanningRefusal('RecordUnavailable', {}, 'the work record cannot be read');
     return state;
@@ -144,6 +151,44 @@ void main() {
     await tester.pump();
     expect(find.byKey(Key('held-save-note $save')), findsNothing, reason: 'closed, it does not come back');
     expect(board.heldNotes, isEmpty);
+  });
+
+  // Harm: the tracker refuses a part of a move the planner wrote, and the person who made the move is never told.
+  testWidgets('the note on a move this window made is read once it is written and shown once', (tester) async {
+    const note =
+        "The save stands, but the tracker refused to write the story's state; the planner writes it again with the next "
+        'save that moves, makes or adds an issue of the story.';
+    final planner = _Planner()
+      ..boards['demo'] = _board()
+      ..queueMoves = true
+      ..ownNote = note;
+    late ProjectBoard board;
+    late String save;
+    await tester.runAsync(() async {
+      final plans = MachinePlans(FakePlanningClient([provider('local', planner)]));
+      addTearDown(() async {
+        plans.dispose();
+        await planner.end();
+      });
+      await pumpEventQueue();
+      board = plans.boards.selected!;
+      await board.move('S1', 'Done');
+      await pumpEventQueue();
+      save = planner.queuedSaves.single;
+      expect(planner.saveReads, isEmpty, reason: 'nothing is read while the save waits');
+      planner.endSaveWritten(save);
+      await pumpEventQueue();
+      planner.savesTold.value++;
+      await pumpEventQueue();
+    });
+
+    expect(planner.saveReads, [save], reason: 'the written save is read once');
+    expect(board.heldNotes.map((each) => each.words), [note], reason: 'its note is told once');
+    await tester.pumpWidget(_heldView(board));
+    expect(find.text(note), findsOneWidget, reason: 'in the held saves\' place, though none is held');
+    await tester.tap(find.byKey(Key('held-save-note-close $save')));
+    await tester.pump();
+    expect(find.text(note), findsNothing, reason: 'closed by the person');
   });
 
   // Harm: on a narrow window a note is cut to one line, so the person loses the planner's words; and with no saves left

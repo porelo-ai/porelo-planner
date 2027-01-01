@@ -263,6 +263,8 @@ extension SaveTracker on ProjectBoard {
       if (shownEnded && !_heldSavesStale) {
         _pending.remove(entry.key);
         written.add(move);
+        // The save stands, yet the planner may have a note on it that nothing on the board tells.
+        _noteOnce(tracker, project, save);
         continue;
       }
       open = true;

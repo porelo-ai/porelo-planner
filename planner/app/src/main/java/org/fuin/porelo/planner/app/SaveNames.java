@@ -31,6 +31,13 @@ final class SaveNames {
         return Touched.asked(items, board);
     }
 
+    /** The names of moves of issues, each of which moves the stories that hold it too. */
+    static SaveOrder.Names moves(final Board board, final Collection<String> issues) {
+        final Set<String> written = new LinkedHashSet<>(issues);
+        written.addAll(StoryRules.holding(board, Set.copyOf(issues)));
+        return items(board, written);
+    }
+
     /** The names of an issue's new fields, whose priority may raise the stories that hold it. */
     static SaveOrder.Names fields(final Board board, final String issue, final Fields fields) {
         final Set<String> written = new LinkedHashSet<>(Set.of(issue));
@@ -108,8 +115,7 @@ final class SaveNames {
      * wrote meanwhile is no change to refuse this one for; an agent's is judged on what it saw.
      */
     static Basis seen(final CommandQueue queue, final PlanningStore store, final Basis seen) {
-        return Caller.current().task()
-                ? seen
-                : queue.seenBy(MoveService.WINDOW, seen, store.board());
+        final Basis now = store.followed(seen);
+        return Caller.current().task() ? now : queue.seenBy(MoveService.WINDOW, now, store.board());
     }
 }

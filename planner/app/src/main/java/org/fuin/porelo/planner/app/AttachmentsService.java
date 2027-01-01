@@ -87,7 +87,7 @@ public class AttachmentsService {
         final AttachmentLimits limits = limits(project, store);
         final Board board = store.board();
         final Item item = item(board, id);
-        final Basis seen = new Basis(Map.of(id, new Version(version)));
+        final Basis seen = store.followed(new Basis(Map.of(id, new Version(version))));
         Edits.unchanged(board, seen, Set.of(id));
         // A text that can take no entry is refused before a file lies at the tracker for nobody.
         try {
@@ -188,7 +188,7 @@ public class AttachmentsService {
         final AttachmentLimits limits = limits(project, given.store());
         final Board board = given.store().board();
         final Item item = item(board, id);
-        final Basis seen = new Basis(Map.of(id, new Version(version)));
+        final Basis seen = given.store().followed(new Basis(Map.of(id, new Version(version))));
         // An id holds for one version of the text, so an old one is told as that, not as missing.
         Edits.unchanged(board, seen, Set.of(id));
         final List<AttachmentLinks.Attachment> listed = AttachmentLinks.of(item.text(), limits);

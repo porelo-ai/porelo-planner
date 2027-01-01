@@ -143,7 +143,8 @@ final class BatchesRig {
                 MemoryTracker.PRIORITIES,
                 planField,
                 org.fuin.porelo.planner.store.Takes.ALL.withPriorities(
-                        MemoryTracker.PRIORITIES.words()));
+                        MemoryTracker.PRIORITIES.words()),
+                StoryColumns.NONE);
     }
 
     /** The one batch a plan holds. */

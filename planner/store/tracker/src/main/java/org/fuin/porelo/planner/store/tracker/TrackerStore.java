@@ -218,6 +218,8 @@ public final class TrackerStore implements PlanningStore {
 
     private final Parts parts;
 
+    private final StoryFollows follows = new StoryFollows();
+
     private final Duration lockWait;
 
     /**
@@ -1390,7 +1392,7 @@ public final class TrackerStore implements PlanningStore {
             final TrackerBoardReader reader, final List<Command> commands, final boolean checked) {
         final Snapshot held = current();
         final ProjectConfig now = held.config();
-        final Seen shown = reader.seenRead(held);
+        final Seen shown = reader.seenRead(held).following(follows);
         final List<org.fuin.porelo.issues.api.model.Issue> since =
                 reader.savedSince(shown, commands);
         final Seen seen = since.isEmpty() ? shown : shown.with(since);
@@ -1619,7 +1621,10 @@ public final class TrackerStore implements PlanningStore {
                     shown.issues().isEmpty()
                             ? held.board()
                             : laid(now, mark, shown.issues(), ran.made().keySet());
-            return new org.fuin.porelo.planner.store.GroupWritten(ordered, board);
+            StoryWrites.alone(ran.stories().written(), window, plan, completed.issues())
+                    .forEach(follows::wrote);
+            return new org.fuin.porelo.planner.store.GroupWritten(
+                    ordered, board, storiesLeft(now, ran.stories().left()));
         } catch (final RuntimeException fault) {
             if (limited != null) {
                 // The one refusal that says nothing was sent: the limit kept every command back.
@@ -1645,6 +1650,27 @@ public final class TrackerStore implements PlanningStore {
                             .toList(),
                     null);
         }
+    }
+
+    @Override
+    public org.fuin.porelo.planner.store.Basis followed(
+            final org.fuin.porelo.planner.store.Basis seen) {
+        return follows.of(seen);
+    }
+
+    /** Logs each story whose Status the tracker did not write, and tells whether there is one. */
+    private static boolean storiesLeft(
+            final ProjectConfig now,
+            final Map<org.fuin.porelo.issues.api.model.IssueId, String> left) {
+        left.forEach(
+                (story, why) ->
+                        LOG.warn(
+                                "A save of project {} stands, but the tracker did not write the"
+                                        + " Status of its story {}: {}",
+                                now.own(),
+                                story,
+                                scrubbed(why)));
+        return !left.isEmpty();
     }
 
     /**
@@ -2035,7 +2061,10 @@ public final class TrackerStore implements PlanningStore {
                 (story, priority) -> nextRank(dependencies, story, priority),
                 now.options(),
                 now.fieldIds().containsKey(FieldNames.PLAN),
-                now.takes());
+                now.takes(),
+                new StoryColumns(
+                        parts.storyStates(),
+                        now.optionIds().getOrDefault(FieldNames.STATUS, Map.of()).keySet()));
     }
 
     /** Reads the comments of the issues named, each with its own read. */
@@ -3654,7 +3683,13 @@ public final class TrackerStore implements PlanningStore {
                     });
         }
         return new PlanRun.Ran(
-                commands, ran.issues(), ran.failures(), ran.made(), ran.moved(), ran.limit());
+                commands,
+                ran.issues(),
+                ran.failures(),
+                ran.made(),
+                ran.moved(),
+                ran.limit(),
+                ran.stories());
     }
 
     /**

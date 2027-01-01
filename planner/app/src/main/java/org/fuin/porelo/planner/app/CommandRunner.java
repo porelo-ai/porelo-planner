@@ -2315,7 +2315,8 @@ final class CommandRunner implements CommandQueue {
                         naming,
                         outbox.settles(group),
                         answered,
-                        new ArrayList<>()),
+                        new ArrayList<>(),
+                        new java.util.concurrent.atomic.AtomicBoolean()),
                 read);
     }
 
@@ -2427,7 +2428,8 @@ final class CommandRunner implements CommandQueue {
             @Nullable Naming naming,
             boolean ofRun,
             boolean answered,
-            List<Stopped> stopped) {
+            List<Stopped> stopped,
+            java.util.concurrent.atomic.AtomicBoolean storyLeft) {
 
         String target(final Command command) {
             return Objects.requireNonNull(targets.get(command.id()));
@@ -2484,6 +2486,9 @@ final class CommandRunner implements CommandQueue {
             }
             final Map<String, CommandWritten> by = new HashMap<>();
             answer.commands().forEach(each -> by.put(each.command(), each));
+            if (answer.storyLeft()) {
+                run.storyLeft().set(true);
+            }
             final List<Command> stand = new ArrayList<>();
             final List<Command> rest = new ArrayList<>();
             for (final Command command : pending) {
@@ -2519,12 +2524,13 @@ final class CommandRunner implements CommandQueue {
                     outbox.done(
                             ids(stand),
                             run.created(),
-                            board == null
+                            board == null && !run.storyLeft().get()
                                     ? null
                                     : new CommandOutbox.Left(
                                             run.group(),
-                                            board.revision().value(),
-                                            left(board, run.targets().values())));
+                                            board == null ? "" : board.revision().value(),
+                                            left(board, run.targets().values()),
+                                            run.storyLeft().get()));
                 } catch (final RuntimeException unkept) {
                     // They stand: the next open finds them begun, settles them as done as the
                     // board shows them, and hands a task's on with its record due. A record
@@ -2536,7 +2542,8 @@ final class CommandRunner implements CommandQueue {
                                 LogText.of(String.join(", ", ids(stand))),
                                 LogText.of(run.group()),
                                 cause(unkept));
-                        return new CommandOutcome.Done(after(answer, written), run.created());
+                        return new CommandOutcome.Done(
+                                after(answer, written), run.created(), run.storyLeft().get());
                     }
                     return unkept(run.group(), unkept, run.done(), run.others(null), written);
                 }
@@ -2594,7 +2601,8 @@ final class CommandRunner implements CommandQueue {
             final Set<String> written,
             final boolean read) {
         if (run.stopped().isEmpty()) {
-            return new CommandOutcome.Done(read ? after(answer, written) : null, run.created());
+            return new CommandOutcome.Done(
+                    read ? after(answer, written) : null, run.created(), run.storyLeft().get());
         }
         final @Nullable Board board = after(answer, written);
         if (!run.ofRun() && (run.answered() || readByTask(run.group()))) {

@@ -236,8 +236,15 @@ public class BoardService {
      * @param id the issue's id
      * @param board the saved board
      * @param versions the versions known from the save
+     * @param raised the stories raised with the issue
+     * @param storyLeft whether the tracker did not write the state of the issue's story
      */
-    record AddedIssue(String id, Board board, Map<String, String> versions, List<String> raised) {}
+    record AddedIssue(
+            String id,
+            Board board,
+            Map<String, String> versions,
+            List<String> raised,
+            boolean storyLeft) {}
 
     /**
      * Makes a story with its issues from an idea, which changes no item that stands, so the

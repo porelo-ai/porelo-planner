@@ -1097,6 +1097,38 @@ class TrackerStoreCreatesTest {
                         Recheck.none()));
     }
 
+    /**
+     * The answer of a batch whose story's Status, its last command, the tracker refused, with its
+     * issues as the tracker holds them without it.
+     */
+    private org.fuin.porelo.issues.api.command.BatchResult statusRefused(
+            final org.fuin.porelo.issues.api.command.BatchResult result) {
+        final var written = (org.fuin.porelo.issues.api.command.BatchResult.Written) result;
+        final List<org.fuin.porelo.issues.api.command.CommandResult> commands =
+                new ArrayList<>(written.commands());
+        final var last = commands.removeLast();
+        assertThat(last.command().value()).as("the last command").contains("/status");
+        commands.add(
+                new org.fuin.porelo.issues.api.command.CommandResult.Failed(
+                        last.command(),
+                        new org.fuin.porelo.issues.api.Failure.Invalid(null, "Not taken.")));
+        return new org.fuin.porelo.issues.api.command.BatchResult.Written(
+                written.batch(),
+                commands,
+                written.created(),
+                written.comments(),
+                written.issues().stream()
+                        .map(
+                                each ->
+                                        boards.memory
+                                                .read(
+                                                        new org.fuin.porelo.issues.api.view.View
+                                                                .Issues(each.ref()))
+                                                .issue(each.ref())
+                                                .orElseThrow())
+                        .toList());
+    }
+
     private void assertSaved(final Basis seen) {
         assertThatCode(() -> seen.unchanged(store.board(), Set.of(NEXT_ID, PART_ID)))
                 .as("the versions the create answered, judged on the board held")
@@ -1142,15 +1174,16 @@ class TrackerStoreCreatesTest {
 
     @Test
     void theVersionsACreateAnsweredStandForAStoryTheProjectHoldsInNoColumn() {
-        // Harm: a story made from an idea is moved to no column, so on a project that gives it
-        // none every change of its priority is refused as changed, though its read lacks nothing.
+        // Harm: a story made from an idea whose Status the tracker refused stands in no column, and
+        // every change of its priority is refused as changed, though its read lacks nothing.
         boards.executeAnswered.set(
                 results -> {
                     boards.memory.asPersonKeepingTime(NEXT, story -> story.column = null);
-                    return results;
+                    return results.stream().map(this::statusRefused).toList();
                 });
 
         final Basis seen = ideaMade(MemoryTracker.Created.AS_THEY_STAND);
+        assertThat(boards.memory.copyOf(NEXT).column).as("the story's Status").isNull();
 
         assertSaved(seen);
     }

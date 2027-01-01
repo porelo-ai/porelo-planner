@@ -27,6 +27,8 @@ final class Seen {
 
     private final Map<IssueRef, String> confirmed;
 
+    private final StoryFollows follows;
+
     private final Set<IssueRef> toRead = new java.util.LinkedHashSet<>();
 
     /**
@@ -51,6 +53,15 @@ final class Seen {
             final Map<String, Issue> issues,
             final Map<String, Set<Part>> filled,
             final Map<IssueRef, String> confirmed) {
+        this(issues, filled, confirmed, new StoryFollows());
+    }
+
+    private Seen(
+            final Map<String, Issue> issues,
+            final Map<String, Set<Part>> filled,
+            final Map<IssueRef, String> confirmed,
+            final StoryFollows follows) {
+        this.follows = follows;
         this.byId = new LinkedHashMap<>(issues);
         this.filled = Map.copyOf(filled);
         this.confirmed = Map.copyOf(confirmed);
@@ -101,14 +112,28 @@ final class Seen {
 
     /**
      * Whether the version the window was shown of an issue stands for the one held: the save that
-     * made the issue answered it, and the issue was read since as that save left it.
+     * made the issue answered it, and the issue was read since as that save left it; or only the
+     * store's own writes of a story's Status stand between the two.
      *
      * @param ref the issue
      * @param shown the version the window was shown
      * @return true when it does
      */
     boolean confirmedAs(final IssueRef ref, final String shown) {
-        return shown.equals(confirmed.get(ref));
+        final String id = idOf.get(ref);
+        return shown.equals(confirmed.get(ref))
+                || id != null
+                        && follows.lead(id, shown, TrackerBoardReader.shown(issue(id).version()));
+    }
+
+    /**
+     * The same, which takes the store's own writes of stories' Status for no change.
+     *
+     * @param stories those writes
+     * @return what is seen with them
+     */
+    Seen following(final StoryFollows stories) {
+        return new Seen(byId, filled, confirmed, stories);
     }
 
     /**
@@ -125,7 +150,7 @@ final class Seen {
                 all.put(id, issue);
             }
         }
-        return new Seen(all, filled, confirmed);
+        return new Seen(all, filled, confirmed, follows);
     }
 
     /**

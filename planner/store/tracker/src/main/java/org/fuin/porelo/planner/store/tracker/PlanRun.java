@@ -109,6 +109,7 @@ final class PlanRun {
      * @param moved the issues whose move into a column the tracker told written, not unchanged
      * @param limit the rate limit with the longest wait the tracker told, beside a written part
      *     too, or null when it told none
+     * @param stories what became of the writes of stories' Status
      */
     record Ran(
             List<CommandWritten> commands,
@@ -116,7 +117,8 @@ final class PlanRun {
             Map<String, Failure> failures,
             Map<IssueRef, Made> made,
             Set<IssueRef> moved,
-            Failure.@Nullable RateLimited limit) {
+            Failure.@Nullable RateLimited limit,
+            Stories stories) {
 
         /** Copies the collections. */
         Ran {
@@ -137,6 +139,22 @@ final class PlanRun {
                     .filter(Failure.RateLimited.class::isInstance)
                     .map(failure -> ((Failure.RateLimited) failure).retryAfter())
                     .max(Duration::compareTo);
+        }
+    }
+
+    /**
+     * What became of the stories' Status a plan writes after their issues.
+     *
+     * @param written the stories that hold it now
+     * @param left why one was not written though all its save's commands beside it stand, by the
+     *     tracker's reference of the story, or the local id of one its answer did not name
+     */
+    record Stories(Set<IssueRef> written, Map<IssueId, String> left) {
+
+        /** Copies the collections. */
+        Stories {
+            written = Set.copyOf(written);
+            left = Map.copyOf(left);
         }
     }
 
@@ -273,7 +291,8 @@ final class PlanRun {
                 failures,
                 first.made(),
                 first.moved(),
-                limit);
+                limit,
+                first.stories());
     }
 
     private static boolean stands(final @Nullable CommandWritten written) {
@@ -308,13 +327,21 @@ final class PlanRun {
         final Set<IssueRef> moved = new LinkedHashSet<>();
         Failure.@Nullable RateLimited limit = null;
         final Map<LocalId, IssueRef> as = new LinkedHashMap<>();
+        final Set<IssueRef> followed = new LinkedHashSet<>();
+        final Map<IssueId, String> left = new LinkedHashMap<>();
         if (!plan.batches().isEmpty()) {
             final List<Batch> batches =
                     plan.batches().stream().map(Batches.Planned::batch).toList();
+            final Map<BatchId, Failure> refusedStories = new LinkedHashMap<>();
+            final Map<BatchId, RuntimeException> thrownAgain = new LinkedHashMap<>();
             List<BatchResult> answered;
             RuntimeException caught = null;
             try {
                 answered = tracker.execute(batches, within);
+                if (answers(batches, answered)) {
+                    answered =
+                            withoutStories(plan.batches(), answered, refusedStories, thrownAgain);
+                }
             } catch (final RuntimeException e) {
                 // A tracker answers its failures in the results; a throw is the call itself.
                 answered = List.of();
@@ -328,13 +355,20 @@ final class PlanRun {
             if (caught instanceof TrackerException refused) {
                 limit = longer(limit, refused.failure());
             }
+            for (final RuntimeException again : thrownAgain.values()) {
+                if (again instanceof TrackerException refused) {
+                    limit = longer(limit, refused.failure());
+                }
+            }
             if (limit(answered) instanceof Failure.RateLimited told) {
                 limit = longer(limit, told);
             }
             final List<BatchResult> results = answered;
-            final RuntimeException thrown = caught;
+            final RuntimeException thrownFirst = caught;
             for (int i = 0; i < plan.batches().size(); i++) {
                 final Batches.Planned planned = plan.batches().get(i);
+                final RuntimeException thrown =
+                        thrownFirst != null ? thrownFirst : thrownAgain.get(planned.batch().id());
                 final Map<String, CommandWritten> each;
                 if (thrown instanceof TrackerException refused && unsent(refused.failure())) {
                     each = notSent(planned, refused.failure(), failures);
@@ -346,6 +380,7 @@ final class PlanRun {
                         made.putAll(made(planned, written));
                         moved.addAll(moved(planned, written));
                         as.putAll(written.created());
+                        stories(planned, written, refusedStories, followed, left);
                     }
                 }
                 each.forEach((id, written) -> outcomes.merge(id, written, PlanRun::worse));
@@ -391,7 +426,111 @@ final class PlanRun {
                 failures,
                 made,
                 moved,
-                limit);
+                limit,
+                new Stories(followed, left));
+    }
+
+    /**
+     * Sends each batch the tracker's check refused for a story's Status again without it: the check
+     * refuses a batch whole, and a story's Status never keeps its issue from being saved.
+     *
+     * @param refused takes why each such batch was refused
+     * @param thrown takes, for each batch sent again, the failure of that second call, which says
+     *     nothing of what the first one wrote
+     * @return the answers, with those of the batches sent again in their places
+     */
+    private List<BatchResult> withoutStories(
+            final List<Batches.Planned> planned,
+            final List<BatchResult> answered,
+            final Map<BatchId, Failure> refused,
+            final Map<BatchId, RuntimeException> thrown) {
+        final Map<BatchId, Batch> again = new LinkedHashMap<>();
+        for (int i = 0; i < planned.size(); i++) {
+            final Batch batch = planned.get(i).batch();
+            final Set<CommandId> stories = planned.get(i).stories();
+            if (answered.get(i) instanceof BatchResult.NotWritten not
+                    && not.command() != null
+                    && stories.contains(not.command())) {
+                refused.put(batch.id(), not.why());
+                again.put(
+                        batch.id(),
+                        new Batch(
+                                batch.id(),
+                                batch.expectations(),
+                                batch.commands().stream()
+                                        .filter(each -> !stories.contains(each.id()))
+                                        .toList()));
+            }
+        }
+        if (again.isEmpty()) {
+            return answered;
+        }
+        final List<Batch> batches = List.copyOf(again.values());
+        final List<BatchResult> rest;
+        try {
+            rest = tracker.execute(batches, within);
+            if (!answers(batches, rest)) {
+                throw new IllegalStateException(
+                        "The tracker answered other batches than were sent.");
+            }
+        } catch (final RuntimeException e) {
+            again.keySet().forEach(id -> thrown.put(id, e));
+            return answered;
+        }
+        final Map<BatchId, BatchResult> by = new LinkedHashMap<>();
+        rest.forEach(each -> by.put(each.batch(), each));
+        return answered.stream().map(each -> by.getOrDefault(each.batch(), each)).toList();
+    }
+
+    /**
+     * Tells the stories a written batch gave their Status, and those it did not though every other
+     * command of it stands; where one of those does not stand, that is what is told.
+     */
+    private static void stories(
+            final Batches.Planned planned,
+            final BatchResult.Written written,
+            final Map<BatchId, Failure> refused,
+            final Set<IssueRef> followed,
+            final Map<IssueId, String> left) {
+        final Map<CommandId, CommandResult> results = new LinkedHashMap<>();
+        written.commands().forEach(result -> results.put(result.command(), result));
+        final boolean whole =
+                planned.batch().commands().stream()
+                        .filter(each -> !planned.stories().contains(each.id()))
+                        .allMatch(each -> stands(results.get(each.id())));
+        for (final org.fuin.porelo.issues.api.command.Command each : planned.batch().commands()) {
+            if (!planned.stories().contains(each.id())
+                    || !(each instanceof org.fuin.porelo.issues.api.command.Command.MoveTo move)) {
+                continue;
+            }
+            final IssueRef ref = named(move.issue(), written);
+            if (stands(results.get(each.id()))) {
+                if (ref != null) {
+                    followed.add(ref);
+                }
+            } else if (whole) {
+                left.put(
+                        ref == null ? move.issue() : ref,
+                        why(results.get(each.id()), refused.get(planned.batch().id())));
+            }
+        }
+    }
+
+    private static boolean stands(final @Nullable CommandResult result) {
+        return result instanceof CommandResult.Done || result instanceof CommandResult.Unchanged;
+    }
+
+    /** Why a story's Status was not written, for the log. */
+    private static String why(
+            final @Nullable CommandResult result, final @Nullable Failure refused) {
+        final Failure why =
+                switch (result) {
+                    case CommandResult.Failed failed -> failed.why();
+                    case CommandResult.Partly partly -> partly.why();
+                    case CommandResult.Unknown unknown -> unknown.why();
+                    case null, default -> refused;
+                };
+        return why == null ? "the tracker did not say why" : why.toString();
     }
 
     /** The rate limit with the longest wait the answers name, or null when they name none. */
@@ -715,6 +854,9 @@ final class PlanRun {
         final Map<String, List<CommandResult>> byOwner = new LinkedHashMap<>();
         planned.commands().forEach(id -> byOwner.put(id, new ArrayList<>()));
         for (final CommandResult result : written.commands()) {
+            if (planned.stories().contains(result.command())) {
+                continue;
+            }
             final String owner = owner(planned, result.command());
             if (owner == null) {
                 throw new IllegalStateException(
@@ -728,7 +870,9 @@ final class PlanRun {
         for (final org.fuin.porelo.issues.api.command.Command command :
                 planned.batch().commands()) {
             final String owner = owner(planned, command.id());
-            if (owner != null && !answered.contains(command.id())) {
+            if (owner != null
+                    && !answered.contains(command.id())
+                    && !planned.stories().contains(command.id())) {
                 unanswered.add(owner);
             }
         }

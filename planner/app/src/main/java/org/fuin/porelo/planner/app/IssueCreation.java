@@ -97,16 +97,21 @@ public class IssueCreation {
                 AssistantIssues.check(
                         caller, projects.given(name).store().board(), body.repository());
             }
-            return addIssue(
-                    name,
-                    caller.preAnalyzes(body.story(), body.state())
-                            ? body.in(
-                                    PreAnalysis.stateOfNew(
-                                            projects.given(name).store().board(),
-                                            body.story(),
-                                            null,
-                                            true))
-                            : body);
+            final AddedIssue added =
+                    addIssue(
+                            name,
+                            caller.preAnalyzes(body.story(), body.state())
+                                    ? body.in(
+                                            PreAnalysis.stateOfNew(
+                                                    projects.given(name).store().board(),
+                                                    body.story(),
+                                                    null,
+                                                    true))
+                                    : body);
+            if (added.storyLeft()) {
+                throw CommandGroups.untold(List.of(added.id()));
+            }
+            return added;
         } finally {
             changes.saved(name);
         }
@@ -315,7 +320,8 @@ public class IssueCreation {
                         written.made().item(),
                         created,
                         WrittenVersions.of(board, created, targets, seen),
-                        List.copyOf(raised.keySet()));
+                        List.copyOf(raised.keySet()),
+                        written.storyLeft());
         LOG.info(
                 "Added issue {} to project {} as revision {}",
                 LogText.of(added.id()),
@@ -363,7 +369,8 @@ public class IssueCreation {
                 LogText.of(name),
                 LogText.of(state),
                 LogText.of(moved.revision()));
-        return new AddedIssue(added.id(), moved.board(), moved.versions(), added.raised());
+        return new AddedIssue(
+                added.id(), moved.board(), moved.versions(), added.raised(), added.storyLeft());
     }
 
     /**

@@ -340,7 +340,7 @@ final class LoggedStore implements PlanningStore {
         return after == null
                 ? written
                 : new org.fuin.porelo.planner.store.GroupWritten(
-                        written.commands(), BoardLog.read(project, after));
+                        written.commands(), BoardLog.read(project, after), written.storyLeft());
     }
 
     /** The store's own write of one command, with its own conflict check. */
@@ -380,6 +380,12 @@ final class LoggedStore implements PlanningStore {
     public boolean showsWriteAlone(
             final String id, final org.fuin.porelo.planner.store.Version version) {
         return store.showsWriteAlone(id, version);
+    }
+
+    @Override
+    public org.fuin.porelo.planner.store.Basis followed(
+            final org.fuin.porelo.planner.store.Basis seen) {
+        return store.followed(seen);
     }
 
     /** The store's own read after a group, logged as every board read is. */

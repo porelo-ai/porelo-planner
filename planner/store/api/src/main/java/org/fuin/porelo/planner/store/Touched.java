@@ -202,11 +202,19 @@ public final class Touched {
     // No default: a new kind of command does not compile without its answer.
     private static void add(final Command command, final Board board, final Set<String> names) {
         switch (command) {
-            case Command.Write write -> names.add(write.target());
+            case Command.Write write -> {
+                names.add(write.target());
+                if (write.writes().issues().containsKey(write.target())) {
+                    followed(write.target(), board, names);
+                }
+            }
             case Command.SetFields set -> names.add(set.issue());
             case Command.SetText set -> names.add(set.item());
             case Command.Comment comment -> names.add(comment.issue());
-            case Command.SaveResult save -> names.add(save.issue());
+            case Command.SaveResult save -> {
+                names.add(save.issue());
+                followed(save.issue(), board, names);
+            }
             case Command.AddFigures add -> names.add(add.issue());
             case Command.SetBlockers set -> {
                 names.add(set.issue());
@@ -228,6 +236,11 @@ public final class Touched {
                     create.story().existing().forEach(issue -> hung(issue, board, names));
             case Command.AddUnlisted add -> names.add(add.issue());
         }
+    }
+
+    /** A move of an issue moves each story that holds it. */
+    private static void followed(final String issue, final Board board, final Set<String> names) {
+        BoardIndex.of(board).stories(issue).forEach(story -> names.add(story.id()));
     }
 
     /** A new issue changes the story it goes under. */

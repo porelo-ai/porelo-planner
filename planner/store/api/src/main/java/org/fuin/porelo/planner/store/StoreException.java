@@ -692,6 +692,9 @@ public abstract sealed class StoreException extends RuntimeException
 
         private final boolean unforced;
 
+        /** Whether all the person asked for stands, and only what follows from it does not. */
+        private final boolean follows;
+
         private final String saved;
 
         private final java.util.List<String> left;
@@ -722,7 +725,7 @@ public abstract sealed class StoreException extends RuntimeException
                 final java.util.List<String> pushed,
                 final java.util.List<String> issues,
                 final String reason) {
-            this(failed, pushed, issues, reason, java.util.List.of(), false);
+            this(failed, pushed, issues, reason, java.util.List.of(), false, false);
         }
 
         private PartlySaved(
@@ -731,7 +734,8 @@ public abstract sealed class StoreException extends RuntimeException
                 final java.util.List<String> issues,
                 final String saved,
                 final java.util.List<String> left,
-                final boolean unforced) {
+                final boolean unforced,
+                final boolean follows) {
             super(
                     repository,
                     left.isEmpty()
@@ -742,6 +746,7 @@ public abstract sealed class StoreException extends RuntimeException
             this.saved = saved;
             this.left = java.util.List.copyOf(left);
             this.unforced = unforced;
+            this.follows = follows;
         }
 
         /**
@@ -758,7 +763,21 @@ public abstract sealed class StoreException extends RuntimeException
                 final java.util.List<String> pushed,
                 final java.util.List<String> issues,
                 final String reason) {
-            return new PartlySaved(repository, pushed, issues, reason, java.util.List.of(), true);
+            return new PartlySaved(
+                    repository, pushed, issues, reason, java.util.List.of(), true, false);
+        }
+
+        /**
+         * A save all of which stands, while the tracker did not write what follows from it.
+         *
+         * @param issues the ids of the items that stand
+         * @param reason what the person is told
+         * @return the failure
+         */
+        public static PartlySaved following(
+                final java.util.List<String> issues, final String reason) {
+            return new PartlySaved(
+                    "", java.util.List.of(), issues, reason, java.util.List.of(), false, true);
         }
 
         /**
@@ -779,7 +798,8 @@ public abstract sealed class StoreException extends RuntimeException
                 final String saved,
                 final java.util.List<String> left,
                 final PartlySaved cause) {
-            final PartlySaved partly = new PartlySaved(failed, pushed, issues, saved, left, true);
+            final PartlySaved partly =
+                    new PartlySaved(failed, pushed, issues, saved, left, true, false);
             partly.initCause(cause);
             return partly;
         }
@@ -828,10 +848,10 @@ public abstract sealed class StoreException extends RuntimeException
         /**
          * Whether every write of the save stands, so no repository is to be named as failed.
          *
-         * @return true for a save that only may not last
+         * @return true for a save that only may not last, or that only lacks what follows from it
          */
         public boolean whole() {
-            return unforced && left.isEmpty();
+            return follows || unforced && left.isEmpty();
         }
 
         /**

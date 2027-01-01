@@ -583,7 +583,7 @@ class ProjectBoard extends ChangeNotifier {
   /// Whether this board has read the held-save list from its current source.
   bool heldSavesReported = false;
 
-  /// The notes the planner gave on held saves it settled or resent itself, each shown once in the held saves' place
+  /// The notes the planner gave on held saves it settled or resent itself and on this window's own saves, each shown once in the held saves' place
   /// until the person closes it.
   List<HeldNote> heldNotes = const [];
 
@@ -612,12 +612,17 @@ class ProjectBoard extends ChangeNotifier {
     for (final save in before) {
       final id = save.id;
       if (now.contains(id) || _ownHeldEnds.remove(id)) continue;
-      if (!notedSaves.add('$name\u0000$id')) continue;
-      while (notedSaves.length > notedMost) {
-        notedSaves.remove(notedSaves.first);
-      }
-      unawaited(_readNote(source, name, id));
+      _noteOnce(source, name, id);
     }
+  }
+
+  /// Reads the note of the save [id] the planner wrote, unless it was read before.
+  void _noteOnce(TrackerSource source, String name, String id) {
+    if (!notedSaves.add('$name\u0000$id')) return;
+    while (notedSaves.length > notedMost) {
+      notedSaves.remove(notedSaves.first);
+    }
+    unawaited(_readNote(source, name, id));
   }
 
   Future<void> _readNote(TrackerSource source, String name, String id) async {

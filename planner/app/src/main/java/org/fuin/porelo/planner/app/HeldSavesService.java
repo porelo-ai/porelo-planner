@@ -500,12 +500,19 @@ public class HeldSavesService {
             "Nothing of the save was left to write: the board shows it already, or a later change"
                     + " replaced it.";
 
+    /** Fixed words for a save that stands while its story's state does not at the tracker. */
+    static final String STORY_LEFT =
+            "The save stands, but the tracker refused to write the story's state; the planner writes"
+                    + " it again with the next save that moves, makes or adds an issue of the"
+                    + " story.";
+
     private static @Nullable String note(final CommandOutbox.Note note) {
         return switch (note) {
             case NONE -> null;
             case FOUND -> FOUND_WRITTEN;
             case RESENT -> SENT_AGAIN;
             case NEEDLESS -> NOT_NEEDED;
+            case STORY_LEFT -> STORY_LEFT;
         };
     }
 

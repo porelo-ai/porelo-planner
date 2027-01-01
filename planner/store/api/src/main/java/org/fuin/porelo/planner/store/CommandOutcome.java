@@ -18,8 +18,20 @@ public sealed interface CommandOutcome
      * @param board the board after the last command, or null when the store could not answer one
      *     after every command was written: then read the board again
      * @param created what each create made, by the create's command id
+     * @param storyLeft whether the tracker did not write the state of a story after its issues
      */
-    record Done(@Nullable Board board, Map<String, Created> created) implements CommandOutcome {
+    record Done(@Nullable Board board, Map<String, Created> created, boolean storyLeft)
+            implements CommandOutcome {
+
+        /**
+         * A group that left no story's state behind.
+         *
+         * @param board the board after the group, or null
+         * @param created what each create made, by the command's id
+         */
+        public Done(final @Nullable Board board, final Map<String, Created> created) {
+            this(board, created, false);
+        }
 
         /** Copies the creates. */
         public Done {

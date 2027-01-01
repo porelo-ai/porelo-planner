@@ -56,12 +56,15 @@ import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.porelo.TaskNames;
 import org.fuin.porelo.planner.core.work.StartRefusal;
+import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.LogText;
+import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextEdit;
+import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.issues.BodySections;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -168,7 +171,8 @@ public class AnalysisService implements OpenAnalysesOf {
                         null,
                         () -> {
                             haveIssues(projects.given(project).store().board(), stories);
-                            return analyses(project).make(new Scope(stories), new Seen(seen));
+                            return analyses(project)
+                                    .make(new Scope(stories), judged(project, seen));
                         });
         return AnalysisAnswers.made(
                 made,
@@ -177,6 +181,18 @@ public class AnalysisService implements OpenAnalysesOf {
                         made.agents(),
                         fromNow(project, made.id()),
                         () -> keys(project)));
+    }
+
+    /** The person's own moves since they saw the stories are no change to refuse for. */
+    private Seen judged(final String project, final Map<String, String> seen) {
+        final PlanningStore store = projects.given(project).store();
+        final Map<String, Version> versions = new java.util.HashMap<>();
+        seen.forEach((id, version) -> versions.put(id, new Version(version)));
+        final Map<String, String> judged = new java.util.HashMap<>();
+        SaveNames.seen(board.queue(project, store), store, new Basis(versions))
+                .items()
+                .forEach((id, version) -> judged.put(id, version.value()));
+        return new Seen(judged);
     }
 
     /**

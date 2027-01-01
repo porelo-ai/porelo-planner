@@ -53,8 +53,6 @@ class TouchedTest {
     void anEditNamesItsIssueAndNeverTheStoryThatHoldsIt() {
         assertThat(touched(text("AA1"))).containsExactly("AA1");
         assertThat(touched(text("AA2"))).containsExactly("AA2");
-        assertThat(touched(write("AA1", new Writes(Map.of("AA1", "Finished"), Map.of()))))
-                .containsExactly("AA1");
         assertThat(
                         touched(
                                 new Command.SetFields(
@@ -72,6 +70,15 @@ class TouchedTest {
                 .containsExactly("AA1");
         assertThat(touched(new Command.AddUnlisted("add", "XX9", Basis.none(), Recheck.none())))
                 .containsExactly("XX9");
+    }
+
+    @Test
+    void aMoveNamesItsIssueAndTheStoryWhoseStateFollowsIt() {
+        // Harm: two moves of one story's issues run beside each other, each reckons the story
+        // without the other, and the story stands in a state its issues do not give.
+        assertThat(touched(write("AA1", new Writes(Map.of("AA1", "Finished"), Map.of()))))
+                .as("the items of the move")
+                .containsExactlyInAnyOrder("AA1", "ST1");
     }
 
     @Test

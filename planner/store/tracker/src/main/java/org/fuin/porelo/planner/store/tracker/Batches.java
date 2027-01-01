@@ -105,8 +105,16 @@ final class Batches {
      *
      * @param batch the batch
      * @param commands the planner's ids of its commands, in their order
+     * @param stories the commands of the batch that write a story's Status after its issues, which
+     *     none of the planner's commands owns: one refused takes none of them back
      */
-    record Planned(Batch batch, List<String> commands) {}
+    record Planned(Batch batch, List<String> commands, Set<CommandId> stories) {
+
+        /** A batch that writes no story's Status beside its commands. */
+        Planned(final Batch batch, final List<String> commands) {
+            this(batch, commands, Set.of());
+        }
+    }
 
     /**
      * What a planner's command writes only once the rest of it stands. Commands of one request each
@@ -214,6 +222,8 @@ final class Batches {
     /** Whether the project's board holds the field {@code Plan}. */
     private final boolean planField;
 
+    private final StoryColumns columns;
+
     /** The comments read for the plan under way, by issue. */
     private Map<IssueRef, List<Comment>> comments = Map.of();
 
@@ -229,6 +239,7 @@ final class Batches {
      * @param planField whether the project's board holds the field {@code Plan}; without it a
      *     plan's mark is refused, never sent
      * @param takes what the tracker takes, whose limit of a text each body is held to
+     * @param columns the Status a story takes after its issues
      */
     Batches(
             final Seen seen,
@@ -238,8 +249,10 @@ final class Batches {
             final Ranker ranker,
             final PriorityOptions options,
             final boolean planField,
-            final Takes takes) {
+            final Takes takes,
+            final StoryColumns columns) {
         this.takes = takes;
+        this.columns = columns;
         this.seen = seen;
         this.workflow = workflow;
         this.scopes = scopes;
@@ -274,7 +287,8 @@ final class Batches {
                 ranker,
                 options,
                 true,
-                Takes.ALL.withPriorities(options.words()));
+                Takes.ALL.withPriorities(options.words()),
+                StoryColumns.NONE);
     }
 
     /**
@@ -359,6 +373,7 @@ final class Batches {
             final Map<IssueRef, List<Comment>> comments) {
         this.comments = Map.copyOf(comments);
         final List<Translated> translated = new ArrayList<>();
+        final List<Command> sent = new ArrayList<>();
         final List<String> unchanged = new ArrayList<>();
         final List<String> stale = new ArrayList<>();
         final List<Map<IssueRef, Set<Part>>> written = new ArrayList<>();
@@ -408,6 +423,7 @@ final class Batches {
                 after.add(new After(each.id(), seen.ref(each.primary()), each.after()));
             }
             translated.add(each);
+            sent.add(command);
             written.add(writes);
             guarded.add(guard);
             asks.add(asked(command, board));
@@ -436,6 +452,11 @@ final class Batches {
                 }
             }
         }
+        final StoryStatuses stories = new StoryStatuses(seen, workflow, columns, board);
+        for (int i = 0; i < count; i++) {
+            stories.sent(group[i], sent.get(i), translated.get(i).commands());
+        }
+        final Map<Integer, List<MoveTo>> follow = stories.moves();
         final List<Planned> batches = new ArrayList<>();
         for (int first = 0; first < count; first++) {
             if (group[first] != first) {
@@ -456,13 +477,20 @@ final class Batches {
                     parts.add(guarded.get(each));
                 }
             }
+            // Last, since a batch stops at its first failure: the story never moves without its
+            // issue.
+            final List<MoveTo> last = follow.getOrDefault(first, List.of());
+            joined.addAll(last);
             batches.add(
                     new Planned(
                             new Batch(
                                     new BatchId(String.join("+", ids)),
                                     Guards.expectations(parts, seen),
                                     joined),
-                            List.copyOf(ids)));
+                            List.copyOf(ids),
+                            last.stream()
+                                    .map(MoveTo::id)
+                                    .collect(java.util.stream.Collectors.toUnmodifiableSet())));
         }
         return new Plan(
                 List.copyOf(batches),

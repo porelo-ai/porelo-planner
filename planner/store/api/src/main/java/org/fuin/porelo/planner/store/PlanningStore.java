@@ -590,6 +590,19 @@ public interface PlanningStore {
     }
 
     /**
+     * Puts the versions a caller saw of stories on those the store's own writes of their state,
+     * after their issues, left of them: such a write is no change by anyone, so it refuses no save.
+     * A story changed by another writer beside it keeps the version seen. A store that writes no
+     * story's state answers the versions as they are.
+     *
+     * @param seen the versions the caller saw
+     * @return the versions to judge its save on
+     */
+    default Basis followed(final Basis seen) {
+        return seen;
+    }
+
+    /**
      * Writes consecutive window writes of one group, each on its own target and checked on that
      * target's own version, as {@link #writeAlone} writes each. This one writes them one after
      * another and stops at the first conflict or failure; a store that can write many items in
