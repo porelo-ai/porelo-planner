@@ -639,6 +639,13 @@ class _StoryWorkSteps {
         ),
       ),
     ),
+    // Shown, never dropped: an agent missing from the choice looks like one that was never installed.
+    for (final MapEntry(key: name, value: why) in work.unlisted.entries)
+      _remark(
+        Icons.info_outline,
+        '${_said(name)} cannot be used: ${_said(why)}',
+        key: Key('story-work-unlisted $name'),
+      ),
   ];
 
   /// One entry's block: what is chosen in short and what is wrong with it; open, its fields too.
@@ -855,9 +862,10 @@ class _StoryWorkSteps {
   }) {
     // An analysis takes only the agents its rule offers.
     final names = {
-      if (proposed.isNotEmpty) proposed,
+      if (proposed.isNotEmpty && !work.unlisted.containsKey(proposed)) proposed,
       if (analyzes)
-        for (final entry in work.offered) ...entry.offers.map((offer) => offer.agent)
+        for (final entry in work.offered)
+          ...entry.offers.map((offer) => offer.agent).where((name) => !work.unlisted.containsKey(name))
       else
         ...work.agents.map((agent) => agent.name),
       if (value.isNotEmpty) value,

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show StoryWorkOrder, StoryWorkProposal, StoryWorkReply, StoryWorkRequest;
 import 'package:porelo_planning/planning_fake.dart';
+import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
@@ -229,18 +230,39 @@ void main() {
     await second.end();
   });
 
-  // Harm: a partial or failed agent list lets a start proceed and permanently poisons retries.
-  test('agent read failure blocks start and a successful retry clears it', () async {
+  // Harm: one agent with an adapter too old for the machine closes Start work for every other agent.
+  test('an agent that cannot be used is named and the work starts with another', () async {
     final backend = _Source()..boards['demo'] = _board('revision');
     backend.work.proposals['story'] = _proposal('model');
-    final agents = FakeAgents()..failures = {'agent': 'The agent manifest cannot be read.'};
+    final agents = FakeAgents()
+      ..failures = {'old': 'Agent 7.0 in the older form; this Porelo serves Agent 8.0 to 8.2.'};
+    final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
+    await Future<void>.delayed(Duration.zero);
+    final work = planningStoryWork(board, board.stories.single, 'Building', agents: agents);
+    await work.load();
+    expect(work.problem, isNull);
+    expect(work.unlisted['old'], contains('serves Agent 8.0 to 8.2'));
+    expect(work.unreadyWhy('old'), contains('serves Agent 8.0 to 8.2'), reason: 'never said to be not installed');
+    expect(work.canStart, isTrue);
+    work.dispose();
+    board.dispose();
+    await backend.end();
+  });
+
+  // Harm: a failed agent list lets a start proceed with no agent and permanently poisons retries.
+  test('no agent left to use blocks start and a successful retry clears it', () async {
+    final backend = _Source()..boards['demo'] = _board('revision');
+    backend.work.proposals['story'] = _proposal('model');
+    final agents = FakeAgents([])..failures = {'agent': 'The agent manifest cannot be read.'};
     final board = ProjectBoard(backend, 'demo')..runs.planner = backend;
     await Future<void>.delayed(Duration.zero);
     final work = planningStoryWork(board, board.stories.single, 'Building', agents: agents);
     await work.load();
     expect(work.canStart, isFalse);
     expect(work.problem, contains('The agent manifest cannot be read.'));
-    agents.failures = {};
+    agents
+      ..failures = {}
+      ..agents.add(const BlockAgent('agent', choice: Text('agent')));
     await work.load();
     expect(work.problem, isNull);
     expect(work.canStart, isTrue);

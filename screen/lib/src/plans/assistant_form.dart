@@ -91,7 +91,11 @@ class AssistantForm extends ChangeNotifier {
   String? get whoProblem {
     if (_notOffered ?? _agentsProblem case final problem?) return problem;
     if (!_asked || listed == null) return 'Waiting for the agents of $_machine.';
-    if (agent == null) return 'No agent is installed on $_machine; nothing can be started until one is.';
+    if (agent == null) {
+      return listed!.failures.isEmpty
+          ? 'No agent is installed on $_machine; nothing can be started until one is.'
+          : 'No agent of $_machine can be used; nothing can be started until one can.';
+    }
     // The planner takes no agent that no rule offers, whatever model is named beside it.
     if (board.runs.rules != null && _ruled(agent) == null) {
       return 'The project\'s work rules do not offer ${planningShown(agentWords)}. Choose another agent.';

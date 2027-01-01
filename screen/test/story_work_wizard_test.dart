@@ -733,14 +733,59 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  // Harm: one agent whose adapter is too old for the machine closes Start work for every other agent.
+  testWidgets('an agent that cannot be used is named with why, not offered, and the person goes on', (tester) async {
+    final (_, board) = await _open(tester);
+    final agents = FakeAgents(const [BlockAgent('codex', choice: Text('codex'))])
+      ..failures = {'claude': 'Agent 7.0 in the older form; this Porelo serves Agent 8.0 to 8.2.'};
+    final work = planningStoryWork(board, board.stories.single, 'Implementing', agents: agents);
+    addTearDown(work.dispose);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
+    await _answered(tester);
+    expect(_canGoOn(tester), isTrue, reason: 'the first page lets the person go on');
+    await _next(tester);
+    expect(_title(tester), 'Start work — Who');
+    expect(find.textContaining('claude cannot be used: Agent 7.0 in the older form'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('story-work-open repo')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('story-work-main-agent repo')));
+    await settle(tester);
+    expect(find.text('codex'), findsWidgets, reason: 'the agent that can be used is offered');
+    expect(find.text('claude'), findsNothing, reason: 'the one that cannot is not');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  // Harm: the agent the rule proposes stays in the choice though it cannot be used, and a start with it is refused.
+  testWidgets('a proposed agent that cannot be used is not offered beside the one chosen', (tester) async {
+    final (source, board) = await _open(tester);
+    _offer(source, const [
+      {'agent': 'codex', 'model': 'proposed-model'},
+      {'agent': 'claude', 'model': 'claude-model'},
+    ]);
+    const proposed = 'codex';
+    const other = 'claude';
+    final agents = FakeAgents(const [BlockAgent(other, choice: Text(other))])..failures = {proposed: 'Too old.'};
+    final work = planningStoryWork(board, board.stories.single, 'Implementing', agents: agents);
+    addTearDown(work.dispose);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
+    await _answered(tester);
+    await _next(tester);
+    await tester.tap(find.byKey(const Key('story-work-open repo')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('story-work-main-agent repo')));
+    await settle(tester);
+    expect(find.text(other), findsWidgets);
+    expect(find.text(proposed), findsNothing, reason: 'the proposed one cannot be used');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   // Harm: a proposal with a problem of its own that the board then passes names only one of the two, so the person
   // either starts on a stale proposal or never learns what was wrong with it.
   testWidgets('a proposal with a problem that the board then passed names the problem first, then the stale line', (
     tester,
   ) async {
     final (source, board) = await _open(tester);
-    final agents = FakeAgents(const [BlockAgent('codex', choice: Text('codex'))])
-      ..failures = {'claude': 'Its models could not be read.'};
+    final agents = FakeAgents(const [])..failures = {'claude': 'Its models could not be read.'};
     final work = planningStoryWork(board, board.stories.single, 'Implementing', agents: agents);
     addTearDown(work.dispose);
     final wizards = _Wizards();

@@ -318,7 +318,7 @@ void main() {
     final source = _Source(_hostile(board) as Map<String, dynamic>);
     final planning = ProjectBoard(source, 'demo')..runs.planner = source;
     await tester.runAsync(pumpEventQueue);
-    final agents = FakeAgents()..failures = {'agent$_bad': 'The manifest cannot be read.$_bad'};
+    final agents = FakeAgents(const [])..failures = {'agent$_bad': 'The manifest cannot be read.$_bad'};
     final work = planningStoryWork(planning, planning.stories.single, 'Building$_bad', agents: agents);
     addTearDown(() async {
       work.dispose();

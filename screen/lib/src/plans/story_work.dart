@@ -340,6 +340,10 @@ class StoryWork extends ChangeNotifier {
   /// Installed agents reported by the chosen machine.
   List<BlockAgent> agents = [];
 
+  /// Why an installed agent cannot be used on the chosen machine, by its name, in the window's words: it is named and
+  /// not offered, and the work starts with any other.
+  Map<String, String> unlisted = const {};
+
   /// Per repository, why the agent preselected is not the proposal's, in words shown above the choice.
   final Map<String, String> passedOver = {};
 
@@ -503,7 +507,7 @@ class StoryWork extends ChangeNotifier {
 
   /// Why the window says [name] cannot work on the machine, or null when it does not say so.
   String? _unready(String name) => switch (_listed(name)) {
-    null => 'this machine does not list it as installed',
+    null => unlisted[name] ?? 'this machine does not list it as installed',
     final listed => listed.unready,
   };
 
@@ -512,7 +516,7 @@ class StoryWork extends ChangeNotifier {
   /// agent followed by the window's sign-in is signed in is that sign-in's to say, as the list was read before it.
   String? unreadyWhy(String name) {
     final offering = offered.any((each) => each.offers.isNotEmpty);
-    final why = offering ? _unready(name) : _listed(name)?.unready;
+    final why = offering || unlisted.containsKey(name) ? _unready(name) : _listed(name)?.unready;
     return why != null && _signIns.containsKey(name) && _saysNotSignedIn.hasMatch(why) ? null : why;
   }
 
@@ -577,7 +581,7 @@ class StoryWork extends ChangeNotifier {
   String? _assignmentProblem(String what, String? agent, String? model, String? effort) {
     if (agent == null || agent.isEmpty) return 'Choose an agent for $what.';
     if (unreadyWhy(agent) case final unready?) {
-      final end = _listed(agent) == null ? '.' : '';
+      final end = _listed(agent) == null && !unready.trimRight().endsWith('.') ? '.' : '';
       return '${planningShown(agent)} cannot work there: ${planningShown(unready)}$end';
     }
     if (!takesNoModel(agent)) {
@@ -722,6 +726,7 @@ class StoryWork extends ChangeNotifier {
     passedOver.clear();
     issueRounds.clear();
     agents = [];
+    unlisted = const {};
     _changed();
     try {
       final answer = await source.proposeStoryWork(name, id, target, issues: issues);
@@ -750,6 +755,7 @@ class StoryWork extends ChangeNotifier {
       final listed = await agentChoices.on(source);
       if (!valid()) return;
       agents = listed.agents;
+      unlisted = listed.failures;
       for (final entry in entries) {
         final chosen = _kept.remove(entry.name);
         if (chosen != null && _offers(entry, chosen.agent)) {
@@ -783,10 +789,11 @@ class StoryWork extends ChangeNotifier {
       }
       // Shown only once the agents are preselected, so no agent the window may pass over stands as the choice.
       proposal = answer;
-      if (listed.failures.isNotEmpty) {
-        problem = listed.failures.entries
-            .map((each) => planningShown('${each.key}: ${each.value}', multiline: false))
-            .join('\n');
+      if (agents.isEmpty && unlisted.isNotEmpty) {
+        problem = [
+          'No agent of this machine can be used:',
+          for (final each in unlisted.entries) planningShown('${each.key}: ${each.value}', multiline: false),
+        ].join('\n');
       }
     } catch (error) {
       if (valid()) {
@@ -820,6 +827,7 @@ class StoryWork extends ChangeNotifier {
     passedOver.clear();
     issueRounds.clear();
     agents = [];
+    unlisted = const {};
     mode = null;
     problem = null;
     _awaitingBoard = true;
