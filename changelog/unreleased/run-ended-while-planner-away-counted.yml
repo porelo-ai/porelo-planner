@@ -1,0 +1,2 @@
+title: A task's run that ended while the planner was stopped is added to its issue at the planner's next start, no longer only once another task of the project changes.
+type: fixed

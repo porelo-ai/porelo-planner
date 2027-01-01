@@ -4,10 +4,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.store.Board;
@@ -21,6 +30,8 @@ import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** What ended runs hand to the saves. Harm: a run's figures are lost, or given to no issue. */
 class RunAccountsTest {
@@ -118,6 +129,80 @@ class RunAccountsTest {
                 .as("under the same task, so the issue tells what is new")
                 .extracting(each -> each.figures().task())
                 .containsOnly(figures().getFirst().figures().task());
+    }
+
+    /**
+     * The planner's start with a run that ended while it was away, no task of the project listed
+     * any more.
+     *
+     * @param openedFirst whether the project is open before porelod's first list comes
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aRunThatEndedWhileThePlannerWasAwayIsCountedOnceInEitherOrderOfTheStart(
+            final boolean openedFirst) throws Exception {
+        // Harm: the run is added to no issue until another task of the project changes.
+        recorded.add(record("box-1", 60, 1, 90L, "own#1"));
+        final RunAccounts accounts = accounts();
+        final Set<String> open = ConcurrentHashMap.newKeySet();
+        final CountDownLatch list = new CountDownLatch(1);
+        final CountDownLatch end = new CountDownLatch(1);
+        final BlockingQueue<String> passed = new LinkedBlockingQueue<>();
+        final PoreloCalls calls =
+                new ScriptedPorelo() {
+                    @Override
+                    public Map<String, Object> call(
+                            final String method,
+                            final Map<String, Object> parameters,
+                            final Duration limit) {
+                        return Map.of("line", "");
+                    }
+
+                    @Override
+                    public void follow(
+                            final String method,
+                            final Map<String, Object> parameters,
+                            final Predicate<Map<String, Object>> reply) {
+                        try {
+                            list.await();
+                            reply.test(Map.of("tasks", List.of()));
+                            passed.add("list");
+                            end.await();
+                        } catch (final InterruptedException stopped) {
+                            throw new TaskRecords.Unanswered("stopped", stopped);
+                        }
+                    }
+                };
+        final TaskWatch watch =
+                new TaskWatch(
+                        calls,
+                        (project, since) -> List.of(),
+                        Set::of,
+                        open::contains,
+                        accounts::pass,
+                        (keys, anew) -> {},
+                        line -> {},
+                        Duration.ofMillis(5),
+                        Duration.ofMillis(20));
+        try {
+            watch.start();
+            if (openedFirst) {
+                open.add("project");
+                watch.opened("project");
+                list.countDown();
+                assertThat(passed.poll(5, TimeUnit.SECONDS)).as("the first list").isNotNull();
+            } else {
+                list.countDown();
+                assertThat(passed.poll(5, TimeUnit.SECONDS)).as("the first list").isNotNull();
+                open.add("project");
+                watch.opened("project");
+            }
+        } finally {
+            end.countDown();
+            watch.close();
+        }
+
+        assertThat(figures()).as("the run, once").hasSize(1);
     }
 
     private List<Command.AddFigures> figures() {

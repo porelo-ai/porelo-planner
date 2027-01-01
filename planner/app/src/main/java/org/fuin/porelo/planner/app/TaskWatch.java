@@ -76,6 +76,9 @@ final class TaskWatch implements AutoCloseable {
 
     private final Consumer<WatchAnswer> seen;
 
+    /** The projects opened, told of on each new connection as well. */
+    private final Set<String> opened = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     private volatile boolean answers;
 
     private volatile boolean answeredOnce;
@@ -165,6 +168,19 @@ final class TaskWatch implements AutoCloseable {
     synchronized void start() {
         if (thread == null && !closed) {
             thread = Thread.ofVirtual().name("task-watch").start(this::run);
+        }
+    }
+
+    /**
+     * Takes a project just opened: a list that came before it was known told nothing of it.
+     *
+     * @param project the project's name
+     */
+    void opened(final String project) {
+        opened.add(project);
+        // One opened while porelod does not answer is told of with the next connection's list.
+        if (answers && !closed) {
+            tell(project);
         }
     }
 
@@ -312,6 +328,9 @@ final class TaskWatch implements AutoCloseable {
             // so each one looks again; its next pass reads them afresh from porelod's list.
             if (before == null || !account.equals(accountBefore)) {
                 projects.addAll(followed.get());
+                if (before == null) {
+                    projects.addAll(opened);
+                }
                 now.values().forEach(row -> projects.add(row.project()));
             }
             if (before != null) {

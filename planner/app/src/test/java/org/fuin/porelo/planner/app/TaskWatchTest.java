@@ -270,6 +270,36 @@ class TaskWatchTest {
     }
 
     @Test
+    void aProjectOpenedAfterTheFirstListIsToldOfThen() throws Exception {
+        // Harm: a run that ended while the planner was away is added to no issue until some other
+        // task of the project changes, which may be never.
+        watch.start();
+        replies.add(list());
+        assertThat(next()).as("the first list").isEqualTo("followed");
+
+        watch.opened("late");
+
+        assertThat(next()).as("the project opened after it").isEqualTo("late");
+        watch.opened("ungiven");
+        assertThat(told.poll(100, TimeUnit.MILLISECONDS)).as("one dropped meanwhile").isNull();
+    }
+
+    @Test
+    void aProjectOpenedWhilePorelodIsAwayIsToldOfWithTheNextFirstList() throws Exception {
+        // Harm: with none of its tasks listed any more, what its last run took is added to no
+        // issue.
+        watch.opened("early");
+        assertThat(told.poll(100, TimeUnit.MILLISECONDS)).as("before porelod answers").isNull();
+
+        watch.start();
+        replies.add(list());
+
+        assertThat(Set.of(next(), next()))
+                .as("the first list")
+                .containsExactlyInAnyOrder("followed", "early");
+    }
+
+    @Test
     void aProjectThePlannerWasNotGivenIsNeitherToldOfNorRead() throws Exception {
         // Harm: another project's tasks crowd out the looks for the planner's own.
         watch.start();

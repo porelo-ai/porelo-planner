@@ -152,25 +152,28 @@ public class PoreloConfiguration {
             final PrivateFiles files,
             final ObjectProvider<LimitFactors> limits) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
-        return new TaskWatch(
-                calls,
-                new PoreloTaskRecords(calls, factors),
-                changes::followedNames,
-                projects::known,
-                project -> {
-                    places.reported(project);
-                    follower.changed(project);
-                    starter.changed(project);
-                    deputies.soon(project);
-                },
-                features::listed,
-                new KeptLimits(files, System.getenv(), base)::take,
-                factors.polling(TaskWatch.FIRST_PAUSE),
-                factors.polling(TaskWatch.LONGEST_PAUSE),
-                answer -> {
-                    signs.listed(ListedSigns.rows(answer));
-                    listed.listed(answer);
-                });
+        final TaskWatch watch =
+                new TaskWatch(
+                        calls,
+                        new PoreloTaskRecords(calls, factors),
+                        changes::followedNames,
+                        projects::known,
+                        project -> {
+                            places.reported(project);
+                            follower.changed(project);
+                            starter.changed(project);
+                            deputies.soon(project);
+                        },
+                        features::listed,
+                        new KeptLimits(files, System.getenv(), base)::take,
+                        factors.polling(TaskWatch.FIRST_PAUSE),
+                        factors.polling(TaskWatch.LONGEST_PAUSE),
+                        answer -> {
+                            signs.listed(ListedSigns.rows(answer));
+                            listed.listed(answer);
+                        });
+        projects.onOpened(watch::opened);
+        return watch;
     }
 
     /**
