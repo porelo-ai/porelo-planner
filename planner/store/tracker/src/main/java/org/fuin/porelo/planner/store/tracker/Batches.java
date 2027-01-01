@@ -109,6 +109,19 @@ final class Batches {
     record Planned(Batch batch, List<String> commands) {}
 
     /**
+     * What a planner's command writes only once the rest of it stands. Commands of one request each
+     * stand on their own, so what may never stand without an earlier one goes in a call after it.
+     *
+     * @param command the planner's id of the command
+     * @param issue the issue it writes
+     * @param steps what is written then, each step in a call of its own once the one before stands
+     */
+    record After(
+            String command,
+            IssueRef issue,
+            List<List<org.fuin.porelo.issues.api.command.Command>> steps) {}
+
+    /**
      * What the commands become.
      *
      * @param batches the batches, in the order of their first command
@@ -120,13 +133,15 @@ final class Batches {
      *     command that would write over them: it is not sent, and is a conflict at them
      * @param named what a create that takes an item of an earlier try comes to, by its id: the item
      *     first, then its issues, each by its reference or the local id it is made under
+     * @param after what the commands write in a call of its own, once their batches stand
      */
     record Plan(
             List<Planned> batches,
             List<String> unchanged,
             List<String> stale,
             Map<String, List<String>> taken,
-            Map<String, List<IssueId>> named) {
+            Map<String, List<IssueId>> named,
+            List<After> after) {
 
         /**
          * What the commands become when none of them stands on an issue changed since it was seen.
@@ -135,13 +150,14 @@ final class Batches {
          * @param unchanged the planner's ids of the commands that write nothing
          */
         Plan(final List<Planned> batches, final List<String> unchanged) {
-            this(batches, unchanged, List.of(), Map.of(), Map.of());
+            this(batches, unchanged, List.of(), Map.of(), Map.of(), List.of());
         }
     }
 
     /**
      * What one planner command comes to before it is joined with others, with what it names of an
-     * item it takes from an earlier try, as {@link Plan#named} tells it.
+     * item it takes from an earlier try, as {@link Plan#named} tells it, and what it writes only
+     * once the rest stands.
      */
     private record Translated(
             String id,
@@ -149,7 +165,19 @@ final class Batches {
             List<org.fuin.porelo.issues.api.command.Command> commands,
             Map<IssueRef, Set<Part>> extra,
             org.fuin.porelo.planner.store.Recheck recheck,
-            List<IssueId> named) {
+            List<IssueId> named,
+            List<List<org.fuin.porelo.issues.api.command.Command>> after) {
+
+        /** A command that is written in one call. */
+        Translated(
+                final String id,
+                final String primary,
+                final List<org.fuin.porelo.issues.api.command.Command> commands,
+                final Map<IssueRef, Set<Part>> extra,
+                final org.fuin.porelo.planner.store.Recheck recheck,
+                final List<IssueId> named) {
+            this(id, primary, commands, extra, recheck, named, List.of());
+        }
 
         /** A command that takes nothing an earlier try left. */
         Translated(
@@ -338,6 +366,7 @@ final class Batches {
         final Map<String, List<String>> taken = new LinkedHashMap<>();
         final Map<String, List<IssueId>> named = new LinkedHashMap<>();
         final Set<String> figured = new HashSet<>();
+        final List<After> after = new ArrayList<>();
         for (final Command command : commands) {
             if (command instanceof Command.AddFigures add && !figured.add(add.issue())) {
                 // Worked out on the same fields, it would take back what the first one adds.
@@ -371,6 +400,9 @@ final class Batches {
                 stale.add(command.id());
                 staleAsks.addAll(asked(command, board));
                 continue;
+            }
+            if (!each.after().isEmpty()) {
+                after.add(new After(each.id(), seen.ref(each.primary()), each.after()));
             }
             translated.add(each);
             written.add(writes);
@@ -429,7 +461,8 @@ final class Batches {
                 List.copyOf(unchanged),
                 List.copyOf(stale),
                 Map.copyOf(taken),
-                Map.copyOf(named));
+                Map.copyOf(named),
+                List.copyOf(after));
     }
 
     /**
@@ -636,17 +669,24 @@ final class Batches {
             }
         }
         final FiguresChange change = FiguresChange.of(id, earlier, fields, command.figures());
-        final List<org.fuin.porelo.issues.api.command.Command> out = new ArrayList<>();
-        sums(out, command.id() + "/left", held, change.settled());
+        // A tracker may refuse one command of a request and take the others, so each step is sent
+        // once the one before stands: a comment whose base never stood hides both runs, and sums
+        // without their comment are added again by the next try.
+        final List<List<org.fuin.porelo.issues.api.command.Command>> steps = new ArrayList<>();
+        steps.add(sums(command.id() + "/left", held, change.settled()));
         final FiguresEntry entry = change.entry();
         if (entry != null) {
-            out.add(
-                    new AddComment(
-                            id(command.id(), "figures"),
-                            held.ref(),
-                            comment(id, () -> FiguresComment.write(entry))));
+            steps.add(
+                    List.of(
+                            new AddComment(
+                                    id(command.id(), "figures"),
+                                    held.ref(),
+                                    comment(id, () -> FiguresComment.write(entry)))));
         }
-        sums(out, command.id(), held, change.sums());
+        steps.add(sums(command.id(), held, change.sums()));
+        steps.removeIf(List::isEmpty);
+        final List<org.fuin.porelo.issues.api.command.Command> out =
+                steps.isEmpty() ? List.of() : steps.removeFirst();
         // The whole issue is guarded, so sums another save wrote meanwhile are never lost. No
         // version tells a comment, so a save cut off right after its comment meanwhile is not seen.
         return new Translated(
@@ -654,14 +694,14 @@ final class Batches {
                 id,
                 out,
                 out.isEmpty() ? Map.of() : Map.of(held.ref(), Set.of(Guards.WHOLE)),
-                command.recheck());
+                command.recheck(),
+                List.of(),
+                steps);
     }
 
-    private static void sums(
-            final List<org.fuin.porelo.issues.api.command.Command> out,
-            final String command,
-            final Issue held,
-            final Map<String, Double> sums) {
+    private static List<org.fuin.porelo.issues.api.command.Command> sums(
+            final String command, final Issue held, final Map<String, Double> sums) {
+        final List<org.fuin.porelo.issues.api.command.Command> out = new ArrayList<>();
         sums.forEach(
                 (name, sum) ->
                         out.add(
@@ -670,6 +710,7 @@ final class Batches {
                                         held.ref(),
                                         new FieldName(name),
                                         new FieldValue.Number(BigDecimal.valueOf(sum)))));
+        return out;
     }
 
     /** Whether a comment keeping a closing reason stands on the issue already. */

@@ -15,7 +15,9 @@ import org.fuin.porelo.issues.api.TrackerException;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
 import org.fuin.porelo.issues.api.command.CommandResult;
+import org.fuin.porelo.issues.api.command.Expectation;
 import org.fuin.porelo.issues.api.command.Members;
+import org.fuin.porelo.issues.api.model.BatchId;
 import org.fuin.porelo.issues.api.model.CommandId;
 import org.fuin.porelo.issues.api.model.Issue;
 import org.fuin.porelo.issues.api.model.IssueId;
@@ -34,7 +36,8 @@ import org.slf4j.LoggerFactory;
  * Runs a plan's batches through one call of {@link IssueTracker#execute(List, Duration)} and
  * answers each planner command's outcome, with no read of its own: what the tracker's answer
  * carries is all it knows. The batches of a plan are independent of each other, so they go in one
- * call and the tracker may send them side by side.
+ * call and the tracker may send them side by side. What a command writes only once the rest of it
+ * stands goes in a second call, and only for a command whose first part is done.
  *
  * <p>How the tracker's answer becomes a planner command's outcome:
  *
@@ -167,6 +170,10 @@ final class PlanRun {
         }
     }
 
+    /** Why a command's later step is not sent when its issue moved since the step before it. */
+    private static final Failure CHANGED =
+            new Failure.Unreachable("the issue changed between two steps of one save");
+
     private final IssueTracker tracker;
 
     private final Duration within;
@@ -204,6 +211,96 @@ final class PlanRun {
      * @return each planner command's outcome and the issues the tracker answered
      */
     Ran run(final Batches.Plan plan) {
+        final Ran first = sent(plan);
+        if (plan.after().isEmpty()) {
+            return first;
+        }
+        final Map<String, CommandWritten> outcomes = new LinkedHashMap<>();
+        first.commands().forEach(each -> outcomes.put(each.command(), each));
+        final Map<IssueRef, Issue> issues = new LinkedHashMap<>();
+        first.issues().forEach(issue -> issues.put(issue.ref(), issue));
+        final Map<String, Failure> failures = new LinkedHashMap<>(first.failures());
+        Failure.@Nullable RateLimited limit = first.limit();
+        final int steps =
+                plan.after().stream().mapToInt(each -> each.steps().size()).max().orElse(0);
+        for (int step = 0; step < steps; step++) {
+            final List<Batches.Planned> next = new ArrayList<>();
+            for (final Batches.After each : plan.after()) {
+                if (step >= each.steps().size() || !stands(outcomes.get(each.command()))) {
+                    continue;
+                }
+                final Issue now = issues.get(each.issue());
+                if (limit != null) {
+                    // The wait the tracker asked for holds for what is left as well.
+                    left(outcomes, failures, each.command(), limit);
+                } else if (now == null) {
+                    // Without the version it stands in, it is never written over.
+                    left(outcomes, failures, each.command(), CHANGED);
+                } else {
+                    next.add(
+                            new Batches.Planned(
+                                    new Batch(
+                                            new BatchId(each.command() + "/after-" + step),
+                                            List.of(
+                                                    Expectation.unchanged(
+                                                            each.issue(), now.version())),
+                                            each.steps().get(step)),
+                                    List.of(each.command())));
+                }
+            }
+            if (next.isEmpty()) {
+                break;
+            }
+            final Ran ran = sent(new Batches.Plan(next, List.of()));
+            for (final CommandWritten each : ran.commands()) {
+                final Failure why = ran.failures().get(each.command());
+                if (why != null) {
+                    left(outcomes, failures, each.command(), why);
+                } else if (each instanceof CommandWritten.Conflict) {
+                    left(outcomes, failures, each.command(), CHANGED);
+                } else {
+                    outcomes.merge(each.command(), each, PlanRun::worse);
+                }
+            }
+            ran.issues().forEach(issue -> issues.put(issue.ref(), issue));
+            if (ran.limit() != null) {
+                limit = longer(limit, ran.limit());
+            }
+        }
+        return new Ran(
+                List.copyOf(outcomes.values()),
+                List.copyOf(issues.values()),
+                failures,
+                first.made(),
+                first.moved(),
+                limit);
+    }
+
+    private static boolean stands(final @Nullable CommandWritten written) {
+        return written instanceof CommandWritten.Done
+                || written instanceof CommandWritten.Unchanged;
+    }
+
+    /**
+     * Tells a command whose later step was not sent: told not reached, it is planned and sent
+     * again, which finishes it from what stands. A limit is told as written in part, so the issue
+     * as it stands now is laid on the board and the wait is kept.
+     */
+    private static void left(
+            final Map<String, CommandWritten> outcomes,
+            final Map<String, Failure> failures,
+            final String command,
+            final Failure why) {
+        if (why instanceof Failure.Unreachable) {
+            outcomes.put(command, new CommandWritten.NotSent(command));
+            failures.put(command, why);
+        } else {
+            outcomes.put(command, new CommandWritten.Partly(command, new TrackerException(why)));
+        }
+    }
+
+    /** Sends a plan's batches in one call. */
+    private Ran sent(final Batches.Plan plan) {
         final Map<String, CommandWritten> outcomes = new LinkedHashMap<>();
         final Map<IssueRef, Issue> issues = new LinkedHashMap<>();
         final Map<String, Failure> failures = new LinkedHashMap<>();

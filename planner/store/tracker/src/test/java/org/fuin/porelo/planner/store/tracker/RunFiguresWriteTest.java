@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -53,15 +54,15 @@ class RunFiguresWriteTest {
             return;
         }
         final Batch batch = BatchesRig.only(plan);
+        final List<org.fuin.porelo.issues.api.command.Command> all =
+                new ArrayList<>(batch.commands());
+        plan.after().forEach(after -> after.steps().forEach(all::addAll));
         assertThat(
                         rig.tracker.execute(
                                 new Batch(
                                         batch.id(),
                                         batch.expectations(),
-                                        batch.commands()
-                                                .subList(
-                                                        0,
-                                                        Math.min(most, batch.commands().size()))),
+                                        all.subList(0, Math.min(most, all.size()))),
                                 TrackerLimits.WRITE_WITHIN))
                 .isInstanceOf(BatchResult.Written.class);
     }
@@ -141,14 +142,22 @@ class RunFiguresWriteTest {
     }
 
     @Test
-    void theCommentIsWrittenBeforeAnyField() {
-        // Harm: a field written first and a stop before the comment leaves figures nobody knows
-        // of, which the next try adds again.
-        assertThat(BatchesRig.only(planned(add(issue, run("a", 1, 12.5, 100L)))).commands())
-                .as("the comment, then minutes, tokens and stages")
-                .hasSize(4)
-                .first()
+    void theCommentIsSentWithoutTheFieldsThatCountTheRun() {
+        // Harm: a field that stands without the comment leaves figures nobody knows of, which the
+        // next try adds again.
+        final Batches.Plan plan = planned(add(issue, run("a", 1, 12.5, 100L)));
+        assertThat(BatchesRig.only(plan).commands())
+                .as("the first call")
+                .singleElement()
                 .isInstanceOf(AddComment.class);
+        assertThat(plan.after())
+                .as("minutes, tokens and stages, once the comment stands")
+                .singleElement()
+                .satisfies(
+                        after ->
+                                assertThat(after.steps())
+                                        .singleElement()
+                                        .satisfies(sums -> assertThat(sums).hasSize(3)));
     }
 
     @Test
@@ -284,6 +293,6 @@ class RunFiguresWriteTest {
                         new Command.AddFigures("two", issue.value(), run("b", 1, 5.0, 30L)));
 
         assertThat(plan.stale()).as("not sent").containsExactly("two");
-        assertThat(BatchesRig.only(plan).commands()).as("the first alone").hasSize(4);
+        assertThat(BatchesRig.only(plan).commands()).as("the first alone").hasSize(1);
     }
 }

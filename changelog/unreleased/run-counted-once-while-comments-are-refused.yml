@@ -1,0 +1,2 @@
+title: A run's minutes, tokens and stage are added to an issue only once GitHub took the comment that keeps them, so a run is no longer counted again at each try while GitHub refuses comments.
+type: fixed

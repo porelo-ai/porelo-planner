@@ -4,10 +4,12 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.issues.api.Failure;
 import org.fuin.porelo.issues.api.IssueTracker;
 import org.fuin.porelo.issues.api.Progress;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
+import org.fuin.porelo.issues.api.command.CommandResult;
 import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.model.ScopeRef;
 import org.fuin.porelo.issues.api.view.View;
@@ -77,6 +79,12 @@ final class TrackerBoards {
     final java.util.concurrent.atomic.AtomicReference<@Nullable Integer> executeSends =
             new java.util.concurrent.atomic.AtomicReference<>();
 
+    /**
+     * Refuses the commands it names while the others of the same request stand, as GitHub does
+     * where it limits only the making of content.
+     */
+    java.util.function.Predicate<org.fuin.porelo.issues.api.command.Command> refuses = one -> false;
+
     /** Runs once after the next look the store makes has been answered, when set. */
     final java.util.concurrent.atomic.AtomicReference<@Nullable Runnable> afterLook =
             new java.util.concurrent.atomic.AtomicReference<>();
@@ -130,7 +138,7 @@ final class TrackerBoards {
                     final Integer sends = executeSends.getAndSet(null);
                     final List<BatchResult> results = new java.util.ArrayList<>();
                     if (sends == null) {
-                        results.addAll(counting.execute(batches, within));
+                        results.addAll(refusing(batches, within));
                     } else {
                         results.addAll(counting.execute(batches.subList(0, sends), within));
                         batches.subList(sends, batches.size())
@@ -143,6 +151,53 @@ final class TrackerBoards {
                     return answers == null ? results : answers.apply(results);
                 }
             };
+
+    /** Sends the batches, or each without the commands refused, which are answered so. */
+    private List<BatchResult> refusing(final List<Batch> batches, final Duration within) {
+        return batches.stream().flatMap(batch -> batch.commands().stream()).noneMatch(refuses)
+                ? counting.execute(batches, within)
+                : batches.stream().map(batch -> refusing(batch, within)).toList();
+    }
+
+    /** Sends a batch without the commands refused, which are answered so. */
+    private BatchResult refusing(final Batch batch, final Duration within) {
+        final List<org.fuin.porelo.issues.api.command.Command> taken =
+                batch.commands().stream().filter(one -> !refuses.test(one)).toList();
+        if (taken.size() == batch.commands().size()) {
+            return counting.execute(List.of(batch), within).getFirst();
+        }
+        final Map<org.fuin.porelo.issues.api.model.CommandId, CommandResult> by =
+                new java.util.HashMap<>();
+        List<org.fuin.porelo.issues.api.model.Issue> issues = List.of();
+        if (!taken.isEmpty()) {
+            final BatchResult answered =
+                    counting.execute(
+                                    List.of(new Batch(batch.id(), batch.expectations(), taken)),
+                                    within)
+                            .getFirst();
+            if (!(answered instanceof BatchResult.Written written)) {
+                return answered;
+            }
+            written.commands().forEach(each -> by.put(each.command(), each));
+            issues = written.issues();
+        }
+        return new BatchResult.Written(
+                batch.id(),
+                batch.commands().stream()
+                        .map(
+                                one ->
+                                        by.getOrDefault(
+                                                one.id(),
+                                                new CommandResult.Failed(
+                                                        one.id(),
+                                                        new Failure.RateLimited(
+                                                                Duration.ofSeconds(60),
+                                                                "was submitted too quickly"))))
+                        .toList(),
+                Map.of(),
+                Map.of(),
+                issues);
+    }
 
     final IssueRef story;
 

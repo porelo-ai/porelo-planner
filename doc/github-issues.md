@@ -116,8 +116,10 @@ shows each `Status` change with its time, its actor and the states before and af
   before it. Where a run ended and the next began before the planner saw the end, the tokens come with the next run and
   the minutes of the earlier one are not known.
 - **The comment:** Each issue gets one comment per run, which starts with `<!-- porelo:figures -->` and holds the task,
-  the run, what was added, the task's tokens so far and the fields as they stood before. It is written before the
-  fields.
+  the run, what was added, the task's tokens so far and the fields as they stood before. It is sent on its own, and
+  the fields in a second request once GitHub took it: GitHub can refuse a comment and take the fields of the same
+  request, as it does where it limits how fast comments are made. Fields an earlier run's save left out go before the
+  comment, in a request of their own too. So each ended run costs one call more than a single request would.
 - **Interrupted:** The comment is what is known after a stop, so a save cut off between the comment and the fields is
   finished by the next try, or by the next run's save, from the figures the comment holds. A run whose comment stands is
   never added twice, and one sent again never takes back what a later run added.
