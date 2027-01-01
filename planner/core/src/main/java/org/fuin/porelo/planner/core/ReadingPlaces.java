@@ -1136,7 +1136,7 @@ final class ReadingPlaces {
                         board,
                         issueId,
                         Basis.of(board),
-                        RunReads.recheck(board, run.story()),
+                        RunReads.recheck(board, run.story(), Set.of(issueId)),
                         Map.of(issueId, issue.state()));
         return new PlaceStep(
                 why != null || draft.progress(issueId).needsYou()
@@ -1380,7 +1380,7 @@ final class ReadingPlaces {
                         board,
                         issueId,
                         Basis.of(board),
-                        RunReads.recheck(board, run.story()));
+                        RunReads.recheck(board, run.story(), Set.of(issueId)));
         // A full record keeps no next step, so the offer is gone and the issue asks the person.
         return new PlaceStep(
                 why != null || draft.progress(issueId).needsYou()
@@ -1537,7 +1537,7 @@ final class ReadingPlaces {
                         board,
                         issueId,
                         Basis.of(board),
-                        RunReads.recheck(board, run.story()));
+                        RunReads.recheck(board, run.story(), Set.of(issueId)));
         return new PlaceStep(
                 why != null || draft.progress(issueId).needsYou()
                         ? PlaceOutcome.NEEDS_YOU

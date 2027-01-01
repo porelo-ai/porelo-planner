@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.WorkRun.Record;
@@ -89,7 +90,8 @@ final class ReportIntake {
      */
     Answer landedAfterAll(final String task, final Report report) {
         WorkInputs.checkedReport(task, report);
-        return taken(report.offer(), session -> landedStep(session, task, report));
+        final AtomicReference<@Nullable Set<String>> apart = new AtomicReference<>();
+        return taken(report.offer(), session -> landedStep(session, task, report, apart));
     }
 
     /**
@@ -98,12 +100,18 @@ final class ReportIntake {
      */
     private Answer taken(final String offer, final Function<Session, Step> taking) {
         final Set<String> refused = new LinkedHashSet<>();
+        final Set<String> flown = new HashSet<>();
         try {
-            return taken(offer, taking, refused);
+            return taken(offer, taking, refused, flown);
         } finally {
             final List<Run> runs = List.copyOf(record.latest().runs().values());
-            // A run left pending holds a save whose end nobody recorded, so nothing of it goes.
-            if (runs.stream().noneMatch(run -> run.pending() != null && holds(run, offer))) {
+            // A save of this event left pending has an end nobody recorded, so nothing goes; one of
+            // another task of the run, often under way beside it, holds nothing back.
+            if (runs.stream()
+                    .map(Run::pending)
+                    .filter(Objects::nonNull)
+                    .map(PendingSave::id)
+                    .noneMatch(flown::contains)) {
                 parts.saves.forget(
                         refused.stream()
                                 .filter(
@@ -114,6 +122,18 @@ final class ReportIntake {
                                 .toList());
             }
         }
+    }
+
+    /** How often a save is judged anew for changes around its issues, so none goes on forever. */
+    private static final int MOST_ELSEWHERE = 20;
+
+    /** Whether one of the items is an issue the offer works. */
+    private boolean works(final String offer, final List<String> items) {
+        return record.latest().runs().values().stream()
+                .flatMap(run -> run.offers().stream())
+                .filter(each -> each.id().equals(offer))
+                .flatMap(each -> each.binding().issues().stream())
+                .anyMatch(items::contains);
     }
 
     private static boolean holds(final Run run, final String offer) {
@@ -139,10 +159,15 @@ final class ReportIntake {
      * @param refused takes each save of the offer's event refused before writing: those kept before
      *     a step, and this report's own, since another copy of the report may replace it before the
      *     next step
+     * @param flown takes each save this report sends
      */
     private Answer taken(
-            final String offer, final Function<Session, Step> taking, final Set<String> refused) {
+            final String offer,
+            final Function<Session, Step> taking,
+            final Set<String> refused,
+            final Set<String> flown) {
         boolean retried = false;
+        int elsewhere = 0;
         @Nullable String waited = null;
         while (true) {
             refused.addAll(kept(offer));
@@ -156,6 +181,7 @@ final class ReportIntake {
                     waited = wait.id();
                 }
                 case Flying flying -> {
+                    flown.add(flying.flight().group().id());
                     try {
                         return parts.saves.answer(
                                 parts.saves.land(flying.flight(), refused::add),
@@ -165,10 +191,20 @@ final class ReportIntake {
                         // holds the items named read anew, so the event is judged once more on
                         // them by the next step, as its identical resend would be. A store that
                         // lost its board would read it whole there, so it is refused.
-                        if (retried || !flying.retriable() || store.held().isEmpty()) {
+                        if (store.held().isEmpty()) {
                             throw moved;
                         }
-                        retried = true;
+                        // What the offer works is judged anew once; its story and the issues around
+                        // it change with every task that ends beside it, by the planner's own
+                        // saves.
+                        if (works(offer, moved.ids())) {
+                            if (retried || !flying.retriable()) {
+                                throw moved;
+                            }
+                            retried = true;
+                        } else if (++elsewhere > MOST_ELSEWHERE) {
+                            throw moved;
+                        }
                     }
                 }
             }
@@ -193,7 +229,8 @@ final class ReportIntake {
      *
      * @param flight the save
      * @param following the offers that follow it
-     * @param retriable whether a {@code Changed} refusal is judged once more
+     * @param retriable whether a {@code Changed} refusal naming an issue the offer works is judged
+     *     once more
      */
     private record Flying(RunSaves.Flight flight, List<String> following, boolean retriable)
             implements Step {}
@@ -333,8 +370,17 @@ final class ReportIntake {
         return step(parts.saves.saved(session, snapshot, judged, board), judged.following(), true);
     }
 
-    /** Judges the end of a task again whose unpushed work landed whole since. */
-    private Step landedStep(final Session session, final String task, final Report report) {
+    /**
+     * Judges the end of a task again whose unpushed work landed whole since.
+     *
+     * @param judged holds the issues that take no step from it once it was judged, so a judgment
+     *     anew after a refusal before writing leaves the same ones alone
+     */
+    private Step landedStep(
+            final Session session,
+            final String task,
+            final Report report,
+            final AtomicReference<@Nullable Set<String>> judged) {
         final Snapshot snapshot = parts.saves.read(session);
         final Run run =
                 snapshot.runs().values().stream()
@@ -355,6 +401,23 @@ final class ReportIntake {
                         .orElseThrow();
         final Ended saved = known.ended();
         final Ended ended = report.ended();
+        final Set<String> left = judged.get();
+        if (left != null && saved != null && unsaved(run, known)) {
+            return again(
+                    session,
+                    snapshot,
+                    run,
+                    known,
+                    task,
+                    new Report(
+                            known.id(),
+                            Event.ENDED,
+                            report.container(),
+                            Objects.requireNonNullElse(known.machine(), report.machine()),
+                            saved),
+                    "SAVE_REFUSED",
+                    left);
+        }
         final Set<String> asking = askingForLeftWork(run, known);
         if (!task.equals(known.task())
                 || !report.container().equals(known.containerId())
@@ -369,6 +432,7 @@ final class ReportIntake {
         landed.addAll(ended.landed());
         final Set<String> apart = new HashSet<>(known.binding().issues());
         apart.removeAll(asking);
+        judged.set(apart);
         final Ended arrived =
                 new Ended(
                         ended.at(),

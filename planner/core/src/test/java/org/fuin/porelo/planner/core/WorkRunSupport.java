@@ -1499,6 +1499,34 @@ abstract class WorkRunSupport {
                 board.tracked());
     }
 
+    /** The board with the story's own Status written on the tracker, which its version holds. */
+    static Board statusWritten(final Board board, final String state) {
+        return new Board(
+                board.revision(),
+                board.workflow(),
+                board.stories().stream()
+                        .map(
+                                s ->
+                                        new Story(
+                                                s.id(),
+                                                s.title(),
+                                                state,
+                                                true,
+                                                s.priority(),
+                                                s.size(),
+                                                s.issues(),
+                                                s.description(),
+                                                s.link(),
+                                                s.issuesWhole(),
+                                                s.closedAt(),
+                                                s.warnings()))
+                        .toList(),
+                board.issues(),
+                board.repositories(),
+                List.of(),
+                board.tracked());
+    }
+
     /** The board with no measured state, so its workflow tells no backlog state. */
     static Board unmeasured(final Board board) {
         return new Board(

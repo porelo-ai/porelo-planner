@@ -3189,6 +3189,84 @@ class ReportIntakeTest extends WorkRunSupport {
     }
 
     @Test
+    void aTaskEndIsSavedWhileTheStorysOtherIssuesEndAndItsStateIsWrittenBetween() {
+        // Harm: three tasks of one story end within moments, each save changes the story, and the
+        // person is asked about changes the planner made itself.
+        final Fixture f = new Fixture();
+        f.store.current = withSecondIssue(f.store.board(), "Backlog");
+        itemsChecked(f);
+        final Offered offer = taskOf(f.order(), "AA1");
+        f.start(offer);
+        final int before = f.queue.groups.size();
+        for (final String state : List.of("Building", "Reading", "Review")) {
+            f.store.moves.add(
+                    board ->
+                            inState(
+                                    statusWritten(edited(board, "BB1", state, null), state),
+                                    "BB1",
+                                    "Reading"));
+        }
+
+        f.run.report(
+                "task",
+                new Report(offer.offer(), Event.ENDED, "box", "workstation", ended("Built")));
+
+        assertThat(f.queue.groups).as("refused three times, then saved").hasSize(before + 4);
+        assertThat(f.queue.forgotten)
+                .as("no refused save is left for the person")
+                .containsExactlyElementsOf(
+                        f.queue.groups.subList(before, before + 3).stream()
+                                .map(org.fuin.porelo.planner.store.CommandGroup::id)
+                                .toList());
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("the issue stands where its work put it")
+                .isEqualTo("Reading");
+    }
+
+    @Test
+    void aRefusedSaveIsGivenUpWhileAnotherTasksSaveOfTheSameRunIsUnderWay() {
+        // Harm: the refused first try of a move stays held beside the move GitHub already holds,
+        // since another task of the run started right after it, whose save may move the same issue
+        // on for its sub-issue.
+        final Fixture f = new Fixture();
+        f.store.current = withSecondIssue(f.store.board(), "Backlog");
+        itemsChecked(f);
+        final Offered offer = taskOf(f.order(), "AA1");
+        f.start(offer);
+        final int before = f.queue.groups.size();
+        f.store.moves.add(board -> edited(board, "AA1", "Renamed on the tracker", null));
+        final PendingSave other =
+                new PendingSave(java.util.UUID.randomUUID().toString(), List.of("BB1", "AA1"));
+        f.store.looks =
+                () -> {
+                    final Run run = f.record.value.runs().get("ST1");
+                    if (run != null
+                            && run.pending() == null
+                            && f.queue.groups.size() == before + 2) {
+                        f.record.value = withRun(f.record.value, marked(run, other));
+                    }
+                };
+
+        f.run.report(
+                "task",
+                new Report(offer.offer(), Event.ENDED, "box", "workstation", ended("Built")));
+
+        assertThat(java.util.Objects.requireNonNull(f.run.work("ST1")).pending())
+                .as("the other task's save is under way")
+                .isEqualTo(other);
+        assertThat(f.queue.forgotten)
+                .as("the refused save given up")
+                .containsExactly(f.queue.groups.get(before).id());
+    }
+
+    private static Offered taskOf(final Order order, final String issue) {
+        return order.tasks().stream()
+                .filter(each -> each.task().issues().equals(List.of(issue)))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    @Test
     void aRefusedSaveIsGivenUpOnceTheSameReportSentAgainIsSaved() {
         // Harm: a save refused twice stays held for good though the task's next report saved it.
         final Fixture f = new Fixture();

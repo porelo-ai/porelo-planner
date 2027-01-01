@@ -164,8 +164,17 @@ final class RunSaves {
                 board,
                 null,
                 Basis.of(board),
-                RunReads.recheck(board, judged.draft().story),
+                RunReads.recheck(board, judged.draft().story, about(judged)),
                 movedOn(judged));
+    }
+
+    /** The issues a judged event is about: those its offer works and those it writes. */
+    private static Set<String> about(final ReportIntake.Judged judged) {
+        final Set<String> ids = new java.util.TreeSet<>(judged.writes().targets());
+        judged.draft().offers.stream()
+                .filter(offer -> offer.id().equals(judged.offer()))
+                .forEach(offer -> ids.addAll(offer.binding().issues()));
+        return ids;
     }
 
     /**

@@ -526,6 +526,59 @@ class MoveReactionsTest extends WorkRunSupport {
                 .isFalse();
     }
 
+    @Test
+    void theLeftWorkThatLandedIsSavedWhileTheStorysStateIsWrittenBetween() {
+        // Harm: the landing is refused for the story's own state, which another task's save wrote,
+        // or its judgment anew takes the issue a person moved from where they put it.
+        final Fixture f = WorkRunSupport.twoFree();
+        final var build = f.order().tasks().getFirst();
+        f.start(build);
+        f.run.report(
+                "task",
+                new Report(
+                        build.offer(),
+                        Event.ENDED,
+                        "box",
+                        "workstation",
+                        new Ended("2026-01-01T00:00:00Z", true, "", "Built", 1)));
+        assertThat(work(f.run).issues().values().stream().map(NextStep.Progress::reason).toList())
+                .as("both issues of the one task ask")
+                .containsExactly("UNPUSHED", "UNPUSHED");
+        written(f, "AA1", "Review");
+        f.run.savesEnded();
+        assertThat(work(f.run).issues().get("AA1").needsYou()).as("the move answers").isFalse();
+
+        final Report arrived =
+                new Report(
+                        build.offer(),
+                        Event.ENDED,
+                        "box",
+                        "workstation",
+                        new Ended(
+                                "2026-01-01T00:00:00Z",
+                                true,
+                                "",
+                                "Built",
+                                0,
+                                List.of(WorkRunSupport.landing("work/built"))));
+        WorkRunSupport.itemsChecked(f);
+        f.store.moves.add(board -> WorkRunSupport.statusWritten(board, "Reading"));
+        f.store.moves.add(board -> WorkRunSupport.statusWritten(board, "Review"));
+        assertThatCode(() -> f.run.landedAfterAll("task", arrived))
+                .as("the landing is taken")
+                .doesNotThrowAnyException();
+
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("where the person put it")
+                .isEqualTo("Review");
+        assertThat(f.store.board().issue("AA2").orElseThrow().state())
+                .as("the other goes on")
+                .isEqualTo("Reading");
+        assertThat(work(f.run).issues().values())
+                .as("nobody is asked")
+                .noneMatch(NextStep.Progress::needsYou);
+    }
+
     private static void written(final Fixture f, final String issue, final String to) {
         final String from = f.store.current.issue(issue).orElseThrow().state();
         f.store.current = RunSaves.staged(f.store.current, Map.of(issue, to));
