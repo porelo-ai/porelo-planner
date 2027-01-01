@@ -236,6 +236,24 @@ public final class ChangesRegistry implements AutoCloseable {
         projects.onChanged(this::changedAside);
     }
 
+    /** What became of the starts of the pre-analyses on a project's board, none until given. */
+    private volatile java.util.function.BiFunction<
+                    String, org.fuin.porelo.planner.store.Board, java.util.List<?>>
+            preAnalyses = (project, board) -> java.util.List.of();
+
+    /**
+     * Gives what each board is told with of its stories' pre-analyses, so a start that goes on or
+     * ends reaches the windows though the board itself stays.
+     *
+     * @param starts answers the starts by the project's name and its board
+     */
+    void preAnalyses(
+            final java.util.function.BiFunction<
+                            String, org.fuin.porelo.planner.store.Board, java.util.List<?>>
+                    starts) {
+        preAnalyses = starts;
+    }
+
     /**
      * Follows a project's changes.
      *
@@ -335,6 +353,7 @@ public final class ChangesRegistry implements AutoCloseable {
                                     HeldSaveLines.answers(
                                             project, saves, board, store.boardReadAt(board)));
                     told.addAll(HeldSaveLines.pending(saves, board, store.boardReadAt(board)));
+                    told.addAll(preAnalyses.apply(project, board));
                     return told;
                 });
     }

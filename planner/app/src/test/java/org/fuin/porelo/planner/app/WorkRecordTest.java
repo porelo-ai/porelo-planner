@@ -2990,7 +2990,39 @@ class WorkRecordTest {
                                     .latest()
                                     .boardAssistants())
                     .as("an assistant noted since stands after a restart")
-                    .containsExactly(Map.entry(OFFER, ASSISTANT_STARTED));
+                    .containsExactly(Map.entry(OFFER, ASSISTANT));
+        }
+    }
+
+    @Test
+    void anAssistantNotedBeforeOneCouldBeAStorysIsReadAsOneOfNoStory() throws Exception {
+        // Harm: a planner that is replaced cannot open its record any more, and all work stops.
+        final var environment = Map.of("XDG_STATE_HOME", directory.toString());
+        try (WorkRecord records = new WorkRecord(environment, false)) {
+            records.open("project", "https://example.org/store.git", null)
+                    .locked(
+                            session -> {
+                                session.write(new Snapshot(1, Map.of()));
+                                return true;
+                            });
+        }
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final ObjectNode document = (ObjectNode) json.readTree(Files.readString(file));
+        document.putObject("boardAssistants").put(OFFER, ASSISTANT_STARTED.toString());
+        Files.writeString(file, json.writeValueAsString(document));
+
+        try (WorkRecord records = new WorkRecord(environment, false)) {
+            assertThat(
+                            records.open("project", "https://example.org/store.git", null)
+                                    .latest()
+                                    .boardAssistants())
+                    .as("its start, and no story")
+                    .containsExactly(
+                            Map.entry(
+                                    OFFER,
+                                    new org.fuin.porelo.planner.core.work.BoardStart(
+                                            ASSISTANT_STARTED, null)));
         }
     }
 
@@ -3021,7 +3053,12 @@ class WorkRecordTest {
                         "a start that is no time",
                         kept -> kept.put(OFFER, "escape"),
                         "no start",
-                        kept -> kept.putNull(OFFER));
+                        kept -> kept.putNull(OFFER),
+                        "a story that is none",
+                        kept ->
+                                kept.putObject(OFFER)
+                                        .put("at", "2026-11-25T08:00:00Z")
+                                        .put("story", "../escape"));
         for (final Map.Entry<String, java.util.function.Consumer<ObjectNode>> forgery :
                 forgeries.entrySet()) {
             final ObjectNode forged = document.deepCopy();
@@ -4444,9 +4481,11 @@ class WorkRecordTest {
 
     private static final Instant ASSISTANT_STARTED = Instant.parse("2026-11-25T08:00:00Z");
 
+    private static final org.fuin.porelo.planner.core.work.BoardStart ASSISTANT =
+            new org.fuin.porelo.planner.core.work.BoardStart(ASSISTANT_STARTED, "ST7");
+
     private static Snapshot withAssistant(final Snapshot snapshot) {
-        return snapshot.withBoardAssistants(
-                snapshot.generation() + 1, Map.of(OFFER, ASSISTANT_STARTED));
+        return snapshot.withBoardAssistants(snapshot.generation() + 1, Map.of(OFFER, ASSISTANT));
     }
 
     private static java.util.function.UnaryOperator<Snapshot> runOnly(final Run run) {

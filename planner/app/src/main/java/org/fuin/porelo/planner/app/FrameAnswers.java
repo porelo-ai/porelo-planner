@@ -82,14 +82,19 @@ final class FrameAnswers {
         }
     }
 
-    /** Maps a board's answer, laid on the answer before when it can be. */
+    /**
+     * Maps a board's answer, laid on the answer before when it can be.
+     *
+     * @param preAnalyses what became of the start of each story's pre-analysis, by story
+     */
     Answer board(
             final Board board,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
             final BoardAnswers.Freshness freshness,
-            final List<org.fuin.porelo.contracts.planner.PendingSave> pendingSaves) {
-        final Inputs inputs = new Inputs(reasons, tracker, freshness, pendingSaves);
+            final List<org.fuin.porelo.contracts.planner.PendingSave> pendingSaves,
+            final Map<String, PreAnalysisStart> preAnalyses) {
+        final Inputs inputs = new Inputs(reasons, tracker, freshness, pendingSaves, preAnalyses);
         final @Nullable Laid before = laid;
         @Nullable Laid next = null;
         if (before != null) {
@@ -141,7 +146,8 @@ final class FrameAnswers {
                         inputs.tracker(),
                         inputs.freshness(),
                         inputs.pendingSaves(),
-                        estimates.all(board));
+                        estimates.all(board),
+                        inputs.preAnalyses());
         int notWhole = 0;
         for (final Story story : board.stories()) {
             if (!story.issuesWhole()) {
@@ -192,7 +198,8 @@ final class FrameAnswers {
             boolean reasons,
             org.fuin.porelo.planner.store.Tracker tracker,
             BoardAnswers.Freshness freshness,
-            List<org.fuin.porelo.contracts.planner.PendingSave> pendingSaves) {}
+            List<org.fuin.porelo.contracts.planner.PendingSave> pendingSaves,
+            Map<String, PreAnalysisStart> preAnalyses) {}
 
     /** Where two lists stop holding the same items: the same before, the same after. */
     private record Window(int from, int toBefore, int toNow) {
@@ -389,6 +396,15 @@ final class FrameAnswers {
             final Set<String> storiesAgain = new LinkedHashSet<>(changedStories);
             storiesAgain.addAll(StoryRules.holding(before, changedIssues));
             storiesAgain.addAll(StoryRules.holding(now, changedIssues));
+            // A start that went on changes its story's row though the story itself stays.
+            final Set<String> started = new LinkedHashSet<>(last.inputs().preAnalyses().keySet());
+            started.addAll(inputs.preAnalyses().keySet());
+            started.removeIf(
+                    id ->
+                            Objects.equals(
+                                    last.inputs().preAnalyses().get(id),
+                                    inputs.preAnalyses().get(id)));
+            storiesAgain.addAll(started);
 
             final Rows<org.fuin.porelo.contracts.planner.Story> stories =
                     stories(storyWindow, storiesWas, storiesAgain);
@@ -577,7 +593,11 @@ final class FrameAnswers {
                 }
             }
             return BoardViews.story(
-                    now, story, minutes, rulesNow.leastPriority(story).orElse(null));
+                    now,
+                    story,
+                    minutes,
+                    rulesNow.leastPriority(story).orElse(null),
+                    inputs.preAnalyses().get(story.id()));
         }
 
         /** An issue's answer on the board now, as the issues in no story show it. */

@@ -1520,7 +1520,30 @@ public final class OfferStarts {
      * as its run voided it.
      */
     private boolean lost(final String project, final Candidate candidate, final String why) {
-        final List<String> key = List.of(project, key(candidate));
+        return lost(project, key(candidate), why);
+    }
+
+    /**
+     * Gives up a start that waits, for good, and ends the stock of its press; a settled one stays
+     * as it is.
+     *
+     * @param project the project's name
+     * @param offer the offer's id
+     * @param why one line why
+     */
+    public void givenUp(final String project, final String offer, final String why) {
+        monitor.lock();
+        try {
+            if (!settled.contains(List.of(project, offer))) {
+                lost(project, offer, why);
+            }
+        } finally {
+            monitor.unlock();
+        }
+    }
+
+    private boolean lost(final String project, final String offer, final String why) {
+        final List<String> key = List.of(project, offer);
         results.put(
                 key,
                 new StartResult.Refused(
@@ -1529,7 +1552,7 @@ public final class OfferStarts {
         settled.add(key);
         inFlight.remove(key);
         if (pressing.remove(key)) {
-            stockEnds.ended(project, StockPurposes.press(key(candidate)));
+            stockEnds.ended(project, StockPurposes.press(offer));
         }
         return true;
     }

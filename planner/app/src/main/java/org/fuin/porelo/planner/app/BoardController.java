@@ -100,7 +100,7 @@ public class BoardController {
             final CommandQueues queues) {
         this(
                 BoardService.of(projects, changes, queues, Problems.ITEMS, CallBudget.DEFAULT),
-                new BoardItemReads(projects));
+                new BoardItemReads(projects, (project, board) -> Map.of()));
     }
 
     /**
@@ -533,7 +533,8 @@ public class BoardController {
                 tracker,
                 freshness,
                 List.of(),
-                org.fuin.porelo.planner.core.MinutesLeft.of(board));
+                org.fuin.porelo.planner.core.MinutesLeft.of(board),
+                Map.of());
     }
 
     /**

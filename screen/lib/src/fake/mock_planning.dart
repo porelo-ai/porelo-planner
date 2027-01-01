@@ -1826,8 +1826,9 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     String words, {
     String? agent,
     String? model,
+    AssistantStory? story,
     String? requestKey,
-  }) => _saved(project, 'startAssistant', requestKey, [words, agent, model], () async {
+  }) => _saved(project, 'startAssistant', requestKey, [words, agent, model, story?.id, story?.seen], () async {
     board(project);
     if (projectFileLacks[project] case final lines? when lines.isNotEmpty) {
       throw PlanningRefusal('ProjectFileLacks', {
@@ -1835,13 +1836,38 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
         'projectFileLines': lines,
       }, 'The project file does not let an assistant write to its board yet.');
     }
+    final through = story == null ? null : _preAnalysisOf(project, story);
     assistants.add((project, words));
     final offer = work.nextOffer();
+    final start = work.startOf(offer);
+    if (story != null) _intoPreAnalysis(project, story.id, through!, start);
     return AssistantStarted(
       task: _assistant(offer, words, agent ?? 'codex', model ?? 'mock-model'),
-      start: StartedTask.fromJson(work.startOf(offer)),
+      start: StartedTask.fromJson(start),
     );
   });
+
+  /// The state [story] is analyzed in, or the refusal of a story that changed or a workflow without one.
+  String _preAnalysisOf(String project, AssistantStory story) {
+    final current = board(project);
+    mockCheckSeen(current, story.seen, [story.id]);
+    final states = (current['states'] as List).cast<Map<String, dynamic>>();
+    return states.where((each) => each['preAnalysis'] == true).firstOrNull?['name'] as String? ??
+        (throw mockRefusal('MoveNotAllowed', {'item': story.id, 'reason': 'The workflow has no pre-analysis.'}));
+  }
+
+  /// Shows [story] in the state [to] of the pre-analysis, with the task [start] names.
+  void _intoPreAnalysis(String project, String story, String to, Map<String, dynamic> start) {
+    final current = board(project);
+    push(project, {
+      ...current,
+      'revision': '${current['revision']}:pre-analysis',
+      'stories': [
+        for (final record in (current['stories'] as List).cast<Map<String, dynamic>>())
+          if (record['id'] == story) {...record, 'state': to, 'preAnalysis': start} else record,
+      ],
+    });
+  }
 
   static PlanningStartTask _assistant(String offer, String words, String agent, String model) =>
       PlanningStartTask.fromJson({

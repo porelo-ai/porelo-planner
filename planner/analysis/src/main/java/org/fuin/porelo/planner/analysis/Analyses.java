@@ -285,14 +285,7 @@ public final class Analyses {
                                         story.version(),
                                         story.issues().stream()
                                                 .filter(issue -> issues.contains(issue.id()))
-                                                .toList(),
-                                        story.text(),
-                                        story.whole()
-                                                && story.issues().stream()
-                                                        .allMatch(
-                                                                issue ->
-                                                                        issues.contains(
-                                                                                issue.id()))))
+                                                .toList()))
                 .toList();
     }
 
@@ -1660,10 +1653,6 @@ public final class Analyses {
             final QuestionAnswer answer = state.answerOf(question);
             if (answer != null) {
                 for (final String issue : question.question().issues()) {
-                    if (state.withoutIssues().contains(issue)) {
-                        // The story's agent works the answer into the issues it proposes.
-                        continue;
-                    }
                     decisions
                             .computeIfAbsent(issue, any -> new ArrayList<>())
                             .add(decision(question.question(), answer, issue));
@@ -2270,11 +2259,7 @@ public final class Analyses {
         // An issue added since the start is none an agent may give an analysis.
         given.put(
                 "stories.md",
-                Prompts.stories(
-                        ordered(read, state.issueIds()),
-                        state.withoutIssues(),
-                        measured.taken(),
-                        state.revision));
+                Prompts.stories(ordered(read, state.issueIds()), measured.taken(), state.revision));
         given.put("answers.md", Prompts.answers(state));
         given.put("format.md", Prompts.FORMAT_GUIDE);
         if (state.extension != null) {
@@ -2638,8 +2623,7 @@ public final class Analyses {
     /**
      * The agents of an analysis: a lane per owner of the issues' repositories, then the whole-set
      * reviewers. No task works in the project's own repository, so its issues get no lane of their
-     * own where a reviewer reads them, and a lane that holds them reads every repository. Stories
-     * that have no issue yet get one agent, which reads every repository to find them.
+     * own where a reviewer reads them, and a lane that holds them reads every repository.
      */
     private static List<Agent> agentsOf(
             final List<Story> stories, final Rules rules, final @Nullable String own) {
@@ -2672,17 +2656,6 @@ public final class Analyses {
                                         rules.lane().role(),
                                         rules.lane().agent(),
                                         rules.lane().model())));
-        if (stories.stream().anyMatch(story -> story.whole() && story.issues().isEmpty())) {
-            made.add(
-                    new Agent(
-                            free(made, rules.reviewers()),
-                            Agent.Kind.LANE,
-                            List.of(),
-                            true,
-                            rules.lane().role(),
-                            rules.lane().agent(),
-                            rules.lane().model()));
-        }
         for (final Rules.Reviewer reviewer : rules.reviewers()) {
             if (made.stream().anyMatch(agent -> agent.name().equals(reviewer.name()))) {
                 throw new IllegalArgumentException(
@@ -2701,18 +2674,6 @@ public final class Analyses {
                             reviewer.model()));
         }
         return made;
-    }
-
-    /** A name no other agent of the analysis has, for the one that finds stories their issues. */
-    private static String free(final List<Agent> made, final List<Rules.Reviewer> reviewers) {
-        final Set<String> names = new HashSet<>();
-        made.forEach(agent -> names.add(agent.name()));
-        reviewers.forEach(reviewer -> names.add(reviewer.name()));
-        String name = "Story";
-        for (int number = 2; names.contains(name); number++) {
-            name = "Story-" + number;
-        }
-        return name;
     }
 
     private static Standing standing(final Event.@Nullable Answered answer) {
@@ -3348,7 +3309,6 @@ public final class Analyses {
                             names,
                             storyIds,
                             issueIds,
-                            withoutIssues(),
                             revision,
                             extension == null ? Set.of() : extension.members()));
         }
@@ -3407,14 +3367,6 @@ public final class Analyses {
 
         List<String> storyIds() {
             return stories.stream().map(Story::id).toList();
-        }
-
-        /** The stories the analysis was made for while they were known to have no issue. */
-        Set<String> withoutIssues() {
-            return stories.stream()
-                    .filter(story -> story.whole() && story.issues().isEmpty())
-                    .map(Story::id)
-                    .collect(Collectors.toSet());
         }
 
         int issueCount() {

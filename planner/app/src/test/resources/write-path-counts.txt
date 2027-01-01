@@ -259,6 +259,14 @@ startAssistant (four: 4 calls)
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
+startAssistant, for a story without issues (four: 4 calls)
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 4 | before Issues 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3950 ms | looks -
+
+the stories left in their pre-analysis by assistants that ended
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 4 | before Issues 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 3950 ms | looks -
+
 previewCorrection, a priority (four: 4 calls)
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -

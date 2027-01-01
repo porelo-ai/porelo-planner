@@ -76,6 +76,15 @@ final class RecordCodec {
             if (!root.has("boardAssistants")) {
                 root.putObject("boardAssistants");
             }
+            // One written before an assistant could be a story's names only when each started.
+            if (root.path("boardAssistants") instanceof ObjectNode kept) {
+                for (final String offer : List.copyOf(kept.propertyNames())) {
+                    final tools.jackson.databind.JsonNode at = kept.get(offer);
+                    if (at.isString()) {
+                        kept.putObject(offer).putNull("story").set("at", at);
+                    }
+                }
+            }
         }
         // A record written before the plan's events were committed by it carries none.
         if (tree instanceof ObjectNode root && !root.path("planEvents").isObject()) {

@@ -10,6 +10,7 @@ import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.NewIssues;
 import org.fuin.porelo.planner.core.Operation;
+import org.fuin.porelo.planner.core.PreAnalysis;
 import org.fuin.porelo.planner.core.Rules;
 import org.fuin.porelo.planner.core.Targets;
 import org.fuin.porelo.planner.core.WorkRefusal;
@@ -93,8 +94,19 @@ public class IssueCreation {
                 if (refused != null) {
                     throw refused;
                 }
+                AssistantIssues.check(
+                        caller, projects.given(name).store().board(), body.repository());
             }
-            return addIssue(name, body);
+            return addIssue(
+                    name,
+                    caller.preAnalyzes(body.story(), body.state())
+                            ? body.in(
+                                    PreAnalysis.stateOfNew(
+                                            projects.given(name).store().board(),
+                                            body.story(),
+                                            null,
+                                            true))
+                            : body);
         } finally {
             changes.saved(name);
         }
@@ -259,7 +271,7 @@ public class IssueCreation {
         if (story != null) {
             NewIssues.joins(board, story);
         }
-        final String state = body.state();
+        final String state = PreAnalysis.stateOfNew(board, story, body.state(), false);
         // Refused on every store before anything is made, so no answer ever repeats it.
         if (state != null && !board.workflow().states().contains(state)) {
             throw NewIssues.notAnInitialState(board);

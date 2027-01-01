@@ -92,6 +92,18 @@ class FileRulesTest {
     }
 
     @Test
+    void theWordsOfAPreAnalysisStayWhileTheVaultIsLocked() {
+        // Harm: with a locked vault the assistant is asked something else than the project decided.
+        file.set(
+                new DefaultFile(
+                        REPOSITORIES,
+                        FILE + "pre-analysis-words: Talk of {story}.\n",
+                        null,
+                        false));
+        assertThat(rules.current().preAnalysisWords()).isEqualTo("Talk of {story}.");
+    }
+
+    @Test
     void aProjectWithoutTheFileTakesTheRulesThePlannerCarriesWithoutAFault() {
         // Harm: a project that never wrote the file can start no work.
         file.set(new DefaultFile(REPOSITORIES, null, null, true));

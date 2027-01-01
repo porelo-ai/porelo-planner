@@ -327,7 +327,9 @@ class BoardServiceTest {
     @Test
     void aStoryAndACommentReachTheStore() {
         // A use case that checked and then wrote nothing would answer a story or a note never kept.
-        assertThat(edits.createStory("alpha", seen(), idea(), List.of(), false).story())
+        assertThat(
+                        edits.createStory("alpha", seen(), idea(), List.of(), false, Caller.WINDOW)
+                                .story())
                 .as("the story's id")
                 .isEqualTo("ST3");
         edits.comment("alpha", "AB1", "A note.");
@@ -338,7 +340,7 @@ class BoardServiceTest {
     void aStoryMadeAnswersTheVersionsOfItAndItsIssueAndAWriteOnThemIsAccepted() {
         // Harm: the caller's next write on a story it just made is refused as missing a version.
         final BoardService.Added added =
-                edits.createStory("alpha", seen(), idea(), List.of(), false);
+                edits.createStory("alpha", seen(), idea(), List.of(), false, Caller.WINDOW);
 
         assertThat(added.versions())
                 .as("the versions answered for the next write")
@@ -362,7 +364,8 @@ class BoardServiceTest {
                                                 seen(),
                                                 new NewIdeas.Idea(null, List.of()),
                                                 List.of(),
-                                                false)))
+                                                false,
+                                                Caller.WINDOW)))
                 .as("an idea with no story and no issue")
                 .isInstanceOf(WorkRefusal.class);
         assertThat(written).as("nothing written").isEmpty();

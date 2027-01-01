@@ -171,6 +171,7 @@ public final class MockSeed {
                 work.analysis(),
                 work.deputy(),
                 work.watch(),
-                work.assistant());
+                work.assistant(),
+                work.preAnalysisWords());
     }
 }

@@ -1593,7 +1593,13 @@ public final class TrackerStore implements PlanningStore {
                     MadeReads.of(reader, now, held, ran, commands, this::madeUnread);
             reader.filledIn(completed.filled());
             final Shown shown =
-                    shown(reader, now, window, moves(commands, completed), ran.moved(), completed);
+                    shown(
+                            reader,
+                            now,
+                            window,
+                            moves(commands, completed, held.board()),
+                            ran.moved(),
+                            completed);
             final Map<String, org.fuin.porelo.planner.store.CommandWritten> byId =
                     new LinkedHashMap<>();
             shown.commands().forEach(each -> byId.put(each.command(), told(each)));
@@ -1692,11 +1698,11 @@ public final class TrackerStore implements PlanningStore {
             List<org.fuin.porelo.issues.api.model.Issue> issues) {}
 
     /**
-     * The state each command told written or unchanged leaves an issue of its own in; a story's is
-     * its issues'.
+     * The state each command told written or unchanged leaves an item of its own in; a story's is
+     * its issues', and its own only in an open state with no issue left.
      */
     private static Map<String, String> moves(
-            final List<Command> commands, final MadeReads.Completed completed) {
+            final List<Command> commands, final MadeReads.Completed completed, final Board judged) {
         final Set<String> done = new LinkedHashSet<>();
         for (final org.fuin.porelo.planner.store.CommandWritten each : completed.commands()) {
             if (each instanceof org.fuin.porelo.planner.store.CommandWritten.Done
@@ -1706,10 +1712,17 @@ public final class TrackerStore implements PlanningStore {
         }
         final Map<String, String> moves = new LinkedHashMap<>();
         for (final Command command : commands) {
-            if (command instanceof Command.Write write
-                    && done.contains(command.id())
-                    && write.writes().issues().get(write.target()) instanceof String state) {
-                moves.put(command.id() + "\u0000" + write.target(), state);
+            if (command instanceof Command.Write write && done.contains(command.id())) {
+                final String own = write.writes().stories().get(write.target());
+                final String state =
+                        own != null
+                                        && !judged.workflow().closed().contains(own)
+                                        && judged.noIssueLeft(write.target())
+                                ? own
+                                : write.writes().issues().get(write.target());
+                if (state != null) {
+                    moves.put(command.id() + "\u0000" + write.target(), state);
+                }
             }
         }
         return moves;

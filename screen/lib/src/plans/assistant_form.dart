@@ -10,11 +10,15 @@ import 'board_runs.dart';
 import 'planner_source.dart';
 import 'start_hooks.dart';
 
+/// The first words the assistant's start holds for the pre-analysis of a story where the project gives none of its own;
+/// `{story}` stands for the story's id.
+const preAnalysisWords = 'Analyze the story {story} with me.';
+
 /// What the person fills in to start their assistant.
 class AssistantForm extends ChangeNotifier {
   /// A form for the project [board] shows, whose assistant runs on [machine]; [projectFileLines] are the lines the
-  /// project's file lacks, none where nothing is missing.
-  AssistantForm(this.board, {required this.machine, required this.projectFileLines, this.press})
+  /// project's file lacks, none where nothing is missing. With [story] it starts that story's pre-analysis.
+  AssistantForm(this.board, {required this.machine, required this.projectFileLines, this.story, this.press})
     : project = board.project,
       _source = board.runs.planner,
       signIn = machine.signIn() {
@@ -35,6 +39,9 @@ class AssistantForm extends ChangeNotifier {
 
   /// The window's sign-in of the agent chosen; null where no window offers one.
   final BlockSignIn? signIn;
+
+  /// The story without issues it is started for, as the person saw it; null for an assistant of no story.
+  final AssistantStory? story;
 
   /// What the window does for a start that waits for the person's key.
   final PlanningPress? press;
@@ -144,6 +151,7 @@ class AssistantForm extends ChangeNotifier {
       board.runs.beginAssistant(
         (words: words, agent: agent, agentWords: agentWords, model: model),
         model: _modelSent,
+        story: story,
         press: press,
       ),
     );

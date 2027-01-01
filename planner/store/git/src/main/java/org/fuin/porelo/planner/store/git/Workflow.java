@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.StoryState;
 import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.Yaml;
@@ -37,7 +38,11 @@ public final class Workflow {
             boolean measured,
             boolean working,
             boolean review,
+            boolean preAnalysis,
             @Nullable String box) {}
+
+    /** The mark of the state a story without issues stands in until its first issues are made. */
+    private static final String PRE_ANALYSIS = "pre-analysis";
 
     private final String file;
     private final Map<String, State> definitions;
@@ -86,18 +91,28 @@ public final class Workflow {
             final Map<String, Node> root = mapping(file, document, Set.of("states", "phases"));
             final Map<String, State> definitions = new LinkedHashMap<>();
             String reviewed = null;
+            String analyzed = null;
+            Node analyzedAt = null;
             for (final Node node : sequence(file, required(file, document, root, "states"))) {
                 final Map<String, Node> state =
                         mapping(
                                 file,
                                 node,
-                                Set.of("name", "closed", "measured", "working", "review", "box"));
+                                Set.of(
+                                        "name",
+                                        "closed",
+                                        "measured",
+                                        "working",
+                                        "review",
+                                        PRE_ANALYSIS,
+                                        "box"));
                 final String name = name(file, required(file, node, state, "name"));
                 final boolean closed = bool(file, required(file, node, state, "closed"));
                 final boolean measured =
                         state.containsKey("measured") && bool(file, state.get("measured"));
                 final boolean working = marked(file, state, "working", name, closed);
                 final boolean review = marked(file, state, "review", name, closed);
+                final boolean preAnalysis = marked(file, state, PRE_ANALYSIS, name, closed);
                 if (working && review)
                     throw fault(file, node, "state " + name + " is marked both working and review");
                 final String box = state.containsKey("box") ? box(file, state.get("box")) : null;
@@ -109,7 +124,7 @@ public final class Workflow {
                                     + name
                                     + " is a working state and takes no box; its own box on the board"
                                     + " always bears its name");
-                final State read = new State(closed, measured, working, review, box);
+                final State read = new State(closed, measured, working, review, preAnalysis, box);
                 if (definitions.putIfAbsent(name, read) != null)
                     throw fault(file, node, "duplicate state " + name);
                 if (review) {
@@ -119,6 +134,20 @@ public final class Workflow {
                                 node,
                                 "states " + reviewed + " and " + name + " are both marked review");
                     reviewed = name;
+                }
+                if (preAnalysis) {
+                    if (analyzed != null)
+                        throw fault(
+                                file,
+                                node,
+                                "states "
+                                        + analyzed
+                                        + " and "
+                                        + name
+                                        + " are both marked "
+                                        + PRE_ANALYSIS);
+                    analyzed = name;
+                    analyzedAt = node;
                 }
             }
             if (definitions.isEmpty())
@@ -136,6 +165,16 @@ public final class Workflow {
                         file,
                         required(file, document, root, "states"),
                         "no state is marked review: true");
+            if (analyzed != null && analyzedAt != null) {
+                final String misplaced =
+                        org.fuin.porelo.planner.store.Workflow.preAnalysisFault(
+                                List.copyOf(definitions.keySet()),
+                                named(definitions, State::closed),
+                                named(definitions, State::measured),
+                                named(definitions, State::working),
+                                analyzed);
+                if (misplaced != null) throw fault(file, analyzedAt, misplaced);
+            }
             final List<Phase> phases = new ArrayList<>();
             final Set<String> names = new HashSet<>();
             final Set<String> grouped = new HashSet<>();
@@ -162,6 +201,14 @@ public final class Workflow {
         } catch (org.yaml.snakeyaml.error.YAMLException ex) {
             throw new IOException(file + ":1: invalid YAML: " + ex.getMessage(), ex);
         }
+    }
+
+    private static List<String> named(
+            final Map<String, State> definitions, final Predicate<State> marked) {
+        return definitions.entrySet().stream()
+                .filter(each -> marked.test(each.getValue()))
+                .map(Map.Entry::getKey)
+                .toList();
     }
 
     /**
@@ -238,18 +285,26 @@ public final class Workflow {
      */
     public org.fuin.porelo.planner.store.Workflow board() {
         return new org.fuin.porelo.planner.store.Workflow(
-                states,
-                phases.stream()
-                        .map(
-                                phase ->
-                                        new org.fuin.porelo.planner.store.Workflow.Phase(
-                                                phase.name(), phase.states()))
-                        .toList(),
-                states.stream().filter(this::closed).toList(),
-                states.stream().filter(this::measured).toList(),
-                boxes(),
-                states.stream().filter(name -> state(name).working()).toList(),
-                states.stream().filter(name -> state(name).review()).findFirst().orElse(null));
+                        states,
+                        phases.stream()
+                                .map(
+                                        phase ->
+                                                new org.fuin.porelo.planner.store.Workflow.Phase(
+                                                        phase.name(), phase.states()))
+                                .toList(),
+                        states.stream().filter(this::closed).toList(),
+                        states.stream().filter(this::measured).toList(),
+                        boxes(),
+                        states.stream().filter(name -> state(name).working()).toList(),
+                        states.stream()
+                                .filter(name -> state(name).review())
+                                .findFirst()
+                                .orElse(null))
+                .withPreAnalysis(
+                        states.stream()
+                                .filter(name -> state(name).preAnalysis())
+                                .findFirst()
+                                .orElse(null));
     }
 
     /**

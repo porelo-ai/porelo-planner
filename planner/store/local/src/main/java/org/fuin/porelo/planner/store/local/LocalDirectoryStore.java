@@ -314,20 +314,22 @@ public final class LocalDirectoryStore implements PlanningStore {
                                                             .choice(
                                                                     FieldNames.WORKER,
                                                                     worker(worker)));
-                            // A closed state closes a story; an open one reopens it, after
-                            // which it follows its issues again.
+                            // A closed state closes a story, and one with no issue left keeps its
+                            // open state before building; any other follows its issues again.
                             writes.stories()
                                     .forEach(
                                             (id, state) ->
                                                     plan.edit(story(plan.now, id))
                                                             .choice(
                                                                     FieldNames.STATUS,
-                                                                    workflow.closed()
-                                                                                    .contains(
-                                                                                            known(
-                                                                                                    workflow,
-                                                                                                    id,
-                                                                                                    state))
+                                                                    ownState(
+                                                                                    plan.now
+                                                                                            .board(),
+                                                                                    id,
+                                                                                    known(
+                                                                                            workflow,
+                                                                                            id,
+                                                                                            state))
                                                                             ? state
                                                                             : null));
                             writes.priorities()
@@ -338,6 +340,13 @@ public final class LocalDirectoryStore implements PlanningStore {
                             return "";
                         })
                 .board();
+    }
+
+    /** Whether a story moved into a state holds it itself, as the board reads it back. */
+    private static boolean ownState(final Board board, final String id, final String state) {
+        final Workflow workflow = board.workflow();
+        return workflow.closed().contains(state)
+                || workflow.keepsOwnState(state, board.noIssueLeft(id));
     }
 
     /** Sets the topic labels of an issue or a story and keeps every other label it carries. */

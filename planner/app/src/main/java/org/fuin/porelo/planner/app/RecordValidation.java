@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.BoardStart;
 import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
@@ -54,8 +55,12 @@ final class RecordValidation {
         }
     }
 
-    private static void boardAssistant(final String offer, final java.time.Instant started) {
+    private static void boardAssistant(final String offer, final BoardStart started) {
         present(started);
+        final String story = started.story();
+        if (story != null) {
+            Ids.story(story);
+        }
         if (!BoardAssistants.offerKey(offer)) {
             throw new IllegalArgumentException("an assistant's offer fails its check");
         }

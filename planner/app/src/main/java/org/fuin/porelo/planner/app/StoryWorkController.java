@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Set;
-import org.fuin.porelo.contracts.planner.AssistantRequest;
 import org.fuin.porelo.contracts.planner.AssistantStart;
 import org.fuin.porelo.contracts.planner.AssistantStarted;
 import org.fuin.porelo.contracts.planner.IssueWorkReply;
@@ -18,6 +17,7 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.WorkInputs;
+import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Ids;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -47,29 +47,43 @@ public class StoryWorkController {
     }
 
     /**
-     * Answers what the project's file lacks for the person's assistant, and the newest one's start.
+     * Answers what the project's file lacks for the person's assistant, the newest one's start, and
+     * the project's own words for a pre-analysis.
      */
     @GetMapping("/projects/{project}/assistant")
     public AssistantStart getAssistantStart(@PathVariable("project") final String project) {
         final String checked = BoardController.name(project);
-        return new AssistantStart(work.assistantLines(checked), work.lastAssistant(checked));
+        return new AssistantStart(
+                work.assistantLines(checked),
+                work.lastAssistant(checked),
+                work.preAnalysisWords(checked));
     }
 
     /**
      * Starts the person's assistant, one task over every repository of the project that changes the
-     * board by the planner's operations; the start itself saves and announces nothing.
+     * board by the planner's operations; the start itself saves and announces nothing, but for one
+     * asked for a story without issues, which it first moves into its pre-analysis.
      */
     @PostMapping("/projects/{project}/assistant")
     public AssistantStarted startAssistant(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
-        final AssistantRequest asked = PlanRequests.assistant(SentBody.of(request, SentBody.MOST));
+        final PlanRequests.AssistantAsked asked =
+                PlanRequests.assistant(SentBody.of(request, SentBody.MOST));
+        final String story = asked.story();
+        final Basis seen = asked.seen();
         return work.startAssistant(
                 name,
                 asked.words(),
-                Boolean.TRUE.equals(asked.confirm()),
+                asked.confirm(),
                 asked.agent(),
-                asked.model());
+                asked.model(),
+                story == null || seen == null
+                        ? null
+                        : new WorkService.ForStory(
+                                BoardController.storyId(name, story),
+                                seen,
+                                new PreAnalysisMoves(boardService)));
     }
 
     /** Answers the project's sound work rules and what could not be read of them. */

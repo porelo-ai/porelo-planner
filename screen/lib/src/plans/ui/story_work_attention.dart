@@ -11,6 +11,7 @@ import '../deputy_answer.dart';
 import '../deputy_report.dart';
 import '../run_models.dart';
 import '../../shared/reading.dart';
+import '../../board/board_models.dart' show StateView;
 import '../../board/planning_board.dart';
 import '../run_attention.dart';
 import '../story_work.dart';
@@ -400,10 +401,9 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
     final hooks = board.runs.startHooks;
     final run = board.runs.workOf(row.story)?.run;
     final story = board.stories.where((each) => each.id == row.story.id).firstOrNull;
-    final target = board.state(issue.state)?.kind == 'WORKING'
+    final target = board.state(issue.state)?.startsWork ?? false
         ? board.state(issue.state)
-        : board.runs.workingStateFrom(issue.state) ??
-              board.states.where((state) => state.kind == 'WORKING').firstOrNull;
+        : board.runs.workingStateFrom(issue.state) ?? board.states.where((state) => state.startsWork).firstOrNull;
     final passOver = run == null ? null : PassOver(issue: issue.id, reason: row.reason, run: run);
     final left = _unpushedLeft();
     return BoardAction(

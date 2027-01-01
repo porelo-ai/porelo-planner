@@ -1275,7 +1275,7 @@ public class MoveService {
     }
 
     /** Refuses the move of the item the store cannot write, naming it as it stands. */
-    private static WorkRefusal unsavable(
+    static WorkRefusal unsavable(
             final Board board, final StoreException.NotSavable e, final String to) {
         final String item = e.subject();
         return WorkRefusal.moveNotAllowed(

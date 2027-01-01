@@ -98,7 +98,10 @@ final class BoardAnswers {
                                                 state,
                                                 kind(workflow, state),
                                                 workflow.measured().contains(state),
-                                                workflow.boxes().get(state)))
+                                                workflow.boxes().get(state),
+                                                state.equals(workflow.preAnalysis())
+                                                        ? Boolean.TRUE
+                                                        : null))
                         .toList(),
                 workflow.phases().stream()
                         .map(phase -> new Phase(phase.name(), phase.states()))
@@ -111,6 +114,7 @@ final class BoardAnswers {
      * Maps a whole board with the minutes left of its issues.
      *
      * @param minutes the minutes left of the board's issues, by id
+     * @param preAnalyses what became of the start of each story's pre-analysis, by story
      */
     static org.fuin.porelo.contracts.planner.Board boardOf(
             final Board board,
@@ -118,7 +122,8 @@ final class BoardAnswers {
             final org.fuin.porelo.planner.store.Tracker tracker,
             final Freshness freshness,
             final List<org.fuin.porelo.contracts.planner.PendingSave> pendingSaves,
-            final Map<String, Double> minutes) {
+            final Map<String, Double> minutes,
+            final Map<String, PreAnalysisStart> preAnalyses) {
         final Map<String, String> least = StoryRules.leastPriorities(board);
         return board(
                 workflowOf(board, reasons, tracker, freshness),
@@ -128,7 +133,11 @@ final class BoardAnswers {
                         .map(
                                 story ->
                                         BoardViews.story(
-                                                board, story, minutes, least.get(story.id())))
+                                                board,
+                                                story,
+                                                minutes,
+                                                least.get(story.id()),
+                                                preAnalyses.get(story.id())))
                         .toList(),
                 board.unlisted().stream().map(BoardViews::unlistedIssue).toList(),
                 StoryRules.of(board).stream().map(BoardAnswers::ruleBreach).toList(),

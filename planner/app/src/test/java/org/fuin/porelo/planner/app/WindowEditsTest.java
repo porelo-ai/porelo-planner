@@ -433,7 +433,8 @@ class WindowEditsTest {
                                                 null,
                                                 "Agent"))),
                         List.of(),
-                        false);
+                        false,
+                        Caller.WINDOW);
 
         assertThat(added.story()).isEqualTo("ST7");
         assertThat(added.issues()).containsExactly("AB8");

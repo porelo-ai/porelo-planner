@@ -17,6 +17,7 @@ import org.fuin.porelo.planner.core.BoardChanges;
 import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.Moves;
+import org.fuin.porelo.planner.core.PreAnalysis;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WrittenVersions;
 import org.fuin.porelo.planner.store.Basis;
@@ -131,7 +132,7 @@ public class BoardChangeService {
                             restOf(item),
                             item.story(),
                             item.blockedBy(),
-                            item.state()));
+                            stateUnread(caller, item) ? null : madeIn(read, item, caller)));
         }
         final List<Outcome> updates = new ArrayList<>();
         for (final BoardChangeRequests.Update item : change.updates()) {
@@ -194,10 +195,12 @@ public class BoardChangeService {
             final BoardChangeRequests.NewItem item = change.creates().get(index);
             creates.get(index)
                     .attempt(
-                            () ->
-                                    BoardTextChecks.judge(
-                                            BoardTextChecks.newIssue(item.title(), item.parts()),
-                                            Boolean.TRUE.equals(change.confirm())));
+                            () -> {
+                                AssistantIssues.check(caller, read, item.repository());
+                                BoardTextChecks.judge(
+                                        BoardTextChecks.newIssue(item.title(), item.parts()),
+                                        Boolean.TRUE.equals(change.confirm()));
+                            });
         }
         for (int index = 0; index < updates.size(); index++) {
             final BoardChangeRequests.Update item = change.updates().get(index);
@@ -255,7 +258,7 @@ public class BoardChangeService {
             outcome.attempt(
                     () -> {
                         refusedKeys(outcome.blockers, refused);
-                        create(name, given, item, outcome);
+                        create(name, given, item, madeIn(read, item, caller), outcome);
                     });
             // One whose raise alone failed stands, so those it blocks are made.
             final String id = outcome.item;
@@ -318,11 +321,30 @@ public class BoardChangeService {
         }
     }
 
+    /**
+     * The state a new issue is made in, told once for the whole change: the first issue made under
+     * a story in its pre-analysis ends that, and the others stand beside it all the same.
+     */
+    private static @Nullable String madeIn(
+            final Board read, final BoardChangeRequests.NewItem item, final Caller caller) {
+        return PreAnalysis.stateOfNew(
+                read, item.story(), item.state(), caller.preAnalyzes(item.story(), item.state()));
+    }
+
+    /** Whether nobody can say who makes the item, whose own step then refuses it alone. */
+    private static boolean stateUnread(
+            final Caller caller, final BoardChangeRequests.NewItem item) {
+        return caller.assistant() == Caller.Assistant.UNREAD
+                && item.story() != null
+                && item.state() == null;
+    }
+
     /** Makes one new issue in its story and state with all its parts, in one save. */
     private void create(
             final String name,
             final BoardProjects.Given given,
             final BoardChangeRequests.NewItem item,
+            final @Nullable String state,
             final Outcome outcome) {
         final PlanningStore store = given.store();
         final Map<TextEdit.Part, String> rest = new LinkedHashMap<>(item.parts());
@@ -347,7 +369,7 @@ public class BoardChangeService {
                                                 null,
                                                 item.priority(),
                                                 story,
-                                                item.state(),
+                                                state,
                                                 false,
                                                 List.of(),
                                                 item.estimateMinutes()),

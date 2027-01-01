@@ -21,8 +21,7 @@ public interface Board {
      * Stories and what the project's finished issues took, all of one read of the board.
      *
      * @param stories the stories, in the order asked
-     * @param taken what finished issues took, for every issue of the stories and every repository
-     *     an issue can be filed in
+     * @param taken what finished issues took, for every issue of the stories and its repository
      */
     record Measured(List<Story> stories, Taken taken) {
 

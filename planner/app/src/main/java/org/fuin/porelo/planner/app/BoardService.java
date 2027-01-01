@@ -103,6 +103,16 @@ public class BoardService {
     }
 
     /**
+     * Tells a followed project's windows a save.
+     *
+     * @param project the project's checked name
+     * @param given the project's entry
+     */
+    void saved(final String project, final BoardProjects.Given given) {
+        changes.saved(project, given);
+    }
+
+    /**
      * How one refused item of a batch is answered, exactly as the call alone would answer it. The
      * entry points give it, so the service knows no HTTP type.
      */
@@ -238,6 +248,7 @@ public class BoardService {
      * @param idea the idea, each member null where it is missing
      * @param shape the faults of the idea's shape its reader found
      * @param confirm whether the caller confirmed the lines that name who asked for them
+     * @param caller who makes it: a task, or the window
      * @return the story's and its issues' ids and the board after the save
      * @throws org.fuin.porelo.planner.core.WorkRefusal {@code IdeaRefused} for a malformed idea
      * @throws Refusal {@code TextDated} for a line that carries a date, {@code TextNeedsConfirm}
@@ -249,8 +260,9 @@ public class BoardService {
             final Basis seen,
             final NewIdeas.Idea idea,
             final List<String> shape,
-            final boolean confirm) {
-        return edits.createStory(project, seen, idea, shape, confirm);
+            final boolean confirm,
+            final Caller caller) {
+        return edits.createStory(project, seen, idea, shape, confirm, caller);
     }
 
     /**

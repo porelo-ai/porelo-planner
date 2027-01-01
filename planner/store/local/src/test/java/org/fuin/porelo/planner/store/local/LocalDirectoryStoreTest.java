@@ -768,6 +768,61 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
+    void aStoryWithoutIssuesStandsWhereItWasMovedAndOneWithThemFollowsThem() {
+        // Harm: a story whose pre-analysis runs still stands in the first state on a local board,
+        // so nobody finds its assistant and a second one is started for it.
+        final TrackedProject building =
+                new TrackedProject(
+                        null,
+                        "",
+                        "local",
+                        PROJECT.repositories(),
+                        new Workflow(
+                                List.of("Idea", "Backlog", "Building", "Done"),
+                                List.of(),
+                                List.of("Done"),
+                                List.of("Building")),
+                        "files",
+                        states -> states.isEmpty() ? null : states.getFirst());
+        final LocalDirectoryStore store = store(building);
+        final NewIdea.Added alone =
+                store.createIdea(
+                        store.board().revision(),
+                        new NewIdea("Alone", "A gain", "A test", "High", List.of()));
+        final NewIdea.Added with =
+                store.createIdea(
+                        alone.board().revision(),
+                        new NewIdea(
+                                "With",
+                                "A gain",
+                                "A test",
+                                "High",
+                                List.of(new NewIssue("engine", "First", "One.", "S"))));
+        final List<String> states = with.board().workflow().states();
+        store.save(
+                with.board().revision(),
+                new Writes(
+                        Map.of(),
+                        Map.of(alone.story(), states.get(1), with.story(), states.get(1))));
+
+        final Board read = store(building).board();
+        assertThat(read.story(alone.story()).orElseThrow().state())
+                .as("the story without issues, read anew")
+                .isEqualTo(states.get(1));
+        assertThat(read.story(with.story()).orElseThrow().state())
+                .as("the story that follows its issue")
+                .isEqualTo(states.getFirst());
+
+        store(building)
+                .save(
+                        read.revision(),
+                        new Writes(Map.of(), Map.of(alone.story(), states.getFirst())));
+        assertThat(store(building).board().story(alone.story()).orElseThrow().state())
+                .as("the story moved back")
+                .isEqualTo(states.getFirst());
+    }
+
+    @Test
     void theVersionsACreateAnswersAreTheOnesTheNextReadGives() {
         // Harm: the first change of a story just made from an idea is refused as changed, though
         // nobody touched it, since the board read next holds it at another version.

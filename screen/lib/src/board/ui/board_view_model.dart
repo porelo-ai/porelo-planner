@@ -238,13 +238,15 @@ class BoardViewModel {
   /// Whether [state] takes [drag]'s story, through its box; the Reopen box passes the state a closed story is
   /// reopened into.
   bool accepts(planner.State state, CardDrag drag) =>
-      (state.kind != 'WORKING' || places.starts) &&
       // A move made while another card's save is out is queued behind it.
       !board.waitsOnItsSave(drag.story) &&
       board.takesMoves &&
       board.stories.any(
         (story) =>
-            story.id == drag.story && board.displayedState(story) != state.name && board.storyMayEnter(story, state),
+            story.id == drag.story &&
+            board.displayedState(story) != state.name &&
+            board.storyMayEnter(story, state) &&
+            (places.starts || state.kind != 'WORKING' && !board.startsPreAnalysis(story, state)),
       );
 
   /// Whether the Reopen box takes [drag]'s story: a closed one, as [BoardViewing.reopens] says.
@@ -265,6 +267,8 @@ class BoardViewModel {
     if (story == null || board.displayedState(story) == state.name) return;
     if (state.kind == 'WORKING') {
       unawaited(places.start(context(), story, target: state));
+    } else if (board.startsPreAnalysis(story, state)) {
+      unawaited(places.startPreAnalysis(context(), story));
     } else {
       unawaited(board.move(drag.story, state.name, revision: drag.revision));
     }

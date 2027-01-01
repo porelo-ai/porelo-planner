@@ -879,6 +879,18 @@ void main() {
     expect(jsonDecode(planner.calls.last.body), {'words': 'Words', 'agent': 'claude', 'model': 'a-model'});
   });
 
+  // Harm: the planner takes the start for one of no story, or accepts a story that changed under the person's eyes.
+  test('the assistant of a story sends the story and the version seen', () async {
+    final (planner, source) = await startedSources();
+    planner.routes['POST /projects/demo/assistant'] = () => HttpReply(200, _assistant());
+    await source.planner.startAssistant('demo', 'Words', story: (id: 'a#1', seen: {'a#1': 'v7'}));
+    expect(jsonDecode(planner.calls.last.body), {
+      'words': 'Words',
+      'story': 'a#1',
+      'seen': {'a#1': 'v7'},
+    });
+  });
+
   // Harm: the person copies a line of the project file that is not the line the planner named.
   test('the lines a project file lacks are read whole, and one that is no line is refused', () async {
     final (planner, source) = await startedSources();

@@ -53,12 +53,20 @@ class _Source extends MockPlanningSource {
     String words, {
     String? agent,
     String? model,
+    AssistantStory? story,
     String? requestKey,
   }) async {
     asked.add((words, agent, model));
     if (gate case final gate?) await gate.future;
     if (refusal case final refusal?) throw refusal;
-    final order = await super.startAssistant(project, words, agent: agent, model: model, requestKey: requestKey);
+    final order = await super.startAssistant(
+      project,
+      words,
+      agent: agent,
+      model: model,
+      story: story,
+      requestKey: requestKey,
+    );
     answered.add(order.task);
     final offer = order.task.offer;
     final answer =

@@ -1,0 +1,2 @@
+title: A project sets the words a story's pre-analysis starts with by the key `pre-analysis-words` in `stories/work.yml`, with `{story}` for the story's id.
+type: added

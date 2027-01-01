@@ -401,6 +401,47 @@ class TrackerStoreWritesTest {
     }
 
     @Test
+    void aStorysOwnMoveTheTrackerTookAndDoesNotShowIsUnknown() {
+        // Harm: an assistant starts for a story that never moved, since its move is told as saved.
+        final IssueRef story = boards.memory.seed("Story", "Idea");
+        boards.memory.asPerson(story, entry -> entry.type = IssueMapping.STORY_TYPE);
+        store.board();
+        final MemoryTracker.Entry before = boards.memory.copyOf(story);
+        final org.fuin.porelo.issues.api.model.Issue still =
+                boards.memory.read(new View.Issues(story)).issue(story).orElseThrow();
+        boards.executeAnswered.set(
+                results ->
+                        results.stream()
+                                .map(
+                                        result ->
+                                                result instanceof BatchResult.Written written
+                                                        ? (BatchResult)
+                                                                new BatchResult.Written(
+                                                                        written.batch(),
+                                                                        written.commands(),
+                                                                        written.created(),
+                                                                        written.comments(),
+                                                                        List.of(still))
+                                                        : result)
+                                .toList());
+        boards.memory.lagNextRead(before, View.Issues.class);
+        final Command.Write move =
+                new Command.Write(
+                        "move-story",
+                        idOf(story),
+                        new Writes(Map.of(), Map.of(idOf(story), "Backlog"), Map.of(), Map.of()),
+                        Basis.none(),
+                        Recheck.none());
+
+        final GroupWritten written = save(move);
+
+        assertThat(written.commands())
+                .as("what became of the move")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Unknown.class);
+    }
+
+    @Test
     void aPlannerFaultBeforeTheBatchesAreSentRefusesTheSaveAsAFaultAndSendsNothing() {
         // Harm: a fault of the planner's own told as an unreachable tracker, so it reads as a
         // network fault and the place it was thrown is lost; or the save held as possibly written.

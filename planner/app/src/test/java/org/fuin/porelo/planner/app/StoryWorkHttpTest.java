@@ -382,6 +382,26 @@ class StoryWorkHttpTest {
     }
 
     @Test
+    void theProjectsWordsForAPreAnalysisAreAnsweredAsTheFileGivesThem() throws Exception {
+        // Harm: the window opens the start with other words than the project decided.
+        assertThat(json(lines(), 200).has("preAnalysisWords")).as("no words given").isFalse();
+        work =
+                new Work(
+                        work.rules(),
+                        work.faults(),
+                        work.roles(),
+                        work.plan(),
+                        work.analysis(),
+                        work.deputy(),
+                        work.watch(),
+                        work.assistant(),
+                        "Talk of {story}.");
+        assertThat(json(lines(), 200).path("preAnalysisWords").asString())
+                .as("the words, the variable kept")
+                .isEqualTo("Talk of {story}.");
+    }
+
+    @Test
     void whatCannotBeReadIsNeverAnsweredAsNothingLacking() throws Exception {
         // Harm: the window says all is there, and the start then fails, or the file is unread.
         projects.tools(released(new ToolReleases.Answer.NotJudged("Porelo did not answer.")));

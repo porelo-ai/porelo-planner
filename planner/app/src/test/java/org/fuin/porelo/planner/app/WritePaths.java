@@ -1166,6 +1166,44 @@ final class WritePaths {
                                                 "{\"words\":\"Tag stories\"}");
                                     }
                                 }));
+        // The story is claimed in the lock and moved after it, so the one save stands outside it.
+        all.add(
+                each(
+                        "startAssistant, for a story without issues",
+                        "startAssistant",
+                        "BoardAssistants.note BoardAssistants.changed",
+                        (rig, n) -> {
+                            final List<String> bodies = new ArrayList<>();
+                            for (final String story : rig.givePreAnalyzed(n)) {
+                                final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                                body.put("words", "Talk with me.").put("story", story);
+                                body.set(
+                                        "seen",
+                                        WritePathRig.JSON.readTree(rig.seen(List.of(story))));
+                                bodies.add(body.toString());
+                            }
+                            return () -> {
+                                for (final String body : bodies) {
+                                    rig.call("POST", "/assistant", List.of(), body);
+                                }
+                            };
+                        }));
+        all.add(
+                path(
+                        "the stories left in their pre-analysis by assistants that ended",
+                        "",
+                        "BoardAssistants.changed",
+                        (rig, n) -> {
+                            for (final String story : rig.givePreAnalyzed(n)) {
+                                final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                                body.put("words", "Talk with me.").put("story", story);
+                                body.set(
+                                        "seen",
+                                        WritePathRig.JSON.readTree(rig.seen(List.of(story))));
+                                rig.call("POST", "/assistant", List.of(), body.toString());
+                            }
+                            return rig::preAnalysesEnded;
+                        }));
         all.add(
                 each(
                         "previewCorrection, a priority",

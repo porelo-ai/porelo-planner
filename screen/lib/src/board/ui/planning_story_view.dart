@@ -727,7 +727,7 @@ class _BoardStoryViewState extends State<BoardStoryView> {
   /// An issue the planner holds starts toward none.
   List<planner.State> _startStatesOf(Issue issue) => onStartIssue == null || issue.byHand || issue.warnings.holding
       ? const []
-      : detail.board.states.where((state) => state.kind == 'WORKING' && state.name != issue.state).toList();
+      : detail.board.states.where((state) => state.startsWork && state.name != issue.state).toList();
 
   Widget _issueState(BuildContext context, Issue issue) => Column(
     mainAxisSize: MainAxisSize.min,

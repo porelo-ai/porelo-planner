@@ -114,7 +114,7 @@ class MoveIssuesStoryTest {
     @Test
     void beforeBuildingIsBeforeTheFirstMeasuredStateThoughEarlierStatesHaveWork() {
         // Harm: on Porelo's own workflow, whose analysis and estimation states have work rules
-        // before Backlog, a story with no issue left is never moved to Backlog.
+        // before Backlog, a story with no issue left is shown in another state than its tracker's.
         final Workflow workflow =
                 new Workflow(
                                 List.of(
@@ -130,15 +130,8 @@ class MoveIssuesStoryTest {
                                 List.of("Finished", "Rejected"),
                                 List.of("Implementing"))
                         .marked(List.of("In analysis", "Implementing"), "Review");
-        final Board real =
-                new Board(new Revision("r1"), workflow, List.of(story("ST5", "Idea")), List.of());
 
-        final MoveIssues.Item item =
-                MoveIssues.judge(real, List.of(new MoveIssues.Ask("ST5", "Backlog", null)), true)
-                        .items()
-                        .getFirst();
-
-        assertThat(item.outcome()).as("the move to Backlog").isEqualTo(MoveIssues.Outcome.SAVED);
+        assertThat(workflow.beforeBuilding("Backlog")).as("Backlog").isTrue();
         assertThat(workflow.beforeBuilding("Implementing")).as("F itself").isFalse();
         assertThat(workflow.beforeBuilding("Rejected")).as("a closed state").isFalse();
     }
@@ -202,13 +195,22 @@ class MoveIssuesStoryTest {
     }
 
     @Test
-    void aStoryWithNoIssueLeftMovesByItsOwnStateBeforeBuilding() {
-        // Harm: a story whose one issue is rejected stands in the first state for good, and the
-        // board, its page and GitHub disagree.
+    void aStoryWithNoIssueLeftIsMovedBackByItsOwnState() {
+        // Harm: a story accepted at its tracker whose one issue is rejected never goes back, and
+        // the board, its page and GitHub disagree.
+        final Board accepted =
+                new Board(
+                        new Revision("r1"),
+                        board.workflow(),
+                        List.of(story("ST4", "Backlog", "PL4"), story("ST5", "Backlog")),
+                        List.of(issue("PL4", "Rejected")));
         final MoveIssues.Judged judged =
-                judge(
-                        new MoveIssues.Ask("ST4", "Backlog", null),
-                        new MoveIssues.Ask("ST5", "Backlog", null));
+                MoveIssues.judge(
+                        accepted,
+                        List.of(
+                                new MoveIssues.Ask("ST4", "Idea", null),
+                                new MoveIssues.Ask("ST5", "Idea", null)),
+                        true);
 
         assertThat(judged.items())
                 .as("both moves")
@@ -216,9 +218,31 @@ class MoveIssuesStoryTest {
                 .containsExactly(MoveIssues.Outcome.SAVED, MoveIssues.Outcome.SAVED);
         assertThat(judged.planned().stories())
                 .as("each story's own write")
-                .containsEntry("ST4", "Backlog")
-                .containsEntry("ST5", "Backlog");
+                .containsEntry("ST4", "Idea")
+                .containsEntry("ST5", "Idea");
         assertThat(judged.planned().issues()).as("its rejected issue left as it is").isEmpty();
+    }
+
+    @Test
+    void ofSeveralStoriesOnlyThoseWithNoIssueLeftAreKeptFromBacklog() {
+        // Harm: an assistant sends stories nobody can build to Backlog among others, or one such
+        // story keeps the others from their moves.
+        final MoveIssues.Judged judged =
+                judge(
+                        new MoveIssues.Ask("ST4", "Backlog", null),
+                        new MoveIssues.Ask("ST5", "Backlog", null),
+                        new MoveIssues.Ask("ST2", "Rejected", null));
+
+        assertThat(judged.items())
+                .as("the one with a rejected issue, the one with none, the other")
+                .extracting(MoveIssues.Item::outcome)
+                .containsExactly(
+                        MoveIssues.Outcome.REFUSED,
+                        MoveIssues.Outcome.REFUSED,
+                        MoveIssues.Outcome.SAVED);
+        assertThat(judged.planned().stories())
+                .as("what is written")
+                .isEqualTo(java.util.Map.of("ST2", "Rejected"));
     }
 
     @Test

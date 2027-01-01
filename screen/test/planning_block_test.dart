@@ -87,9 +87,17 @@ class _WaitingAssistant extends MockPlanningSource {
     String words, {
     String? agent,
     String? model,
+    AssistantStory? story,
     String? requestKey,
   }) async {
-    final offered = await super.startAssistant(project, words, agent: agent, model: model, requestKey: requestKey);
+    final offered = await super.startAssistant(
+      project,
+      words,
+      agent: agent,
+      model: model,
+      story: story,
+      requestKey: requestKey,
+    );
     final offer = offered.task.offer;
     return AssistantStarted(
       task: offered.task,

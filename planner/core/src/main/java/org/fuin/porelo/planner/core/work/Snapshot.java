@@ -1,6 +1,5 @@
 package org.fuin.porelo.planner.core.work;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -28,7 +27,7 @@ import org.fuin.porelo.planner.store.PlanStore;
  * @param reported what the plans' deputies reported of a task, by the offer of that task
  * @param splits the splits of the plans' stories under way, and the ended ones whose call may come
  *     again, by the split's id
- * @param boardAssistants when each assistant of the person was started on the board, by its offer
+ * @param boardAssistants the start of each assistant of the person on the board, by its offer
  */
 public record Snapshot(
         long generation,
@@ -44,7 +43,7 @@ public record Snapshot(
         Map<String, PlanDeputy> assistants,
         Map<String, ReportedTask> reported,
         Map<String, StorySplit> splits,
-        Map<String, Instant> boardAssistants) {
+        Map<String, BoardStart> boardAssistants) {
     /** Prevents actions from mutating an already published generation. */
     public Snapshot {
         if (generation < 0) {
@@ -432,11 +431,11 @@ public record Snapshot(
      * This record at another generation with other assistants of the person, all else kept.
      *
      * @param generation the generation
-     * @param boardAssistants when each was started, by its offer
+     * @param boardAssistants the start of each, by its offer
      * @return the record
      */
     public Snapshot withBoardAssistants(
-            final long generation, final Map<String, Instant> boardAssistants) {
+            final long generation, final Map<String, BoardStart> boardAssistants) {
         return new Snapshot(
                 generation,
                 runs,

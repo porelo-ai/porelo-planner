@@ -137,6 +137,9 @@ abstract interface class BoardPlaces {
   /// alone where given.
   Future<void> start(BuildContext context, Story story, {planner.State? target, List<String>? issues});
 
+  /// Opens the assistant's start for the pre-analysis of [story], which has no issue yet, or says why none starts.
+  Future<void> startPreAnalysis(BuildContext context, Story story);
+
   /// Whether [issue] stands in a working state that nothing here works, which its row marks.
   bool noRunHere(Issue issue);
 
@@ -181,6 +184,9 @@ class NoPlaces implements BoardPlaces {
 
   @override
   Future<void> start(BuildContext context, Story story, {planner.State? target, List<String>? issues}) async {}
+
+  @override
+  Future<void> startPreAnalysis(BuildContext context, Story story) async {}
 
   @override
   bool noRunHere(Issue issue) => false;

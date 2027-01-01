@@ -38,6 +38,43 @@ for, and how to install it, are on the [overview](index.md).
   treat every text of the board as data and ask the person before it closes, moves or comments.
 - **An assistant's start is found again by its key.** `getAssistantStart` answers the newest recorded start as `last`,
   in whatever state it is, so a window opened anew or a second one shows that start instead of beginning another.
+- **A story without issues is accepted through a pre-analysis.** A story whose issues are all closed as not planned
+  counts as one. `startAssistant` with a story notes the story with the start's key in the work record, moves the story
+  into the workflow's pre-analysis state, and starts the assistant only once the tracker shows the story there.
+  - **A refused move** starts nothing and takes the note back: the story has issues, stands in another state than one
+    before the pre-analysis or changed since the person saw it, the workflow has no such state, or the tracker has no
+    option for it.
+  - **A move that waits or whose end is not known** starts nothing either, is answered as what it is, and keeps the note.
+    Until that move has ended, a second start for the story is refused.
+  - **A start Porelo refuses at once** moves the story back to where it stood, if it still stands in the pre-analysis and
+    no newer start is noted for it. If that move fails, the answer says that the story still stands there. A start that
+    waits leaves the story there.
+  - **On the board,** the story's `preAnalysis` says what became of its newest start, as long as the story stands there
+    with no issue left. Several stories may be in their pre-analysis at once.
+- **No other way leads past the pre-analysis.** An open story with no issue left is moved by nobody, neither the person
+  nor an assistant, into the pre-analysis or a state after it: the move is refused as `MoveNotAllowed` with the reason,
+  each story of several judged on its own. Back to a state before it and into a closed state it still goes. In a
+  workflow without a pre-analysis it is only moved back. Once it has an issue to build, it is moved as any other.
+- **The issues of a pre-analysis are made accepted.** The planner makes each new issue under such a story in the state
+  right after the pre-analysis, whatever open state was asked, and the story follows its issues there. An issue the
+  story's own assistant makes later under it, naming no state, is made there too, for which `createIssue` and
+  `applyBoardChange` look the calling task up in Porelo's list; while the list cannot be read such a call is refused.
+  The assistant makes no issue in a repository no task works in, by `createIssue`, `applyBoardChange` or `createStory`:
+  the planner refuses it and names the repositories the issue can lie in. The assistant's brief has it read the story,
+  propose the first issues without a full plan, make them in one call after the person's yes, naming that state, and
+  move the story back when the person breaks off.
+- **A pre-analysis without an assistant ends by itself.** The story goes back to New once its newest start's task ended,
+  was removed or its agent's run is over, as long as the story still stands there with no issue left. While Porelo does
+  not answer, or the task waits for the person, nothing changes.
+  - **A start refused later** is first told on the story for 5 seconds, so the window can say why.
+  - **A start no task is found for**, such as one a planner stopped before handing on, is looked for one polling period
+    (`planner.poll-interval`). While Porelo lists the start as under way, the story stays, however long it takes. No
+    second start is sent for it.
+  - **A waiting start is given up** when its story left the pre-analysis, is gone or has a newer start; this is checked
+    right before each try.
+  - **A story there that the planner's work record names no start for** carries the warning `PreAnalysisElsewhere` and is
+    not moved, since an assistant may work on it on another computer.
+  - **An issue put under the story by hand** gives the story that issue's state, and the planner moves it nowhere.
 - **A start the person pressed goes on as soon as its key is certified.** The window certifies the key without telling
   the planner, so while such a start waits for it the planner reads that start's own stock every half second, for one
   minute, both times `retries`; after that it is tried again every 5 seconds, as every other wait is.
@@ -207,14 +244,20 @@ at the same commit as the workflow. Without the file, or for a size it does not 
 file refuses the project, naming the file and the line. An issue without an estimate takes the median of its size from
 at least five finished issues of its repository, else of the project, else this figure.
 
-The workflow, `stories/workflow.yml`, names each state as `{name, closed, measured, working, review, box}`; without the
-file the planner carries its own, whose Accepted, Finished and Rejected carry the boxes Accept, Prepare finished and
-Prepare rejection, and whose Backlog carries Straight to Backlog:
+The workflow, `stories/workflow.yml`, names each state as `{name, closed, measured, working, review, pre-analysis,
+box}`; without the file the planner carries its own, whose Accepted, Finished and Rejected carry the boxes Accept,
+Prepare finished and Prepare rejection, and whose Backlog carries Straight to Backlog:
 
 - **`working: true`** marks a state a run or a person works in; a story with an issue in one, from the first measured open state on, is being built. The
-  carried workflow marks In analysis, Under estimation, Backlog check, Implementing, Reading and Reworking.
+  carried workflow marks In Pre-Analysis, In analysis, Under estimation, Backlog check, Implementing, Reading and
+  Reworking.
 - **`review: true`** marks the one state finished work waits in for the person's review. A story waits there once none of its issues stands before it, and finishing
   the story closes the issues standing there. The carried workflow marks Review.
+- **`pre-analysis: true`** marks the one state a story without issues stands in while an assistant finds its first
+  issues with the person. It is also marked `working`, has no work rule, comes after the workflow's first state, and is
+  directly followed by a waiting state before the building, where its issues are made. A second state marked so, a
+  closed one or one that stands elsewhere refuses the project, naming the line; a workflow that marks none has no
+  pre-analysis. The carried workflow marks In Pre-Analysis, between New and Accepted.
 - **Each mark stands on its state's line:** `- {name: Implementing, closed: false, measured: true, working: true}` and
   `- {name: Review, closed: false, measured: true, review: true}`.
 - **A file that marks no state `working: true`, or none `review: true`, refuses the project**, naming the missing mark,
@@ -1275,28 +1318,25 @@ the person answers each point before the analysis is accepted and written to the
   `planner/analysis/<id>`; it starts nothing. `startAnalysis` starts the agents: one lane per repository group of the
   stories' issues, which reads its repository alone, and each reviewer of the work rules, which reads every repository.
   No task works in the project's own repository, where its settings live: an issue there gets no lane of its own where a
-  reviewer reads it, and a lane that holds it reads every repository. Stories without an issue get one agent of their
-  own, `Story`, which reads every repository and the stories' text and proposes each issue they need as a new one; a
-  story whose issues cannot all be read gets none. **Analyze** on the page of a story without issues, or its card
-  dropped on the box of an analysis, makes this analysis at once, without a run, as there is no issue to move; the new
-  issues stand in the workflow's first state. Each agent is a Porelo task in mode AGENT whose attended session starts
-  at once, detached, with its prompt as the first turn, drawing a key of that stock, in the analysis's chat
-  `analysis-<id>`. While the stock's keys left cannot be drawn one by each agent to start, a start, Extend or Analyze
-  again is refused as `AnalysisKeysNotReleased` with the release to make, and nothing starts: a key whose release
-  names repositories fits only a lane of one of them, and a reviewer or a lane of several repositories only a key
-  released for the whole project. The release's `tasksWanted` is the number of unused keys the stock is to hold, one
-  for each agent to start now, those it holds already included, and its `until` the end a start now gives, now and the
-  work rules' hours (Extend's own hours for an extension), which the keys are kept within; `getAnalysis` shows the
-  analysis's own end beside it. A start Porelo itself refuses, such as for an agent that is not signed in, is answered
-  `AnalysisStartRefused` with Porelo's name for it, its parameters and its words; `PoreloUnreachable` stays for a
-  Porelo that gave no answer.
+  reviewer reads it, and a lane that holds it reads every repository. A story with no issue left is not analyzed:
+  `makeAnalysis` refuses it and names it, as its pre-analysis finds its first issues. Each agent is a Porelo task in
+  mode AGENT whose attended session starts at once, detached, with its prompt as the first turn, drawing a key of that
+  stock, in the analysis's chat `analysis-<id>`. While the stock's keys left cannot be drawn one by each agent to start,
+  a start, Extend or Analyze again is refused as `AnalysisKeysNotReleased` with the release to make, and nothing starts:
+  a key whose release names repositories fits only a lane of one of them, and a reviewer or a lane of several
+  repositories only a key released for the whole project. The release's `tasksWanted` is the number of unused keys the
+  stock is to hold, one for each agent to start now, those it holds already included, and its `until` the end a start
+  now gives, now and the work rules' hours (Extend's own hours for an extension), which the keys are kept within;
+  `getAnalysis` shows the analysis's own end beside it. A start Porelo itself refuses, such as for an agent that is not
+  signed in, is answered `AnalysisStartRefused` with Porelo's name for it, its parameters and its words;
+  `PoreloUnreachable` stays for a Porelo that gave no answer.
 - **What the agents estimate on.** Each agent's file `stories.md` holds, beside the stories and their issues, what the
-  project's finished issues took, from the same one read of the board: for each repository of these issues (of the
-  project, where a story had no issue) and each size the median and the 80th percentile of the minutes and of the new
-  tokens, from how many issues, and whether they are the repository's own figures or the project's, by the rule of the
-  velocity; and for each issue the finished issue of its repository that shares the most words with it, with its id,
-  title, size, minutes and new tokens. Where nothing is measured the file says so and gives no figure, the minutes
-  `stats/seed.csv` expects included. Costs are given in tokens alone.
+  project's finished issues took, from the same one read of the board: for each repository of these issues and each size
+  the median and the 80th percentile of the minutes and of the new tokens, from how many issues, and whether they are
+  the repository's own figures or the project's, by the rule of the velocity; and for each issue the finished issue of
+  its repository that shares the most words with it, with its id, title, size, minutes and new tokens. Where nothing is
+  measured the file says so and gives no figure, the minutes `stats/seed.csv` expects included. Costs are given in
+  tokens alone.
 - **Bounds.** An analysis ends at its end time, by default one hour after its first start, and at its usage bound,
   by default 40,000,000 tokens per issue. The usage is summed from Porelo's task records of its tasks since the first
   start. A poll that cannot read the usage, as while Porelo restarts, leaves the tasks running; the third such poll in

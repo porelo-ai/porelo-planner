@@ -10,6 +10,7 @@ screen/test/planning_board_test.dart
 screen/test/planning_board_view_test.dart
 screen/test/planning_block_test.dart
 screen/test/planning_contract_regressions_test.dart
+screen/test/planning_pre_analysis_test.dart
 screen/test/planning_detail_test.dart
 screen/test/planning_moves_test.dart
 screen/test/queued_moves_test.dart

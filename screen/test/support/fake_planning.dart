@@ -565,6 +565,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
     String words, {
     String? agent,
     String? model,
+    AssistantStory? story,
     String? requestKey,
   }) async => _notServed('StartAssistant');
 

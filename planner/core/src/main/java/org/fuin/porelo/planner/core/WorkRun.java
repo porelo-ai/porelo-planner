@@ -1798,11 +1798,45 @@ public final class WorkRun implements RefusedEventResave {
      * Notes the offer an assistant of the person is started under, and when.
      *
      * @param offer the assistant's offer, a canonical lowercase UUID
+     * @param story the story whose pre-analysis it is for, or null for none
      * @throws IllegalArgumentException when the offer is none
      * @throws WorkRefusal {@code WorkRecordUnavailable} when the record cannot be written
      */
-    public void boardAssistant(final String offer) {
-        boardAssistants.note(offer);
+    public void boardAssistant(final String offer, final @Nullable String story) {
+        boardAssistants.note(offer, story);
+    }
+
+    /**
+     * Claims a story for the pre-analysis one assistant is started for, before the story is moved,
+     * so a planner stopped between the two knows the pre-analysis as its own.
+     *
+     * @param offer the assistant's offer, a canonical lowercase UUID
+     * @param story the story
+     * @param settled the story's earlier offers whose moves of it are known to have ended
+     * @return false, and nothing noted, while another offer's move of the story is not settled
+     * @throws WorkRefusal {@code WorkRecordUnavailable} when the record cannot be written
+     */
+    public boolean claimPreAnalysis(
+            final String offer, final String story, final java.util.Set<String> settled) {
+        return boardAssistants.claim(offer, story, settled);
+    }
+
+    /**
+     * Takes back the claim of an offer whose move of the story was refused, so nothing started.
+     *
+     * @param offer the assistant's offer
+     */
+    public void forgetPreAnalysis(final String offer) {
+        boardAssistants.forget(offer);
+    }
+
+    /**
+     * Lets go of the story of an offer once it was moved back, and keeps the offer's start.
+     *
+     * @param offer the assistant's offer
+     */
+    public void endPreAnalysis(final String offer) {
+        boardAssistants.letGo(offer);
     }
 
     /**

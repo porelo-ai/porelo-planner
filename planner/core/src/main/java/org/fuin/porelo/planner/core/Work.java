@@ -22,6 +22,8 @@ import org.jspecify.annotations.Nullable;
  *     they say nothing
  * @param assistant what the work rules say of a plan's assistant, the built-in rules where they say
  *     nothing
+ * @param preAnalysisWords the words the pre-analysis of a story starts with, {@code {story}}
+ *     standing for its id, or null where the work rules give none
  */
 public record Work(
         Map<String, WorkRule> rules,
@@ -31,7 +33,8 @@ public record Work(
         @Nullable AnalysisRules analysis,
         DeputyRules deputy,
         WatchRules watch,
-        AssistantRules assistant) {
+        AssistantRules assistant,
+        @Nullable String preAnalysisWords) {
 
     /**
      * What the work rules give an analysis of stories.
@@ -100,7 +103,7 @@ public record Work(
     }
 
     /**
-     * Rules that say nothing of a plan's assistant.
+     * Rules that say nothing of a plan's assistant and of a pre-analysis's words.
      *
      * @param rules the rules
      * @param faults the faults
@@ -118,7 +121,7 @@ public record Work(
             final @Nullable AnalysisRules analysis,
             final DeputyRules deputy,
             final WatchRules watch) {
-        this(rules, faults, roles, plan, analysis, deputy, watch, AssistantRules.BUILT_IN);
+        this(rules, faults, roles, plan, analysis, deputy, watch, AssistantRules.BUILT_IN, null);
     }
 
     /**

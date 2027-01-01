@@ -283,6 +283,13 @@ final class ReadDependencies implements Dependencies {
             final String derived = storyStates.storyState(issueStates);
             if (derived != null) {
                 state = derived;
+            } else if (now != null && storyStates.fault().isEmpty()) {
+                // With no issue left it stands in its own column, as the whole read maps it.
+                state =
+                        workflow.ownState(
+                                now.column(),
+                                item.issuesWhole() && issueStates.size() == issues.size(),
+                                new ArrayList<>());
             }
         }
         return new Story(

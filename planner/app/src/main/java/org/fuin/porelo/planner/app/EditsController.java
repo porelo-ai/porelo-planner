@@ -76,7 +76,8 @@ public class EditsController {
                                                         body.request().idea(),
                                                         body.shape(),
                                                         Boolean.TRUE.equals(
-                                                                body.request().confirm())));
+                                                                body.request().confirm()),
+                                                        AccessFilter.caller(request)));
                         case EditRequests.FromIssues body -> fromIssues(name, body);
                     };
         } catch (final StoreException.NotSavable e) {

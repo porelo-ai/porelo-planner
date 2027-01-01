@@ -216,6 +216,12 @@ extension StateView on State {
   /// a person's move may enter it.
   bool get waits => kind == StateKind.waiting || review;
 
+  /// Whether a story without issues stands in it while the person's assistant works out its first ones.
+  bool get isPreAnalysis => preAnalysis ?? false;
+
+  /// Whether work is started toward it: a working state other than the pre-analysis, which only its own start enters.
+  bool get startsWork => kind == StateKind.working && !isPreAnalysis;
+
   /// The label of the box at the top of its phase's column a story is dropped on to enter it; null for none.
   String? get boxLabel => box?.trim().isEmpty ?? true ? null : box;
 }
@@ -312,6 +318,7 @@ extension StoryView on Story {
     link: link,
     issues: [for (final issue in issues) issue.withState(moves[issue.id] ?? issue.state)],
     warnings: warnings,
+    preAnalysis: destination == null ? preAnalysis : null,
   );
 
   /// When it was closed as Finished, the day its test passed; null while it is open or rejected.
@@ -322,6 +329,15 @@ extension StoryView on Story {
 
   /// Its web link, empty when it has none.
   String get address => link ?? '';
+
+  /// Whether it surely has no issue left that gives it its state, as the planner judges it: each one it names itself is
+  /// closed in a closed state of [states] after the first, as not planned, or it names none.
+  bool noIssueLeft(List<State> states) {
+    if (!issuesWhole) return false;
+    final ids = {for (final issue in issues) issue.id};
+    final notPlanned = {for (final state in states.where((each) => each.kind == StateKind.closed).skip(1)) state.name};
+    return issues.every((issue) => ids.contains(issue.parent) || notPlanned.contains(issue.state));
+  }
 
   /// Whether its issues are every issue the story names: none left out as a warning of the story tells or read in part
   /// only, and none under an id that names another issue too.

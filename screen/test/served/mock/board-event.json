@@ -361,7 +361,13 @@
     "labels" : [ ],
     "link" : "https://example.org/stories/ST111",
     "issues" : [ ],
-    "warnings" : [ ]
+    "warnings" : [ {
+      "kind" : "PreAnalysisMissing",
+      "text" : "It has no issue left to build although it stands past its pre-analysis, which finds its first issues; move it back to the first state and accept it again.",
+      "holds" : false,
+      "holdsChange" : false,
+      "correction" : null
+    } ]
   }, {
     "version" : "3881381ac0a582a09145aefbea80d02957972b47a0d32bad634719a9814c4115",
     "id" : "ST144",

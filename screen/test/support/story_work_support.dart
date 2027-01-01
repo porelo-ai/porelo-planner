@@ -145,6 +145,9 @@ class NoTasks implements PlanningTaskChanges {
 
   @override
   void open(ProjectBoard board, String task) {}
+
+  @override
+  void openTerminal(ProjectBoard board, String task) {}
 }
 
 /// The planning screen over [boards], starting on the stand-in and choosing from [agents].
@@ -188,4 +191,7 @@ class _Tasks implements PlanningTaskChanges {
 
   @override
   void open(ProjectBoard board, String task) => _open(task);
+
+  @override
+  void openTerminal(ProjectBoard board, String task) => _open(task);
 }

@@ -9,7 +9,9 @@ import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import org.fuin.porelo.planner.core.work.BoardStart;
 import org.junit.jupiter.api.Test;
 
 /** The offers of the person's assistants, as a run notes them in the record. */
@@ -29,9 +31,10 @@ class BoardAssistantsTest {
     @Test
     void anAssistantIsNotedWithItsStart() {
         // Harm: a call of the person's assistant is taken for any task's.
-        assistants.note(offer(1));
+        assistants.note(offer(1), "ST1");
 
-        assertThat(record.value.boardAssistants()).containsExactly(Map.entry(offer(1), NOW));
+        assertThat(record.value.boardAssistants())
+                .containsExactly(Map.entry(offer(1), new BoardStart(NOW, "ST1")));
         assertThat(record.value.generation()).as("one write further").isEqualTo(1);
     }
 
@@ -39,13 +42,13 @@ class BoardAssistantsTest {
     void theOldestIsDroppedPastTheBoundAndNeverTheOneNoted() {
         // Harm: a record that grows with every assistant until it is full and stops all work, or
         // an assistant that is forgotten as it starts, after the clock was set back.
-        final Map<String, Instant> full = new HashMap<>();
+        final Map<String, BoardStart> full = new HashMap<>();
         for (int at = 1; at <= BoardAssistants.MOST; at++) {
-            full.put(offer(at), NOW.plusSeconds(at));
+            full.put(offer(at), new BoardStart(NOW.plusSeconds(at), null));
         }
         record.value = record.value.withBoardAssistants(1, full);
 
-        assistants.note(offer(1000));
+        assistants.note(offer(1000), null);
 
         assertThat(record.value.boardAssistants())
                 .as("the bound, the oldest gone, the new one kept")
@@ -59,10 +62,35 @@ class BoardAssistantsTest {
         // Harm: a key no offer has, or one written another way, stands for an assistant.
         for (final String key :
                 List.of("", "talk", "1-1-1-1-1", "4F2C1D7E-8A3B-4C5D-9E6F-0A1B2C3D4E5F")) {
-            assertThatThrownBy(() -> assistants.note(key))
+            assertThatThrownBy(() -> assistants.note(key, null))
                     .as("the key %s", key)
                     .isInstanceOf(IllegalArgumentException.class);
         }
         assertThat(record.writes).as("the writes").isZero();
+    }
+
+    @Test
+    void aStoryIsClaimedOnlyOnceEachEarlierMoveOfItHasEnded() {
+        // Harm: a second assistant starts while nobody knows whether the first's story moved.
+        assertThat(assistants.claim(offer(1), "ST1", Set.of())).as("the first claim").isTrue();
+
+        assertThat(assistants.claim(offer(2), "ST1", Set.of())).as("beside it").isFalse();
+        assertThat(assistants.claim(offer(3), "ST2", Set.of())).as("another story's").isTrue();
+        assertThat(assistants.claim(offer(4), "ST1", Set.of(offer(1)))).as("once ended").isTrue();
+
+        assertThat(record.value.boardAssistants()).containsOnlyKeys(offer(1), offer(3), offer(4));
+    }
+
+    @Test
+    void aRefusedMoveForgetsItsOfferAndAMoveBackOnlyItsStory() {
+        // Harm: a story is held for good by a start that is over, or its refusal is never shown.
+        assistants.claim(offer(1), "ST1", Set.of());
+        assistants.claim(offer(2), "ST2", Set.of());
+
+        assistants.forget(offer(1));
+        assistants.letGo(offer(2));
+
+        assertThat(record.value.boardAssistants())
+                .containsExactly(Map.entry(offer(2), new BoardStart(NOW, null)));
     }
 }

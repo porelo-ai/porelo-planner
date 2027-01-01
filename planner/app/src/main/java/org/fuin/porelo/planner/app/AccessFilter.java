@@ -393,9 +393,9 @@ public final class AccessFilter implements Filter {
             refuse(response);
             return;
         }
-        final Caller.Assistant assistant;
+        final Caller certifiedCaller;
         try {
-            assistant = certified.judge(caller, operation, request.getRequestURI());
+            certifiedCaller = certified.judge(caller, operation, request.getRequestURI());
         } catch (final Refusal refused) {
             LOG.info(
                     "A call of the task {} was refused as {}",
@@ -409,7 +409,7 @@ public final class AccessFilter implements Filter {
                     refused.parameters());
             return;
         }
-        request.setAttribute(Caller.ATTRIBUTE, new Caller(caller.name(), assistant));
+        request.setAttribute(Caller.ATTRIBUTE, certifiedCaller);
         pass(request, response, chain, body);
     }
 

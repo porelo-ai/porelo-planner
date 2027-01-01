@@ -270,6 +270,9 @@ class RecordingTasks implements PlanningTaskChanges {
 
   @override
   void open(ProjectBoard board, String task) => window.log.add('taskChanges.open', {'task': task});
+
+  @override
+  void openTerminal(ProjectBoard board, String task) => window.log.add('taskChanges.openTerminal', {'task': task});
 }
 
 /// The agents a start may choose, as the form lists them; each ask is logged.

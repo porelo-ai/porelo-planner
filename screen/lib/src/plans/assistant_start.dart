@@ -76,6 +76,11 @@ class AssistantStart extends ChangeNotifier {
   AssistantTyped? get typed => _typed;
   AssistantTyped? _typed;
 
+  /// The story without issues whose pre-analysis it is; null for an assistant of no story, and where this window did
+  /// not ask for it.
+  String? get story => _story;
+  String? _story;
+
   /// Why the last press on it did nothing, in words; null once it goes on.
   String? get problem => _problem;
   String? _problem;
@@ -122,6 +127,7 @@ class AssistantStart extends ChangeNotifier {
   }
 
   /// Whether the planner was asked for it and has not answered.
+  bool get sending => _sent;
   bool _sent = false;
 
   /// Why the planner took no start, in words; null where it took one.
@@ -294,7 +300,7 @@ class AssistantStart extends ChangeNotifier {
           run: () => _press(() async {
             // One the window refuses is said on the board, which offers it again and lets another assistant begin.
             await certify();
-            _certify = null;
+            if (_story == null) _certify = null;
           }),
         ),
         _ => null,
@@ -321,12 +327,12 @@ class AssistantStart extends ChangeNotifier {
   bool get canStop => _underWay != null && !_stopping;
 
   /// Takes that the planner of the machine [window] tells is asked for a start with what the person [typed], until
-  /// [take], [refuse] or [forget] says what became of it.
-  void send(AssistantTyped typed, {MachineStarts? window}) {
+  /// [take], [refuse] or [forget] says what became of it; [story] as [AssistantStart.story].
+  void send(AssistantTyped typed, {MachineStarts? window, String? story}) {
     _unlisten();
     _answer = null;
     _window = window;
-    _anew(typed);
+    _anew(typed, story);
     _sent = true;
     _changed();
   }
@@ -344,7 +350,7 @@ class AssistantStart extends ChangeNotifier {
     _changed();
   }
 
-  void _anew(AssistantTyped? typed) {
+  void _anew(AssistantTyped? typed, String? story) {
     _entry = null;
     _seen = false;
     _task = null;
@@ -359,14 +365,21 @@ class AssistantStart extends ChangeNotifier {
     _judged = null;
     _certify = null;
     _typed = typed;
+    _story = story;
   }
 
   /// Takes [answer] of the planner, whose machine [window] tells; an answer of another key begins anew, with what the
-  /// person [typed] for it. A refused one shows as failed. [certify] has the window certify a key the start turns out to
-  /// need later.
-  void take(StartedTask answer, {MachineStarts? window, AssistantTyped? typed, Future<void> Function()? certify}) {
+  /// person [typed] for it; [story] as [AssistantStart.story]. A refused one shows as failed. [certify] has the window
+  /// certify a key the start turns out to need later.
+  void take(
+    StartedTask answer, {
+    MachineStarts? window,
+    AssistantTyped? typed,
+    String? story,
+    Future<void> Function()? certify,
+  }) {
     _unlisten();
-    if (answer.key != _answer?.key) _anew(typed);
+    if (answer.key != _answer?.key) _anew(typed, story);
     _certify = certify;
     _answer = answer;
     _window = window;

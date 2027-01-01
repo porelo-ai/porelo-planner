@@ -393,7 +393,8 @@ class FrameAnswersTest {
                         false,
                         org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
                         FRESH,
-                        List.of());
+                        List.of(),
+                        java.util.Map.of());
         final org.fuin.porelo.contracts.planner.Board laid = answer.board();
         final org.fuin.porelo.contracts.planner.Board whole =
                 BoardAnswers.boardOf(
@@ -402,7 +403,8 @@ class FrameAnswersTest {
                         org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
                         FRESH,
                         List.of(),
-                        org.fuin.porelo.planner.core.MinutesLeft.of(board));
+                        org.fuin.porelo.planner.core.MinutesLeft.of(board),
+                        java.util.Map.of());
         assertThat(laidStream.json(laid))
                 .as("the laid answer's text, %s", step)
                 .isEqualTo(wholeStream.json(whole));
@@ -614,5 +616,51 @@ class FrameAnswersTest {
             event = text.toString();
             data = sent.toString();
         }
+    }
+
+    @Test
+    void aPreAnalysisWhoseStartWentOnChangesItsStorysRowOnABoardThatStays() {
+        // Harm: the card says for good that its assistant is starting, and never leads to it.
+        story(1, "Low");
+        story(2, "Low");
+        final FrameAnswers frames = new FrameAnswers();
+        final Board board = board();
+        final var starting = started("starting", null);
+        final var running = started("started", "talk-1");
+        final String id = REPOSITORY + "#1";
+
+        frame(frames, board, Map.of(id, starting));
+        final FrameAnswers.Answer next = frame(frames, board, Map.of(id, running));
+
+        final LaidRows<?> laid = java.util.Objects.requireNonNull(next.stories());
+        assertThat(laid.changed()).as("the one row changed").hasSize(1);
+        assertThat(next.board().stories().getFirst().preAnalysis())
+                .as("its start as it stands")
+                .isEqualTo(running);
+        assertThat(frame(frames, board, Map.of()).board().stories().getFirst().preAnalysis())
+                .as("once it is over")
+                .isNull();
+        assertThat(frames.wholeAgain()).as("each laid, none mapped whole").isZero();
+    }
+
+    private static org.fuin.porelo.contracts.planner.StartedTask started(
+            final String state, final @Nullable String container) {
+        return new org.fuin.porelo.contracts.planner.StartedTask(
+                "offer", "offer", state, container, null, null, null, null, null);
+    }
+
+    private static FrameAnswers.Answer frame(
+            final FrameAnswers frames,
+            final Board board,
+            final Map<String, org.fuin.porelo.contracts.planner.StartedTask> starts) {
+        final Map<String, PreAnalysisStart> laid = new java.util.HashMap<>();
+        starts.forEach((story, task) -> laid.put(story, new PreAnalysisStart(story, task)));
+        return frames.board(
+                board,
+                false,
+                org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
+                FRESH,
+                List.of(),
+                laid);
     }
 }

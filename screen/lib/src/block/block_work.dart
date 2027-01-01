@@ -4,6 +4,7 @@ import '../board/planning_board.dart';
 import '../plans/board_runs.dart';
 import '../plans/planner_source.dart';
 import '../plans/start_hooks.dart';
+import 'block_window.dart' show planningRefusalOf;
 
 /// Opens the tasks the planner started through the window, each when the person asks for it: on the machine whose
 /// planner carries the board's project.
@@ -44,5 +45,17 @@ class BlockWork implements PlanningTaskChanges {
   @override
   void open(ProjectBoard board, String container) {
     if (_row(board, container) case final row?) window.openTask(row.task);
+  }
+
+  @override
+  void openTerminal(ProjectBoard board, String container) {
+    final row = _row(board, container);
+    if (row == null) return;
+    try {
+      // Not as just started: that opens a second terminal beside the one the task has.
+      window.openTerminal(row.task);
+    } on BlockRefusal catch (refused) {
+      throw planningRefusalOf(refused);
+    }
   }
 }

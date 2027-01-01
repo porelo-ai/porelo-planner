@@ -1122,27 +1122,17 @@ class AnalysisHttpTest {
     }
 
     @Test
-    void aStoryWithoutIssuesIsAnalyzedByAnAgentThatReadsEveryRepositoryAndFilesThemIntoIt()
-            throws Exception {
-        // Harm: a story whose issues only its analysis finds gets an analysis nobody works, or an
-        // agent that reads neither what the story is for nor where its issues may be filed.
-        rules = withoutReviewers();
+    void aStoryWithNoIssueLeftIsNotAnalyzedAndTheReasonNamesIt() throws Exception {
+        // Harm: agents are paid to analyze a story that has nothing in it to analyze.
         store.place(List.of(), Map.of());
-        store.described("A person finds the film again.");
-        final String id = madeId();
-        keysRelease.set(Map.of("repositories", List.of(), "wholeProject", true));
 
-        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+        final JsonNode refused = json(post(ANALYSES, made()), 409);
 
-        final List<Map<String, Object>> starts = asked("Start");
-        assertThat(starts).as("one agent for the story").hasSize(1);
-        assertThat(starts.getFirst().get("allRepositories"))
-                .as("it reads every repository")
-                .isEqualTo(true);
-        assertThat(String.valueOf(starts.getFirst().get("given")))
-                .as("the story's text and the repositories an issue may be filed in")
-                .contains("A person finds the film again.", "Repository alpha", "Repository beta")
-                .doesNotContain("Repository project");
+        assertThat(refused.path("title").asString()).as("refused").isEqualTo("AnalysisRefused");
+        assertThat(refused.path("detail").asString())
+                .as("why, and which story")
+                .contains("its pre-analysis finds its first issues", "ST1");
+        assertThat(asked("Start")).as("no agent").isEmpty();
     }
 
     @Test
@@ -2688,9 +2678,6 @@ class AnalysisHttpTest {
         private volatile Map<String, String> repositories = Map.of();
         private volatile Board current;
 
-        /** The story's text, shown from the next place on. */
-        private volatile String description = "";
-
         /** How many finished issues of size M the board holds beside, from the next place on. */
         private volatile int finished;
 
@@ -2723,12 +2710,6 @@ class AnalysisHttpTest {
         /** Shows so many finished issues of size M beside the story's. */
         void finish(final int count) {
             finished = count;
-            current = built();
-        }
-
-        /** Gives the story the text given. */
-        void described(final String text) {
-            description = text;
             current = built();
         }
 
@@ -2818,14 +2799,8 @@ class AnalysisHttpTest {
                             ? List.of()
                             : List.of(
                                     new Story(
-                                                    "ST1",
-                                                    "Story",
-                                                    "Backlog",
-                                                    "High",
-                                                    null,
-                                                    ids,
-                                                    description,
-                                                    null)
+                                                    "ST1", "Story", "Backlog", "High", null, ids,
+                                                    "", null)
                                             .withWarnings(
                                                     storyHeld
                                                             ? List.of(

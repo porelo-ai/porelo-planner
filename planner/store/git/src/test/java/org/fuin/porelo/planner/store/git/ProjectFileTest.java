@@ -615,9 +615,9 @@ class ProjectFileTest {
         put(remote, "c3", TRACKED);
         assertThat(again.current().workflow().states())
                 .as("the workflow the planner carries, at a head without stories/workflow.yml")
-                .startsWith("New", "Accepted")
+                .startsWith("New", "In Pre-Analysis", "Accepted")
                 .endsWith("Finished", "Rejected")
-                .hasSize(14)
+                .hasSize(15)
                 .contains("Backlog check")
                 .doesNotContain("Rework");
         assertThat(
@@ -629,12 +629,23 @@ class ProjectFileTest {
         assertThat(again.current().workflow().working())
                 .as("the states the carried workflow marks as working")
                 .containsExactly(
+                        "In Pre-Analysis",
                         "In analysis",
                         "Under estimation",
                         "Backlog check",
                         "Implementing",
                         "Reading",
                         "Reworking");
+
+        assertThat(again.current().workflow().preAnalysis())
+                .as("the state a story without issues is accepted into")
+                .isEqualTo("In Pre-Analysis");
+        assertThat(again.current().workflow().afterPreAnalysis())
+                .as("the state its first issues are made in")
+                .isEqualTo("Accepted");
+        assertThat(again.current().workflow().keepsOwnState("In Pre-Analysis", true))
+                .as("an empty story stands there by its own state")
+                .isTrue();
 
         remote.commit = "c4";
         remote.files.put("porelo-project@c4:project.yml", "project: [");

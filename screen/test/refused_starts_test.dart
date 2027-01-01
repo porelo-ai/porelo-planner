@@ -79,9 +79,17 @@ class _Refusing extends AnsweringSource {
     String words, {
     String? agent,
     String? model,
+    AssistantStory? story,
     String? requestKey,
   }) async {
-    final order = await super.startAssistant(project, words, agent: agent, model: model, requestKey: requestKey);
+    final order = await super.startAssistant(
+      project,
+      words,
+      agent: agent,
+      model: model,
+      story: story,
+      requestKey: requestKey,
+    );
     final offer = order.task.offer;
     return AssistantStarted(
       task: order.task,

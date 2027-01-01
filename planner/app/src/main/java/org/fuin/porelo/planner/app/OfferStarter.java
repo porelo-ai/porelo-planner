@@ -73,6 +73,10 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     /** How long that is done; after it, nobody may be certifying the key. */
     static final Duration KEY_LOOKS = Duration.ofMinutes(1);
 
+    /** Why the start of an assistant that has no story to work on any more is given up. */
+    private static final String LEFT =
+            "its story left the pre-analysis, or a newer start works on it.";
+
     /** How long an order's answer waits for the first pass over its offers. */
     private static final Duration FIRST_PASS = Duration.ofSeconds(60);
 
@@ -97,6 +101,10 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
 
     /** Told of a project whose plans' usage stands otherwise than at the pass before. */
     private volatile Consumer<String> measured = project -> {};
+
+    private volatile Consumer<String> assistantsMoved = project -> {};
+
+    private volatile Consumer<String> settling = project -> {};
 
     private final Map<String, OfferStarts> rules = new HashMap<>();
 
@@ -395,6 +403,26 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     }
 
     /**
+     * Tells when the start of an assistant went on or ended, since the board shows it on the story
+     * whose pre-analysis it is.
+     *
+     * @param told takes the project's name
+     */
+    void assistantsMoved(final Consumer<String> told) {
+        assistantsMoved = told;
+    }
+
+    /**
+     * Gives what looks at the stories whose assistants ended or were refused.
+     *
+     * @param look takes the name of a project whose tasks, board or assistants' starts changed;
+     *     must not wait
+     */
+    void settling(final Consumer<String> look) {
+        settling = look;
+    }
+
+    /**
      * Takes a change of a project's runs or tasks, or a first look at it on a new connection.
      *
      * @param project the project's name
@@ -402,6 +430,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     @Override
     public void changed(final String project) {
         request(project, null);
+        settling.accept(project);
     }
 
     @Override
@@ -453,10 +482,15 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                             new StartRefusal(
                                     OfferStarts.NOT_STARTED,
                                     Map.of(),
-                                    "The planner was started anew before Porelo began this start."
-                                            + " Start the assistant again."));
+                                    "The planner gave this start up, or was started anew, before"
+                                            + " Porelo began it. Start the assistant again."));
             case TaskLookup.Found.NotReadable unknown -> result;
         };
+    }
+
+    @Override
+    public boolean assistantRefused(final String project, final String offer) {
+        return result(project, offer) instanceof StartResult.Refused;
     }
 
     private StartResult result(final String project, final String offer) {
@@ -785,8 +819,19 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                                     : candidate));
             assistants = new LinkedHashMap<>(boardAssistants.getOrDefault(project, Map.of()));
         }
+        // A start whose story left its pre-analysis, or that a newer one replaced, never begins.
+        final Set<String> givenUp = new HashSet<>();
         assistants
-                .values()
+                .keySet()
+                .forEach(
+                        offer -> {
+                            if (PreAnalysisSettling.owns(snapshot, board, offer)
+                                    == PreAnalysisSettling.Owns.NO) {
+                                givenUp.add(offer);
+                            }
+                        });
+        assistants.values().stream()
+                .filter(assistant -> !givenUp.contains(assistant.offer()))
                 .forEach(
                         assistant ->
                                 candidates.add(
@@ -809,6 +854,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         }
         runOffers.put(project, waiting.candidates().stream().map(OfferStarter::key).toList());
         final PlacedOffers.@Nullable Decision before = rule.placed(project);
+        final Map<String, StartResult> stood = results(rule, project, assistants.keySet());
+        givenUp.forEach(offer -> rule.givenUp(project, offer, LEFT));
         final OfferStarts.Next next =
                 rule.pass(
                         project,
@@ -818,6 +865,10 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                         named -> startsNothing(work, named));
         if (!standing(before).equals(standing(rule.placed(project)))) {
             measured.accept(project);
+        }
+        if (!stood.equals(results(rule, project, assistants.keySet()))) {
+            assistantsMoved.accept(project);
+            settling.accept(project);
         }
         // Before anything that may fail, so the planner does not start itself anew meanwhile.
         final @Nullable Instant until =
@@ -863,6 +914,13 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             }
         }
         return until == null && !ordersWait && !splitsWait ? next : OfferStarts.Next.AGAIN;
+    }
+
+    private static Map<String, StartResult> results(
+            final OfferStarts rule, final String project, final Set<String> offers) {
+        final Map<String, StartResult> results = new HashMap<>();
+        offers.forEach(offer -> results.put(offer, rule.result(project, offer)));
+        return results;
     }
 
     /** The bounds each measured plan reached, by its id; the sums, which grow, left out. */
@@ -1003,13 +1061,21 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         return new OfferTakes() {
             @Override
             public Take take(final String name, final String offer) {
+                final boolean assistant;
                 synchronized (OfferStarter.this) {
-                    // An assistant's offer stands in no run, so it takes nothing on the board.
-                    if (boardAssistants.getOrDefault(project, Map.of()).containsKey(offer)) {
-                        return new Take.Free();
-                    }
+                    assistant = boardAssistants.getOrDefault(project, Map.of()).containsKey(offer);
                 }
                 final WorkRun work = projects.work(project);
+                if (assistant) {
+                    // It stands in no run, so it takes nothing on the board; its story is read
+                    // right before each Start, since it may have left since the pass began.
+                    return switch (PreAnalysisSettling.owns(
+                            work.snapshot(), projects.store(project).board(), offer)) {
+                        case YES -> new Take.Free();
+                        case NO -> new Take.Lost(LEFT);
+                        case UNREAD -> new Take.Later("the board is not read");
+                    };
+                }
                 // Given back, its issues stay free while the homeserver its chat needs is being
                 // taken out, so they do not move back and forth on the board.
                 if (rule(project).result(project, offer) instanceof StartResult.Waiting waiting

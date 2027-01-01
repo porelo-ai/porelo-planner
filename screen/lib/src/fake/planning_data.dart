@@ -408,7 +408,15 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
       "link": "https://example.org/stories/ST111",
       "description": "",
       "issues": [],
-      "work": null
+      "work": null,
+      "warnings": [
+        {
+          "kind": "PreAnalysisMissing",
+          "text": "It has no issue left to build although it stands past its pre-analysis, which finds its first issues; move it back to the first state and accept it again.",
+          "holds": false,
+          "holdsChange": false
+        }
+      ]
     },
     {
       "id": "ST144",

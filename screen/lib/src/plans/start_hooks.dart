@@ -37,6 +37,9 @@ abstract interface class PlanningTaskChanges {
 
   /// Opens the task in [container] of [board]'s project in the window.
   void open(ProjectBoard board, String container);
+
+  /// Opens the terminal the task in [container] of [board]'s project has; asked only where [unavailable] says null.
+  void openTerminal(ProjectBoard board, String container);
 }
 
 /// How the window shows a wizard of the screen's steps with its own wizard frame.

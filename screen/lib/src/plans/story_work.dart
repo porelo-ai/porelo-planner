@@ -4,6 +4,7 @@ import 'work_models.dart';
 import 'analysis_release.dart';
 import 'analysis_source.dart';
 import 'board_runs.dart';
+import '../board/board_models.dart' show StateView;
 
 import 'dart:async';
 import 'dart:math' show max;
@@ -384,7 +385,7 @@ class StoryWork extends ChangeNotifier {
 
   /// Whether the selected story and target exist on the captured source.
   bool get current =>
-      sourceCurrent && board.stories.any((each) => each.id == story.id) && board.state(to)?.kind == 'WORKING';
+      sourceCurrent && board.stories.any((each) => each.id == story.id) && (board.state(to)?.startsWork ?? false);
 
   /// The latest end typed, or null where none is typed or it is no date and time of the form.
   DateTime? get until => planEndFrom(untilText);
@@ -886,7 +887,7 @@ class StoryWork extends ChangeNotifier {
           issues: const [],
           warnings: const [],
         );
-    final working = next.states.where((state) => state.kind == 'WORKING');
+    final working = next.states.where((state) => state.startsWork);
     if (!working.any((state) => state.name == to) && working.isNotEmpty) {
       to = (next.runs.workingStateFrom(story.state) ?? working.first).name;
       analyzes = _rulesAnalysis(board, to);
@@ -908,7 +909,7 @@ class StoryWork extends ChangeNotifier {
         tasks.isNotEmpty ||
         !sourceCurrent ||
         !board.stories.any((each) => each.id == story.id) ||
-        board.state(target)?.kind != 'WORKING') {
+        !(board.state(target)?.startsWork ?? false)) {
       return;
     }
     to = target;

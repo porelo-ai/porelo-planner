@@ -14,8 +14,10 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  *
  * @param principal the task's name, {@code task:<project>:<task>}, or null for the window
  * @param assistant whether the task is the person's assistant, as the access filter told it
+ * @param preAnalyzed the story whose pre-analysis the task is recorded for, or null for none
  */
-public record Caller(@Nullable String principal, Assistant assistant) {
+public record Caller(
+        @Nullable String principal, Assistant assistant, @Nullable String preAnalyzed) {
 
     /** Whether a task is the assistant the planner started for the person. */
     public enum Assistant {
@@ -23,6 +25,8 @@ public record Caller(@Nullable String principal, Assistant assistant) {
         NO,
         /** It is. */
         YES,
+        /** It is, and the call lets it do no more than another task may. */
+        YES_WITHOUT_RIGHTS,
         /** Porelo's list of tasks could not be read, so nobody can say. */
         UNREAD
     }
@@ -52,6 +56,34 @@ public record Caller(@Nullable String principal, Assistant assistant) {
      */
     public Caller(final @Nullable String principal) {
         this(principal, Assistant.NO);
+    }
+
+    /**
+     * A task of no story's pre-analysis, or the window.
+     *
+     * @param principal the task's name, or null for the window
+     * @param assistant whether the task is the person's assistant
+     */
+    public Caller(final @Nullable String principal, final Assistant assistant) {
+        this(principal, assistant, null);
+    }
+
+    /**
+     * Whether the task is recorded for a story's pre-analysis, asked for a new issue under it.
+     *
+     * @param story the story the issue is made under, or null for none
+     * @param state the state the issue names, or null for none, which alone needs the answer
+     * @return whether it is
+     * @throws Refusal when Porelo's list could not be read, so nobody can say
+     */
+    boolean preAnalyzes(final @Nullable String story, final @Nullable String state) {
+        if (story == null || state != null) {
+            return false;
+        }
+        if (assistant == Assistant.UNREAD) {
+            throw Refusal.work(org.fuin.porelo.planner.core.WorkRefusal.tasksUnreadable());
+        }
+        return story.equals(preAnalyzed);
     }
 
     /**

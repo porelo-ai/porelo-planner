@@ -836,7 +836,8 @@ public final class WorkAnswers {
                                 ? null
                                 : main.offered().stream()
                                         .map(o -> new PlanOffer(o.agent(), o.model()))
-                                        .toList()));
+                                        .toList()),
+                null);
     }
 
     /** Where a choice came from, or null when the rule said nothing. */

@@ -41,11 +41,19 @@ class _Source extends MockPlanningSource {
     String words, {
     String? agent,
     String? model,
+    AssistantStory? story,
     String? requestKey,
   }) async {
     asked.add((words, agent, model));
     await gate?.future;
-    final order = await super.startAssistant(project, words, agent: agent, model: model, requestKey: requestKey);
+    final order = await super.startAssistant(
+      project,
+      words,
+      agent: agent,
+      model: model,
+      story: story,
+      requestKey: requestKey,
+    );
     key = order.task.offer;
     return AssistantStarted(
       task: order.task,

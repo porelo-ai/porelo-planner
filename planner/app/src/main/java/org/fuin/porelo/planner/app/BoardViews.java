@@ -59,7 +59,9 @@ final class BoardViews {
                                 id,
                                 false,
                                 null,
-                                story(board, stories.getFirst(), minutes, least.get(id)),
+                                // A refusal names the item for its version; the row tells its
+                                // start.
+                                story(board, stories.getFirst(), minutes, least.get(id), null),
                                 null));
             } else {
                 items.add(
@@ -182,12 +184,14 @@ final class BoardViews {
      * Answers a story with its issues' minutes left told by the caller.
      *
      * @param minutes the minutes left of the story's issues at least, by id
+     * @param preAnalysis what became of the start of its pre-analysis, or null for none
      */
     static org.fuin.porelo.contracts.planner.Story story(
             final Board board,
             final Story story,
             final Map<String, Double> minutes,
-            final @Nullable String leastPriority) {
+            final @Nullable String leastPriority,
+            final @Nullable PreAnalysisStart preAnalysis) {
         return new org.fuin.porelo.contracts.planner.Story(
                 story.version().value(),
                 story.id(),
@@ -202,7 +206,15 @@ final class BoardViews {
                 story.labels(),
                 AnswerValues.text(story.link()),
                 issues(board, story, minutes),
-                warnings(story.warnings(), leastPriority));
+                warnings(
+                        preAnalysis == null
+                                ? story.warnings()
+                                : java.util.stream.Stream.concat(
+                                                story.warnings().stream(),
+                                                preAnalysis.warnings().stream())
+                                        .toList(),
+                        leastPriority),
+                preAnalysis == null ? null : preAnalysis.task());
     }
 
     static @Nullable String closedAt(final Story story) {

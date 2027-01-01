@@ -196,14 +196,23 @@ class MovesTest {
                 new Board(
                         new Revision("r1"),
                         new Workflow(
-                                        STATES,
+                                        List.of(
+                                                "Idea",
+                                                "Backlog",
+                                                "Talking",
+                                                "Accepted",
+                                                "Building",
+                                                "Review",
+                                                "Finished",
+                                                "Rejected"),
                                         List.of(
                                                 new Workflow.Phase(
                                                         "Ideas", List.of("Idea", "Backlog"))),
                                         CLOSED,
                                         List.of("Building"),
                                         Map.of("Backlog", "Accept"))
-                                .marked(List.of("Building", "Reading"), "Review"),
+                                .marked(List.of("Talking", "Building"), "Review")
+                                .withPreAnalysis("Talking"),
                         List.of(story("ST1", "Idea", "PL9")),
                         List.of(issue("PL9", "Rejected", null), issue("PL9.1", "Idea", "PL9")));
         final Moves.Planned planned = Moves.check(own, List.of(story("ST1", "Backlog")));
@@ -260,10 +269,11 @@ class MovesTest {
                                 .marked(List.of("Building", "Reading"), "Review"),
                         List.of(
                                 story("ST1", "Idea", "PL1"),
-                                storyOf("ST2", "Idea"),
+                                story("ST2", "Idea", "PL2"),
                                 story("ST3", "Review", "PL3")),
                         List.of(
                                 issue("PL1", "Idea", null),
+                                issue("PL2", "Finished", null),
                                 issue("PL1.1", "Idea", "PL1"),
                                 issue("PL3", "Review", null)));
         final Moves.Planned planned =

@@ -1033,6 +1033,19 @@ class WorkReaderTest {
     }
 
     @Test
+    void theCarriedRulesAnalyzeNoStoryNobodyAccepted() {
+        // Harm: agents are paid to analyze an idea the person has not accepted.
+        assertThat(
+                        java.util.Objects.requireNonNull(
+                                        WorkReader.read(FileRules.CARRIED)
+                                                .rules()
+                                                .get("In analysis"))
+                                .from())
+                .as("where an analysis starts from")
+                .containsExactly("Accepted");
+    }
+
+    @Test
     void theAnalysisKeyIsReadWithItsBoundsLaneAndReviewers() {
         // Harm: the person's own bounds, lane or reviewers are dropped and the analysis runs on
         // agents nobody chose.

@@ -130,7 +130,29 @@ final class WorkReader {
                 analysis(root.get("analysis"), rules, roles, refused, faults),
                 DeputyReader.read(root.get("deputy"), faults),
                 WatchReader.read(root.get("watch"), faults),
-                AssistantReader.read(root.get("assistant"), faults));
+                AssistantReader.read(root.get("assistant"), faults),
+                preAnalysisWords(root.get("pre-analysis-words"), faults));
+    }
+
+    /** The most characters an assistant's first words hold. */
+    private static final int MOST_WORDS = 4000;
+
+    /** The words a pre-analysis starts with, as they stand; wrong ones are a fault. */
+    private static @Nullable String preAnalysisWords(
+            final @Nullable JsonNode node, final List<String> faults) {
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        final String words = node.isTextual() ? node.textValue() : "";
+        if (words.isBlank() || words.codePointCount(0, words.length()) > MOST_WORDS) {
+            faults.add(
+                    FILE
+                            + ": pre-analysis-words is no text of 1 to "
+                            + MOST_WORDS
+                            + " characters that says something, so the built-in words hold");
+            return null;
+        }
+        return words;
     }
 
     /**

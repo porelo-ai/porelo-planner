@@ -284,7 +284,7 @@ public final class WorkRecord implements AutoCloseable {
             Map<String, PlanDeputy> assistants,
             Map<String, ReportedTask> reported,
             Map<String, StorySplit> splits,
-            Map<String, java.time.Instant> boardAssistants) {}
+            Map<String, org.fuin.porelo.planner.core.work.BoardStart> boardAssistants) {}
 
     /** The folder of the plans, one folder each, beside the work record. */
     private static final String PLANS = "plans";

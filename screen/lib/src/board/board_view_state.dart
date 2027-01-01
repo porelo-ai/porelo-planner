@@ -123,7 +123,13 @@ extension BoardViewing on ProjectBoard {
       target != null &&
       (issue.warnings.holdingChange
           ? _heldMayEnter(issue.state, issue.warnings, target)
-          : {'WAITING', 'REVIEW', 'CLOSED', if (issue.byHand || !work.holds(issue)) 'WORKING'}.contains(target.kind));
+          : !target.isPreAnalysis &&
+                {
+                  'WAITING',
+                  'REVIEW',
+                  'CLOSED',
+                  if (issue.byHand || !work.holds(issue)) 'WORKING',
+                }.contains(target.kind));
 
   /// The states a person may move [issue] into from the one it stands in; that one itself only where the move sets
   /// right what its tracker shows.
@@ -145,9 +151,7 @@ extension BoardViewing on ProjectBoard {
     }
     // A working state alone is closed to an issue at work, and to no other.
     final worked =
-        !issue.byHand &&
-        work.holds(issue) &&
-        states.any((target) => target.kind == 'WORKING' && target.name != issue.state);
+        !issue.byHand && work.holds(issue) && states.any((target) => target.startsWork && target.name != issue.state);
     return worked
         ? 'it is being worked, or the planner cannot tell, and the workflow has no other state for it.'
         : 'the workflow has no other state for it.';
@@ -168,11 +172,32 @@ extension BoardViewing on ProjectBoard {
     final from = displayedState(story);
     if (state(from)?.kind == 'CLOSED') return target.waits && target.name == reopenTo?.name;
     return switch (target.kind) {
-      'WORKING' => true,
+      'WORKING' => target.startsWork,
       'CLOSED' => true,
-      'WAITING' || 'REVIEW' => target.boxLabel != null && _before(from, target.name),
+      'WAITING' || 'REVIEW' =>
+        target.boxLabel != null &&
+            _before(from, target.name) &&
+            // Its assistant still works out the issues it is accepted with.
+            !(inPreAnalysis(story) && story.noIssueLeft(states) && target.name == _preAnalysisLeadsTo?.name),
       _ => false,
     };
+  }
+
+  /// The state a pre-analysis leads to, the first waiting one behind it; null for a workflow without one.
+  State? get _preAnalysisLeadsTo =>
+      states.skipWhile((each) => !each.isPreAnalysis).where((each) => each.kind == 'WAITING').firstOrNull;
+
+  /// Whether [story] stands in the state of the pre-analysis.
+  bool inPreAnalysis(Story story) => state(story.state)?.isPreAnalysis ?? false;
+
+  /// Whether [story] enters [target] only through a pre-analysis: it has no issue left, stands before that state, and
+  /// [target] is where it leads.
+  bool startsPreAnalysis(Story story, State target) {
+    final through = states.where((each) => each.isPreAnalysis).firstOrNull;
+    return through != null &&
+        target.name == _preAnalysisLeadsTo?.name &&
+        story.noIssueLeft(states) &&
+        _before(displayedState(story), through.name);
   }
 
   /// The state a closed story is reopened into: the workflow's first.

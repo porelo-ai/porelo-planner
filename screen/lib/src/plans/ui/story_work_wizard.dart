@@ -14,6 +14,7 @@ import 'package:porelo_contracts_planner/planner.dart'
 
 import '../run_models.dart';
 import '../../shared/reading.dart';
+import '../../board/board_models.dart' show StateView;
 import '../../board/planning_board.dart';
 import '../../board/story_issue_counts.dart';
 import '../story_work.dart';
@@ -281,7 +282,7 @@ class _StoryWorkSteps {
 
   List<String> get _targets => [
     for (final state in work.board.states)
-      if (state.kind == 'WORKING') state.name,
+      if (state.startsWork) state.name,
   ];
 
   String? _whereProblem() {

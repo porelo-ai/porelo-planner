@@ -33,8 +33,8 @@ public final class Moves {
     /**
      * One move as the window sends it. An open story follows its issues: it is moved to close it,
      * through a waiting state's box, which carries its issues standing before that state in the
-     * workflow, or, with no issue left to follow, to its own state before building; a closed story
-     * is reopened only into the first state, carrying none of its issues.
+     * workflow, or, with no issue left to follow, to its own state before its pre-analysis; a
+     * closed story is reopened only into the first state, carrying none of its issues.
      *
      * @param story whether it moves a story rather than an issue
      * @param id the story's or the issue's id
@@ -480,13 +480,16 @@ public final class Moves {
                     "A closed story is reopened only into " + workflow.states().get(0) + ".";
             throw new Refused("MoveNotAllowed", reason, item(move.id(), from, move.to(), reason));
         }
+        if (move.story() && !fromClosed && !toClosed) {
+            PreAnalysis.passedBy(board, move.id(), move.to());
+        }
         if (move.story()
                 && !fromClosed
                 && !toClosed
                 && board.noIssueLeft(move.id())
                 && workflow.beforeBuilding(move.to())) {
             // No issue left to follow, none or only rejected ones: the story stands in its own
-            // state, which may be any before building, so the board and its tracker agree.
+            // state, so the board and its tracker agree.
             checkReason(workflow, move, from);
             return;
         }

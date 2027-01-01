@@ -543,13 +543,21 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
     String words, {
     String? agent,
     String? model,
+    AssistantStory? story,
     String? requestKey,
   }) async {
     final answer = await _wire.ofProject(
       project,
       (client) => client.startAssistant(
         project,
-        AssistantRequest(requestKey: requestKey, words: words, agent: agent, model: model),
+        AssistantRequest(
+          requestKey: requestKey,
+          words: words,
+          agent: agent,
+          model: model,
+          story: story?.id,
+          seen: story?.seen,
+        ),
       ),
     );
     _accepted(answer.check);

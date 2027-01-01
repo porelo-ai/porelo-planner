@@ -45,6 +45,48 @@ class WorkflowTest {
     }
 
     @Test
+    void aStoryPastItsPreAnalysisWithNoIssueLeftKeepsItsStateAndIsTold() {
+        // Harm: a story set to Accepted on the tracker looks ready on the board, while it has no
+        // issue anybody could ever work on.
+        final Workflow plain =
+                new Workflow(
+                                List.of("New", "Talking", "Accepted", "Backlog", "Build", "Done"),
+                                List.of(),
+                                List.of("Done"),
+                                List.of("Build"))
+                        .marked(List.of("Talking", "Build"), null);
+        final Workflow marked = plain.withPreAnalysis("Talking");
+        for (final String given : List.of("Accepted", "Backlog")) {
+            final List<Warning> told = new ArrayList<>();
+            final List<Warning> without = new ArrayList<>();
+
+            assertThat(marked.ownState(given, true, told)).as("the state stated").isEqualTo(given);
+            assertThat(told)
+                    .as(given + " told, holding neither work nor change, no correction offered")
+                    .extracting(
+                            Warning::kind,
+                            Warning::holdsWork,
+                            Warning::holdsChange,
+                            Warning::correction)
+                    .containsExactly(
+                            org.assertj.core.groups.Tuple.tuple(
+                                    "PreAnalysisMissing", false, false, null));
+            assertThat(told.getFirst().text())
+                    .as("what is missing, and what the person can do")
+                    .contains("no issue left to build", "move it back to the first state");
+
+            assertThat(plain.ownState(given, true, without)).isEqualTo(given);
+            assertThat(without).as("a workflow without a pre-analysis").isEmpty();
+        }
+        for (final String given : List.of("New", "Talking")) {
+            final List<Warning> told = new ArrayList<>();
+
+            assertThat(marked.ownState(given, true, told)).isEqualTo(given);
+            assertThat(told).as(given + " is not past it").isEmpty();
+        }
+    }
+
+    @Test
     void theRuleKeepsTheStateItReportsKept() {
         assertThat(WORKFLOW.keepsOwnState("Backlog", true)).isTrue();
         assertThat(WORKFLOW.keepsOwnState("Idea", false)).isFalse();
@@ -148,6 +190,32 @@ class WorkflowTest {
                         java.util.Map.of("S", Double.NaN))) {
             assertThatThrownBy(() -> plain.withSeed(wrong))
                     .as("the seed %s", wrong)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void thePreAnalysisIsKeptThroughMarksAndSeedsAndAMisplacedOneIsRefused() {
+        // Harm: marking a workflow drops the state a story without issues is accepted into, or a
+        // story is moved into one that nothing follows.
+        final Workflow marked =
+                new Workflow(
+                                List.of("New", "Talking", "Accepted", "Building", "Done"),
+                                List.of(),
+                                List.of("Done"),
+                                List.of("Building"))
+                        .marked(List.of("Talking", "Building"), null)
+                        .withPreAnalysis("Talking");
+
+        assertThat(marked.withSeed(java.util.Map.of("S", 30.0)).preAnalysis())
+                .as("through a seed")
+                .isEqualTo("Talking");
+        assertThat(marked.marked(List.of("Talking"), "Accepted").preAnalysis())
+                .as("through marks")
+                .isEqualTo("Talking");
+        for (final String wrong : List.of("Parked", "New", "Building", "Done")) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> marked.withPreAnalysis(wrong))
+                    .as(wrong)
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }

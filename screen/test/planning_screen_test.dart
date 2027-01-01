@@ -34,6 +34,9 @@ class _Tasks implements PlanningTaskChanges {
 
   @override
   void open(ProjectBoard board, String task) {}
+
+  @override
+  void openTerminal(ProjectBoard board, String container) {}
 }
 
 void main() {

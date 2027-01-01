@@ -2101,7 +2101,7 @@ class WorkServiceTest {
         final String offer;
         try (var window = changes.subscribe("project")) {
             offer =
-                    service.startAssistant("project", "Keep the data.", false, null, null)
+                    service.startAssistant("project", "Keep the data.", false, null, null, null)
                             .task()
                             .offer();
             assertThat(projects.work("project").snapshot().boardAssistants())
@@ -2119,7 +2119,11 @@ class WorkServiceTest {
                             assertThat(last.key()).isEqualTo(offer);
                             assertThat(last.state()).isEqualTo("starting");
                         });
-        assertThat(catchThrowable(() -> service.startAssistant("project", "", false, null, null)))
+        assertThat(
+                        catchThrowable(
+                                () ->
+                                        service.startAssistant(
+                                                "project", "", false, null, null, null)))
                 .as("no words")
                 .isInstanceOf(WorkRefusal.class);
         assertThat(store.saves).as("the start writes no planning state").isEqualTo(1);
@@ -2248,7 +2252,7 @@ class WorkServiceTest {
                         () -> service.stopStoryWork("project", "ST1", NOT_SHOWN, given -> Set.of()),
                         () ->
                                 service.startAssistant(
-                                        "project", "Keep the data.", false, null, null),
+                                        "project", "Keep the data.", false, null, null, null),
                         () ->
                                 service.chooseReading(
                                         "project", "AA1", choice(1, Basis.of(store.board()))),

@@ -421,7 +421,9 @@ final class SerializationCheck {
                                 org.fuin.porelo.planner.core.work.ReportedTask.Stage.STOPPED,
                                 2)),
                 Map.of("00000000-0000-0000-0000-000000000007", split()),
-                Map.of("00000000-0000-0000-0000-000000000011", WHEN));
+                Map.of(
+                        "00000000-0000-0000-0000-000000000011",
+                        new org.fuin.porelo.planner.core.work.BoardStart(WHEN, "ST1")));
     }
 
     /** A split of a story of which one issue was made and one was refused. */

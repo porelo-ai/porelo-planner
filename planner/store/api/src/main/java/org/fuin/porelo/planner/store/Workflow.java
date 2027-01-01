@@ -24,6 +24,8 @@ import org.jspecify.annotations.Nullable;
  *     made without marks, which no project's file gives
  * @param seed the minutes an issue of each size is expected to take until enough are measured, by
  *     size, in the sizes' order; empty for a project that gives none
+ * @param preAnalysis the one working state marked as the pre-analysis, which a story without issues
+ *     stands in until its first issues are made, or null for a workflow that has none
  */
 public record Workflow(
         List<String> states,
@@ -33,10 +35,35 @@ public record Workflow(
         Map<String, String> boxes,
         List<String> working,
         @Nullable String review,
-        Map<String, Double> seed) {
+        Map<String, Double> seed,
+        @Nullable String preAnalysis) {
 
     /** The most code points a box's label holds. */
     public static final int MOST_BOX = 40;
+
+    /**
+     * A workflow without a pre-analysis.
+     *
+     * @param states every state, in the workflow's order
+     * @param phases the phases, each naming states of {@code states}
+     * @param closed the states that close a story or an issue, in the workflow's order
+     * @param measured the states moving into which needs a stage record, in the workflow's order
+     * @param boxes the label of each state the board takes a story's drop on, by state
+     * @param working the states marked as working
+     * @param review the state marked as waiting for the person's review, or null
+     * @param seed the minutes an issue of each size is expected to take, by size
+     */
+    public Workflow(
+            final List<String> states,
+            final List<Phase> phases,
+            final List<String> closed,
+            final List<String> measured,
+            final Map<String, String> boxes,
+            final List<String> working,
+            final @Nullable String review,
+            final Map<String, Double> seed) {
+        this(states, phases, closed, measured, boxes, working, review, seed, null);
+    }
 
     /**
      * A workflow of a project that gives no minutes per size.
@@ -109,7 +136,8 @@ public record Workflow(
     /**
      * Copies the lists and refuses a state named twice, a phase naming an unknown state, an unknown
      * closed state, a box on an unknown state, a working or review state that is unknown, closed or
-     * marked as both, and a seed for no known size or of no minutes above 0.
+     * marked as both, a seed for no known size or of no minutes above 0, and a pre-analysis {@link
+     * #preAnalysisFault} refuses.
      */
     public Workflow {
         states = List.copyOf(states);
@@ -177,6 +205,57 @@ public record Workflow(
                 }
             }
         }
+        final String fault =
+                preAnalysis == null
+                        ? null
+                        : preAnalysisFault(states, closed, measured, working, preAnalysis);
+        if (fault != null) {
+            throw new IllegalArgumentException("A workflow's " + fault);
+        }
+    }
+
+    /**
+     * Why a state cannot be the pre-analysis: a story without issues waits before it, stands in it
+     * by its own state, and its first issues are made in the state after it.
+     *
+     * @param states every state, in the workflow's order
+     * @param closed the closed states
+     * @param measured the measured states
+     * @param working the working states
+     * @param state the state marked as the pre-analysis
+     * @return the fault, naming the state, or null when it can be
+     */
+    public static @Nullable String preAnalysisFault(
+            final List<String> states,
+            final List<String> closed,
+            final List<String> measured,
+            final List<String> working,
+            final String state) {
+        final String named = "state " + state + " is marked pre-analysis";
+        if (!states.contains(state)) {
+            return named + " and is no state of the workflow";
+        }
+        if (!working.contains(state)) {
+            return named + " and not marked working";
+        }
+        final int at = states.indexOf(state);
+        if (at == 0) {
+            return named + " and has no state before it, where a story waits for it";
+        }
+        final int building =
+                states.stream()
+                        .filter(each -> !closed.contains(each) && measured.contains(each))
+                        .findFirst()
+                        .map(states::indexOf)
+                        .orElse(-1);
+        if (at >= building - 1
+                || closed.contains(states.get(at + 1))
+                || working.contains(states.get(at + 1))) {
+            return named
+                    + " and is not followed by a waiting state before the building, where its"
+                    + " issues are made";
+        }
+        return null;
     }
 
     /** The seed in the sizes' order, so equal seeds also read the same as text. */
@@ -208,7 +287,8 @@ public record Workflow(
      * @return the workflow with them
      */
     public Workflow withSeed(final Map<String, Double> minutes) {
-        return new Workflow(states, phases, closed, measured, boxes, working, review, minutes);
+        return new Workflow(
+                states, phases, closed, measured, boxes, working, review, minutes, preAnalysis);
     }
 
     /**
@@ -220,7 +300,35 @@ public record Workflow(
      */
     public Workflow marked(final List<String> workingStates, final @Nullable String reviewState) {
         return new Workflow(
-                states, phases, closed, measured, boxes, workingStates, reviewState, seed);
+                states,
+                phases,
+                closed,
+                measured,
+                boxes,
+                workingStates,
+                reviewState,
+                seed,
+                preAnalysis);
+    }
+
+    /**
+     * This workflow with a state marked as the pre-analysis.
+     *
+     * @param state the working state to mark, or null for none
+     * @return the marked workflow
+     */
+    public Workflow withPreAnalysis(final @Nullable String state) {
+        return new Workflow(states, phases, closed, measured, boxes, working, review, seed, state);
+    }
+
+    /**
+     * The state the issues of a pre-analysis are made in, the one right after it, which the story
+     * then follows them into.
+     *
+     * @return the state, or null for a workflow without a pre-analysis
+     */
+    public @Nullable String afterPreAnalysis() {
+        return preAnalysis == null ? null : states.get(states.indexOf(preAnalysis) + 1);
     }
 
     /**
@@ -281,7 +389,8 @@ public record Workflow(
      * The state an open story with no issue left to tell one stands in, the one rule every store
      * reads it by: its own state when its issue list is whole and the state comes before building,
      * otherwise the first state, told with {@link Warning#noState()} when the list is in doubt or
-     * its own state names another.
+     * its own state names another. A state kept past the pre-analysis is told with {@link
+     * Warning#preAnalysisMissing()}.
      *
      * @param given the state the story itself states, or null or empty when it states none
      * @param whole whether the story's issue list is whole: no reference dropped, no issue outside
@@ -292,6 +401,9 @@ public record Workflow(
     public String ownState(
             final @Nullable String given, final boolean whole, final List<Warning> warnings) {
         if (given != null && keepsOwnState(given, whole)) {
+            if (preAnalysis != null && states.indexOf(given) > states.indexOf(preAnalysis)) {
+                warnings.add(Warning.preAnalysisMissing());
+            }
             return given;
         }
         final String first = states.get(0);

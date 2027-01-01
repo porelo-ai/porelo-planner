@@ -75,14 +75,14 @@ final class AssistantCalls implements CertifiedCalls {
         this.records = records;
         this.persons =
                 new BoardAssistantTasks(
-                        project -> records.apply(project).boardAssistants().keySet(), listed);
+                        project -> records.apply(project).boardAssistants(), listed);
         this.listed = listed;
         this.lastKeys = lastKeys;
         this.called = called;
     }
 
     @Override
-    public Caller.Assistant judge(
+    public Caller judge(
             final TaskPrincipal caller, final AgentOperation operation, final String path) {
         alive(caller, path);
         if (operation.access() == ToolAccess.WRITE

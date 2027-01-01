@@ -14,7 +14,6 @@ class ResultReaderTest {
                     Set.of("porelo", "Frontend"),
                     Set.of("o/p#1"),
                     Set.of("o/porelo#11", "o/porelo#13"),
-                    Set.of(),
                     2,
                     Set.of());
 

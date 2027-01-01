@@ -272,6 +272,22 @@ It looks at the whole plan too once a run ended or an issue stopped. The three s
 and it keeps them itself. A wrong value or an unknown key is a fault of the load: the built-in times hold, and the
 start names no agent.
 
+## The words a pre-analysis starts with
+
+The optional key `pre-analysis-words` of `stories/work.yml` holds the words the start of an assistant opens with when a
+story without issues is dropped on **Accept**:
+
+```yaml
+pre-analysis-words: "Ask me what {story} leaves open, then propose its issues."
+```
+
+`{story}` stands for the story's id, wherever it is written. A text without it is taken as it stands, since the
+assistant is told of its story anyway. Put the text in quotes: YAML does not take one that begins with `{story}` as a
+text otherwise. The words are only the start's first proposal, and the person changes them as they like. Without the
+key they are `Analyze the story {story} with me.`
+
+Blank words, more than 4000 characters or anything but a text are a fault of the load, and those words hold too.
+
 ## What fails the load
 
 A file that is missing, is no YAML or has no `work` mapping leaves no rule, with one fault. Otherwise a role or a

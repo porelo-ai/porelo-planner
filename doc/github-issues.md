@@ -158,7 +158,9 @@ shows each `Status` change with its time, its actor and the states before and af
   or in its second when GitHub closed it as not planned, a duplicate included, and no `Status` is written when it is closed.
   An open story whose `Status` is empty follows its issues in states of the workflow, and one with no issue left to
   follow stands in the state its `Status` names. When its issues all stand outside the workflow, or those inside it
-  are all closed while another stands outside it, it takes no state, warned `NoState`.
+  are all closed while another stands outside it, it takes no state, warned `NoState`. In a workflow with a
+  pre-analysis, one with no issue left whose `Status` names a state after it and before the building keeps that state,
+  warned `PreAnalysisMissing`; the warning holds nothing back, and no analysis starts.
 - **GitHub's own project workflows:** The project's built-in workflows "Item closed" and "Item reopened" must be turned
   off: each sets a `Status` of its own after a close or a reopen and so writes over the state the planner or a person
   gave the item.
@@ -330,6 +332,9 @@ Every other item a person edited into something the board cannot hold is shown, 
   the field still holds that state under the name it had before the planner's workflow renamed it (`Preparing for
   Backlog`, now `Backlog check`), the fault names the option to rename and its new name, since GitHub keeps an
   option's items only through a rename, never through a second option.
+- **In Pre-Analysis:** A project whose workflow has this state, as the planner's own has, needs the option in `Status`,
+  added by a person once per project. Without it a story without issues cannot be accepted: no assistant starts, and the
+  answer says which option is missing.
 - **Stage body sections:** A stage's result overwrites the sections of the body its kind writes and no other byte.
 
 ### New issues and ideas

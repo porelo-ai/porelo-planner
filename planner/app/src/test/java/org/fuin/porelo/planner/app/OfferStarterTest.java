@@ -477,7 +477,8 @@ class OfferStarterTest {
         projects.tools(TestProjects.RELEASED);
         starts.then(new PoreloStarts.Outcome.Started("talk-1"));
 
-        final var answer = service.startAssistant("project", "Keep the data.", false, null, null);
+        final var answer =
+                service.startAssistant("project", "Keep the data.", false, null, null, null);
 
         assertThat(answer.start().state()).as("started").isEqualTo(StartedTask.StateWords.STARTED);
         assertThat(answer.start().container()).as("its task").isEqualTo("talk-1");
@@ -507,7 +508,7 @@ class OfferStarterTest {
                         new PoreloStarts.Refusal.NoCertifiedKey("project", "planner/r")),
                 new PoreloStarts.Outcome.Started("box-1"));
 
-        final var first = service.startAssistant("project", "Tidy.", false, null, null);
+        final var first = service.startAssistant("project", "Tidy.", false, null, null, null);
         final String offer = first.task().offer();
 
         assertThat(first.start().waitsOn())
@@ -595,7 +596,8 @@ class OfferStarterTest {
         pausingLong(stock, Duration.ofHours(1));
         starts.then(new PoreloStarts.Outcome.Started("box-1"));
 
-        stock.offer = service.startAssistant("project", "Tidy.", false, null, null).task().offer();
+        stock.offer =
+                service.startAssistant("project", "Tidy.", false, null, null, null).task().offer();
         final int before = stock.looks.get();
         eventually(() -> stock.looks.get() > before + 2);
         assertThat(starts.asked()).as("no Start without a key").isEmpty();
@@ -611,7 +613,7 @@ class OfferStarterTest {
         final PressStock stock = new PressStock();
         pausingLong(stock, Duration.ofHours(1));
         starts.then(noKey());
-        service.startAssistant("project", "Tidy.", false, null, null);
+        service.startAssistant("project", "Tidy.", false, null, null, null);
         final CountDownLatch slow = new CountDownLatch(1);
         try {
             stock.slow.set(slow);
@@ -635,7 +637,7 @@ class OfferStarterTest {
         pausingLong(stock, Duration.ofHours(1));
         starts.then(noKey(), noKey(), noKey(), noKey());
 
-        service.startAssistant("project", "Tidy.", false, null, null);
+        service.startAssistant("project", "Tidy.", false, null, null, null);
         eventually(() -> starts.asked().size() == 2);
 
         Thread.sleep(PAUSE.toMillis() * 10);
@@ -649,7 +651,7 @@ class OfferStarterTest {
         pausingLong(stock, SHORT);
         starts.then(noKey());
 
-        service.startAssistant("project", "Tidy.", false, null, null);
+        service.startAssistant("project", "Tidy.", false, null, null, null);
         Thread.sleep(SHORT.toMillis() * 2);
         final int over = stock.looks.get();
 
@@ -665,7 +667,7 @@ class OfferStarterTest {
         pausingLong(stock, Duration.ofHours(1));
         starts.then(new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.VaultLocked()));
 
-        service.startAssistant("project", "Tidy.", false, null, null);
+        service.startAssistant("project", "Tidy.", false, null, null, null);
         eventually(starter::idle);
         final int before = stock.looks.get();
 
@@ -746,7 +748,9 @@ class OfferStarterTest {
         service.handingOver(over);
         try {
             final String offer =
-                    service.startAssistant("project", "Tidy.", false, null, null).task().offer();
+                    service.startAssistant("project", "Tidy.", false, null, null, null)
+                            .task()
+                            .offer();
             eventually(() -> porelo.sent.get() == 1);
 
             porelo.stop.countDown();

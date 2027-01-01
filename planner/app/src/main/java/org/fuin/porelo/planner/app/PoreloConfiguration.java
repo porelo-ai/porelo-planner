@@ -178,6 +178,17 @@ public class PoreloConfiguration {
     }
 
     /**
+     * What became of the starts of the stories' pre-analyses, for the reads of the board.
+     *
+     * @param work the use cases that keep the starts
+     * @return tells them
+     */
+    @Bean
+    BoardItemReads.PreAnalyses preAnalyses(final WorkService work) {
+        return work::preAnalysisStarts;
+    }
+
+    /**
      * What porelod's list last said of the plans' deputies.
      *
      * @return the deputies' tasks, none before the first list
@@ -579,8 +590,49 @@ public class PoreloConfiguration {
         // Every save that can add offers is taken by the runs first, a task's event too.
         projects.onReacted(starter::changed);
         work.handingOver(starter);
+        starter.assistantsMoved(changes::changedAside);
         work.takingNoModel(new PoreloAgents(calls)::takingNoModelOrNone);
         return starter;
+    }
+
+    /**
+     * Moves the stories back whose pre-analysis has no assistant any more.
+     *
+     * @param calls the calls to porelod
+     * @param projects the projects the planner plans
+     * @param work tells what became of each start
+     * @param starter tells each change of a project's tasks, its starts and its board
+     * @param boards writes the moves
+     * @param changes tells the windows a refused start before its story leaves
+     * @param pollInterval the polling period, for which a start without a task is looked for
+     * @param limits the factors
+     * @return the settling
+     */
+    @Bean(destroyMethod = "close")
+    PreAnalysisSettling preAnalysisSettling(
+            final PoreloCalls calls,
+            final Projects projects,
+            final WorkService work,
+            final OfferStarter starter,
+            final BoardService boards,
+            final ChangesRegistry changes,
+            @Value("${planner.poll-interval:3m}") final Duration pollInterval,
+            final ObjectProvider<LimitFactors> limits) {
+        final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
+        final PreAnalysisSettling settling =
+                new PreAnalysisSettling(
+                        projects,
+                        work,
+                        new PreAnalysisMoves(boards),
+                        PoreloTaskLookup.ofTalks(calls, taskRuns(calls, projects, factors)),
+                        changes::changedAside,
+                        Clock.systemUTC(),
+                        PreAnalysisSettling.SAID,
+                        factors.polling(
+                                StoreConfiguration.positive(
+                                        "planner.poll-interval", pollInterval)));
+        starter.settling(settling::changed);
+        return settling;
     }
 
     /**

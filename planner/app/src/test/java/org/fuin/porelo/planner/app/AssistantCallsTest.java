@@ -260,20 +260,61 @@ class AssistantCallsTest {
     void thePersonsAssistantIsToldFromAnotherTaskForAMoveAlone() {
         // Harm: the person's assistant is refused what it was started for, or every task may it.
         final AgentOperation move = new AgentOperation("moveIssues", ToolAccess.WRITE);
-        record = new Snapshot(1, Map.of()).withBoardAssistants(2, Map.of(KEY, Instant.EPOCH));
+        record =
+                new Snapshot(1, Map.of())
+                        .withBoardAssistants(
+                                2,
+                                Map.of(
+                                        KEY,
+                                        new org.fuin.porelo.planner.core.work.BoardStart(
+                                                Instant.EPOCH, null)));
 
         assertThat(calls.judge(CALLER, move, "/projects/one/states"))
                 .as("under the key recorded")
+                .extracting(Caller::assistant)
                 .isEqualTo(Caller.Assistant.YES);
         assertThat(calls.judge(CALLER, EVENTS, "/projects/one/outline"))
                 .as("a call that names no state")
+                .extracting(Caller::assistant)
                 .isEqualTo(Caller.Assistant.NO);
         listed.clear();
         assertThat(calls.judge(CALLER, move, "/projects/one/states"))
                 .as("once it ended")
+                .extracting(Caller::assistant)
                 .isEqualTo(Caller.Assistant.NO);
         unread = true;
         assertThat(calls.judge(CALLER, move, "/projects/one/states"))
+                .as("while the list is not read")
+                .extracting(Caller::assistant)
+                .isEqualTo(Caller.Assistant.UNREAD);
+    }
+
+    @Test
+    void aNewIssueOfAPreAnalysissAssistantIsToldWithItsStoryAndNoMoreRights() {
+        // Harm: its second issue is made in New and takes the accepted story back there.
+        final AgentOperation create = new AgentOperation("createIssue", ToolAccess.WRITE);
+        record =
+                new Snapshot(1, Map.of())
+                        .withBoardAssistants(
+                                2,
+                                Map.of(
+                                        KEY,
+                                        new org.fuin.porelo.planner.core.work.BoardStart(
+                                                Instant.EPOCH, "example-project#4")));
+
+        assertThat(calls.judge(CALLER, create, "/projects/one/issues"))
+                .as("the task recorded for the story")
+                .isEqualTo(
+                        new Caller(
+                                CALLER.name(),
+                                Caller.Assistant.YES_WITHOUT_RIGHTS,
+                                "example-project#4"));
+        listed.clear();
+        assertThat(calls.judge(CALLER, create, "/projects/one/issues").preAnalyzed())
+                .as("another task")
+                .isNull();
+        unread = true;
+        assertThat(calls.judge(CALLER, create, "/projects/one/issues").assistant())
                 .as("while the list is not read")
                 .isEqualTo(Caller.Assistant.UNREAD);
     }

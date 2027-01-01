@@ -7,6 +7,7 @@ import java.util.Objects;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.Story;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -97,6 +98,26 @@ public record BoardAssistant(
     }
 
     /**
+     * Offers the assistant of no story.
+     *
+     * @param board the project's board
+     * @param work the project's work rules
+     * @param words the person's first words
+     * @param agent the agent the person chose, or null for the first sound rule's
+     * @param model the model the person chose, or null for the first sound rule's
+     * @return the offer
+     * @throws WorkRefusal as {@link #offer(Board, Work, String, String, String, String)} does
+     */
+    public static BoardAssistant offer(
+            final Board board,
+            final Work work,
+            final String words,
+            final @Nullable String agent,
+            final @Nullable String model) {
+        return offer(board, work, words, agent, model, null);
+    }
+
+    /**
      * Offers the assistant.
      *
      * @param board the project's board
@@ -105,6 +126,8 @@ public record BoardAssistant(
      * @param agent the agent the person chose, or null for the first sound rule's
      * @param model the model the person chose, or null for the first sound rule's; one without the
      *     other is refused
+     * @param story the story without issues whose pre-analysis the assistant is for, or null for
+     *     none
      * @return the offer
      * @throws WorkRefusal when the words are empty or too long, no sound work rule offers an agent,
      *     or the agent chosen is offered by none
@@ -114,7 +137,8 @@ public record BoardAssistant(
             final Work work,
             final String words,
             final @Nullable String agent,
-            final @Nullable String model) {
+            final @Nullable String model,
+            final @Nullable String story) {
         if (words.isBlank()
                 || words.codePointCount(0, words.length()) > MOST
                 || (agent == null) != (model == null)) {
@@ -129,7 +153,7 @@ public record BoardAssistant(
                 if (agent != null && model != null && !first.takes(agent, model)) {
                     continue;
                 }
-                return chosen(first, brief(board, words), agent, model);
+                return chosen(first, brief(board, words, story), agent, model);
             }
         }
         if (sound) {
@@ -157,7 +181,8 @@ public record BoardAssistant(
         return !name.isBlank() && name.length() <= 128;
     }
 
-    private static String brief(final Board board, final String words) {
+    private static String brief(
+            final Board board, final String words, final @Nullable String story) {
         final StringBuilder places = new StringBuilder();
         for (final ProjectRepository repository : board.repositories()) {
             places.append("- `")
@@ -176,7 +201,9 @@ public record BoardAssistant(
                 + words
                 + "\n"
                 + fence
-                + "\n\nThe project's repositories are here, read only, each by the name an issue's"
+                + "\n\n"
+                + (story == null ? "" : preAnalysis(board, story))
+                + "The project's repositories are here, read only, each by the name an issue's"
                 + " repository carries:\n"
                 + places
                 + "\nYour tools of the planner:\n"
@@ -195,12 +222,46 @@ public record BoardAssistant(
                 + "- Before you make a story, search whether it exists already.\n"
                 + "- For a new issue, ask whether an agent or the person works it; never choose it"
                 + " yourself.\n"
+                + "- A new issue lies in a repository a task works in, which the project's own, the"
+                + " first above, is only when the project names no other.\n"
+                + "- A story with no issue left to build is not moved to Backlog or the like. Its"
+                + " pre-analysis finds its first issues; the person starts it on the board.\n"
                 + closing(closed)
                 + "- You start and stop no work, and you do not change the project's files.\n"
                 + "- Where the planner refuses a call, say what it refused; never look for another"
                 + " way.\n"
                 + "- After each round of changes list what you changed, for each field with its"
                 + " old and its new value.\n";
+    }
+
+    /**
+     * What the talk is for when it is a story's pre-analysis. The story's title is a text of
+     * others, so only its id stands here.
+     */
+    private static String preAnalysis(final Board board, final String id) {
+        final String back = board.story(id).map(Story::state).orElseThrow();
+        return "This talk is the pre-analysis of the story "
+                + id
+                + ", which has no open issues yet and stands in "
+                + board.workflow().preAnalysis()
+                + " while you talk. What it is for is to find the story's first issues:\n"
+                + "1. Read the story with getStory, and in the repositories what you need to"
+                + " understand it.\n"
+                + "2. Propose its first issues to the person: for each its title, its repository,"
+                + " what must be true once it is done, and whether an agent or the person works it."
+                + " Make no full plan; each issue is analyzed later, on its own.\n"
+                + "3. Make them only after the person's yes, under this story, all of them in one"
+                + " call of applyBoardChange. Name the state "
+                + board.workflow().afterPreAnalysis()
+                + " for each, also for one you make later. Making them ends the pre-analysis: the"
+                + " planner moves the story itself to "
+                + board.workflow().afterPreAnalysis()
+                + ", so you move neither it nor them there. Read the story again before you name its"
+                + " state to the person, and name the one it then has.\n"
+                + "4. When the person breaks off or wants no issues, make none and move the story"
+                + " to "
+                + back
+                + " with moveIssues; breaking off is the person's yes to that move.\n\n";
     }
 
     /** What it may close: the first closed state completes work, every later one rejects it. */

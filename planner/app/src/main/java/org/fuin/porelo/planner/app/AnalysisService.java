@@ -166,7 +166,10 @@ public class AnalysisService implements OpenAnalysesOf {
                 refused(
                         project,
                         null,
-                        () -> analyses(project).make(new Scope(stories), new Seen(seen)));
+                        () -> {
+                            haveIssues(projects.given(project).store().board(), stories);
+                            return analyses(project).make(new Scope(stories), new Seen(seen));
+                        });
         return AnalysisAnswers.made(
                 made,
                 release(
@@ -1103,6 +1106,20 @@ public class AnalysisService implements OpenAnalysesOf {
         return work.roles().get(name);
     }
 
+    /** Refuses stories with no issue left to analyze, whose pre-analysis finds their first ones. */
+    private static void haveIssues(final Board now, final List<String> stories) {
+        final List<String> empty = stories.stream().filter(now::noIssueLeft).toList();
+        if (!empty.isEmpty()) {
+            throw new AnalysisRefusal(
+                    AnalysisRefusal.Code.NOT_ACCEPTABLE,
+                    "A story with no issue left is not analyzed; its pre-analysis finds its first"
+                            + " issues: "
+                            + String.join(", ", empty)
+                            + ".",
+                    empty);
+        }
+    }
+
     /** The stories as the board holds them now, each with its issues. */
     private static List<Story> stories(final Board now, final List<String> ids) {
         final List<Story> stories = new ArrayList<>();
@@ -1119,46 +1136,31 @@ public class AnalysisService implements OpenAnalysesOf {
             for (final String issueId : story.issues()) {
                 now.issue(issueId).map(AnalysisService::given).ifPresent(issues::add);
             }
-            stories.add(
-                    new Story(
-                            story.id(),
-                            story.title(),
-                            story.version().value(),
-                            issues,
-                            story.description(),
-                            story.issuesWhole() && issues.size() == story.issues().size()));
+            stories.add(new Story(story.id(), story.title(), story.version().value(), issues));
         }
         return stories;
     }
 
-    /** What the board's finished issues took, for the stories' issues and each repository. */
+    /** What the board's finished issues took, for each of the stories' issues and repositories. */
     private static Taken taken(final Board now, final List<Story> stories) {
         final Map<String, Map<String, List<Double>>> minutes = Velocity.samples(now);
         final Map<String, Map<String, List<Double>>> tokens = Velocity.tokens(now);
         final Map<String, List<Taken.Size>> sizes = new LinkedHashMap<>();
         final Map<String, Taken.Nearest> nearest = new LinkedHashMap<>();
         final NearestIssue like = new NearestIssue(now);
-        final List<String> names = now.names();
-        // No task works in the project's own repository, the first, where it names others.
-        final java.util.Set<String> repositories =
-                new java.util.LinkedHashSet<>(
-                        names.size() > 1 ? names.subList(1, names.size()) : names);
-        stories.forEach(
-                story -> story.issues().forEach(issue -> repositories.add(issue.repository())));
-        for (final String repository : repositories) {
-            sizes.put(
-                    repository,
-                    Fields.SIZES.stream()
-                            .map(
-                                    size ->
-                                            new Taken.Size(
-                                                    size,
-                                                    figures(minutes, repository, size),
-                                                    figures(tokens, repository, size)))
-                            .toList());
-        }
         for (final Story story : stories) {
             for (final Story.Issue issue : story.issues()) {
+                sizes.computeIfAbsent(
+                        issue.repository(),
+                        repository ->
+                                Fields.SIZES.stream()
+                                        .map(
+                                                size ->
+                                                        new Taken.Size(
+                                                                size,
+                                                                figures(minutes, repository, size),
+                                                                figures(tokens, repository, size)))
+                                        .toList());
                 now.issue(issue.id())
                         .flatMap(like::of)
                         .ifPresent(

@@ -310,6 +310,7 @@ public final class ProjectFile {
             """
             states:
               - {name: New, closed: false}
+              - {name: In Pre-Analysis, closed: false, working: true, pre-analysis: true}
               - {name: Accepted, closed: false, box: Accept}
               - {name: In analysis, closed: false, working: true}
               - {name: Analyzed, closed: false}
@@ -324,7 +325,7 @@ public final class ProjectFile {
               - {name: Finished, closed: true, measured: true, box: Prepare finished}
               - {name: Rejected, closed: true, box: Prepare rejection}
             phases:
-              - {name: Ideas, states: [New, Accepted]}
+              - {name: Ideas, states: [New, In Pre-Analysis, Accepted]}
               - {name: Analysis, states: [In analysis, Analyzed]}
               - {name: Estimation, states: [Under estimation, Estimated]}
               - {name: Backlog, states: [Backlog check, Backlog]}

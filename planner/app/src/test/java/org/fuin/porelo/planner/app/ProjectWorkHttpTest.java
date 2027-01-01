@@ -104,7 +104,8 @@ class ProjectWorkHttpTest {
                                                 CommandQueues.DIRECT,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT),
-                                        new BoardItemReads(projects.tracker())),
+                                        new BoardItemReads(
+                                                projects.tracker(), (project, board) -> Map.of())),
                                 new StoryWorkController(
                                         BoardService.of(
                                                 projects.tracker(),

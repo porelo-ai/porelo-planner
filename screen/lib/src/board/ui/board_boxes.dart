@@ -20,8 +20,8 @@ const _starts = {
 };
 
 /// What stands pinned under the head of a phase's column while it scrolls: the box of each of the phase's working
-/// states and of each other state that names one, and in the phase of the workflow's first state Reopen below them,
-/// since a reopened story lands there. The boxes are the only places a story is dropped on.
+/// states but the pre-analysis, and of each other state that names one, and in the phase of the workflow's first state
+/// Reopen below them, since a reopened story lands there. The boxes are the only places a story is dropped on.
 class PhaseBoxes extends StatelessWidget {
   /// Takes the page's shared model, the phase and whether its column is folded.
   const PhaseBoxes({required this.model, required this.phase, required this.folded, super.key});
@@ -43,7 +43,7 @@ class PhaseBoxes extends StatelessWidget {
     final first = board.reopenTo;
     final children = <Widget>[
       for (final state in board.states)
-        if (phase.states.contains(state.name))
+        if (phase.states.contains(state.name) && !state.isPreAnalysis)
           if (state.kind == 'WORKING' ? state.name : state.boxLabel case final label?)
             _box(context, target: state, label: label, id: state.name),
       if (first != null && phase.states.contains(first.name))

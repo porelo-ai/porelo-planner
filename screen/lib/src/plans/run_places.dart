@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:porelo_contracts_planner/planner.dart' show Issue, PlanWorkIssue, Story, WorkRuleResult;
+import 'package:porelo_contracts_planner/planner.dart' show Issue, PlanWorkIssue, Story;
 import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
 import '../board/board_models.dart';
@@ -29,7 +29,6 @@ import 'run_attention.dart';
 import 'run_models.dart';
 import 'start_hooks.dart';
 import 'story_work.dart';
-import 'work_rule.dart';
 import 'ui/assistant_start_line.dart';
 import 'ui/assistant_wizard.dart';
 import 'ui/plan_keys_notice.dart';
@@ -189,8 +188,9 @@ class RunPlaces implements BoardPlaces {
   }
 
   /// Reads what the project's file lacks, then shows the wizard, which starts the assistant. After a failed start it
-  /// opens with what was typed for that one, and with why it failed.
-  Future<void> _startAssistant(BuildContext context) async {
+  /// opens with what was typed for that one, and with why it failed. With [story] it starts that story's pre-analysis,
+  /// whatever other assistant is under way, and opens with the project's words for it.
+  Future<void> _startAssistant(BuildContext context, {Story? story}) async {
     final hooks = this.hooks;
     final wizards = hooks?.wizards;
     if (hooks == null || wizards == null) return;
@@ -200,7 +200,7 @@ class RunPlaces implements BoardPlaces {
     final read = await _runs.readAssistantStart();
     final under = context.mounted ? context : page;
     if (read == null || !under.mounted) return;
-    if (read.last case final last? when _runs.takeOverAssistant(last)) {
+    if (read.last case final last? when story == null && _runs.takeOverAssistant(last)) {
       // The line stands on the next frame.
       WidgetsBinding.instance.addPostFrameCallback((_) => _showLine());
       return;
@@ -212,8 +212,18 @@ class RunPlaces implements BoardPlaces {
       board.reportActionProblem(error);
       return;
     }
-    final form = AssistantForm(board, machine: machine, press: hooks.press, projectFileLines: read.projectFileLines);
-    final failed = _runs.assistant.state == AssistantStartState.failed ? _runs.assistant : null;
+    final last = story == null ? _runs.assistant : _runs.preAnalysisOf(story.id);
+    final failed = last?.state == AssistantStartState.failed ? last : null;
+    // A failed pre-analysis opened again from the board's button is tried again for the same story.
+    final analyzed = story ?? board.stories.where((each) => each.id == failed?.story).firstOrNull;
+    final form = AssistantForm(
+      board,
+      machine: machine,
+      press: hooks.press,
+      projectFileLines: read.projectFileLines,
+      story: analyzed == null ? null : (id: analyzed.id, seen: {analyzed.id: analyzed.version}),
+    );
+    if (story != null) form.typeWords((read.preAnalysisWords ?? preAnalysisWords).replaceAll('{story}', story.id));
     if (failed?.typed case final typed?) {
       form
         ..typeWords(typed.words)
@@ -225,6 +235,41 @@ class RunPlaces implements BoardPlaces {
     } finally {
       form.dispose();
     }
+  }
+
+  @override
+  Future<void> startPreAnalysis(BuildContext context, Story story) async {
+    if (_assistantUnavailable case final why?) return board.sayActionProblem(why);
+    await _startAssistant(context, story: story);
+  }
+
+  /// Opens the terminal of the task that works out the first issues of the story [id], as the board names it now.
+  void _openPreAnalysis(String id) {
+    final story = board.stories.where((each) => each.id == id).firstOrNull;
+    final container = story?.preAnalysis?.container;
+    if (container == null) return;
+    if (_taskUnavailable(container) case final why?) return board.sayActionProblem(why);
+    try {
+      _runs.taskChanges?.openTerminal(board, container);
+    } catch (error) {
+      board.reportActionProblem(error);
+    }
+  }
+
+  /// The start of the pre-analysis [story] stands in, while it waits for something; null otherwise.
+  AssistantStart? _waitingPreAnalysis(Story story) {
+    final start = board.inPreAnalysis(story) ? _runs.preAnalysisOf(story.id) : null;
+    return start?.state == AssistantStartState.waiting ? start : null;
+  }
+
+  /// Does what ends the wait of the story [id]'s pre-analysis, as it stands now.
+  Future<void> _remedyPreAnalysis(String id) async {
+    final start = _runs.preAnalysisOf(id);
+    final remedy = start?.remedy;
+    if (start == null || remedy == null) return;
+    await remedy.run();
+    // The line above the board says it of the newest start alone.
+    if (start.problem case final problem? when !identical(start, _runs.assistant)) board.sayActionProblem(problem);
   }
 
   @override
@@ -254,6 +299,20 @@ class RunPlaces implements BoardPlaces {
             if (entry?.shownOf(story.id) case final shown?) entry!.open(shown.analysis);
           },
         ),
+      if (_waitingPreAnalysis(story) case final start?) ...[
+        BoardLine([start.waitWords!], kind: BoardLineKind.note, key: 'planning-pre-analysis-waits ${story.id}'),
+        if (start.remedy case final remedy?)
+          BoardLine(
+            [remedy.label],
+            key: 'planning-pre-analysis-remedy ${story.id}',
+            open: () => unawaited(_remedyPreAnalysis(story.id)),
+          ),
+      ] else if (board.inPreAnalysis(story) && story.preAnalysis?.container != null)
+        BoardLine(
+          const ['Open the terminal'],
+          key: 'planning-pre-analysis-terminal ${story.id}',
+          open: () => _openPreAnalysis(story.id),
+        ),
       if (_raised(story))
         BoardLine(
           const ['needs you'],
@@ -265,6 +324,8 @@ class RunPlaces implements BoardPlaces {
   }
 
   String? _workWords(Story story) {
+    // The person's assistant works on it, which is no run to report.
+    if (board.inPreAnalysis(story)) return null;
     // Said of every story left to finish, so no card reads as if nobody worked it while nobody can tell.
     if (!_runs.known && _runs.planner is! NoPlanner) {
       return board.state(story.state)?.kind == 'CLOSED' ? null : 'Its run is not known';
@@ -319,7 +380,7 @@ class RunPlaces implements BoardPlaces {
       label: 'Start work…',
       unavailable:
           _runs.startUnavailable(story) ??
-          (!board.states.any((state) => state.kind == 'WORKING') ? 'no working state was reported' : null),
+          (!board.states.any((state) => state.startsWork) ? 'no working state was reported' : null),
       run: () => unawaited(start(context(), story)),
       wayOn: switch (_runs.startHold(story)?.attention) {
         null => null,
@@ -343,14 +404,10 @@ class RunPlaces implements BoardPlaces {
     final named = target != null;
     target ??=
         _runs.workingStateFrom(story.state) ??
-        board.states.where((state) => state.kind == 'WORKING' && state.name != story.state).firstOrNull ??
-        board.states.where((state) => state.kind == 'WORKING').firstOrNull;
+        board.states.where((state) => state.startsWork && state.name != story.state).firstOrNull ??
+        board.states.where((state) => state.startsWork).firstOrNull;
     final hooks = this.hooks;
     if (target == null || hooks == null) return;
-    if (named && story.issuesWhole && story.issues.isEmpty) {
-      final analyzing = _runs.rules?.of(target.name)?.result == WorkRuleResult.analysis;
-      if (_entry case final entry? when analyzing) return _analyze(context, entry, story.id);
-    }
     await openPlanningStart(
       context,
       board,
@@ -366,16 +423,6 @@ class RunPlaces implements BoardPlaces {
       openAnalysis: (on, analysis) =>
           identical(on, board) ? _entry?.open(analysis) : _entry?.openOn(hooks.machines(board)[on], analysis),
     );
-  }
-
-  /// Opens the analysis of [story], which has no issue, and makes it first where none is open.
-  Future<void> _analyze(BuildContext context, AnalysisEntry entry, String story) async {
-    try {
-      if (entry.openOf(story) case final open?) return entry.open(open);
-      await entry.analyzeStory(context, story);
-    } catch (error) {
-      board.reportActionProblem(error);
-    }
   }
 
   Future<void> _stop(BuildContext context, Story story) async {

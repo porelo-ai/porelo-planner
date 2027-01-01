@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart'
@@ -12,6 +13,8 @@ import 'package:porelo_contracts_planner/planner.dart'
         PassOver,
         PlanWork,
         PlanWorkIssue,
+        PlanningStartTask,
+        PlanningStartTaskKind,
         RunAtWork,
         StartedTask,
         StartedTaskState,
@@ -92,8 +95,40 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
 
   final _assistants = <String, AssistantStart>{};
 
-  /// The start of the person's assistant in the project shown; each project keeps its own.
-  AssistantStart get assistant => _assistants[project] ??= AssistantStart(project)..addListener(_assistantChanged);
+  /// The start of the person's newest assistant in the project shown; each project keeps its own.
+  AssistantStart get assistant => _assistants[project] ??= _newStart();
+
+  /// Per project and story, the start of its pre-analysis, which goes on while another assistant is the newest.
+  final _preAnalyses = <(String, String), _PreAnalysis>{};
+
+  /// The start of the pre-analysis of [story], a story of the project shown; null where none is known.
+  AssistantStart? preAnalysisOf(String story) => _preAnalyses[(project, story)]?.start;
+
+  Iterable<AssistantStart> get _preAnalysisStarts => [
+    for (final MapEntry(key: (name, _), :value) in _preAnalyses.entries)
+      if (name == project) value.start,
+  ];
+
+  AssistantStart _newStart() => AssistantStart(project)..addListener(_assistantChanged);
+
+  /// Has [start] be the newest one shown; the one before goes on where a story follows it.
+  void _showNewest(AssistantStart start) {
+    final before = _assistants[project];
+    _assistants[project] = start;
+    _release(before);
+  }
+
+  void _followPreAnalysis(String story, _PreAnalysis followed) {
+    final before = _preAnalyses[(project, story)];
+    _preAnalyses[(project, story)] = followed;
+    _release(before?.start);
+  }
+
+  /// Ends [start] unless the line or a story still shows it.
+  void _release(AssistantStart? start) {
+    if (start == null || _assistants.containsValue(start)) return;
+    if (!_preAnalyses.values.any((each) => identical(each.start, start))) start.dispose();
+  }
 
   /// How long until the planner is asked again of a start its machine does not list.
   static const _assistantPeriod = Duration(seconds: 20);
@@ -214,7 +249,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
 
   /// The first working state whose rule takes what stands in [state]; null where none does or no rules are known.
   planner_answer.State? workingStateFrom(String state) => board.states
-      .where((each) => each.kind == 'WORKING' && (rules?.of(each.name)?.from.contains(state) ?? false))
+      .where((each) => each.startsWork && (rules?.of(each.name)?.from.contains(state) ?? false))
       .firstOrNull;
 
   /// What the planner's last answer of the work rules was, a failed read among them.
@@ -241,7 +276,15 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     final held = _assistants[project];
     if (held?.window != null && planner is! NoPlanner && startHooks?.starts?.call(planner, project) != held!.window) {
       _assistants.remove(project);
-      held.dispose();
+      _release(held);
+    }
+    if (planner is! NoPlanner) {
+      final window = startHooks?.starts?.call(planner, project);
+      for (final MapEntry(key: at, value: followed) in _preAnalyses.entries.toList()) {
+        if (at.$1 != project || followed.start.window == null || followed.start.window == window) continue;
+        _preAnalyses.remove(at);
+        _release(followed.start);
+      }
     }
     _told?.removeListener(_workTold);
     _ruled?.removeListener(_changed);
@@ -264,6 +307,41 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     for (final story in board.stories) {
       _acknowledgeStoryStart(story);
     }
+    _hearPreAnalyses();
+  }
+
+  /// Takes what the board says of each story's pre-analysis, since the planner itself tells the newest start alone. Said
+  /// [again] after a while, unchanged words count too: the start still waits although its key was certified.
+  void _hearPreAnalyses({bool again = false}) {
+    if (!board.live) return;
+    for (final story in board.stories) {
+      final (told, followed) = (story.preAnalysis, _preAnalyses[(project, story.id)]);
+      // The planner has not answered yet, so what the board says may be of an earlier start.
+      if (followed != null && followed.start.sending) continue;
+      if (told == null) {
+        // A refusal is kept, so that the next try can say it.
+        if (followed == null || !followed.onBoard || followed.start.state == AssistantStartState.failed) continue;
+        _preAnalyses.remove((project, story.id));
+        _release(followed.start);
+      } else if (followed != null && followed.start.key == told.key) {
+        final repeated = again && followed.start.toldByPlanner && !identical(followed.start, _assistants[project]);
+        if (repeated || !followed.heardAs(told)) followed.start.hear(told);
+        followed
+          ..heard = told
+          ..onBoard = true;
+      } else {
+        final window = startHooks?.starts?.call(planner, project);
+        final start = _newStart();
+        _followPreAnalysis(
+          story.id,
+          _PreAnalysis(start)
+            ..heard = told
+            ..onBoard = true,
+        );
+        if (_assistants[project]?.key == told.key) _showNewest(start);
+        start.take(told, window: window, story: story.id, certify: _certifyLater(told));
+      }
+    }
   }
 
   void _workTold() {
@@ -282,9 +360,13 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     _changed();
   }
 
-  /// Asks the planner again after a while, as long as only it can tell what becomes of the assistant shown.
+  /// Asks the planner again after a while, as long as only it can tell what becomes of an assistant followed.
   void _followAssistant() {
-    if (_disposed || _assistants[project]?.toldByPlanner != true) {
+    final told = [
+      for (final start in {?_assistants[project], ..._preAnalysisStarts})
+        if (start.toldByPlanner) start,
+    ];
+    if (_disposed || told.isEmpty) {
       _askAgain?.cancel();
       _askAgain = null;
       return;
@@ -293,7 +375,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
       PlanningLimited(:final limits) => limits,
       _ => PlanningLimits.ones,
     };
-    final soon = _assistants[project]!.undecided;
+    final soon = told.any((start) => start.undecided);
     if (soon && !_askSoon) {
       _askAgain?.cancel();
       _askAgain = null;
@@ -302,7 +384,8 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     _askSoon = soon;
     _askAgain = Timer(limits.pollingOf(soon ? _judgedPeriod : _assistantPeriod), () {
       _askAgain = null;
-      unawaited(_askOfAssistant());
+      _hearPreAnalyses(again: true);
+      unawaited(_askOfAssistant().whenComplete(_followAssistant));
     });
   }
 
@@ -319,7 +402,8 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
         // A window that did not begin the start has no task to certify, so another assistant may begin.
         if (last.waitsForKey && start.state == AssistantStartState.none) _sayCannotCertify();
       } else {
-        start.replaced();
+        // A story's own start goes on without the line.
+        start.story == null ? start.replaced() : _showNewest(_newStart());
         takeOverAssistant(last);
       }
     } catch (_) {
@@ -353,27 +437,50 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     if (_disposed || window == null || now != AssistantStartState.none && now != AssistantStartState.failed) {
       return false;
     }
+    if (_preAnalysisStarts.where((start) => start.key == last.key).firstOrNull case final own?) {
+      if (own.state == AssistantStartState.none || own.state == AssistantStartState.failed) return false;
+      _showNewest(own);
+      _changed();
+      return true;
+    }
     if (last.state != StartedTaskState.starting && (last.waiting == null || last.waitsForKey)) return false;
+    if (assistant.story != null) _showNewest(_newStart());
     assistant.take(last, window: window);
     return true;
   }
 
   /// Asks the planner for an assistant with what the person [typed] and [model], as [startAssistant] does, and shows
   /// the start from now on: also that the planner refused it, and why. It stays through a new connection to the same
-  /// machine; a board that shows another project or machine by the time the planner answers shows nothing of it.
-  Future<void> beginAssistant(AssistantTyped typed, {String? model, PlanningPress? press}) async {
-    final (name, sent) = (project, assistant);
+  /// machine; a board that shows another project or machine by the time the planner answers shows nothing of it. With
+  /// [story] it is the pre-analysis of that story, which is followed on when a later assistant takes the line.
+  Future<void> beginAssistant(
+    AssistantTyped typed, {
+    String? model,
+    AssistantStory? story,
+    PlanningPress? press,
+  }) async {
+    final name = project;
+    if (assistant.story case final other? when other != story?.id) _showNewest(_newStart());
+    final sent = assistant;
+    final followed = _PreAnalysis(sent);
+    if (story != null) _followPreAnalysis(story.id, followed);
     final window = startHooks?.starts?.call(planner, name);
-    bool shown() => !_disposed && project == name && identical(_assistants[name], sent);
-    sent.send(typed, window: window);
+    bool shown() =>
+        !_disposed &&
+        project == name &&
+        (identical(_assistants[name], sent) || identical(_preAnalyses[(name, story?.id)], followed));
+    sent.send(typed, window: window, story: story?.id);
     try {
       final asked = await _askForAssistant(
         typed.words,
         agent: typed.agent,
         model: model,
+        story: story,
         press: press,
         answered: (start, certify) {
-          if (shown()) sent.take(start, window: window, typed: typed, certify: certify);
+          if (!shown()) return;
+          followed.heard = start;
+          sent.take(start, window: window, typed: typed, story: story?.id, certify: certify);
         },
       );
       if (asked == null || !shown()) sent.forget();
@@ -403,8 +510,8 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     _ruled?.removeListener(_changed);
     _askAgain?.cancel();
     analysisStarts.dispose();
-    for (final assistant in _assistants.values) {
-      assistant.dispose();
+    for (final start in {..._assistants.values, for (final each in _preAnalyses.values) each.start}) {
+      start.dispose();
     }
     super.dispose();
   }
@@ -599,6 +706,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     final reported = board.stories.where((each) => each.id == story.id).firstOrNull;
     if (reported == null) return 'the story is no longer reported';
     story = reported;
+    if (board.inPreAnalysis(story)) return 'the story is in pre-analysis';
     if (_startsOn(planner).containsKey((project, story.id)) &&
         !identical(_startsOn(planner)[(project, story.id)], ownStart)) {
       return 'a story start is awaiting confirmation';
@@ -700,6 +808,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     String words, {
     String? agent,
     String? model,
+    AssistantStory? story,
     PlanningPress? press,
     void Function(StartedTask start, Future<void> Function()? certify)? answered,
   }) => _assistant((source, name) async {
@@ -711,15 +820,16 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
         source: tracker,
         name: name,
         method: 'startAssistant',
-        content: [words, agent, model],
+        content: [words, agent, model, ?story?.id, ?story?.seen],
         stands: () => _sameRuns(source, name) && identical(board.tracker, tracker),
-        call: (key) => source.startAssistant(name, words, agent: agent, model: model, requestKey: key),
+        call: (key) => source.startAssistant(name, words, agent: agent, model: model, story: story, requestKey: key),
       ),
     );
     // Later, the board may have a new connection to the same machine; the start is dropped with any other one.
     Future<void> certify() => _pressAssistant(planner, name, assistant, press);
     final now = assistant.start.waitsForKey;
-    answered?.call(assistant.start, now || press == null ? null : certify);
+    // A story stays in pre-analysis without its key, so its start keeps the way to certify it.
+    answered?.call(assistant.start, now && story == null || press == null ? null : certify);
     if (now) await _pressAssistant(source, name, assistant, press);
     return assistant.start;
   });
@@ -747,17 +857,43 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
       _sayCannotCertify();
       return;
     }
-    final (start, key) = (this.assistant, assistant.start.key);
-    start.certifying(key);
+    final key = assistant.start.key;
+    // Another assistant may be the newest by now, so the start is found by its key.
+    AssistantStart start() => _preAnalysisStarts.where((each) => each.key == key).firstOrNull ?? this.assistant;
+    final asked = start();
+    asked.certifying(key);
     try {
       await press(source, name, '', assistant.task);
-      if (_sameRuns(source, name)) this.assistant.certified(key);
+      if (_sameRuns(source, name)) start().certified(key);
     } catch (error) {
       if (!_sameRuns(source, name)) return _sayNoKey(name);
       board.reportActionProblem(error, again: () => _pressAssistant(source, name, assistant, press));
     } finally {
-      start.certifyingEnded(key);
+      asked.certifyingEnded(key);
     }
+  }
+
+  /// What has the window certify the key of [start], a pre-analysis this window did not begin; null where it cannot.
+  Future<void> Function()? _certifyLater(StartedTask start) {
+    final press = startHooks?.press;
+    if (press == null) return null;
+    final name = project;
+    // The key is drawn for the offer alone, over the whole project; what was asked of the agent is the planner's.
+    final task = PlanningStartTask(
+      offer: start.offer,
+      issues: const [],
+      kind: PlanningStartTaskKind.assistant,
+      agent: '',
+      model: '',
+      mode: 'AGENT',
+      prompt: '',
+      screenGiven: false,
+      allRepositories: true,
+      rights: const [],
+      readLanded: const [],
+      projectServices: false,
+    );
+    return () => _pressAssistant(planner, name, AssistantStarted(task: task, start: start), press);
   }
 
   void _sayCannotCertify() =>
@@ -867,7 +1003,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     }
     for (final story in board.stories) {
       final work = workOf(story);
-      if (work == null && board.state(story.state)?.kind == 'WORKING' && !board.workedByHand(story)) {
+      if (work == null && (board.state(story.state)?.startsWork ?? false) && !board.workedByHand(story)) {
         return null;
       }
     }
@@ -1010,4 +1146,18 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
 class _StoryStart {
   bool pending = true;
   bool confirmed = false;
+}
+
+/// The start of a story's pre-analysis, with what the board said of it last.
+class _PreAnalysis {
+  _PreAnalysis(this.start);
+
+  final AssistantStart start;
+  StartedTask? heard;
+
+  /// Whether the board named it, so that its absence there means it is over.
+  bool onBoard = false;
+
+  /// Whether [told] says what was heard already.
+  bool heardAs(StartedTask told) => jsonEncode(heard) == jsonEncode(told);
 }

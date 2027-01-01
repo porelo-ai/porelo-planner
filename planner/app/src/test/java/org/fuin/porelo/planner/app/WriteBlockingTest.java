@@ -392,6 +392,7 @@ class WriteBlockingTest {
                     "saveMoves, into a closed state the tracker answers as unchanged",
                     "saveMoves, queued behind another of the same window",
                     "setBlockedBy",
+                    "startAssistant, for a story without issues (four: 4 calls)",
                     "setFieldsOfMany",
                     "setIssueFields (four: 4 calls)",
                     "setIssueFields, its look runs inside the save",
@@ -408,11 +409,13 @@ class WriteBlockingTest {
                     "takeStageResult",
                     "taskEvent ENDED",
                     "taskEvent STARTED, of a task started by hand",
+                    "the landing of all the work a task had left unpushed",
                     "the moves back of a story's ended analysis",
                     "the moves of a draft's accepted analysis",
                     "the moves of a story's accepted analysis",
                     "the place watch, a take given back",
                     "the place watch, an issue freed",
+                    "the stories left in their pre-analysis by assistants that ended",
                     "the take of an offer's issues before its Start");
             all(
                     PATHS,

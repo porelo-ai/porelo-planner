@@ -23,6 +23,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.ItemList;
 import org.fuin.porelo.planner.store.ItemNames;
+import org.fuin.porelo.planner.store.MissingOption;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.UnlistedIssue;
@@ -577,17 +578,13 @@ final class BoardMapping {
      */
     private static String missingStatus(
             final String state, final Map<String, String> held, final ProjectConfig config) {
-        final String fault = missingOption(FieldNames.STATUS, state);
+        final String fault = MissingOption.ofState(state);
         final String before = RENAMED_STATES.get(state);
         return before != null
                         && held.containsKey(before)
                         && !config.workflow().states().contains(before)
                 ? fault + ": rename the option " + before + " to " + state
                 : fault;
-    }
-
-    private static String missingOption(final String field, final String option) {
-        return "The project's field " + field + " has no option " + option;
     }
 
     /** Names every field the store uses that the project lacks or holds of another kind. */
@@ -623,7 +620,7 @@ final class BoardMapping {
                     faults.add(
                             FieldNames.STATUS.equals(field.getKey())
                                     ? missingStatus(option, held, config)
-                                    : missingOption(field.getKey(), option));
+                                    : MissingOption.fault(field.getKey(), option));
                 }
             }
         }

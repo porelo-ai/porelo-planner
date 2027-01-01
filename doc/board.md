@@ -37,8 +37,17 @@ Open a story. The line under its title says:
 Drag its card onto a yellow box at the top of a column. The planner writes the move straight back to the project's
 tracker, such as its GitHub project, so the tracker always shows the same.
 
-- **Accept** takes a new story to Accepted.
+- **Accept** takes a new story to Accepted. One without issues goes through a pre-analysis first, in which an assistant
+  finds its first issues with you: the start of an assistant opens, filled in with the request to analyze that story,
+  which you can change; a project can [set its own words](task-roles.md#the-words-a-pre-analysis-starts-with) for it.
+  Once you start it, the story stands in the workflow's state for it, such as In Pre-Analysis, and **Open the
+  terminal** on its card leads to its own assistant as often as you like. While that assistant cannot start yet, the
+  card says why, with the button that helps where there is one. Once you agree to the issues, they and the story stand
+  in Accepted; if you break off or the assistant ends without any, the story goes back to New. A story whose assistant
+  this planner did not start stays there with a warning, and you move it back yourself. Cancel leaves the story in New.
 - **Straight to Backlog** takes a story from any earlier state to Backlog, without the readiness check.
+  A story with no issue left to build, one whose issues were all rejected included, is refused with the reason: it goes
+  through **Accept** and its pre-analysis first.
 - **Prepare finished** and **Prepare rejection** close a story as Finished or Rejected.
 - **Reopen** takes a closed story back to New.
 - **A working state's box** says what a drop there starts, such as **Start analysis**, and starts that work on the

@@ -37,6 +37,8 @@ public interface TaskLookup {
     enum State {
         /** It runs. */
         RUNNING,
+        /** Porelo is still making it; only the lookup of talks tells this apart. */
+        STARTING,
         /** It ended or was removed. */
         ENDED
     }

@@ -723,56 +723,6 @@ void main() {
     expect(toward, ['In analysis']);
   });
 
-  // Harm: Analyze of a story without issues opens a Start work the planner refuses, as it has no issue to work.
-  testWidgets('Analyze of a story without issues makes its analysis at once', (tester) async {
-    (((source.boards['demo']! as Map)['stories'] as List).single as Map)['issues'] = <Object>[];
-    final shown = ProjectBoard(source, 'demo')..runs.planner = source;
-    addTearDown(shown.dispose);
-    await tester.runAsync(pumpEventQueue);
-    final host = TestHost();
-    final toward = <String>[];
-    addTearDown(host.dispose);
-    final pages = AnalysisEntry(
-      shown,
-      source.analyses,
-      host: host,
-      keys: keys,
-      provider: 'local',
-      start: (_, _, state) async => toward.add(state.name),
-    );
-    addTearDown(pages.dispose);
-    await tester.pumpWidget(const SizedBox());
-    await tester.runAsync(() => pages.analyzeStory(tester.element(find.byType(SizedBox)), 'ST1'));
-    expect(toward, isEmpty);
-    expect(source.analyses.made, [
-      ['ST1'],
-    ]);
-    expect(host.history, [const BoardPlace(project: 'demo', source: 'local', analysis: 'a1')]);
-  });
-
-  // Harm: a story without issues dropped on the box of an analysis opens a start the planner refuses, and dropped there
-  // again, it gets a second analysis beside the open one.
-  testWidgets('a story without issues started toward an analysis gets one analysis, without the wizard', (
-    tester,
-  ) async {
-    (((source.boards['demo']! as Map)['stories'] as List).single as Map)['issues'] = <Object>[];
-    board = ProjectBoard(source, 'demo')..runs.planner = source;
-    await tester.runAsync(pumpEventQueue);
-
-    final host = await opened(tester, target: 'In analysis');
-    expect(source.analyses.made, [
-      ['ST1'],
-    ]);
-    expect(wizards.steps, isEmpty);
-    expect(host.place, const BoardPlace(project: 'demo', source: 'local', analysis: 'a1'));
-
-    source.analyses.open.told('demo', source.analyses.read);
-    await tester.pumpWidget(const SizedBox());
-    final again = await opened(tester, target: 'In analysis');
-    expect(source.analyses.made, hasLength(1));
-    expect(again.place, const BoardPlace(project: 'demo', source: 'local', analysis: 'a1'));
-  });
-
   // Harm: a project that names its states its own way gets the steps of a build for an analysis, and no Analyze.
   test('a state of any name is one of an analysis where its rule says so, and none where it does not', () async {
     final own = _Source(analyzing: 'Digging');

@@ -22,9 +22,11 @@ import org.fuin.porelo.contracts.planner.StoryWorkReply;
 import org.fuin.porelo.contracts.planner.TaskEventReply;
 import org.fuin.porelo.planner.analysis.Open;
 import org.fuin.porelo.planner.core.BoardAssistant;
+import org.fuin.porelo.planner.core.BoardAssistants;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.Moves;
+import org.fuin.porelo.planner.core.PreAnalysis;
 import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.Role;
@@ -45,6 +47,7 @@ import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.porelo.ToolReleases;
 import org.fuin.porelo.planner.core.work.Answer;
+import org.fuin.porelo.planner.core.work.BoardStart;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Order;
@@ -76,6 +79,10 @@ public class WorkService {
     private final KeyStocks stocks;
     private final StockEnds ends;
     private volatile OfferHandover handover = OfferHandover.NONE;
+
+    /** The assistants' offers recorded and not handed to Porelo yet, while their stories move. */
+    private final java.util.Set<String> entering =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** The agents of this machine that take no model, as Porelo lists them. */
     private volatile java.util.function.Supplier<java.util.Set<String>> noModel = java.util.Set::of;
@@ -158,6 +165,58 @@ public class WorkService {
      */
     void handingOver(final OfferHandover starter) {
         this.handover = starter;
+        changes.preAnalyses(this::preAnalyses);
+    }
+
+    /** As {@link #preAnalyses}, by story. */
+    Map<String, PreAnalysisStart> preAnalysisStarts(
+            final String project, final org.fuin.porelo.planner.store.Board board) {
+        return byStory(preAnalyses(project, board));
+    }
+
+    private static Map<String, PreAnalysisStart> byStory(final List<PreAnalysisStart> starts) {
+        return starts.stream()
+                .collect(
+                        java.util.stream.Collectors.toUnmodifiableMap(
+                                PreAnalysisStart::story, each -> each));
+    }
+
+    /**
+     * What became of the start of each pre-analysis that stands on a board, told by the newest
+     * start the record keeps for its story; a story the record names no start for carries none.
+     *
+     * @param project the project's checked name
+     * @param board the board
+     * @return the starts, in the board's order
+     */
+    List<PreAnalysisStart> preAnalyses(
+            final String project, final org.fuin.porelo.planner.store.Board board) {
+        if (board.workflow().preAnalysis() == null) {
+            return List.of();
+        }
+        final Map<String, String> offers;
+        try {
+            offers =
+                    BoardAssistants.ofStories(
+                            projects.openWork(project).snapshot().boardAssistants());
+        } catch (final WorkRefusal unread) {
+            // The board never waits for its work; it is told again once that is open.
+            return List.of();
+        }
+        final List<PreAnalysisStart> starts = new java.util.ArrayList<>();
+        for (final Story story : board.stories()) {
+            if (PreAnalysis.under(board, story)) {
+                final String offer = offers.get(story.id());
+                starts.add(
+                        new PreAnalysisStart(
+                                story.id(),
+                                offer == null
+                                        ? null
+                                        : WorkAnswers.startedTask(
+                                                offer, assistantStart(project, offer))));
+            }
+        }
+        return starts;
     }
 
     /**
@@ -481,13 +540,20 @@ public class WorkService {
      */
     public @Nullable StartedTask lastAssistant(final String project) {
         return projects.work(project).snapshot().boardAssistants().entrySet().stream()
-                .max(Map.Entry.comparingByValue())
+                .max(Map.Entry.comparingByValue(java.util.Comparator.comparing(BoardStart::at)))
                 .map(Map.Entry::getKey)
-                .map(
-                        offer ->
-                                WorkAnswers.startedTask(
-                                        offer, handover.assistantStart(project, offer)))
+                .map(offer -> WorkAnswers.startedTask(offer, assistantStart(project, offer)))
                 .orElse(null);
+    }
+
+    /**
+     * The words the project's work rules give a pre-analysis.
+     *
+     * @param project the project
+     * @return the words, {@code {story}} in them standing for the story's id, or null for none
+     */
+    public @Nullable String preAnalysisWords(final String project) {
+        return projects.work(project).rules().current().preAnalysisWords();
     }
 
     private static List<String> lacking(final BoardProjects.Given given) {
@@ -519,6 +585,8 @@ public class WorkService {
      * @param confirm whether the caller confirmed the lines that name who asked for them
      * @param agent the agent the person chose, or null for the rules' first
      * @param model the model the person chose, or null for the rules' first
+     * @param pre the story whose pre-analysis it is for, or null for none: the story is moved there
+     *     before anything is recorded, and back when the start is refused on the call
      * @return the one task and what became of its start
      */
     public AssistantStarted startAssistant(
@@ -526,30 +594,129 @@ public class WorkService {
             final String words,
             final boolean confirm,
             final @Nullable String agent,
-            final @Nullable String model) {
+            final @Nullable String model,
+            final @Nullable ForStory pre) {
         final WorkProjects.Given given = projects.given(project);
+        if (pre != null) {
+            pre.moves().judge(project, given.board(), pre.story(), pre.seen());
+        }
         final BoardAssistant assistant =
                 BoardAssistant.offer(
-                        given.store().board(), given.work().rules().current(), words, agent, model);
+                        given.store().board(),
+                        given.work().rules().current(),
+                        words,
+                        agent,
+                        model,
+                        pre == null ? null : pre.story());
         BoardTextChecks.judge(BoardTextChecks.assistant(words), confirm);
         final List<String> lines = assistantLines(project);
         if (!lines.isEmpty()) {
             throw WorkRefusal.projectFileLacks(lines);
         }
         final String offer = java.util.UUID.randomUUID().toString();
-        try {
-            given.work().boardAssistant(offer);
-        } catch (final UnsupportedOperationException unavailable) {
-            throw WorkRefusal.notOffered(project, "This store does not save work.");
+        if (pre == null) {
+            try {
+                given.work().boardAssistant(offer, null);
+            } catch (final UnsupportedOperationException unavailable) {
+                throw WorkRefusal.notOffered(project, "This store does not save work.");
+            }
+            return started(offer, assistant, handed(project, offer, assistant));
         }
+        entering.add(offer);
+        try {
+            final String from =
+                    pre.moves()
+                            .enter(
+                                    project,
+                                    given.board(),
+                                    given.work(),
+                                    offer,
+                                    pre.story(),
+                                    pre.seen());
+            final StartResult result = handed(project, offer, assistant);
+            // Only a refusal says that no assistant comes; any other end may still bring one.
+            final @Nullable String stays =
+                    result instanceof StartResult.Refused
+                            ? pre.moves()
+                                    .leave(
+                                            project,
+                                            given.board(),
+                                            given.work(),
+                                            offer,
+                                            pre.story(),
+                                            from)
+                            : null;
+            return started(
+                    offer,
+                    assistant,
+                    result instanceof StartResult.Refused refused && stays != null
+                            ? staying(given, refused, stays)
+                            : result);
+        } finally {
+            entering.remove(offer);
+            pre.moves().told(project, given.board());
+        }
+    }
+
+    /** Porelo's refusal, with the planner's words that the story could not be moved back. */
+    private static StartResult.Refused staying(
+            final WorkProjects.Given given, final StartResult.Refused refused, final String why) {
+        final String stands =
+                " The story still stands in "
+                        + given.store().board().workflow().preAnalysis()
+                        + ": "
+                        + why;
+        final String words = refused.refusal().detail();
+        final int most =
+                Math.max(
+                        0,
+                        org.fuin.porelo.planner.core.work.StartRefusal.MOST_DETAIL
+                                - stands.length());
+        return new StartResult.Refused(
+                new org.fuin.porelo.planner.core.work.StartRefusal(
+                        refused.refusal().name(),
+                        refused.refusal().parameters(),
+                        (words.length() > most ? words.substring(0, most) : words) + stands));
+    }
+
+    /**
+     * The story a started assistant is for.
+     *
+     * @param story the story's checked id
+     * @param seen the versions the person saw
+     * @param moves moves it into the pre-analysis and back
+     */
+    public record ForStory(
+            String story, org.fuin.porelo.planner.store.Basis seen, PreAnalysisMoves moves) {}
+
+    /** Hands an assistant's recorded offer to Porelo. */
+    private StartResult handed(
+            final String project, final String offer, final BoardAssistant assistant) {
+        return handover.assistant(
+                project, new org.fuin.porelo.planner.core.work.Offered(offer, assistant.task()));
+    }
+
+    private static AssistantStarted started(
+            final String offer, final BoardAssistant assistant, final StartResult result) {
         return new AssistantStarted(
-                WorkAnswers.assistant(offer, assistant),
-                WorkAnswers.startedTask(
-                        offer,
-                        handover.assistant(
-                                project,
-                                new org.fuin.porelo.planner.core.work.Offered(
-                                        offer, assistant.task()))));
+                WorkAnswers.assistant(offer, assistant), WorkAnswers.startedTask(offer, result));
+    }
+
+    /** What became of an assistant's start; one whose story is still being moved only starts. */
+    StartResult assistantStart(final String project, final String offer) {
+        return entering.contains(offer)
+                ? new StartResult.Starting()
+                : handover.assistantStart(project, offer);
+    }
+
+    /** Whether the call that moves an assistant's story and starts it is still under way. */
+    boolean entering(final String offer) {
+        return entering.contains(offer);
+    }
+
+    /** Whether this planner was told that an assistant does not start, never only found no task. */
+    boolean assistantRefused(final String project, final String offer) {
+        return handover.assistantRefused(project, offer);
     }
 
     /** Proposes work without recording or starting it. */
@@ -1385,7 +1552,12 @@ public class WorkService {
                     frame.held().stream()
                             .filter(org.fuin.porelo.contracts.planner.PendingSave.class::isInstance)
                             .map(org.fuin.porelo.contracts.planner.PendingSave.class::cast)
-                            .toList());
+                            .toList(),
+                    byStory(
+                            frame.held().stream()
+                                    .filter(PreAnalysisStart.class::isInstance)
+                                    .map(PreAnalysisStart.class::cast)
+                                    .toList()));
         }
 
         /**

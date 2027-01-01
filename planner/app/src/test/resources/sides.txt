@@ -27,6 +27,7 @@ app.AnswerConverter neutral
 app.AnswerJson neutral
 app.AnswerValues neutral
 app.AssistantInputs planner
+app.AssistantIssues tracker
 app.AttachedFile neutral
 app.AssistantCalls planner
 app.AssistantReader planner
@@ -175,6 +176,9 @@ app.PoreloReviewOpen planner
 app.PoreloTaskRecords planner
 app.PoreloTaskReports planner
 app.PoreloTaskVerifier planner
+app.PreAnalysisMoves planner
+app.PreAnalysisSettling planner
+app.PreAnalysisStart tracker
 app.Problems tracker
 app.ProjectFileLacks tracker
 app.ProjectFollow planner
@@ -332,6 +336,7 @@ core.PlanSplits planner
 core.PlanVariants planner
 core.PlannerTools planner
 core.Plans planner
+core.PreAnalysis tracker
 core.Priorities tracker
 core.ProjectRules planner
 core.ReadingChoices planner
@@ -385,6 +390,7 @@ core.TaskRole planner
 core.TaskRuns planner
 core.TaskTokens planner
 core.ToolCheck planner
+core.UnpushedWork planner
 core.Velocity tracker
 core.WatchRules planner
 core.Work planner
@@ -501,6 +507,7 @@ store.TrackerLimits tracker
 store.UnlistedIssue tracker
 store.Version tracker
 store.Wait tracker
+store.MissingOption tracker
 store.Warning tracker
 store.Worker tracker
 store.Workflow tracker

@@ -77,6 +77,71 @@ class PoreloTaskLookupTest {
                 .isEqualTo(new Found.Task("t1", State.RUNNING));
     }
 
+    // Harm: a story is left in its pre-analysis for as long as nobody removes the container of its
+    // ended agent, or leaves it while the agent still talks.
+    @Test
+    void aTalkIsOverOnceItsAgentEndedThoughItsContainerStands() {
+        final Map<String, Object> row =
+                new java.util.HashMap<>(
+                        Map.of(
+                                "name",
+                                "t1",
+                                "project",
+                                "example",
+                                "callerKey",
+                                KEY,
+                                "running",
+                                true));
+        final FakeCalls calls = new FakeCalls(method -> Map.of("tasks", List.of(row)));
+        final PoreloTaskLookup talks =
+                PoreloTaskLookup.ofTalks(calls, (project, since) -> List.of(record(false)));
+        assertThat(talks.byCallerKey("example", KEY))
+                .as("while the agent runs")
+                .isEqualTo(new Found.Task("t1", State.RUNNING));
+
+        row.put("agentEnded", Map.of("finished", true));
+
+        assertThat(talks.byCallerKey("example", KEY))
+                .as("once it ended")
+                .isEqualTo(new Found.Task("t1", State.ENDED));
+    }
+
+    // Harm: a start Porelo still works on reads as none, and its story is taken from the assistant
+    // that comes; or a failed one, or another's, holds the story for a day.
+    @Test
+    void aTalkWhoseStartPoreloStillListsIsBeingMade() {
+        assertThat(talk("example", KEY, "STARTING"))
+                .as("under way")
+                .isEqualTo(new Found.Task("", State.STARTING));
+        assertThat(talk("example", KEY, "FAILED")).as("failed").isInstanceOf(Found.NotFound.class);
+        assertThat(talk("example", "another", "STARTING"))
+                .as("another offer's")
+                .isInstanceOf(Found.NotFound.class);
+        assertThat(talk("other", KEY, "STARTING"))
+                .as("another project's")
+                .isInstanceOf(Found.NotFound.class);
+    }
+
+    private static Found talk(final String project, final String key, final String state) {
+        final FakeCalls calls =
+                new FakeCalls(
+                        method ->
+                                Map.of(
+                                        "tasks",
+                                        List.of(),
+                                        "starts",
+                                        List.of(
+                                                Map.of(
+                                                        "project",
+                                                        project,
+                                                        "callerKey",
+                                                        key,
+                                                        "state",
+                                                        state))));
+        return PoreloTaskLookup.ofTalks(calls, (name, since) -> List.of())
+                .byCallerKey("example", KEY);
+    }
+
     // Harm: stopping the story of a task's first run ends the run it makes for another story since,
     // or is asked again without end.
     @Test

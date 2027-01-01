@@ -371,4 +371,42 @@ class WorkReaderPlanTest {
                     assertThat(work.rules()).as("the other rules").isNotEmpty();
                 });
     }
+
+    @Test
+    void theWordsOfAPreAnalysisAreReadAsTheyStandAndNoneWithoutThem() {
+        // Harm: the assistant is asked something else than the project decided, or a text without
+        // the variable is dropped.
+        for (final String words :
+                java.util.List.of(
+                        "Talk about {story}, then {story} again.",
+                        "Talk with me.",
+                        "\uD83D\uDE00".repeat(4000))) {
+            final Work work = WorkReader.read(RULES + "pre-analysis-words: \"" + words + "\"\n");
+            assertThat(work.preAnalysisWords()).as("the words").isEqualTo(words);
+            assertThat(work.faults()).as("the faults").isEmpty();
+        }
+        for (final String none : java.util.List.of("", "pre-analysis-words: null\n")) {
+            final Work work = WorkReader.read(RULES + none);
+            assertThat(work.preAnalysisWords()).as("the words of '%s'", none).isNull();
+            assertThat(work.faults()).as("the faults of '%s'", none).isEmpty();
+        }
+    }
+
+    @Test
+    void wrongWordsOfAPreAnalysisAreALoadFaultAndNoneAreGiven() {
+        // Harm: the start opens with words the planner refuses, or nobody hears of the mistake.
+        for (final String wrong :
+                java.util.List.of(
+                        "", "\"\"", "\" \"", "x".repeat(4001), "7", "[Talk]", "{story}")) {
+            final Work work = WorkReader.read(RULES + "pre-analysis-words: " + wrong + "\n");
+            assertThat(work.faults())
+                    .as("the faults of %.20s", wrong)
+                    .containsExactly(
+                            "stories/work.yml: pre-analysis-words is no text of 1 to 4000"
+                                    + " characters that says something, so the built-in words"
+                                    + " hold");
+            assertThat(work.preAnalysisWords()).as("the words of %.20s", wrong).isNull();
+            assertThat(work.rules()).as("the other rules").isNotEmpty();
+        }
+    }
 }

@@ -352,6 +352,53 @@ final class WritePathRig implements AutoCloseable {
         resumed();
     }
 
+    /**
+     * Gives the project with a workflow that has a pre-analysis, and stories without issues.
+     *
+     * @param stories how many
+     * @return their ids
+     */
+    List<String> givePreAnalyzed(final int stories) throws Exception {
+        final List<String> made = new ArrayList<>();
+        for (int at = 0; at < stories; at++) {
+            made.add(
+                    tracker.add(
+                                    StandInBoard.OWN,
+                                    org.fuin.porelo.planner.store.issues.IssueMapping.STORY_TYPE,
+                                    "Backlog")
+                            .id());
+        }
+        workflow = StandInBoard.PRE_ANALYZED;
+        giveUnread();
+        resumed();
+        return made;
+    }
+
+    /** Settles the pre-analyses whose assistants all ended, as the planner does at a task's end. */
+    void preAnalysesEnded() {
+        try (PreAnalysisSettling settling =
+                new PreAnalysisSettling(
+                        projects,
+                        new WorkService(projects, changes),
+                        new PreAnalysisMoves(
+                                BoardService.of(
+                                        projects.tracker(),
+                                        changes,
+                                        new StoreConfiguration().commandQueues(projects.tracker()),
+                                        Problems.ITEMS,
+                                        new CallBudget(LimitFactors.DEFAULT, clock::nanos))),
+                        (project, offer) ->
+                                new org.fuin.porelo.planner.core.porelo.TaskLookup.Found.Task(
+                                        "talk",
+                                        org.fuin.porelo.planner.core.porelo.TaskLookup.State.ENDED),
+                        project -> {},
+                        java.time.Clock.systemUTC(),
+                        PreAnalysisSettling.SAID,
+                        Duration.ofMinutes(3))) {
+            settling.pass(PROJECT);
+        }
+    }
+
     private PlanningStore open() {
         final TrackedProject project = StandInBoard.project(workflow);
         // As the bean's hold, on the test's clock; no refresh runs, so the counts are the calls'.

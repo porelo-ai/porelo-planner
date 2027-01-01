@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart' show Issue, OpenAnalysis, Story, TaskRefusal;
 import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
-import '../board/board_models.dart';
 import '../board/board_place.dart';
 import '../board/planning_board.dart';
 import '../board/ui/board_places.dart';
@@ -68,8 +67,6 @@ class AnalysisEntry implements BoardAnalyses {
   @override
   Future<void> analyzeStory(BuildContext context, String story) async {
     final held = board.stories.where((each) => each.id == story).firstOrNull;
-    // A run moves a story's issues, and one without any has none to move: its analysis finds them.
-    if (held != null && held.issuesWhole && held.issues.isEmpty) return analyze([story]);
     final state = held == null ? null : board.state(board.runs.rules?.analysisFrom(held.state)?.state ?? '');
     final start = this.start;
     if (held == null || state == null || start == null) return analyze([story]);

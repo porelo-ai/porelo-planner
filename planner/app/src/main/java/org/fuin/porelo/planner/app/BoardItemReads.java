@@ -20,13 +20,31 @@ public class BoardItemReads {
 
     private final BoardProjects projects;
 
+    private final PreAnalyses preAnalyses;
+
     /**
      * Makes the reads.
      *
      * @param projects the projects the planner plans
+     * @param preAnalyses tells what became of the starts of the stories' pre-analyses
      */
-    public BoardItemReads(final BoardProjects projects) {
+    BoardItemReads(final BoardProjects projects, final PreAnalyses preAnalyses) {
         this.projects = projects;
+        this.preAnalyses = preAnalyses;
+    }
+
+    /** Tells what became of the start of each pre-analysis on a project's board, by story. */
+    @FunctionalInterface
+    interface PreAnalyses {
+
+        /**
+         * Tells them for one board.
+         *
+         * @param project the project's checked name
+         * @param board the board
+         * @return what became of each start, by its story's id
+         */
+        Map<String, PreAnalysisStart> preAnalysisStarts(String project, Board board);
     }
 
     /** The stories and their board for HTTP pagination against the same revision. */
@@ -84,11 +102,18 @@ public class BoardItemReads {
         final Board board = projects.store(project).board();
         final Map<String, Double> minutes = MinutesLeft.of(board);
         final Map<String, String> least = StoryRules.leastPriorities(board);
+        final Map<String, PreAnalysisStart> starts = preAnalyses.preAnalysisStarts(project, board);
         // Only the stories a page takes are mapped, never the whole list.
         return new Stories(
                 board,
                 board.stories().stream().filter(story -> filters.matches(board, story)).toList(),
-                story -> BoardViews.story(board, story, minutes, least.get(story.id())));
+                story ->
+                        BoardViews.story(
+                                board,
+                                story,
+                                minutes,
+                                least.get(story.id()),
+                                starts.get(story.id())));
     }
 
     /** Reads a story's details. */

@@ -190,6 +190,9 @@ public record Warning(
     /** The kind of a story for which no state can be told. */
     public static final String NO_STATE = "NoState";
 
+    /** The kind of a story past its pre-analysis that has no issue left to build. */
+    public static final String PRE_ANALYSIS_MISSING = "PreAnalysisMissing";
+
     /** The kind of an item without a priority. */
     public static final String NO_PRIORITY = "NoPriority";
 
@@ -322,6 +325,21 @@ public record Warning(
                 NO_STATE,
                 "No state can be told for it: it states none, and its issues give none.",
                 Set.of(Concern.STATE));
+    }
+
+    /**
+     * A story with no issue left to build in a state past its pre-analysis, as a hand edit on its
+     * tracker sets it; it holds nothing back.
+     *
+     * @return the warning
+     */
+    public static Warning preAnalysisMissing() {
+        return new Warning(
+                PRE_ANALYSIS_MISSING,
+                "It has no issue left to build although it stands past its pre-analysis, which"
+                        + " finds its first issues; move it back to the first state and accept it"
+                        + " again.",
+                Set.of(Concern.ISSUES));
     }
 
     /**

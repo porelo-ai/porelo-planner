@@ -152,6 +152,7 @@ public class ItemEditService {
      * @param idea the idea, each member null where it is missing
      * @param shape the faults of the idea's shape its reader found
      * @param confirm whether the caller confirmed the lines that name who asked for them
+     * @param caller who makes it: a task, or the window
      * @return the story's and its issues' ids and the board after the save
      * @throws org.fuin.porelo.planner.core.WorkRefusal {@code IdeaRefused} for a malformed idea
      * @throws Refusal {@code TextDated} for a line that carries a date, {@code TextNeedsConfirm}
@@ -163,7 +164,8 @@ public class ItemEditService {
             final Basis seen,
             final NewIdeas.Idea idea,
             final List<String> shape,
-            final boolean confirm) {
+            final boolean confirm,
+            final Caller caller) {
         final BoardProjects.Given given = projects.given(project);
         try {
             final Added added =
@@ -192,7 +194,12 @@ public class ItemEditService {
                                                                         new Operation
                                                                                 .StoryFromIdea()));
                                                         final NewIdea checked =
-                                                                NewIdeas.check(board, idea, shape);
+                                                                NewIdeas.check(
+                                                                        board,
+                                                                        idea,
+                                                                        AssistantIssues.faults(
+                                                                                caller, board, idea,
+                                                                                shape));
                                                         BoardTextChecks.judge(
                                                                 BoardTextChecks.idea(checked),
                                                                 confirm);

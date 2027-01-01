@@ -3,5 +3,8 @@
 # new name is red, and so is a line whose name is gone.
 IssueTextRequest.plan The issue's text has a part headed Plan; it names no plan of the planner.
 ItemUpdateParts.plan The parts an update writes have one headed Plan, as the issue's text; it names no plan of the planner.
+StartedTask A story names what became of the start of its pre-analysis, as the contract has it.
+StartedTask.offer The key that start is known by, beside the story it was started for.
 StoryTextRequest.plan The story's text has a part headed Plan; it names no plan of the planner.
+TaskRefusal Why Porelo refused the start of a story's pre-analysis.
 TextParts.plan The item's text has a part headed Plan; it names no plan of the planner.

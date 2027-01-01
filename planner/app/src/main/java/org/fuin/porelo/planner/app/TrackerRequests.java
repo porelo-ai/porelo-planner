@@ -65,6 +65,24 @@ public final class TrackerRequests {
             List<String> labels,
             @Nullable Integer estimateMinutes) {
 
+        /** The same request with the issue in a state, or null for the workflow's first. */
+        IssueRequest in(final @Nullable String placed) {
+            return new IssueRequest(
+                    repository,
+                    title,
+                    mustBeTrue,
+                    size,
+                    worker,
+                    seen,
+                    proposedBy,
+                    priority,
+                    story,
+                    placed,
+                    confirm,
+                    labels,
+                    estimateMinutes);
+        }
+
         /** A request that names no estimate. */
         public IssueRequest(
                 final @Nullable String repository,

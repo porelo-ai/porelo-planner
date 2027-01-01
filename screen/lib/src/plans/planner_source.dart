@@ -37,6 +37,9 @@ import 'run_models.dart';
 import 'work_rule.dart';
 import 'work_models.dart';
 
+/// The story without issues an assistant is started for, by its [id], and its version on the board as [seen].
+typedef AssistantStory = ({String id, Map<String, String> seen});
+
 /// The runs and the plans one provider keeps: what works on a project's stories, and what a plan holds for them.
 ///
 /// A refusal arrives as a [PlanningRefusal], a call the provider does not offer as a [PlanningUnsupported].
@@ -69,12 +72,15 @@ abstract interface class PlannerSource {
   ///
   /// The offer belongs to no story: the planner records no run for it. The planner starts it with [agent] and [model],
   /// which come together, or its work rules' first where both are null, and answers what became of the start. A project
-  /// whose file does not let it write to the board is refused as `ProjectFileLacks` with the lines it lacks.
+  /// whose file does not let it write to the board is refused as `ProjectFileLacks` with the lines it lacks. With
+  /// [story] the planner first moves that story, which has no issue, into its pre-analysis and starts the assistant for
+  /// it; a refused move starts nothing.
   Future<AssistantStarted> startAssistant(
     String project,
     String words, {
     String? agent,
     String? model,
+    AssistantStory? story,
     String? requestKey,
   });
 

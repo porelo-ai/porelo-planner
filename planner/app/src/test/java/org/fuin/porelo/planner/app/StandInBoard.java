@@ -67,6 +67,12 @@ final class StandInBoard {
                             List.of("Building"))
                     .marked(List.of("Building", "Reading", "Reworking"), "Review");
 
+    /** The same states, In analysis marked as the pre-analysis of a story without issues. */
+    static final Workflow PRE_ANALYZED =
+            new Workflow(WORKFLOW.states(), List.of(), WORKFLOW.closed(), List.of("Building"))
+                    .marked(WORKFLOW.working(), WORKFLOW.review())
+                    .withPreAnalysis("In analysis");
+
     static TrackedProject project() {
         return project(WORKFLOW);
     }
@@ -194,7 +200,7 @@ final class StandInBoard {
         return new Work(rules, List.of(), roles);
     }
 
-    private static WorkRule rule(
+    static WorkRule rule(
             final List<String> from,
             final String done,
             final @Nullable String then,

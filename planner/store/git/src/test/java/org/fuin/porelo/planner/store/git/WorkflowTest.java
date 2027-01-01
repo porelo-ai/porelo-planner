@@ -216,4 +216,47 @@ class WorkflowTest {
                 .hasMessageContaining("workflow.yml:5:")
                 .hasMessageContaining("at most 40");
     }
+
+    private static String talking() {
+        return """
+                states:
+                  - {name: Idea, closed: false}
+                  - {name: Talking, closed: false, working: true, pre-analysis: true}
+                  - {name: Accepted, closed: false}
+                  - {name: Building, closed: false, measured: true, working: true}
+                  - {name: Review, closed: false, measured: true, review: true}
+                  - {name: Finished, closed: true}
+                phases: []
+                """;
+    }
+
+    @Test
+    void aProjectMarksItsOwnPreAnalysisAndOneThatMarksNoneHasNone() throws Exception {
+        // Harm: a project's own workflow can never have a story pre-analyzed, or gets a state it
+        // never named.
+        assertThat(Workflow.read(talking()).board().preAnalysis())
+                .as("the state marked")
+                .isEqualTo("Talking");
+        assertThat(Workflow.read(workflow()).board().preAnalysis()).as("none marked").isNull();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(
+            delimiter = '|',
+            value = {
+                "pre-analysis: true | pre-analysis: maybe | 3 | expected true or false",
+                "pre-analysis: true | preanalysis: true | 3 | preanalysis",
+                "'working: true, pre-analysis' | pre-analysis | 3 | Talking is marked pre-analysis and not marked working",
+                "Finished, closed: true | Finished, closed: true, pre-analysis: true | 7 | Finished is closed and cannot be marked pre-analysis",
+                "measured: true, working: true | measured: true, working: true, pre-analysis: true | 5 | Talking and Building are both marked pre-analysis",
+                "Accepted, closed: false | Accepted, closed: false, working: true | 3 | Talking is marked pre-analysis and is not followed by a waiting state"
+            })
+    void refusesAPreAnalysisMarkedWrongNamingThePlace(
+            String given, String marked, int line, String fault) {
+        // Harm: a story is moved where its issues cannot follow, or nobody learns why it is not.
+        assertThatThrownBy(() -> Workflow.read(talking().replace(given, marked)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("stories/workflow.yml:" + line + ":")
+                .hasMessageContaining(fault);
+    }
 }

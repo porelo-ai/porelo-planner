@@ -56,6 +56,10 @@ class BoardWalksTest {
                                     + " save whose write the tracker did not tell, past the lag:"
                                     + " once per judgment and once per such save in an answer"),
                     entry("app.BoardItemReads", "filters the stories once for the stories' page"),
+                    entry(
+                            "app.WorkService",
+                            "finds the stories in their pre-analysis once per frame, those no start"
+                                    + " of this planner is known for too"),
                     entry("app.BoardAnswers", "the board answer's own one walk"),
                     entry(
                             "app.WorkingIssues",

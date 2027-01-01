@@ -75,7 +75,8 @@ final class FileRules implements ProjectRules {
                 work.analysis(),
                 work.deputy(),
                 work.watch(),
-                work.assistant());
+                work.assistant(),
+                work.preAnalysisWords());
     }
 
     /** The fault of work rules read from a default branch that could not be checked. */
@@ -97,7 +98,7 @@ final class FileRules implements ProjectRules {
               reader: {end: findings, workspace: own, readLanded: true, rights: [report]}
             work:
               In analysis:
-                from: [New, Accepted]
+                from: [Accepted]
                 done: Analyzed
                 per: repository
                 modes: [UNATTENDED, AGENT]

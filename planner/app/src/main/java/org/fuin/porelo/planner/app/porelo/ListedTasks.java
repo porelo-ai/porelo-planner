@@ -8,6 +8,8 @@ import java.util.Set;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ListAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ListRequest;
 import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RunningStart;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RunningStartState;
 import org.fuin.porelo.contracts.daemon.taskcontrol.Task;
 import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient;
 import org.fuin.porelo.planner.app.PoreloCalls;
@@ -29,16 +31,21 @@ final class ListedTasks {
      *
      * @param name its container
      * @param running whether the runtime says it is up
+     * @param agentEnded whether its agent's run ended, also while its container stands
      */
-    record Row(String name, boolean running) {}
+    record Row(String name, boolean running, boolean agentEnded) {}
 
     private final Map<String, Row> byKey;
 
     private final Set<String> names;
 
-    private ListedTasks(final Map<String, Row> byKey, final Set<String> names) {
+    private final Set<String> starting;
+
+    private ListedTasks(
+            final Map<String, Row> byKey, final Set<String> names, final Set<String> starting) {
         this.byKey = byKey;
         this.names = names;
+        this.starting = starting;
     }
 
     /** The names of the project's tasks, as Start takes them. */
@@ -57,7 +64,8 @@ final class ListedTasks {
     static ListedTasks read(final PoreloCalls calls, final String project) {
         final Map<String, Row> byKey = new HashMap<>();
         final Set<String> names = new HashSet<>();
-        for (final Task task : list(calls, LIMIT).tasks()) {
+        final ListAnswer listed = list(calls, LIMIT);
+        for (final Task task : listed.tasks()) {
             if (!project.equals(task.project())) {
                 continue;
             }
@@ -65,10 +73,26 @@ final class ListedTasks {
                 names.add(task.task());
             }
             if (!task.callerKey().isEmpty()) {
-                byKey.put(task.callerKey(), new Row(task.name(), task.running()));
+                byKey.put(
+                        task.callerKey(),
+                        new Row(task.name(), task.running(), task.agentEnded() != null));
             }
         }
-        return new ListedTasks(byKey, names);
+        final Set<String> starting = new HashSet<>();
+        if (listed.starts() != null) {
+            for (final RunningStart start : listed.starts()) {
+                if (project.equals(start.project())
+                        && RunningStartState.STARTING.equals(start.state())) {
+                    starting.add(start.callerKey());
+                }
+            }
+        }
+        return new ListedTasks(byKey, names, starting);
+    }
+
+    /** Whether Porelo works on a start of this key, with its task listed or not. */
+    boolean starting(final String key) {
+        return starting.contains(key);
     }
 
     @Nullable Row byKey(final String key) {

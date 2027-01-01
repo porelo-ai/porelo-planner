@@ -65,6 +65,18 @@ interface OfferHandover {
     }
 
     /**
+     * Whether the start of an assistant was refused or given up in this life of the planner, not
+     * only found without a task.
+     *
+     * @param project the project's name
+     * @param offer the assistant's offer
+     * @return whether it was
+     */
+    default boolean assistantRefused(final String project, final String offer) {
+        return false;
+    }
+
+    /**
      * Tells that the project's runs changed in a way no report tells, such as a stop, so a pass
      * looks at them.
      *

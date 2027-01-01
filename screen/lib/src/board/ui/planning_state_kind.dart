@@ -10,7 +10,7 @@ enum StateGroup {
   /// An idea, not yet accepted for work.
   idea,
 
-  /// In analysis or estimation.
+  /// In pre-analysis, analysis or estimation.
   analysis,
 
   /// Estimated, waiting to be planned.
@@ -66,6 +66,8 @@ StateGroup planningStateKind(planner.State state, Set<String> review) {
   final named = _named[state.name];
   if (state.kind == 'CLOSED') return named == StateGroup.rejected ? named! : StateGroup.done;
   // Being built is the planner's working kind alone: a state the workflow does not mark working waits, whatever its name.
+  // The pre-analysis is worked on too, but nothing is built in it.
+  if (state.isPreAnalysis) return StateGroup.analysis;
   if (state.kind == 'WORKING') return StateGroup.implementing;
   if (named != null && named != StateGroup.rejected) return named;
   return StateGroup.other;

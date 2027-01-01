@@ -171,6 +171,54 @@ class ReadDependenciesTest {
     }
 
     @Test
+    void aStoryWithNoIssueLeftShowsTheStateItsOwnColumnHoldsNow() {
+        // Harm: a story moved on meanwhile is judged by the state it left, and moved again.
+        final org.fuin.porelo.planner.store.Workflow workflow =
+                new org.fuin.porelo.planner.store.Workflow(
+                        List.of("Backlog", "Talking", "Doing", "Done"),
+                        List.of(),
+                        List.of("Done"),
+                        List.of("Doing"));
+        final IssueRef story = rig.tracker.seed("Story", "Talking");
+        final Seen seen = rig.seen(story);
+        final Board held =
+                new Board(
+                        new Revision("r"),
+                        workflow,
+                        List.of(
+                                new Story(
+                                        story.value(),
+                                        "Story",
+                                        "Backlog",
+                                        "High",
+                                        null,
+                                        List.of(),
+                                        "Text",
+                                        null)),
+                        List.of(),
+                        ProjectRepository.named(List.of("memory")));
+        final IssueSet answer =
+                rig.tracker.read(
+                        new View.Issues(
+                                List.of(story),
+                                Set.of(Related.BLOCKERS, Related.CHILDREN, Related.PARENT)));
+
+        final Board shown =
+                new ReadDependencies(
+                                held,
+                                answer,
+                                seen,
+                                workflow,
+                                states -> null,
+                                MemoryTracker.PRIORITIES)
+                        .board();
+
+        assertThat(shown.story(story.value()).orElseThrow().state())
+                .as("its column now")
+                .isEqualTo("Talking");
+    }
+
+    @Test
     void anIssueOfAnotherRepositoryUnderAStoryIsShownUnderItsStoryWithoutAParent() {
         // Harm: an issue of another repository whose parent is the project's story is mapped
         // with that story as its parent, which the board refuses, so every save of it fails.

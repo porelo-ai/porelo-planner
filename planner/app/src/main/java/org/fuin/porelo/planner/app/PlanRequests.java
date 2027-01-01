@@ -296,6 +296,24 @@ public final class PlanRequests {
     }
 
     /**
+     * An assistant asked for, read and checked.
+     *
+     * @param words the person's first words
+     * @param confirm whether the caller confirmed the lines that name who asked for them
+     * @param agent the agent chosen, or null
+     * @param model the model chosen, or null
+     * @param story the story whose pre-analysis it is for, or null for none
+     * @param seen the versions the person saw of that story; null exactly without a story
+     */
+    record AssistantAsked(
+            String words,
+            boolean confirm,
+            @Nullable String agent,
+            @Nullable String model,
+            @Nullable String story,
+            @Nullable Basis seen) {}
+
+    /**
      * Reads the first words the person's assistant starts from, whether the caller confirmed its
      * lines that name who asked for them, and the agent and model chosen, if any.
      *
@@ -303,12 +321,22 @@ public final class PlanRequests {
      * @return the request, its words checked further by the offer
      * @throws WorkRefusal {@code InvalidSettings} for a member unknown or of another kind
      */
-    static AssistantRequest assistant(final SentBody body) {
+    static AssistantAsked assistant(final SentBody body) {
         final AssistantRequest.Draft read = whole(body.as(AssistantRequest::readDraft));
         sound(read.agent());
         sound(read.model());
-        return new AssistantRequest(
-                null, given(read.words()), read.confirm(), read.agent(), read.model());
+        final Map<String, @Nullable String> seen = read.seen();
+        // Either without the other says neither which story is meant nor what the person saw of it.
+        if ((read.story() == null) != (seen == null)) {
+            throw WorkRefusal.invalidSettings();
+        }
+        return new AssistantAsked(
+                given(read.words()),
+                Boolean.TRUE.equals(read.confirm()),
+                read.agent(),
+                read.model(),
+                read.story(),
+                seen == null ? null : seen(seen));
     }
 
     /** Refuses a name a person chose that is not absent or a sound name. */
