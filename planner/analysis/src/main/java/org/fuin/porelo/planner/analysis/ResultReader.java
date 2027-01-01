@@ -50,6 +50,8 @@ final class ResultReader {
      * @param members the top-level members an extension reads
      * @param sized whether a size and an estimate are read; an analysis gives none, so one it names
      *     all the same is dropped
+     * @param planned whether a plan and an acceptance are read; an estimation gives none, so one it
+     *     names is dropped
      */
     record Context(
             String agent,
@@ -58,7 +60,8 @@ final class ResultReader {
             Set<String> issues,
             int revision,
             Set<String> members,
-            boolean sized) {}
+            boolean sized,
+            boolean planned) {}
 
     /**
      * What a reading gave: a result, or its faults.
@@ -176,16 +179,20 @@ final class ResultReader {
         only(entry, at, "id", "issue", "plan", "size", "estimate", "toCheck", "acceptance");
         final String id = pointId(entry, at);
         final String issue = known(entry, at, "issue", context.issues());
-        final String plan = text(entry.get("plan"), at + ".plan", 20_000, true);
+        final String plan =
+                context.planned() ? text(entry.get("plan"), at + ".plan", 20_000, true) : null;
         final String size = givenSize(entry, at);
         final Integer estimate = givenEstimate(entry, at);
         final List<String> toCheck = texts(entry.get("toCheck"), at + ".toCheck", 2_000);
         // An Acceptance left out is missing, which the planner tells apart from an empty one.
         final String acceptance =
-                entry.containsKey("acceptance")
+                context.planned() && entry.containsKey("acceptance")
                         ? text(entry.get("acceptance"), at + ".acceptance", 20_000, true)
                         : null;
-        if (id != null && issue != null && plan != null && sizesRead(size, estimate)) {
+        if (id != null
+                && issue != null
+                && (plan != null || !context.planned())
+                && sizesRead(size, estimate)) {
             issues.add(
                     new Result.IssueAnalysis(id, issue, plan, size, estimate, toCheck, acceptance));
         }

@@ -82,7 +82,8 @@ class AnalysisCodecTest {
                         "analysis-a2",
                         null,
                         new Event.Order(5, 7L, "Mind the old pages."),
-                        true),
+                        true,
+                        false),
                 new Event.Made(
                         AT,
                         List.of(),
@@ -91,7 +92,8 @@ class AnalysisCodecTest {
                         "analysis-a3",
                         null,
                         new Event.Order(null, null, ""),
-                        false),
+                        false,
+                        true),
                 new Event.Starting(AT, "porelo", "planner/analysis/a1/k1"),
                 new Event.AgentStarted(AT, "planner/analysis/a1/k1", TASK),
                 new Event.AgentStarted(AT, "planner/analysis/a1/k2", null),
@@ -128,6 +130,15 @@ class AnalysisCodecTest {
                         null,
                         new Result.IssueAnalysis(
                                 "p2", "o/porelo#12", "Do it.", null, null, List.of(), null)),
+                new Event.Answered(
+                        AT,
+                        "porelo/p3",
+                        Event.Kind.ACCEPTED,
+                        null,
+                        null,
+                        null,
+                        new Result.IssueAnalysis(
+                                "p3", "o/porelo#13", null, "M", 90, List.of("x"), null)),
                 new Event.Answered(
                         AT,
                         "porelo/f1",
@@ -255,6 +266,7 @@ class AnalysisCodecTest {
 
         assertThat(read)
                 .isInstanceOfSatisfying(
-                        Event.Made.class, made -> assertThat(made.sized()).isTrue());
+                        Event.Made.class,
+                        made -> assertThat(made.sized() && made.planned()).isTrue());
     }
 }

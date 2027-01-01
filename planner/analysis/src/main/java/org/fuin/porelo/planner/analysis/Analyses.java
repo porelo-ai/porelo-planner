@@ -153,7 +153,7 @@ public final class Analyses {
         return make(scope, seen, false);
     }
 
-    /** Makes one that gives sizes and estimates, or none. */
+    /** Makes one that gives plans, and sizes and estimates with them or none. */
     synchronized Made make(final Scope scope, final Seen seen, final boolean sized) {
         final List<Story> stories = board.stories(scope.stories());
         final Map<String, String> shown = new HashMap<>();
@@ -192,7 +192,8 @@ public final class Analyses {
                         chat,
                         extension == null ? null : extension.key(),
                         null,
-                        sized));
+                        sized,
+                        true));
         analyses.put(id, state);
         return new Made(id, chat, made);
     }
@@ -242,7 +243,8 @@ public final class Analyses {
      * @param issues the issues of the run's order, the only ones it analyzes
      * @param choices the person's choices, or null for the proposal as it is
      * @param comment the person's words to every agent, empty for none
-     * @param sized whether its agents give each issue's size and estimate, as an estimation's do
+     * @param sized whether its agents give each issue's size and estimate and no plan, as an
+     *     estimation's do, or its plan and acceptance and no size, as an analysis's do
      * @return the analysis made
      * @throws AnalysisRefusal where the choices do not fit the proposal
      */
@@ -272,7 +274,8 @@ public final class Analyses {
                                     choices == null ? null : choices.hours(),
                                     choices == null ? null : choices.tokensPerIssue(),
                                     comment.strip()),
-                            sized));
+                            sized,
+                            !sized));
             analyses.put(id, state);
         }
         return new Made(id, chat, made);
@@ -1582,7 +1585,7 @@ public final class Analyses {
     private static boolean sameButId(final PointRef one, final PointRef other) {
         final Result.IssueAnalysis first = (Result.IssueAnalysis) one.point();
         final Result.IssueAnalysis second = (Result.IssueAnalysis) other.point();
-        return first.plan().equals(second.plan())
+        return Objects.equals(first.plan(), second.plan())
                 && Objects.equals(first.size(), second.size())
                 && Objects.equals(first.estimate(), second.estimate())
                 && first.toCheck().equals(second.toCheck())
@@ -2271,7 +2274,7 @@ public final class Analyses {
                 "stories.md",
                 Prompts.stories(ordered(read, state.issueIds()), measured.taken(), state.revision));
         given.put("answers.md", Prompts.answers(state));
-        given.put("format.md", Prompts.formatGuide(state.sized));
+        given.put("format.md", Prompts.formatGuide(state.planned, state.sized));
         if (state.extension != null) {
             given.putAll(state.extension.given());
         }
@@ -2279,7 +2282,7 @@ public final class Analyses {
     }
 
     private static String firstTurn(final State state, final Agent agent) {
-        final String prompt = Prompts.prompt(state.id, agent, state.revision);
+        final String prompt = Prompts.prompt(state.id, agent, state.revision, state.planned);
         return state.order == null || state.order.comment().isEmpty()
                 ? prompt
                 : prompt + "\n\nThe person adds:\n" + state.order.comment();
@@ -2820,6 +2823,7 @@ public final class Analyses {
         List<Agent> agents = List.of();
         String chat = "";
         boolean sized;
+        boolean planned;
         @Nullable String extensionKey;
         @Nullable Extension extension;
         int revision = 1;
@@ -2997,6 +3001,7 @@ public final class Analyses {
                     chat = made.chat();
                     order = made.order();
                     sized = made.sized();
+                    planned = made.planned();
                     extensionKey = made.extension();
                     if (extension == null && extensionKey != null) {
                         extension = extensions.apply(extensionKey);
@@ -3327,7 +3332,8 @@ public final class Analyses {
                             issueIds,
                             revision,
                             extension == null ? Set.of() : extension.members(),
-                            sized));
+                            sized,
+                            planned));
         }
 
         /**

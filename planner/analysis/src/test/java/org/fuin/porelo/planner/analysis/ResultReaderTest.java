@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.analysis;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -16,6 +17,7 @@ class ResultReaderTest {
                     Set.of("o/porelo#11", "o/porelo#13"),
                     2,
                     Set.of(),
+                    true,
                     true);
 
     private static ResultReader.Reading read(final String... members) {
@@ -300,7 +302,8 @@ class ResultReaderTest {
                         CONTEXT.issues(),
                         2,
                         Set.of(),
-                        false);
+                        false,
+                        true);
         final String bare = "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",\"plan\":\"P\"}]";
 
         final ResultReader.Reading without =
@@ -345,16 +348,57 @@ class ResultReaderTest {
         assertThat(read(bare).faults()).as("an estimation without them").hasSize(2);
     }
 
+    // Harm: an estimation writes over the plan and the acceptance the person accepted with the
+    // analysis, or its whole result is refused for leaving them out.
+    @Test
+    void anEstimationGivesNoPlanAndOneItNamesIsDropped() {
+        final ResultReader.Context estimating =
+                new ResultReader.Context(
+                        "porelo",
+                        CONTEXT.agents(),
+                        CONTEXT.stories(),
+                        CONTEXT.issues(),
+                        2,
+                        Set.of(),
+                        true,
+                        false);
+        final String bare =
+                "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",%s\"size\":\"M\",\"estimate\":5,"
+                        + "\"toCheck\":[\"The adapter is new.\"]}]";
+
+        for (final String more : List.of("", "\"plan\":\"P\",\"acceptance\":\"A\",")) {
+            final ResultReader.Reading reading =
+                    ResultReader.read(Fakes.result(2, "RUNNING", bare.formatted(more)), estimating);
+
+            assertThat(reading.faults()).as("with '%s'", more).isEmpty();
+            assertThat(java.util.Objects.requireNonNull(reading.result()).issues())
+                    .as("the size and what makes it uncertain, with '%s'", more)
+                    .containsExactly(
+                            new Result.IssueAnalysis(
+                                    "p1",
+                                    "o/porelo#11",
+                                    null,
+                                    "M",
+                                    5,
+                                    List.of("The adapter is new."),
+                                    null));
+        }
+    }
+
     // Harm: an agent is told of a member that is dropped, or not of one that is needed.
     @Test
-    void theGuideNamesSizesForAnEstimationAlone() {
-        assertThat(Prompts.formatGuide(false))
+    void theGuideNamesPlansForAnAnalysisAndSizesForAnEstimation() {
+        assertThat(Prompts.formatGuide(true, false))
                 .doesNotContain("\"size\"", "\"estimate\"", "SIZE with", "ESTIMATE with", "@")
                 .contains(
                         "no size and no minutes",
                         "NEW_ISSUE with story, repository, title and text");
-        assertThat(Prompts.formatGuide(true))
+        assertThat(Prompts.formatGuide(false, true))
                 .contains("\"size\", \"estimate\"", "SIZE with issue", "ESTIMATE with issue")
+                .doesNotContain("\"plan\"", "\"acceptance\"", "proposed plan", "@");
+        assertThat(Prompts.formatGuide(true, true))
+                .as("one kept from before, started again, gives both")
+                .contains("\"plan\", \"size\", \"estimate\"", "\"acceptance\"")
                 .doesNotContain("@");
     }
 }

@@ -24,15 +24,7 @@ final class Prompts {
               open, "ANSWERING" while you answer another agent, "DONE" once every issue is analyzed and
               no question of yours to the person or to another agent is open. Only a "DONE" to the
               current revision, given after the person's last answer to you, finishes your part.
-            - `issues`: per issue you analyzed, `{"id", "issue", "plan", @members@"toCheck",
-              "acceptance"}`; `id` is a name you give the point: 1 to 64 letters, digits, '.', '_' or
-              '-', so no '#', such as "plan-979" for the issue porelo-planner#979. Every open issue of
-              your repositories needs one: where you find nothing to build, its plan says that, and
-              where you cannot analyze it, you ask. It holds
-              your plan, @values@what is still to be
-              checked (a list of lines); and `acceptance`, the issue's Acceptance apart from its plan,
-              which is written into the issue's Acceptance section. Leave it out only where you give
-              none: the issue's Acceptance then stays as it is.
+            @issues@
             - `findings`: across issues, `{"id", "kind", "issues", "text", "blocks"}`, kind one of
               CONTRACT, OVERLAP, SCOPE, TIME; `blocks` true where the analysis cannot be accepted while
               it stands.
@@ -60,7 +52,7 @@ final class Prompts {
               the analysis's agents; drop one once it is answered.
 
             """
-                    + Prompts.SCOPE_CHECK
+                    + "@scope@"
                     + """
 
             Every id is 1 to 64 letters, digits, '.', '_' or '-', and stays the same across your newer
@@ -82,16 +74,46 @@ final class Prompts {
             settles the finding and is written under the issue's Operator decisions.
             """;
 
+    /** What an analysis says of an issue, its size and estimate where it gives them. */
+    private static final String PLANNED =
+            """
+            - `issues`: per issue you analyzed, `{"id", "issue", "plan", @members@"toCheck",
+              "acceptance"}`; `id` is a name you give the point: 1 to 64 letters, digits, '.', '_' or
+              '-', so no '#', such as "plan-979" for the issue porelo-planner#979. Every open issue of
+              your repositories needs one: where you find nothing to build, its plan says that, and
+              where you cannot analyze it, you ask. It holds
+              your plan, @values@what is still to be
+              checked (a list of lines); and `acceptance`, the issue's Acceptance apart from its plan,
+              which is written into the issue's Acceptance section. Leave it out only where you give
+              none: the issue's Acceptance then stays as it is.\
+            """;
+
+    /** What an estimation says of an issue: no plan and no acceptance. */
+    private static final String ESTIMATED =
+            """
+            - `issues`: per issue you estimated, `{"id", "issue", "size", "estimate", "toCheck"}`; `id` is
+              a name you give the point: 1 to 64 letters, digits, '.', '_' or '-', so no '#', such as
+              "size-979" for the issue porelo-planner#979. Every open issue of your repositories needs
+              one: where you cannot estimate it, you ask. It holds the size (XS, S, M, L or XL), the
+              estimate in minutes and `toCheck`, what makes the two uncertain (a list of lines). Once
+              accepted, each line is added to the issue's section To be checked, whose own lines stay,
+              so name only what is new. Repeat neither the issue's plan nor its acceptance: both stay
+              in the issue as they are.\
+            """;
+
     private Prompts() {}
 
     /**
      * How the result format is written, given to every agent as format.md.
      *
+     * @param planned whether the agents give plans and acceptances
      * @param sized whether the agents give sizes and estimates
      * @return the words
      */
-    static String formatGuide(final boolean sized) {
+    static String formatGuide(final boolean planned, final boolean sized) {
         return FORMAT_GUIDE
+                .replace("@issues@", planned ? PLANNED : ESTIMATED)
+                .replace("@scope@", planned ? SCOPE_CHECK : "")
                 .replace("@members@", sized ? "\"size\", \"estimate\", " : "")
                 .replace(
                         "@values@",
@@ -113,15 +135,17 @@ final class Prompts {
      * @param analysis the analysis's id
      * @param agent the agent
      * @param revision the revision it starts at
+     * @param planned whether it plans the issues, or only estimates what is planned
      * @return the words
      */
-    static String prompt(final String analysis, final Agent agent, final int revision) {
+    static String prompt(
+            final String analysis, final Agent agent, final int revision, final boolean planned) {
         return "You are "
                 + agent.name()
                 + " in the analysis "
                 + analysis
                 + ", "
-                + part(agent)
+                + part(agent, planned)
                 + ". The stories at revision "
                 + revision
                 + " are in stories.md, the person's answers so far in answers.md, and format.md says"
@@ -135,14 +159,17 @@ final class Prompts {
     }
 
     /** What an agent does in its analysis. */
-    private static String part(final Agent agent) {
+    private static String part(final Agent agent, final boolean planned) {
         if (agent.kind() == Agent.Kind.REVIEWER) {
-            return "a whole-set reviewer: review the analysis of every issue across all"
-                    + " repositories";
+            return "a whole-set reviewer: review the "
+                    + (planned ? "analysis" : "estimate")
+                    + " of every issue across all repositories";
         }
         return "the agent of the lane that works "
                 + String.join(", ", agent.repositories())
-                + ": analyze the issues built there";
+                + (planned
+                        ? ": analyze the issues built there"
+                        : ": estimate the issues built there by the plan each holds");
     }
 
     /**

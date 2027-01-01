@@ -99,15 +99,19 @@ public interface IssueWrites {
     }
 
     /**
-     * The sections an analysis writes into its issue.
+     * The sections an analysis writes into its issue. What an estimation names as uncertain is
+     * added to the section To be checked and writes over nothing, so it is none of them.
      *
      * @param analysis the analysis
      * @return their texts
      */
     static Map<Part, String> sections(final Result.IssueAnalysis analysis) {
         final Map<Part, String> parts = new EnumMap<>(Part.class);
-        parts.put(Part.PLAN, analysis.plan());
-        if (!analysis.toCheck().isEmpty()) {
+        final String plan = analysis.plan();
+        if (plan != null) {
+            parts.put(Part.PLAN, plan);
+        }
+        if (plan != null && !analysis.toCheck().isEmpty()) {
             parts.put(
                     Part.TO_BE_CHECKED,
                     analysis.toCheck().stream()

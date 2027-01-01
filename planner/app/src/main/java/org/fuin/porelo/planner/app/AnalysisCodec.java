@@ -52,6 +52,7 @@ final class AnalysisCodec {
                 node.put("chat", made.chat());
                 putIf(node, "extension", made.extension());
                 node.put("sized", made.sized());
+                node.put("planned", made.planned());
                 final Event.@Nullable Order order = made.order();
                 if (order != null) {
                     final ObjectNode of = node.putObject("order");
@@ -218,7 +219,8 @@ final class AnalysisCodec {
                             optional(node, "extension"),
                             order(node.path("order")),
                             // One kept from before gave both, whatever asked for it.
-                            node.path("sized").asBoolean(true));
+                            node.path("sized").asBoolean(true),
+                            node.path("planned").asBoolean(true));
                 }
                 case "starting" -> new Event.Starting(at, text(node, "agent"), text(node, "key"));
                 case "agentStarted" ->
@@ -480,7 +482,7 @@ final class AnalysisCodec {
             case Result.IssueAnalysis analysis -> {
                 node.put("kind", "issue");
                 node.put("issue", analysis.issue());
-                node.put("plan", analysis.plan());
+                putIf(node, "plan", analysis.plan());
                 putIf(node, "size", analysis.size());
                 if (analysis.estimate() != null) {
                     node.put("estimate", analysis.estimate());
@@ -518,7 +520,7 @@ final class AnalysisCodec {
                     new Result.IssueAnalysis(
                             text(node, "id"),
                             text(node, "issue"),
-                            text(node, "plan"),
+                            optional(node, "plan"),
                             optional(node, "size"),
                             node.has("estimate") ? node.get("estimate").asInt() : null,
                             strings(node.path("toCheck")),

@@ -75,17 +75,17 @@ public record Result(
      *
      * @param id the point's id
      * @param issue the issue
-     * @param plan the plan
+     * @param plan the plan, or null from an estimation, which gives none
      * @param size the size, XS to XL, or null from an analysis, which gives none
      * @param estimate the estimate in minutes, or null from an analysis, which gives none
-     * @param toCheck what is still to be checked
+     * @param toCheck what is still to be checked, or what makes an estimation's size uncertain
      * @param acceptance the issue's Acceptance, apart from its plan, written into the issue's
      *     Acceptance section; null where the result gives none, which is missing, not empty
      */
     public record IssueAnalysis(
             String id,
             String issue,
-            String plan,
+            @Nullable String plan,
             @Nullable String size,
             @Nullable Integer estimate,
             List<String> toCheck,

@@ -587,8 +587,9 @@ class AnalysisHttpTest {
     }
 
     @Test
-    void acceptWritesTheSectionsAndFieldsAndEndsTheStock() throws Exception {
-        // Harm: an accepted analysis leaves its issues without their plan, or its keys usable.
+    void acceptingAnEstimationWritesItsFieldsAndNoPlanAndEndsTheStock() throws Exception {
+        // Harm: an accepted estimation leaves its issues without their size, writes over the plan
+        // the analysis left there, or leaves its keys usable.
         store.place(List.of("AA1"), Map.of());
         final String id = estimation();
         giveAll(id, analysisOf("i1", "AA1"));
@@ -602,9 +603,9 @@ class AnalysisHttpTest {
 
         assertThat(accepted.path("state").asString()).isEqualTo("ACCEPTED");
         assertThat(store.texts).as("the sections written").hasSize(1);
-        assertThat(store.texts.getFirst().written().get(TextEdit.Part.PLAN)).isEqualTo("Do it.");
-        assertThat(store.texts.getFirst().written().get(TextEdit.Part.TO_BE_CHECKED))
-                .isEqualTo("- x");
+        assertThat(store.texts.getFirst().written())
+                .as("what makes it uncertain alone, no plan and no acceptance")
+                .containsOnly(Map.entry(TextEdit.Part.TO_BE_CHECKED, "- x"));
         assertThat(store.fields).as("size and estimate written").hasSize(1);
         assertThat(store.fields.getFirst().size()).isEqualTo("M");
         assertThat(store.fields.getFirst().estimateMinutes()).isEqualTo(90);
@@ -613,6 +614,57 @@ class AnalysisHttpTest {
                 .singleElement()
                 .satisfies(
                         end -> assertThat(end.get("purpose")).isEqualTo("planner/analysis/" + id));
+    }
+
+    @Test
+    void whatMakesAnEstimateUncertainIsAddedToTheIssuesPointsToBeChecked() throws Exception {
+        // Harm: a point the analysis left to be checked is erased unseen by the estimation, or the
+        // person must say yes to a change that takes nothing away.
+        store.text(
+                "AA1",
+                "**What must be true.** It works.\n\n## Plan\n\nDo it.\n\n"
+                        + "## To be checked\n\n- x\n- Who signs?\n");
+        store.place(List.of("AA1"), Map.of());
+        final String id = estimation();
+        giveAll(
+                id,
+                analysisOf("i1", "AA1")
+                        .replace("\"toCheck\":[\"x\"]", "\"toCheck\":[\"x\",\"Is it slow?\"]"));
+        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+        store.text(
+                "AA1",
+                "**What must be true.** It works.\n\n## Plan\n\nDo it.\n\n"
+                        + "## To be checked\n\n- x\n- Who signs?\n- Added since.\n");
+        assertThat(json(get(ANALYSES + "/" + id), 200).path("changed"))
+                .as("nothing would be written over")
+                .isEmpty();
+
+        json(accepting(id), 200);
+
+        assertThat(store.texts)
+                .extracting(TextEdit::written)
+                .as("every line that stood there, and the new one once")
+                .containsExactly(
+                        Map.of(
+                                TextEdit.Part.TO_BE_CHECKED,
+                                "- x\n- Who signs?\n- Added since.\n- Is it slow?"));
+    }
+
+    @Test
+    void pointsToBeCheckedThatBeginWithCodeKeepNoEstimationFromBeingAccepted() throws Exception {
+        // Harm: a text the board takes keeps the estimation of its issue from being accepted.
+        store.text("AA1", "## To be checked\n\n    ## Retry syntax\n\n- Who signs?\n");
+        store.place(List.of("AA1"), Map.of());
+        final String id = estimation();
+        giveAll(id, analysisOf("i1", "AA1"));
+        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+
+        json(accepting(id), 200);
+
+        assertThat(store.texts.getFirst().written().get(TextEdit.Part.TO_BE_CHECKED))
+                .as("what stood there, and the new line")
+                .contains("# Retry syntax", "- Who signs?\n- x");
+        assertThat(store.fields).as("the size too").hasSize(1);
     }
 
     @Test
@@ -873,7 +925,12 @@ class AnalysisHttpTest {
     void aRefusalAfterAWriteNamesTheIssueItsCodeAndTheIssuesWritten() throws Exception {
         // Harm: the person is not told that part of the analysis stands on the board already.
         final String id = estimation();
-        giveAll(id, analysesOf("Do it.", "Do this.", "Do that."));
+        giveAll(
+                id,
+                analysesOf("Do it.", "Do this.", "Do that.")
+                        .replaceAll(
+                                "\"plan\":(\"[^\"]*\"),([^}]*)\"toCheck\":\\[]",
+                                "$2\"toCheck\":[$1]"));
         json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
         store.refusedText = "AA2";
 
@@ -898,9 +955,9 @@ class AnalysisHttpTest {
         json(accepting(id), 200);
 
         assertThat(store.texts)
-                .extracting(edit -> edit.written().get(TextEdit.Part.PLAN))
+                .extracting(edit -> edit.written().get(TextEdit.Part.TO_BE_CHECKED))
                 .as("the next try writes the refused one alone")
-                .containsExactly("Do it.", "Do that.", "Do this.");
+                .containsExactly("- Do it.", "- Do that.", "- Do this.");
     }
 
     @Test

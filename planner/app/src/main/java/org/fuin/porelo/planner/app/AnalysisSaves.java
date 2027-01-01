@@ -643,21 +643,20 @@ final class AnalysisSaves {
                                             BodySections.headingsAsText(written)));
         }
         final BodySections body = BodySections.read(text);
-        final List<String> settled = answered.stream().filter(body::takesAnswered).toList();
-        final String held = body.section(AnalysisService.OPERATOR_DECISIONS).orElse("");
-        final StringBuilder all = new StringBuilder(held);
-        for (final String decision : decisions) {
-            final String line = BodySections.headingsAsText("- " + decision);
-            if (!("\n" + all + "\n").contains("\n" + line + "\n")) {
-                all.append(all.isEmpty() ? "" : "\n").append(line);
+        if (analysis != null && analysis.plan() == null) {
+            final String checks = body.section(TextEdit.Part.TO_BE_CHECKED.heading()).orElse("");
+            final String more = added(checks, analysis.toCheck());
+            if (!more.equals(checks)) {
+                parts.put(TextEdit.Part.TO_BE_CHECKED, firstAsText(more));
             }
         }
+        final List<String> settled = answered.stream().filter(body::takesAnswered).toList();
+        final String held = body.section(AnalysisService.OPERATOR_DECISIONS).orElse("");
+        final String all = added(held, decisions);
         final List<TextEdit.Section> sections =
                 all.length() == held.length()
                         ? List.of()
-                        : List.of(
-                                new TextEdit.Section(
-                                        AnalysisService.OPERATOR_DECISIONS, all.toString()));
+                        : List.of(new TextEdit.Section(AnalysisService.OPERATOR_DECISIONS, all));
         return parts.isEmpty() && sections.isEmpty() && settled.isEmpty()
                 ? null
                 : new TextEdit(
@@ -670,6 +669,30 @@ final class AnalysisSaves {
                         List.of(),
                         null,
                         settled);
+    }
+
+    /**
+     * A section's text whose first line is no heading of the first or second level. None can stand
+     * in a section: such a line is code whose indent the read took off, and the writer refuses it.
+     */
+    private static String firstAsText(final String section) {
+        final int end = section.indexOf('\n');
+        final String first = end < 0 ? section : section.substring(0, end);
+        return first.matches("#{1,2}([ \\t].*)?")
+                ? BodySections.headingsAsText(first) + section.substring(first.length())
+                : section;
+    }
+
+    /** A section's text with each line added as an entry that does not stand there yet. */
+    private static String added(final String held, final List<String> lines) {
+        final StringBuilder all = new StringBuilder(held);
+        for (final String each : lines) {
+            final String line = BodySections.headingsAsText("- " + each);
+            if (!("\n" + all + "\n").contains("\n" + line + "\n")) {
+                all.append(all.isEmpty() ? "" : "\n").append(line);
+            }
+        }
+        return all.toString();
     }
 
     /**

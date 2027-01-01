@@ -1327,7 +1327,8 @@ class _AnalysisViewState extends State<AnalysisView> {
   };
 
   String _pointText(AnalysisPoint point) => switch (point.kind) {
-    AnalysisPointKind.issue => point.plan == null ? '' : 'Plan: ${point.plan}',
+    AnalysisPointKind.issue when point.plan != null => 'Plan: ${point.plan}',
+    AnalysisPointKind.issue => (point.toCheck ?? const []).isEmpty ? '' : 'Uncertain: ${point.toCheck!.join('; ')}',
     AnalysisPointKind.proposal => point.text ?? point.title ?? '',
     _ => point.text ?? '',
   };
@@ -1374,7 +1375,7 @@ class _AnalysisViewState extends State<AnalysisView> {
       children: [
         head,
         const SizedBox(height: 2),
-        Text(_pointText(point)),
+        if (_pointText(point) case final text when text.isNotEmpty) Text(text),
         if (read.undecidedYet(point) && point.answerable && answering && !rejecting) ...[
           const SizedBox(height: 4),
           Wrap(

@@ -300,7 +300,9 @@ reviewers, then the `models` of the rules; any other program is refused, while a
 its role, repositories and rights whatever program it runs with, and the choices hold for *Analyze again* too.
 An analysis gives each issue's plan, acceptance, points to be checked and questions, but no size and no minutes, for a new
 issue it proposes neither; the agents are not asked for them, and one they name all the same is dropped. Only the
-estimation, a rule whose `result` is `ESTIMATE`, gives both, so what is estimated is what the person accepted. An
+estimation, a rule whose `result` is `ESTIMATE`, gives both, with what makes them uncertain, which is added to the issue's points to be checked,
+so what is estimated is what the person accepted. It gives no plan and no acceptance, drops those an agent names all the
+same, and leaves both in the issue as the analysis wrote them. An
 analysis started from the page, for one story or several, or for a plan's draft gives none either.
 The Start checks everything first, then writes the run with the state each issue came from, moves the issues to the
 working state and makes the analysis, and answers its id; its agents start once the person releases the analysis's own

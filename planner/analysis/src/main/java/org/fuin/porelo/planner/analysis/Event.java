@@ -42,6 +42,7 @@ public sealed interface Event
      * @param order what the order of the run it was made for says, or null for an analysis no run
      *     has
      * @param sized whether its agents give each issue's size and estimate, as an estimation's do
+     * @param planned whether its agents give each issue's plan and acceptance, as an analysis's do
      */
     record Made(
             Instant at,
@@ -51,7 +52,8 @@ public sealed interface Event
             String chat,
             @Nullable String extension,
             @Nullable Order order,
-            boolean sized)
+            boolean sized,
+            boolean planned)
             implements Event {
 
         /** Keeps its lists and map as they are. */
@@ -78,7 +80,7 @@ public sealed interface Event
                 final List<Agent> agents,
                 final String chat,
                 final @Nullable String extension) {
-            this(at, stories, seen, agents, chat, extension, null, false);
+            this(at, stories, seen, agents, chat, extension, null, false, true);
         }
     }
 

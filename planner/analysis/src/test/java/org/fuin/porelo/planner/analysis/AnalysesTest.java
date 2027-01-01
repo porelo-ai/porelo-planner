@@ -317,7 +317,7 @@ class AnalysesTest {
                 .noneMatch(each -> each.startsWith("size") || each.startsWith("estimate"));
         assertThat(fakes.agents.starts.getFirst().given().get("format.md"))
                 .as("the format its agents are given")
-                .isEqualTo(Prompts.formatGuide(false));
+                .isEqualTo(Prompts.formatGuide(true, false));
     }
 
     // Harm: an issue is filed twice, or one the person rejected is filed.
