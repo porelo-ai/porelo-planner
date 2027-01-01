@@ -817,6 +817,7 @@ class MockStoryWork {
         'atWork': true,
         'ended': null,
         'held': 0,
+        ...mockProtection(number),
       },
     ];
     for (final item in (story['issues'] as List? ?? <dynamic>[]).cast<Map<String, dynamic>>()) {

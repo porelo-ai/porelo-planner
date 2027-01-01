@@ -518,6 +518,7 @@ public class StoreConfiguration {
      * @param changes the projects followed, which start and stop the reads
      * @param limits the factors from the command line
      * @param helds the held items of the tasks, which the reads fill
+     * @param runless the tasks that stand in no run, which the reads fill too
      * @param calls the calls to porelod
      * @return the watch
      */
@@ -528,6 +529,7 @@ public class StoreConfiguration {
             final ChangesRegistry changes,
             final ObjectProvider<LimitFactors> limits,
             final TaskHelds helds,
+            final RunlessTasks runless,
             final PoreloCalls calls) {
         final PlaceWatch watch;
         if (mode.getIfAvailable() != null) {
@@ -540,7 +542,7 @@ public class StoreConfiguration {
             watch =
                     new PlaceWatch(
                             project -> PlaceWatch.Places.of(projects.work(project)),
-                            new PoreloTaskRecords(calls, factors),
+                            PoreloConfiguration.taskRuns(calls, projects, factors),
                             new PoreloReviewOpen(calls),
                             changes::saved,
                             helds,
@@ -556,6 +558,8 @@ public class StoreConfiguration {
                     }
                 });
         projects.onTaskReported(watch::reported);
+        runless.from(project -> RunlessTasks.deputies(projects.work(project).snapshot()));
+        watch.runless(runless);
         // What the runs and plans made of a save is shown once they did, which no save waits for.
         projects.onReacted(changes::changedAside);
         return watch;
@@ -603,6 +607,17 @@ public class StoreConfiguration {
     @Bean
     TaskHelds taskHelds() {
         return new TaskHelds();
+    }
+
+    /**
+     * What Porelo's records say of the tasks that stand in no run, which the place watch reads and
+     * the answers show: one for the application.
+     *
+     * @return the tasks, none read yet
+     */
+    @Bean
+    RunlessTasks runlessTasks() {
+        return new RunlessTasks();
     }
 
     /**

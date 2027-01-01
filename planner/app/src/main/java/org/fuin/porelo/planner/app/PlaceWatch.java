@@ -215,6 +215,15 @@ public final class PlaceWatch implements AutoCloseable {
 
     private final Duration interval;
 
+    /** The tasks that stand in no run, none until they are given. */
+    private volatile RunlessTasks runless = new RunlessTasks();
+
+    /** The projects whose ended tasks that stand in no run are being read. */
+    private final Set<String> lookingBack = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** When the ended tasks of a project that stand in no run are asked for again. */
+    private final Map<String, Long> endedAgain = new java.util.concurrent.ConcurrentHashMap<>();
+
     private final Map<String, ScheduledFuture<?>> polls = new HashMap<>();
 
     private final Map<String, Reading> reading = new HashMap<>();
@@ -282,6 +291,15 @@ public final class PlaceWatch implements AutoCloseable {
                 new TaskHelds(),
                 null,
                 INTERVAL);
+    }
+
+    /**
+     * Gives the tasks that stand in no run, which are read after the places.
+     *
+     * @param tasks the tasks, which the reads fill
+     */
+    void runless(final RunlessTasks tasks) {
+        this.runless = tasks;
     }
 
     /** Reads a project every interval, as a window follows it. */
@@ -367,6 +385,14 @@ public final class PlaceWatch implements AutoCloseable {
                             LogText.of(project),
                             logged(e));
                 }
+                try {
+                    Traces.passing("planner.runless", () -> readRunless(project)).run();
+                } catch (final RuntimeException e) {
+                    LOG.warn(
+                            "Reading the tasks of project {} that stand in no run failed: {}",
+                            LogText.of(project),
+                            logged(e));
+                }
                 synchronized (this) {
                     final Reading now = Objects.requireNonNull(reading.get(project));
                     if (!now.again || closed) {
@@ -384,6 +410,91 @@ public final class PlaceWatch implements AutoCloseable {
                     reading.remove(project);
                 }
             }
+        }
+    }
+
+    /**
+     * Reads Porelo's records of the tasks that stand in no run: those at work now, the ended ones
+     * beside, so a long look back holds up neither a place nor a task at work.
+     *
+     * @param project the project's checked name
+     */
+    void readRunless(final String project) {
+        final TaskRecords recordsRead = records;
+        if (recordsRead == null || scheduler == null || closed) {
+            return;
+        }
+        final RunlessTasks tasks = runless;
+        final Map<Boolean, List<RunlessTasks.Asked>> due =
+                tasks.due(project).stream()
+                        .collect(
+                                java.util.stream.Collectors.partitioningBy(
+                                        RunlessTasks.Asked::atWork));
+        runless(project, recordsRead, tasks, Objects.requireNonNull(due.get(true)));
+        final List<RunlessTasks.Asked> ended = Objects.requireNonNull(due.get(false));
+        final Long again = endedAgain.get(project);
+        if (ended.isEmpty()
+                || again != null && System.nanoTime() - again < 0
+                || !lookingBack.add(project)) {
+            return;
+        }
+        Thread.ofVirtual()
+                .name("place-look-back")
+                .start(
+                        Traces.passing(
+                                "planner.runless.ended",
+                                () -> {
+                                    try {
+                                        lookBack(project, recordsRead, tasks, ended);
+                                    } finally {
+                                        lookingBack.remove(project);
+                                    }
+                                }));
+    }
+
+    private void lookBack(
+            final String project,
+            final TaskRecords recordsRead,
+            final RunlessTasks tasks,
+            final List<RunlessTasks.Asked> ended) {
+        boolean read = false;
+        try {
+            read = runless(project, recordsRead, tasks, ended);
+        } catch (final RuntimeException e) {
+            LOG.warn(
+                    "Reading the ended tasks of project {} that stand in no run failed: {}",
+                    LogText.of(project),
+                    logged(e));
+        }
+        if (read) {
+            endedAgain.remove(project);
+        } else {
+            endedAgain.put(project, System.nanoTime() + interval.multipliedBy(10).toNanos());
+        }
+    }
+
+    /** Reads the records of the tasks asked for and tells the windows; false without an answer. */
+    private boolean runless(
+            final String project,
+            final TaskRecords records,
+            final RunlessTasks tasks,
+            final List<RunlessTasks.Asked> asked) {
+        if (asked.isEmpty()) {
+            return true;
+        }
+        final Instant from =
+                asked.stream().map(RunlessTasks.Asked::after).min(Instant::compareTo).orElseThrow();
+        try {
+            if (tasks.read(project, records.since(project, from), asked) && !closed) {
+                saved.accept(project);
+            }
+            return true;
+        } catch (final TaskRecords.Unanswered e) {
+            LOG.info(
+                    "Porelo gave project {} no answer of its tasks that stand in no run: {}",
+                    LogText.of(project),
+                    logged(e));
+            return false;
         }
     }
 

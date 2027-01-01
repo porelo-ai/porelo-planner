@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:porelo_block/porelo_block.dart' show weakerProtectionWords;
 import 'package:porelo_contracts_planner/planner.dart' hide Size, State;
 
 import '../board/planning_board.dart' show planningChangedItems;
@@ -15,6 +16,7 @@ import 'analysis_source.dart';
 import 'analysis_starts.dart';
 import 'plan_keys.dart' show KeyCertifier;
 import 'ui/run_widgets.dart' show planningUnknownWord;
+import 'ui/weaker_protection.dart';
 
 part 'analysis_accepting.dart';
 part 'analysis_questions.dart';
@@ -1629,6 +1631,16 @@ class _AnalysisViewState extends State<AnalysisView> {
                       '• ${planningShown(fault, multiline: false)}',
                       style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
                     ),
+                  // An agent without a task has not started, so nothing is to say of it. The page is light in every theme.
+                  if (agent.task != null)
+                    if (weakerProtectionWords(weaker: agent.weaker, runtime: agent.runtime, lacks: agent.lacks)
+                        case final words?)
+                      WeakerProtectionLine(
+                        words,
+                        key: Key('analysis-agent-weaker ${agent.name}'),
+                        ink: weakerProtectionInk(Brightness.light),
+                        style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
+                      ),
                   if (console != null && agent.task != null && !read.over) ...[
                     const SizedBox(height: 6),
                     _action(

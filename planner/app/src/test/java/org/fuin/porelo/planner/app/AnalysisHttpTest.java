@@ -302,6 +302,46 @@ class AnalysisHttpTest {
         assertThat(starts.get(1)).as("never readOnly beside it").doesNotContainKey("readOnly");
     }
 
+    // Harm: an agent working without a gate reads as whole in the analysis, or its neighbor as
+    // weaker.
+    @Test
+    void eachAgentAnswersWhatPorelosRecordOfItsOwnTaskSaysOfItsProtection() throws Exception {
+        final String id = madeId();
+        final JsonNode started = json(post(ANALYSES + "/" + id + "/start", ""), 200);
+        final String first = started.path("agents").get(0).path("task").path("name").asString();
+        final RunlessTasks read = new RunlessTasks();
+        service.runless(read);
+        final List<RunlessTasks.Asked> ran = service.ran("project");
+        assertThat(ran).as("the task of each agent").hasSize(2);
+
+        read.read(
+                "project",
+                List.of(
+                        new org.fuin.porelo.planner.core.TaskRecord(
+                                        first,
+                                        first,
+                                        "project",
+                                        "alpha",
+                                        List.of(),
+                                        java.time.Instant.now(),
+                                        null,
+                                        null,
+                                        List.of(),
+                                        org.fuin.porelo.planner.core.Role.Workspace.OWN,
+                                        null,
+                                        null)
+                                .withProtection(
+                                        new org.fuin.porelo.planner.core.TaskProtection(
+                                                true, "microsandbox", List.of("gate")))),
+                ran);
+
+        final JsonNode agents = json(get(ANALYSES + "/" + id), 200).path("agents");
+        assertThat(agents.get(0).path("weaker").asBoolean()).as("its own word").isTrue();
+        assertThat(agents.get(0).path("runtime").asString()).isEqualTo("microsandbox");
+        assertThat(agents.get(0).path("lacks").get(0).asString()).isEqualTo("gate");
+        assertThat(agents.get(1).has("weaker")).as("nothing read of the other").isFalse();
+    }
+
     @Test
     void theAgentsAreGivenWhatTheBoardsFinishedIssuesTookAndNeverTheExpectedMinutes()
             throws Exception {

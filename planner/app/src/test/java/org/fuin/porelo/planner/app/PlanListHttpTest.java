@@ -339,6 +339,54 @@ class PlanListHttpTest {
         assertThat(single.plan("one", running, false).tokensUsed())
                 .as("the same figure on the plan itself")
                 .isEqualTo(3_500L);
+        // Harm: the plan's chart shows a task without a gate as whole, or marks its neighbor.
+        final PlanFileCodec lines = new PlanFileCodec();
+        for (final String group : List.of("ST1:AA1", "ST1:AA9")) {
+            final PlanEvent placed =
+                    new PlanEvent(
+                            0,
+                            now,
+                            EventKind.PLACED,
+                            Maker.PLANNER,
+                            PlanReasons.STORY_ORDER,
+                            null,
+                            group,
+                            Map.of(
+                                    "lane",
+                                    "alpha",
+                                    "kind",
+                                    "GROUP",
+                                    "order",
+                                    "1",
+                                    "startsNow",
+                                    "false",
+                                    "start",
+                                    now.toString(),
+                                    "end",
+                                    now.plusSeconds(600).toString()));
+            records.open("one", repository("one"), null)
+                    .commitPlan(running, revision -> lines.line(placed.withRevision(revision)));
+        }
+        final TaskHelds helds = new TaskHelds();
+        helds.read(
+                "one",
+                List.of(
+                        task("build-1", offer, 1_000L)
+                                .withProtection(
+                                        new org.fuin.porelo.planner.core.TaskProtection(
+                                                true, "gvisor", List.of("gate")))),
+                one.started());
+        single.protections(helds, new RunlessTasks());
+        assertThat(
+                        single.plan("one", running, true).placements().stream()
+                                .filter(placed -> placed.kind().equals("GROUP"))
+                                .filter(placed -> placed.tasks() != null)
+                                .flatMap(placed -> placed.tasks().stream())
+                                .toList())
+                .as("the one task the plan's run started, ended, at its group alone")
+                .containsExactly(
+                        new org.fuin.porelo.contracts.planner.PlanPlacementTask(
+                                "build-1", true, "gvisor", List.of("gate")));
         final List<TaskRecord> under = tasks.get("one");
         tasks.put("one", List.of(task("build-1", offer, 600_000_000L)));
         assertThat(json(read(), 200).path("plans").get(0).path("needsYou").asInt())

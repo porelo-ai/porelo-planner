@@ -53,12 +53,17 @@ class AnalysisConfiguration {
      * @param analyses the analyses
      * @param projects the projects the planner plans
      * @param work the project's work, which tells each analysis that waits for the person
+     * @param runless the tasks that stand in no run, the analyses' agents among them
      * @return the hook that gives it once every bean stands
      */
     @Bean
     org.springframework.beans.factory.SmartInitializingSingleton storyAnalyses(
-            final AnalysisService analyses, final Projects projects, final WorkService work) {
+            final AnalysisService analyses,
+            final Projects projects,
+            final WorkService work,
+            final RunlessTasks runless) {
         return () -> {
+            runless.from(analyses::ran);
             work.analyses(analyses::open);
             projects.storyAnalyses(analyses::ofStory);
         };

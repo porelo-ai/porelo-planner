@@ -19,7 +19,7 @@ dependencies:
     porelo_contracts_planner:
         git:
             url: https://github.com/porelo-ai/porelo-contracts.git
-            ref: bcd2c92c73783315fffbcacaea93304c3c94d027
+            ref: 1e1aaab5926a95d0f9dab7b3d720a225a7a19669
             path: generated/dart/porelo_contracts_planner
 
 dev_dependencies:

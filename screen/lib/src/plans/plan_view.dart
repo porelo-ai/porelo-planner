@@ -19,7 +19,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:porelo_contracts_planner/planner.dart'
-    show Installation, Issue, PlanDraftIssue, PlanInputsRequest, PlanSeen, PlanStoryBound, Story;
+    show Installation, Issue, PlanDraftIssue, PlanInputsRequest, PlanSeen, PlanStoryBound, PlanWork, Story;
 
 import '../shared/client.dart';
 import '../shared/hooks.dart';
@@ -121,6 +121,9 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   /// The installation the board named when last seen; another one is shown at once and the plan read anew.
   Installation? _installationSeen;
 
+  /// The protection of the board's tasks when last seen.
+  String _protectionSeen = '';
+
   /// Whether the planner answered a plan route while the board still says the homeserver is missing: the board names
   /// the installation only with its next change, so the person's own read is the newer word.
   bool _homeserverAnswered = false;
@@ -173,6 +176,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     widget.board.addListener(_boardChanged);
     _boardSeen = widget.board.snapshot?.revision;
     _installationSeen = widget.board.runs.read?.installation;
+    _protectionSeen = _protection;
     _read(asked: true);
   }
 
@@ -208,6 +212,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
       _planShown = widget.plan;
       _boardSeen = widget.board.snapshot?.revision;
       _installationSeen = widget.board.runs.read?.installation;
+      _protectionSeen = _protection;
       _read(asked: true);
     } else if (old.plan != widget.plan) {
       // Another plan named: nothing of the one drawn stays, and the one named is read.
@@ -225,8 +230,14 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     super.dispose();
   }
 
-  /// A board read anew may have moved the plan: the plan is read anew once per revision, and once per installation
-  /// the board names. A missing homeserver drops the plan and why it could not be read; one installed reads
+  /// What the board's work says of its tasks' protection, which changes without a new revision of the board.
+  String get _protection => [
+    for (final MapEntry(:key, :value) in (widget.board.runs.read?.stories ?? const <String, PlanWork>{}).entries)
+      for (final task in value.tasks) '$key ${task.task} ${task.since} ${task.weaker} ${task.runtime} ${task.lacks}',
+  ].join('\n');
+
+  /// A board read anew may have moved the plan: the plan is read anew once per revision, once per change of its tasks'
+  /// protection, and once per installation the board names. A missing homeserver drops the plan and why it could not be read; one installed reads
   /// the plan anew with nothing of before shown meanwhile.
   void _boardChanged() {
     final board = widget.board;
@@ -234,9 +245,11 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     final installation = board.runs.read?.installation;
     final answered = _waiting && (board.runs.read != null || board.problem != null);
     final sameInstallation = installation?.same(_installationSeen) ?? _installationSeen == null;
-    if (!answered && revision == _boardSeen && sameInstallation) return;
+    final protection = _protection;
+    if (!answered && revision == _boardSeen && sameInstallation && protection == _protectionSeen) return;
     final wasMissing = _installationSeen?.plansNeedHomeserver ?? false;
     _boardSeen = revision;
+    _protectionSeen = protection;
     if (!sameInstallation) _homeserverAnswered = false;
     _installationSeen = installation;
     if (wasMissing != (installation?.plansNeedHomeserver ?? false)) setState(_drop);

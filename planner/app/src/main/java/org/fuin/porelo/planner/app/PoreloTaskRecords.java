@@ -319,7 +319,10 @@ public final class PoreloTaskRecords implements TaskRecords {
                                 held,
                                 callerKey);
                 final TaskRecord counted =
-                        read.withTokens(tokens).withModel(record.model()).withRuns(runs());
+                        read.withTokens(tokens)
+                                .withModel(record.model())
+                                .withRuns(runs())
+                                .withProtection(protection());
                 final TaskRecord closed = closing == null ? counted : counted.withClosing(closing);
                 final TaskRecord.AfterRestart restart = afterRestart();
                 return restart == null
@@ -329,6 +332,19 @@ public final class PoreloTaskRecords implements TaskRecords {
                 throw new Unanswered(
                         where() + " cannot be a task's record: " + ex.getMessage(), ex);
             }
+        }
+
+        /**
+         * What the record says of the task's protection, in Porelo's words. One that calls the task
+         * whole without naming its runtime and what it lacks contradicts itself and is not taken
+         * for whole.
+         */
+        private org.fuin.porelo.planner.core.TaskProtection protection() {
+            final boolean proven = record.runtime() != null && record.lacks() != null;
+            return new org.fuin.porelo.planner.core.TaskProtection(
+                    record.weaker() ? Boolean.TRUE : proven ? Boolean.FALSE : null,
+                    record.runtime(),
+                    record.lacks());
         }
 
         /**

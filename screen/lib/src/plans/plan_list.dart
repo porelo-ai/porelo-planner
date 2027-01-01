@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'plan_gantt.dart';
 import 'plan_read.dart';
+import 'ui/weaker_protection.dart';
 
 /// [row]'s placements as the list shows them: those in time by their start, lines of one start in the row's own order,
 /// then those without a time.
@@ -117,6 +118,7 @@ class PlanList extends StatelessWidget {
                               ].join(' · '),
                               style: muted,
                             ),
+                            for (final words in placed.weaker) WeakerProtectionLine(words),
                           ],
                         ),
                       ),

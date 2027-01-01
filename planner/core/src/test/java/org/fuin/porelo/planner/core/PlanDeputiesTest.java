@@ -450,7 +450,8 @@ class PlanDeputiesTest {
         assertThat(kept().ran())
                 .as("the old one ran until its stop")
                 .containsExactly(
-                        new PlanDeputy.Ran(began, stopped), new PlanDeputy.Ran(stopped, null));
+                        new PlanDeputy.Ran(began, stopped, key(0)),
+                        new PlanDeputy.Ran(stopped, null, key(1)));
         assertThat(events()).hasSize(1);
         final PlanEvent stop = codec.event(events().getFirst());
         assertThat(stop.kind()).isEqualTo(EventKind.TASK_STOPPED);

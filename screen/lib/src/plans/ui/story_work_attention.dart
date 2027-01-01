@@ -4,6 +4,7 @@ import '../board_runs.dart';
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:porelo_block/porelo_block.dart' show weakerProtectionWords;
 import 'package:porelo_contracts_planner/planner.dart'
     show Finding, IssueWorkReply, PassOver, PlanWork, PlanWorkTask, TaskEnded, WorkRule;
 
@@ -19,6 +20,7 @@ import '../work_rule.dart';
 import '../../board/ui/actions.dart';
 import 'plan_keys_notice.dart' show PlanReleaseMore, releaseReasonWords;
 import 'story_work_wizard.dart';
+import 'weaker_protection.dart';
 import '../../shared/ui/style.dart';
 import '../planner_source.dart';
 import '../start_hooks.dart';
@@ -346,6 +348,8 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
           ),
         ),
         if (unavailable != null) Text('$words; $unavailable', key: Key('story-work-reason ${issue.id}')),
+        if (weakerProtectionWords(weaker: task.weaker, runtime: task.runtime, lacks: task.lacks) case final weaker?)
+          WeakerProtectionLine(weaker, key: Key('story-work-weaker ${issue.id}')),
       ],
     );
   }

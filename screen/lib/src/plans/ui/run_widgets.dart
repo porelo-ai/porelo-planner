@@ -2,6 +2,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:porelo_block/porelo_block.dart' show weakerProtectionWords;
 import 'package:porelo_contracts_planner/planner.dart' show PlanWorkTask, RunPlace, TaskRefusal;
 
 import '../../board/ui/planning_detail_widgets.dart';
@@ -9,6 +10,7 @@ import '../../shared/reading.dart';
 import '../../shared/task_role.dart';
 import '../../shared/ui/style.dart';
 import '../run_models.dart';
+import 'weaker_protection.dart';
 
 /// A task named by this story, with the machine it runs on as reported and when it ended; one at work opens in the
 /// window, with a visible explanation when the window cannot open it, and any other is named alone.
@@ -52,7 +54,17 @@ class BoardTaskLink extends StatelessWidget {
       if (machine case final machine? when machine.trim().isNotEmpty) 'on ${planningShown(machine, multiline: false)}',
       if (endedAt case final at?) 'ended ${planningLocalTime(at)}',
     ].join(' · ');
-    final facts = run == null ? null : Text(planningRunFacts(run!), key: Key('planning-task-run $name'));
+    final facts = switch (run) {
+      null => null,
+      final run => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(planningRunFacts(run), key: Key('planning-task-run $name')),
+          if (weakerProtectionWords(weaker: run.weaker, runtime: run.runtime, lacks: run.lacks) case final words?)
+            WeakerProtectionLine(words, key: Key('planning-task-weaker $name')),
+        ],
+      ),
+    };
     if (!opens) {
       final line = Text(
         [planningShown(name, multiline: false), if (where.isNotEmpty) where].join(' · '),

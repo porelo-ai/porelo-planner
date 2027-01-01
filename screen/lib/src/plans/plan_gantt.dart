@@ -28,6 +28,7 @@ import 'plan_late.dart';
 import 'plan_list.dart';
 import 'plan_read.dart';
 import 'plan_shift.dart';
+import 'ui/weaker_protection.dart';
 
 /// One row of the chart: an agent's lane, or one of its sub-agents' sub-lanes, or the row of the plan's deputy.
 class PlanRow {
@@ -237,9 +238,12 @@ class _BarHit extends _Hit {
 }
 
 class _DeputyHit extends _Hit {
-  _DeputyHit(this.words, {this.issue});
+  _DeputyHit(this.words, {this.issue, this.weaker});
 
   final String words;
+
+  /// What the sign says of this run of it; null where nothing is to say.
+  final String? weaker;
 
   /// The issue of the answer or report under the pointer; null on the bar, which opens nothing.
   final String? issue;
@@ -265,6 +269,24 @@ class _Change {
   final String what;
   final List<String>? order;
   final PlanInputsRequest? inputs;
+}
+
+/// Places the tip at [at], and as much higher as it is long, since the legend below the chart is drawn over it.
+class _TipPlace extends SingleChildLayoutDelegate {
+  const _TipPlace(this.at, this.width);
+
+  final Offset at;
+  final double width;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => BoxConstraints.tightFor(width: width);
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) =>
+      Offset(at.dx, math.min(at.dy, size.height - childSize.height));
+
+  @override
+  bool shouldRelayout(_TipPlace old) => old.at != at || old.width != width;
 }
 
 class _PlanGanttState extends State<PlanGantt> {
@@ -1657,26 +1679,33 @@ class _PlanGanttState extends State<PlanGantt> {
         _shifts[story.story],
         partly: _plan.partlyEstimated.contains(story.story),
       ),
-      _DeputyHit(:final words) => Text(words),
+      _DeputyHit(:final words, :final weaker) =>
+        weaker == null
+            ? Text(words)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [Text(words), WeakerProtectionLine(weaker)],
+              ),
     };
-    return Positioned(
-      left: left,
-      top: top > height - 160 ? math.max(0.0, _hoveredAt.dy - 160) : top,
-      width: tipWidth,
-      // The tip only tells; a click on the bar opens the issue, where its links are.
-      child: IgnorePointer(
-        child: Material(
-          key: const Key('plan-tip'),
-          elevation: 4,
-          borderRadius: BorderRadius.circular(8),
-          color: theme.colorScheme.surface,
-          child: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              border: Border.all(color: theme.colorScheme.outlineVariant, width: 0.5),
-              borderRadius: BorderRadius.circular(8),
+    return Positioned.fill(
+      child: CustomSingleChildLayout(
+        delegate: _TipPlace(Offset(left, top > height - 160 ? math.max(0.0, _hoveredAt.dy - 160) : top), tipWidth),
+        // The tip only tells; a click on the bar opens the issue, where its links are.
+        child: IgnorePointer(
+          child: Material(
+            key: const Key('plan-tip'),
+            elevation: 4,
+            borderRadius: BorderRadius.circular(8),
+            color: theme.colorScheme.surface,
+            child: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                border: Border.all(color: theme.colorScheme.outlineVariant, width: 0.5),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: DefaultTextStyle(style: theme.textTheme.bodySmall ?? const TextStyle(fontSize: 12), child: facts),
             ),
-            child: DefaultTextStyle(style: theme.textTheme.bodySmall ?? const TextStyle(fontSize: 12), child: facts),
           ),
         ),
       ),
@@ -1730,6 +1759,11 @@ class _PlanGanttState extends State<PlanGantt> {
           ),
           entry(CustomPaint(size: const Size(24, 10), painter: _LineSwatch(dashed: false)), 'needs done'),
           if (_timeline) entry(CustomPaint(size: const Size(12, 12), painter: _BuiltSwatch()), 'story built'),
+          if (_plan.placements.any((placed) => placed.start != null && placed.weaker.isNotEmpty))
+            entry(
+              CustomPaint(size: const Size(16, 16), painter: WeakerProtectionSwatch(theme)),
+              'protection weaker or not known',
+            ),
         ],
       ),
     );
@@ -2192,6 +2226,7 @@ class PlanPlacedFacts extends StatelessWidget {
             "Running ${planSpan(late.running)}, past its size's 80th percentile of ${planSpan(late.p80)}",
             style: style.copyWith(color: _lateInk, fontWeight: FontWeight.bold),
           ),
+        for (final words in placed.weaker) WeakerProtectionLine(words),
       ],
     );
   }
@@ -2482,7 +2517,7 @@ class _GanttLayout {
   final List<(PlanPlaced, Rect)> bars = [];
 
   /// Each time the plan's deputy ran, with its words, and each of its answers and reports.
-  final List<(String, Rect)> deputyBars = [];
+  final List<(String, String?, Rect)> deputyBars = [];
   final List<(PlanDeputyMark, Rect)> deputyMarks = [];
 
   /// The marks of the issues without a time.
@@ -2500,9 +2535,10 @@ class _GanttLayout {
   void _placeDeputy(double top) {
     final deputy = plan.deputy;
     if (deputy == null) return;
-    for (final (since, until) in deputy.ran) {
+    for (final (since, until, weaker) in deputy.ran) {
       deputyBars.add((
         'Deputy, ${planClock(since)} to ${until == null ? 'now' : planClock(until)}',
+        weaker,
         Rect.fromLTRB(x(since), top + 5, math.max(x(since) + 3, x(until ?? now)), top + PlanGantt.rowHeight - 5),
       ));
     }
@@ -2523,11 +2559,15 @@ class _GanttLayout {
     for (final (mark, rect) in deputyMarks.reversed) {
       if (rect.contains(point)) return _DeputyHit('${planClock(mark.at)} ${mark.words}', issue: mark.issue);
     }
-    for (final (words, rect) in deputyBars) {
-      if (rect.contains(point)) return _DeputyHit(words);
+    for (final (words, weaker, rect) in deputyBars) {
+      if (rect.contains(point)) return _DeputyHit(words, weaker: weaker);
     }
     for (final (placed, rect) in [...bars, ...untimed]) {
       if (rect.inflate(1).contains(point)) return _BarHit(placed);
+    }
+    // The sign reaches past its bar, which on a very short one is narrower than the sign.
+    for (final (placed, rect) in bars) {
+      if (placed.weaker.isNotEmpty && weakerProtectionSpot(rect).contains(point)) return _BarHit(placed);
     }
     for (final (placed, from, until, rect) in waits) {
       if (rect.contains(point)) return _WaitHit(placed, from, until);
@@ -2861,7 +2901,7 @@ class _ChartPainter extends CustomPainter {
       }
     }
 
-    for (final (_, rect) in layout.deputyBars) {
+    for (final (_, _, rect) in layout.deputyBars) {
       canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(4)), Paint()..color = planDeputyInk);
     }
     for (final (mark, rect) in layout.deputyMarks) {
@@ -2877,6 +2917,12 @@ class _ChartPainter extends CustomPainter {
         ..color = theme.colorScheme.error
         ..strokeWidth = 2,
     );
+
+    // The signs of weaker protection last, so neither the now line nor a neighboring bar covers one.
+    for (final (placed, bar) in layout.bars) {
+      if (placed.weaker.isEmpty) continue;
+      paintWeakerProtection(canvas, weakerProtectionSpot(bar), theme, alpha: shown(placed.story));
+    }
   }
 
   void _dashedPath(Canvas canvas, Path path, Paint paint) {

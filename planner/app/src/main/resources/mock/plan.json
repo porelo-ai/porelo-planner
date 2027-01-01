@@ -136,7 +136,8 @@
         "text": "No other group could start. B541, 165 min."
       },
       "start": "2026-01-01T14:00:00Z",
-      "end": "2026-01-01T16:45:00Z"
+      "end": "2026-01-01T16:45:00Z",
+      "tasks": [{ "task": "b541-build", "weaker": false, "runtime": "standard", "lacks": [] }]
     },
     {
       "group": "ST72:FC03",
@@ -155,7 +156,8 @@
         "text": "No other group could start. FC03, 90 min."
       },
       "start": "2026-01-01T14:00:00Z",
-      "end": "2026-01-01T15:30:00Z"
+      "end": "2026-01-01T15:30:00Z",
+      "tasks": [{ "task": "fc03-build", "weaker": true, "runtime": "microsandbox", "lacks": ["gate"] }]
     },
     {
       "group": "ST72:FC10",
@@ -194,7 +196,8 @@
         "text": "No other group could start. HO156, 90 min."
       },
       "start": "2026-01-01T14:00:00Z",
-      "end": "2026-01-01T15:30:00Z"
+      "end": "2026-01-01T15:30:00Z",
+      "tasks": [{ "task": "ho156-build", "weaker": false, "runtime": "gvisor", "lacks": [] }]
     },
     {
       "group": "ST295:SL38",
@@ -213,7 +216,8 @@
         "text": "No other group could start. SL38, 45 min."
       },
       "start": "2026-01-01T14:00:00Z",
-      "end": "2026-01-01T14:45:00Z"
+      "end": "2026-01-01T14:45:00Z",
+      "tasks": [{ "task": "sl38-build" }]
     },
     {
       "group": "ST291:B540",

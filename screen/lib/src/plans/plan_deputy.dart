@@ -2,6 +2,7 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:porelo_block/porelo_block.dart' show weakerProtectionWords;
 import 'package:porelo_contracts_planner/planner.dart' show DeputyAnswerWord, PlanDeputy, PlanDeputyAct, ReportOutcome;
 
 /// When a plan's deputy ran, and what it did.
@@ -10,12 +11,17 @@ class PlanDeputyRead {
   PlanDeputyRead(PlanDeputy deputy)
     : ran = [
         for (final run in deputy.ran)
-          (DateTime.parse(run.since), run.until == null ? null : DateTime.parse(run.until!)),
+          (
+            DateTime.parse(run.since),
+            run.until == null ? null : DateTime.parse(run.until!),
+            weakerProtectionWords(weaker: run.weaker, runtime: run.runtime, lacks: run.lacks),
+          ),
       ],
       marks = _marks(deputy.acts);
 
-  /// Each time it ran: since when, and until when, null while it runs.
-  final List<(DateTime, DateTime?)> ran;
+  /// Each time it ran: since when, until when, null while it runs, and what is to say of a weaker protection, null for
+  /// none.
+  final List<(DateTime, DateTime?, String?)> ran;
 
   /// Its answers and reports, in their order.
   final List<PlanDeputyMark> marks;
@@ -39,7 +45,7 @@ class PlanDeputyRead {
   }
 
   /// Every time the chart has to show.
-  Iterable<DateTime> get times => [for (final (since, _) in ran) since, for (final mark in marks) mark.at];
+  Iterable<DateTime> get times => [for (final (since, _, _) in ran) since, for (final mark in marks) mark.at];
 }
 
 /// One answer or report of a plan's deputy, at its time.

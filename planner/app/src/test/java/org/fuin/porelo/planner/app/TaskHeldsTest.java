@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import org.fuin.porelo.planner.core.TaskProtection;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.work.Started;
 import org.jspecify.annotations.Nullable;
@@ -178,6 +179,100 @@ class TaskHeldsTest {
         assertThat(helds.of("project", "box"))
                 .as("the count of the record that names the task's container")
                 .isEqualTo(2);
+    }
+
+    @Test
+    void aStartIsWeakerByItsOwnRecordAloneAndStaysSoOnceItEnded() {
+        // Harm: a task without a gate reads as protected, or as its neighbor, or only while it
+        // runs.
+        final TaskHelds helds = new TaskHelds();
+
+        assertThat(
+                        helds.read(
+                                "project",
+                                List.of(said("box", "a", WEAKER), said("other", "b", WHOLE)),
+                                List.of(start("box", "a", true), start("other", "b", true))))
+                .isTrue();
+        assertThat(helds.in("project").protection("a")).isEqualTo(WEAKER);
+        assertThat(helds.in("project").protection("b")).isEqualTo(WHOLE);
+        assertThat(helds.in("other").protection("b"))
+                .as("another project's")
+                .isEqualTo(TaskProtection.UNKNOWN);
+
+        helds.read("project", List.of(), List.of(start("box", "a", false)));
+        assertThat(helds.in("project").protection("a"))
+                .as("ended, its record outside the read")
+                .isEqualTo(WEAKER);
+    }
+
+    @Test
+    void aStartWithoutARecordOrWithOneThatSaysNothingIsNotKnown() {
+        // Harm: a task nothing is known of is shown as fully protected.
+        final TaskHelds helds = new TaskHelds();
+        final List<Started> box = List.of(start("box", "a", true));
+        assertThat(helds.in("project").protection("a"))
+                .as("never read")
+                .isEqualTo(TaskProtection.UNKNOWN);
+
+        helds.read("project", List.of(said("box", "a", WHOLE)), box);
+        assertThat(helds.read("project", List.of(said("box", "a", TaskProtection.UNKNOWN)), box))
+                .as("it went on, and its record no longer says it")
+                .isTrue();
+        assertThat(helds.in("project").protection("a")).isEqualTo(TaskProtection.UNKNOWN);
+    }
+
+    @Test
+    void aNewStartInTheSameTaskNeverTakesTheProtectionOfTheOneBefore() {
+        // Harm: a task started again without its gate is shown as protected, as it was before,
+        // also where a restart of the machine left the record of the start before without an end.
+        final TaskHelds helds = new TaskHelds();
+        helds.read(
+                "project",
+                List.of(said("box", "first", WHOLE)),
+                List.of(start("box", "first", true)));
+        final List<Started> both =
+                List.of(start("box", "again", true), start("box", "first", false));
+
+        helds.read("project", List.of(said("box", "first", WHOLE)), both);
+        assertThat(helds.in("project").protection("again"))
+                .as("only the record of the first start was read, and it has no end")
+                .isEqualTo(TaskProtection.UNKNOWN);
+
+        helds.read("project", List.of(said("box", "again", WEAKER)), both);
+        assertThat(helds.in("project").protection("again")).isEqualTo(WEAKER);
+        assertThat(helds.in("project").protection("first"))
+                .as("the first start keeps its own")
+                .isEqualTo(WHOLE);
+    }
+
+    @Test
+    void aProtectionReadAloneIsAChangeTheWindowsAreToldOf() {
+        // Harm: a mark appears only once something else of the plan changes, also where the new
+        // start turns out to be as weak as the one before it in the same task.
+        final TaskHelds helds = new TaskHelds();
+        final List<TaskRecord> first = List.of(said("box", "first", WEAKER));
+        helds.read("project", first, List.of(start("box", "first", true)));
+        final List<Started> both =
+                List.of(start("box", "first", false), start("box", "again", true));
+        helds.read("project", first, both);
+        final List<TaskRecord> again = List.of(said("box", "again", WEAKER));
+
+        assertThat(helds.read("project", again, both)).isTrue();
+        assertThat(helds.read("project", again, both)).isFalse();
+    }
+
+    private static final TaskProtection WEAKER =
+            new TaskProtection(true, "gvisor", List.of("gate"));
+
+    private static final TaskProtection WHOLE = new TaskProtection(false, "standard", List.of());
+
+    private static Started start(final String task, final String offer, final boolean atWork) {
+        return new Started(task, null, atWork, null, offer);
+    }
+
+    private static TaskRecord said(
+            final String task, final String offer, final TaskProtection protection) {
+        return record(task, 1).withCallerKey(offer).withProtection(protection);
     }
 
     private static List<Started> working(final String task) {

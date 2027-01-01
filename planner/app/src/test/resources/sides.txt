@@ -206,6 +206,7 @@ app.RoleReader planner
 app.RoleTools planner
 app.RuleNodes planner
 app.RunController wiring
+app.RunlessTasks planner
 app.RunnerQueues tracker
 app.SaveHolds tracker
 app.SaveNames tracker
@@ -383,6 +384,7 @@ core.StoryState tracker
 core.Takes planner
 core.Targets tracker
 core.TaskFollow planner
+core.TaskProtection planner
 core.TaskRecord planner
 core.TaskRecords planner
 core.TaskReport planner

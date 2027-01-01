@@ -475,8 +475,10 @@ final class SerializationCheck {
                         org.fuin.porelo.planner.core.work.PlanDeputy.Why.SILENT),
                 at,
                 List.of(
-                        new org.fuin.porelo.planner.core.work.PlanDeputy.Ran(at, at),
-                        new org.fuin.porelo.planner.core.work.PlanDeputy.Ran(at, null)),
+                        new org.fuin.porelo.planner.core.work.PlanDeputy.Ran(
+                                at, at, "00000000-0000-0000-0000-000000000005"),
+                        new org.fuin.porelo.planner.core.work.PlanDeputy.Ran(
+                                at, null, "00000000-0000-0000-0000-000000000006")),
                 List.of(
                         org.fuin.porelo.planner.core.work.PlanDeputy.Act.answer(
                                 at, "AA1", "REWORK"),

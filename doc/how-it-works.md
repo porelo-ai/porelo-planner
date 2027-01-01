@@ -973,6 +973,16 @@ baselines and forecasts are kept per story, and per issue of no story.
   `polling`, or by the last reply. How a run ends is read from Porelo's records alone. Until the planner's own record
   names a task just started, for at most three minutes times `polling`, no other group of its plan starts, since the
   plan's placements do not count that task yet, and the planner does not start itself anew.
+- **What protection a task has is Porelo's word alone.** The planner reads from Porelo's record of each task whether it
+  counts as weaker, its runtime and what it lacks, and passes them on in Porelo's words with the plan's groups, the
+  tasks of a run, the agents of an analysis and each time a plan's deputy ran. It works out nothing of it and refuses
+  nothing for it. They are never kept in the planner's own record: after a restart they are read again, and until then,
+  as for a record that does not say it, they are left out, which reads as weaker and never as protected. A record
+  belongs to the start whose key it names, so what was read holds for that start: a new one in the same task is unknown
+  until its own record says it, and the plan shows a task with its last start. A task at work is read again each time,
+  since one that goes on after a restart of the machine can have another runtime; an ended one is read once. The screen
+  marks each weaker or unknown task with one sign and its words: in the chart, at the lower left corner of its group's
+  bar.
 - **A used key is no running task.** Where Porelo refuses a start since its key is used, Porelo's records and list
   decide. A run by that key counts as started, and a start that may still be under way is asked again. Otherwise an
   earlier try of the start failed: the stopped container it left holds the branch of the pull request, so the planner

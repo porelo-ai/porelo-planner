@@ -38,6 +38,7 @@ import org.jspecify.annotations.Nullable;
  * @param model the model it was started with, or null where its agent chose its own
  * @param runs which run of it the record stands at and what all its runs spent, or null where
  *     Porelo recorded no count of runs
+ * @param protection the runtime its last run has and the protections it lacks, in Porelo's words
  */
 public record TaskRecord(
         String task,
@@ -58,7 +59,8 @@ public record TaskRecord(
         @Nullable String afterRestartWhy,
         @Nullable TaskTokens tokens,
         @Nullable String model,
-        @Nullable Runs runs) {
+        @Nullable Runs runs,
+        TaskProtection protection) {
 
     /**
      * How often a task ran, which one record sums.
@@ -165,7 +167,8 @@ public record TaskRecord(
                 afterRestartWhy,
                 null,
                 null,
-                null);
+                null,
+                TaskProtection.UNKNOWN);
     }
 
     /**
@@ -220,7 +223,8 @@ public record TaskRecord(
                 null,
                 null,
                 null,
-                null);
+                null,
+                TaskProtection.UNKNOWN);
     }
 
     /**
@@ -353,7 +357,8 @@ public record TaskRecord(
                 afterRestartWhy,
                 tokens,
                 model,
-                runs);
+                runs,
+                protection);
     }
 
     /**
@@ -383,7 +388,8 @@ public record TaskRecord(
                 why,
                 tokens,
                 model,
-                runs);
+                runs,
+                protection);
     }
 
     /**
@@ -412,7 +418,8 @@ public record TaskRecord(
                 afterRestartWhy,
                 used,
                 model,
-                runs);
+                runs,
+                protection);
     }
 
     /**
@@ -441,7 +448,8 @@ public record TaskRecord(
                 afterRestartWhy,
                 tokens,
                 startedWith,
-                runs);
+                runs,
+                protection);
     }
 
     /**
@@ -470,7 +478,38 @@ public record TaskRecord(
                 afterRestartWhy,
                 tokens,
                 model,
-                counted);
+                counted,
+                protection);
+    }
+
+    /**
+     * The same record with what Porelo says of its task's protection.
+     *
+     * @param said the runtime and the protections it lacks
+     * @return the record carrying them
+     */
+    public TaskRecord withProtection(final TaskProtection said) {
+        return new TaskRecord(
+                task,
+                name,
+                project,
+                repository,
+                issues,
+                startedAt,
+                endedAt,
+                end,
+                calls,
+                workspace,
+                place,
+                held,
+                callerKey,
+                closing,
+                afterRestart,
+                afterRestartWhy,
+                tokens,
+                model,
+                runs,
+                said);
     }
 
     /**
@@ -499,7 +538,8 @@ public record TaskRecord(
                 afterRestartWhy,
                 tokens,
                 model,
-                runs);
+                runs,
+                protection);
     }
 
     /** How a task ended, as Porelo records it. */

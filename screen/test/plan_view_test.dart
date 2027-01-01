@@ -206,6 +206,49 @@ void main() {
     expect(source.planReads, greaterThan(reads));
   });
 
+  // Harm: a task that turns out to run without its gate stays shown as it was until something else of the board moves.
+  testWidgets('a task\'s protection told with the runs alone reads the plan again, once', (tester) async {
+    final (source, board) = await _board(tester, plan: _plan());
+    await _show(tester, board);
+    final revision = board.snapshot!.revision;
+    final MapEntry(key: story, value: work) = board.runs.read!.stories.entries.firstWhere(
+      (each) => each.value.tasks.isNotEmpty,
+    );
+    Future<void> told(Map<String, Object?> protection) async {
+      source.pushWork('demo', {
+        'stories': [
+          {
+            'story': story,
+            'work': {
+              ...work.toJson(),
+              'tasks': [
+                for (final task in work.tasks) {...task.toJson(), ...protection},
+              ],
+            },
+            'resavable': <String>[],
+          },
+        ],
+      });
+      await _answered(tester);
+    }
+
+    await told({'weaker': false, 'runtime': 'standard', 'lacks': <String>[]});
+    final reads = source.planReads;
+    await told({
+      'weaker': true,
+      'runtime': 'microsandbox',
+      'lacks': ['gate'],
+    });
+    expect(source.planReads, reads + 1);
+    await told({
+      'weaker': true,
+      'runtime': 'microsandbox',
+      'lacks': ['gate'],
+    });
+    expect(source.planReads, reads + 1, reason: 'the same word again');
+    expect(board.snapshot!.revision, revision);
+  });
+
   // Harm: a refusal that is the planner's answer is shown as its silence, so the person waits for nothing; an error
   // of another kind leaves the view as if the read went well.
   testWidgets('a read refused by the planner says why, and an error of another kind is shown', (tester) async {

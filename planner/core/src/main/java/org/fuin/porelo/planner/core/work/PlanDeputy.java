@@ -123,8 +123,10 @@ public record PlanDeputy(
      *
      * @param since since when
      * @param until until when, or null while it runs
+     * @param key the caller key of its Start, which Porelo's record of it names; null in an older
+     *     work record
      */
-    public record Ran(Instant since, @Nullable Instant until) {}
+    public record Ran(Instant since, @Nullable Instant until, @Nullable String key) {}
 
     /**
      * One act of the deputy on an issue: an answer, or a report of a finding with its outcome.
@@ -218,7 +220,7 @@ public record PlanDeputy(
             return this;
         }
         final List<Ran> times = new ArrayList<>(ran);
-        times.add(new Ran(now, null));
+        times.add(new Ran(now, null, current.key()));
         return new PlanDeputy(current.running(container, now), lastStart, times, acts);
     }
 
@@ -254,7 +256,8 @@ public record PlanDeputy(
     public PlanDeputy ended(final Instant now) {
         final List<Ran> times = new ArrayList<>(ran);
         if (!times.isEmpty() && times.getLast().until() == null) {
-            times.set(times.size() - 1, new Ran(times.getLast().since(), now));
+            times.set(
+                    times.size() - 1, new Ran(times.getLast().since(), now, times.getLast().key()));
         }
         return new PlanDeputy(null, lastStart, times, acts);
     }
@@ -281,7 +284,9 @@ public record PlanDeputy(
     public PlanDeputy notAfter(final Instant now) {
         final List<Ran> times = new ArrayList<>(ran);
         if (!times.isEmpty() && times.getLast().until() == null) {
-            times.set(times.size() - 1, new Ran(earlier(times.getLast().since(), now), null));
+            times.set(
+                    times.size() - 1,
+                    new Ran(earlier(times.getLast().since(), now), null, times.getLast().key()));
         }
         final PlanDeputy next =
                 new PlanDeputy(

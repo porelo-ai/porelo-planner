@@ -133,6 +133,9 @@ class ApiMatchesDescriptionTest {
                     Map.entry(
                             "PlanPlacement", org.fuin.porelo.contracts.planner.PlanPlacement.class),
                     Map.entry(
+                            "PlanPlacementTask",
+                            org.fuin.porelo.contracts.planner.PlanPlacementTask.class),
+                    Map.entry(
                             "PlanPlacements",
                             org.fuin.porelo.contracts.planner.PlanPlacements.class),
                     Map.entry("PlanLane", org.fuin.porelo.contracts.planner.PlanLane.class),

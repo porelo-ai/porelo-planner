@@ -78,6 +78,18 @@ Map<String, dynamic> wholeRun(Map<String, dynamic> named) => {
   'issues': _each(named['issues'], wholeRunIssue),
 };
 
+/// What the mock's records say of the protection of its task [number]: the second has a weaker one, of the third nothing
+/// is known, and every other is whole.
+Map<String, dynamic> mockProtection(int number) => switch (number) {
+  2 => {
+    'weaker': true,
+    'runtime': 'microsandbox',
+    'lacks': ['gate'],
+  },
+  3 => {'weaker': null},
+  _ => {'weaker': false, 'runtime': 'standard', 'lacks': <Object>[]},
+};
+
 /// The task [named] of a run; its role stays the caller's to name.
 Map<String, dynamic> wholeRunTask(Map<String, dynamic> named) {
   final task = _whole({
@@ -96,7 +108,10 @@ Map<String, dynamic> wholeRunTask(Map<String, dynamic> named) {
     'since': '',
     'atWork': false,
     'ended': null,
+    // A caller names `weaker` null for a task nothing is known of, which the answer then leaves out.
+    if (!named.containsKey('weaker')) ...mockProtection(1),
   }, named);
+  if (task['weaker'] == null) task.remove('weaker');
   if (task['ended'] case final Map<String, dynamic> ended) {
     task['ended'] = _whole({'at': '', 'finished': true, 'why': '', 'answer': '', 'unpushed': 0}, ended);
   }

@@ -418,6 +418,34 @@ public final class Analyses {
     }
 
     /**
+     * An agent's task.
+     *
+     * @param task the task
+     * @param since when its analysis first started its agents
+     * @param over whether its agent ended
+     */
+    public record Ran(Task task, Instant since, boolean over) {}
+
+    /**
+     * The task of each agent of every analysis, also of those accepted or ended.
+     *
+     * @return the tasks, in the order their analyses were made
+     */
+    public synchronized List<Ran> ran() {
+        final List<Ran> ran = new ArrayList<>();
+        for (final State state : analyses.values()) {
+            state.tasks.forEach(
+                    (agent, task) ->
+                            ran.add(
+                                    new Ran(
+                                            task,
+                                            state.firstStart,
+                                            state.live(agent) == AnalysisView.Live.ENDED)));
+        }
+        return ran;
+    }
+
+    /**
      * Starts every agent of a made analysis in its chat, with the bounds the person chose for its
      * run, else the work rules'.
      *

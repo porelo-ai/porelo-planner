@@ -102,6 +102,8 @@ public class AnalysisService implements OpenAnalysesOf {
     /** The projects whose analyses formed the revisions a stop left unformed, once each. */
     private final java.util.Set<String> resumed = ConcurrentHashMap.newKeySet();
 
+    private RunlessTasks runless = new RunlessTasks();
+
     /** Hands each changed analysis's project to its streams, so the module is never held up. */
     private final Executor told = Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
 
@@ -133,6 +135,16 @@ public class AnalysisService implements OpenAnalysesOf {
         this.board = board;
         this.ports = ports;
         this.clock = clock;
+    }
+
+    /**
+     * Takes what was read of the tasks that stand in no run, the analyses' agents among them.
+     *
+     * @param read the tasks
+     */
+    @Autowired
+    void runless(final RunlessTasks read) {
+        this.runless = read;
     }
 
     /**
@@ -261,7 +273,7 @@ public class AnalysisService implements OpenAnalysesOf {
             requireKeys(project, view, fromNow(project, id));
         }
         refused(project, id, () -> analyses(project).start(id));
-        return AnalysisAnswers.started(view(project, id));
+        return AnalysisAnswers.started(view(project, id), protections(project));
     }
 
     /**
@@ -390,7 +402,7 @@ public class AnalysisService implements OpenAnalysesOf {
             requireKeys(project, view, fromNow(project, id));
         }
         refused(project, id, () -> analyses(project).again(id));
-        return AnalysisAnswers.started(view(project, id));
+        return AnalysisAnswers.started(view(project, id), protections(project));
     }
 
     /**
@@ -413,7 +425,7 @@ public class AnalysisService implements OpenAnalysesOf {
             requireKeys(project, view, fromNow(hours));
         }
         refused(project, id, () -> analyses(project).extend(id, hours, tokensPerIssue));
-        return AnalysisAnswers.started(view(project, id));
+        return AnalysisAnswers.started(view(project, id), protections(project));
     }
 
     /**
@@ -615,7 +627,15 @@ public class AnalysisService implements OpenAnalysesOf {
                 release(id, agents(view), fromNow(project, id), () -> keys(project)),
                 movesTo(project, view),
                 notAnalyzed(project, view),
-                analyses(project).differences(id));
+                analyses(project).differences(id),
+                protections(project));
+    }
+
+    private java.util.function.Function<
+                    org.fuin.porelo.planner.analysis.Task,
+                    org.fuin.porelo.planner.core.TaskProtection>
+            protections(final String project) {
+        return task -> runless.of(project, task);
     }
 
     /**
@@ -818,6 +838,16 @@ public class AnalysisService implements OpenAnalysesOf {
                     LogText.of(String.valueOf(unread.getMessage())));
             return List.of();
         }
+    }
+
+    /**
+     * The task of each agent of a project's analyses, as the records of Porelo are asked for it.
+     *
+     * @param project the project's checked name
+     * @return the tasks, none in the mock mode
+     */
+    List<RunlessTasks.Asked> ran(final String project) {
+        return ports.mock() ? List.of() : RunlessTasks.agents(analyses(project).ran());
     }
 
     /**
@@ -1053,7 +1083,13 @@ public class AnalysisService implements OpenAnalysesOf {
                     final @Nullable String draft = DraftOrder.draftOf(key);
                     return draft == null ? null : order(project, draft);
                 },
-                id -> told.execute(() -> changes.changedAside(project)));
+                id ->
+                        told.execute(
+                                () -> {
+                                    changes.changedAside(project);
+                                    // An agent may have started, whose record is not read yet.
+                                    projects.taskReported(project);
+                                }));
     }
 
     private Work work(final String project) {

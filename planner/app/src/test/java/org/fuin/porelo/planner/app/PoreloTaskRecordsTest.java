@@ -243,7 +243,10 @@ class PoreloTaskRecordsTest {
                                         null,
                                         null)
                                 .withTokens(new TaskTokens(1300, 12, 12))
-                                .withModel("claude-opus"));
+                                .withModel("claude-opus")
+                                .withProtection(
+                                        new org.fuin.porelo.planner.core.TaskProtection(
+                                                true, null, null)));
     }
 
     // Harm: the planner takes an interrupted task for a running one, or a task Porelo could not
@@ -386,6 +389,38 @@ class PoreloTaskRecordsTest {
                 .isEqualTo(Role.Workspace.ALL_REPOSITORIES);
         assertThat(records.get(2).place()).isEqualTo(new RunPlace(null, null, true));
         assertThat(records.get(2).held()).as("null in the record").isNull();
+    }
+
+    // Prevents a task without a gate, or one Porelo says nothing of, from being shown as whole.
+    @Test
+    void whatARecordSaysOfItsProtectionIsReadAndNeverTakenForWholeWithoutProof() throws Exception {
+        final ObjectNode weaker = record();
+        weaker.put("weaker", true);
+        weaker.put("runtime", "gvisor");
+        weaker.set("lacks", JSON.createArrayNode().add("gate"));
+        final ObjectNode whole = record();
+        whole.put("task", "t-2");
+        whole.put("weaker", false);
+        whole.put("runtime", "standard");
+        whole.set("lacks", JSON.createArrayNode());
+        final ObjectNode silent = record();
+        silent.put("task", "t-3");
+        silent.remove(List.of("weaker", "runtime", "lacks"));
+        final ObjectNode unproven = record();
+        unproven.put("task", "t-4");
+        unproven.remove(List.of("runtime", "lacks"));
+        unproven.put("weaker", false);
+        answer(JSON.createArrayNode().add(weaker).add(whole).add(silent).add(unproven));
+
+        assertThat(records().since("porelo-planner", SINCE))
+                .extracting(TaskRecord::protection)
+                .containsExactly(
+                        new org.fuin.porelo.planner.core.TaskProtection(
+                                true, "gvisor", List.of("gate")),
+                        new org.fuin.porelo.planner.core.TaskProtection(
+                                false, "standard", List.of()),
+                        new org.fuin.porelo.planner.core.TaskProtection(true, null, null),
+                        new org.fuin.porelo.planner.core.TaskProtection(null, null, null));
     }
 
     // Prevents a record that names no place or held items from failing the read.

@@ -37,6 +37,7 @@ import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.StageOrder;
 import org.fuin.porelo.planner.core.StartParameters;
 import org.fuin.porelo.planner.core.StoryAnalyses;
+import org.fuin.porelo.planner.core.TaskProtection;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
@@ -603,40 +604,45 @@ public final class WorkAnswers {
                 run.offers().stream()
                         .filter(o -> o.task() != null)
                         .map(
-                                o ->
-                                        PlanWorkTask.builder()
-                                                .task(String.valueOf(o.task()))
-                                                .containerId(String.valueOf(o.containerId()))
-                                                .machine(o.machine())
-                                                .repository(o.arguments().repository())
-                                                .issues(o.binding().issues())
-                                                .state(o.binding().state())
-                                                .done(o.binding().rule().done())
-                                                .mode(o.arguments().mode())
-                                                .agent(o.arguments().agent())
-                                                .model(o.arguments().model())
-                                                // The effort its order said it uses, never the
-                                                // offer's.
-                                                .effort(o.arguments().used())
-                                                // The role the task was started with, which
-                                                // its offer's rule bound.
-                                                .role(
-                                                        role(
-                                                                Objects.requireNonNull(
-                                                                        o.arguments().role(),
-                                                                        "a run's task has a role")))
-                                                .readLanded(o.arguments().readLanded())
-                                                .since(String.valueOf(o.since()))
-                                                .atWork(WorkRun.atWork(run, o, board))
-                                                .ended(ended(o.ended()))
-                                                .place(
-                                                        o.arguments().place() == null
-                                                                ? null
-                                                                : place(o.arguments().place()))
-                                                .held(
-                                                        AnswerValues.whole(
-                                                                held.of(String.valueOf(o.task()))))
-                                                .build())
+                                o -> {
+                                    final TaskProtection protection = held.protection(o.id());
+                                    return PlanWorkTask.builder()
+                                            .task(String.valueOf(o.task()))
+                                            .containerId(String.valueOf(o.containerId()))
+                                            .machine(o.machine())
+                                            .repository(o.arguments().repository())
+                                            .issues(o.binding().issues())
+                                            .state(o.binding().state())
+                                            .done(o.binding().rule().done())
+                                            .mode(o.arguments().mode())
+                                            .agent(o.arguments().agent())
+                                            .model(o.arguments().model())
+                                            // The effort its order said it uses, never the
+                                            // offer's.
+                                            .effort(o.arguments().used())
+                                            // The role the task was started with, which
+                                            // its offer's rule bound.
+                                            .role(
+                                                    role(
+                                                            Objects.requireNonNull(
+                                                                    o.arguments().role(),
+                                                                    "a run's task has a role")))
+                                            .readLanded(o.arguments().readLanded())
+                                            .since(String.valueOf(o.since()))
+                                            .atWork(WorkRun.atWork(run, o, board))
+                                            .ended(ended(o.ended()))
+                                            .place(
+                                                    o.arguments().place() == null
+                                                            ? null
+                                                            : place(o.arguments().place()))
+                                            .held(
+                                                    AnswerValues.whole(
+                                                            held.of(String.valueOf(o.task()))))
+                                            .weaker(protection.weaker())
+                                            .runtime(protection.runtime())
+                                            .lacks(protection.lacks())
+                                            .build();
+                                })
                         .toList();
         return new PlanWork(
                 run.id(),

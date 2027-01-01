@@ -664,6 +664,36 @@ void main() {
     expect(window.shown, isEmpty);
   });
 
+  // Harm: an agent that works without a gate reads as fully protected, or one that never started as weaker.
+  testWidgets("an agent's task says what protection it lacks, and one without a task says nothing", (tester) async {
+    final source = _Source(
+      _analysis(
+        agents: [
+          analysisAgent(
+            name: 'Agent Planner',
+            live: AnalysisAgentLive.resultGiven,
+            resultRevision: 1,
+            task: _taskB,
+            weaker: true,
+            runtime: 'microsandbox',
+            lacks: const ['gate'],
+          ),
+          analysisAgent(name: 'Software architect', reviewer: true, live: AnalysisAgentLive.ended, resultRevision: 0),
+        ],
+      ),
+    );
+    await _show(tester, source);
+    await _tap(tester, 'analysis-tab-agents');
+    await _tap(tester, 'analysis-agent Agent Planner');
+    await _tap(tester, 'analysis-agent Software architect');
+
+    expect(
+      find.text("Weaker protection under microsandbox: A task's work cannot be held at the git gate for a person."),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('analysis-agent-weaker Software architect')), findsNothing);
+  });
+
   testWidgets('an agent reported ended closes the console of its task alone', (tester) async {
     final source = _Source(_analysis());
     final window = _Window();

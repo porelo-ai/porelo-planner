@@ -2,6 +2,7 @@
 /// it. A time, a link or a state the screen cannot show refuses the whole answer with a [FormatException] naming it.
 library;
 
+import 'package:porelo_block/porelo_block.dart' show weakerProtectionWords;
 import 'package:porelo_contracts_planner/planner.dart'
     show
         Plan,
@@ -9,6 +10,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanInputsRequest,
         PlanLane,
         PlanPlacement,
+        PlanPlacementTask,
         PlanPreview,
         PlanSeen,
         PlanState,
@@ -19,6 +21,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanVariant,
         PlansList;
 
+import '../shared/reading.dart';
 import '../shared/shown_names.dart';
 import 'plan_deputy.dart';
 
@@ -435,6 +438,19 @@ class PlanPlaced {
 
   /// Whether it, or a step beside its build, is on the critical path.
   final bool critical;
+
+  /// What is to say of each of its tasks that runs or ran with a weaker protection, with the task's name before it where
+  /// there are several; empty where none does or none started.
+  late final List<String> weaker = _weaker();
+
+  List<String> _weaker() {
+    final said = [
+      for (final task in answer.tasks ?? const <PlanPlacementTask>[])
+        if (weakerProtectionWords(weaker: task.weaker, runtime: task.runtime, lacks: task.lacks) case final words?)
+          (planningShown(task.task, multiline: false), words),
+    ];
+    return [for (final (task, words) in said) said.length > 1 ? '$task: $words' : words];
+  }
 
   /// Whether its issue has no estimate: it counts zero minutes, so its times say only when its turn comes.
   bool get unestimated => answer.unestimated ?? false;

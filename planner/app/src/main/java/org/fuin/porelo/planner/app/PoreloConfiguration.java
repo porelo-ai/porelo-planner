@@ -242,7 +242,11 @@ public class PoreloConfiguration {
                                         DeputyTools.over(projects::tools),
                                         signIns(calls, factors)),
                         changes::followedNames,
-                        starter::changed,
+                        project -> {
+                            starter.changed(project);
+                            // A deputy may have started, whose record is not read yet.
+                            projects.taskReported(project);
+                        },
                         starter::placed,
                         new LiveDeputy(observed, Clock.systemUTC()),
                         Clock.systemUTC());
@@ -696,7 +700,8 @@ public class PoreloConfiguration {
         return new PoreloTaskLookup(calls, taskRuns(calls, projects, factors));
     }
 
-    private static TaskRuns taskRuns(
+    /** Porelo's records, each naming the offer its task's last run works for. */
+    static TaskRuns taskRuns(
             final PoreloCalls calls, final Projects projects, final LimitFactors factors) {
         return new TaskRuns(
                 new PoreloTaskRecords(calls, factors),

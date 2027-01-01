@@ -126,6 +126,16 @@ final class RecordCodec {
         if (tree instanceof ObjectNode root && !root.has("deputies")) {
             root.putObject("deputies");
         }
+        // One written before the times a deputy or an assistant ran kept the key of its start.
+        for (final String kind : List.of("deputies", "assistants")) {
+            for (final JsonNode task : tree.path(kind)) {
+                for (final JsonNode time : task.path("ran")) {
+                    if (time instanceof ObjectNode kept && !kept.has("key")) {
+                        kept.putNull("key");
+                    }
+                }
+            }
+        }
         // A record written before a plan had an assistant of its own holds none.
         if (tree instanceof ObjectNode root && !root.has("assistants")) {
             root.putObject("assistants");

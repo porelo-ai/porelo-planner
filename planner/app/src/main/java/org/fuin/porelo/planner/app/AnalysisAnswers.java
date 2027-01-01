@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import java.util.List;
+import java.util.function.Function;
 import org.fuin.porelo.contracts.planner.Analysis;
 import org.fuin.porelo.contracts.planner.AnalysisAcceptStep;
 import org.fuin.porelo.contracts.planner.AnalysisAccepting;
@@ -27,6 +28,7 @@ import org.fuin.porelo.planner.analysis.QuestionAnswer;
 import org.fuin.porelo.planner.analysis.Result;
 import org.fuin.porelo.planner.analysis.Story;
 import org.fuin.porelo.planner.analysis.Task;
+import org.fuin.porelo.planner.core.TaskProtection;
 import org.jspecify.annotations.Nullable;
 
 /** The analysis module's views as the description answers them. */
@@ -42,9 +44,10 @@ final class AnalysisAnswers {
                 release);
     }
 
-    static AnalysisStarted started(final AnalysisView view) {
+    static AnalysisStarted started(
+            final AnalysisView view, final Function<Task, TaskProtection> protections) {
         return new AnalysisStarted(
-                view.id(), view.agents().stream().map(AnalysisAnswers::agent).toList());
+                view.id(), view.agents().stream().map(agent -> agent(agent, protections)).toList());
     }
 
     static Analysis analysis(
@@ -52,7 +55,8 @@ final class AnalysisAnswers {
             final AnalysisRelease release,
             final @Nullable String movesTo,
             final List<String> notAnalyzed,
-            final List<IssueWrites.Difference> differences) {
+            final List<IssueWrites.Difference> differences,
+            final Function<Task, TaskProtection> protections) {
         final Event.@Nullable Bound stopped = view.stoppedBy();
         return new Analysis(
                 view.id(),
@@ -68,7 +72,7 @@ final class AnalysisAnswers {
                 view.bound(),
                 view.usage(),
                 release,
-                view.agents().stream().map(AnalysisAnswers::agent).toList(),
+                view.agents().stream().map(agent -> agent(agent, protections)).toList(),
                 view.points().stream().map(AnalysisAnswers::point).toList(),
                 view.questions().stream().map(AnalysisAnswers::question).toList(),
                 view.between().stream().map(AnalysisAnswers::between).toList(),
@@ -113,13 +117,20 @@ final class AnalysisAnswers {
                         accepting.at().name());
     }
 
-    private static AnalysisAgent agent(final AnalysisView.AgentView view) {
+    private static AnalysisAgent agent(
+            final AnalysisView.AgentView view, final Function<Task, TaskProtection> protections) {
+        final Task task = view.task();
+        final TaskProtection protection =
+                task == null ? TaskProtection.UNKNOWN : protections.apply(task);
         return agent(view.agent(), view.task()).toBuilder()
                 .live(view.live().name())
                 .results(view.results())
                 .resultRevision(view.resultRevision())
                 .refused(view.refused())
                 .found(view.found())
+                .weaker(protection.weaker())
+                .runtime(protection.runtime())
+                .lacks(protection.lacks())
                 .build();
     }
 

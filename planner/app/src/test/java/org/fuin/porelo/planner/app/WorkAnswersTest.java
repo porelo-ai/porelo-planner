@@ -358,6 +358,78 @@ class WorkAnswersTest {
                 null);
     }
 
+    // Harm: a task started again without its gate stands in the plan as protected, since the start
+    // before it was.
+    @Test
+    void aTaskThatRanTwiceStandsInThePlanWithItsLastStart() {
+        final TaskHelds.Counts read =
+                new TaskHelds.Counts() {
+                    @Override
+                    public Integer of(final String task) {
+                        return null;
+                    }
+
+                    @Override
+                    public org.fuin.porelo.planner.core.TaskProtection protection(
+                            final String offer) {
+                        return new org.fuin.porelo.planner.core.TaskProtection(
+                                offer.equals("again"), "runtime of " + offer, List.of());
+                    }
+                };
+
+        assertThat(
+                        PlanService.tasks(
+                                List.of(
+                                        startedAt("again", "2026-01-01T02:00:00Z"),
+                                        startedAt("first", "2026-01-01T00:00:00Z")),
+                                read))
+                .isEqualTo(
+                        Map.of(
+                                "AA1",
+                                Map.of(
+                                        "task",
+                                        new org.fuin.porelo.contracts.planner.PlanPlacementTask(
+                                                "task", true, "runtime of again", List.of()))));
+    }
+
+    /** An offer whose task, always the same one, started for the issue AA1 at a time. */
+    private static Offer startedAt(final String id, final String since) {
+        final Offer offer =
+                started(
+                        id,
+                        "task",
+                        new org.fuin.porelo.planner.core.WorkOrder.Task(
+                                "alpha",
+                                List.of("AA1"),
+                                Roles.AUTHOR,
+                                "codex",
+                                "model",
+                                null,
+                                "AGENT",
+                                "Build."));
+        return new Offer(
+                id,
+                offer.arguments(),
+                new NextStep.Binding(
+                        "ST1",
+                        "alpha",
+                        List.of("AA1"),
+                        true,
+                        "Building",
+                        "AGENT",
+                        offer.binding().rule()),
+                "STARTED",
+                "task",
+                "box-task",
+                "workstation",
+                since,
+                null,
+                "",
+                List.of(),
+                List.of(),
+                null);
+    }
+
     private static Run runOf(final Offer... offers) {
         return new Run(
                 "00000000-0000-0000-0000-000000000001",
@@ -602,10 +674,14 @@ class WorkAnswersTest {
                         record("task-reviewer", 3),
                         record("task-author", null),
                         record("task-other", 9),
-                        record("task-reviewer", 4)),
+                        record("task-reviewer", 4)
+                                .withCallerKey("b")
+                                .withProtection(
+                                        new org.fuin.porelo.planner.core.TaskProtection(
+                                                true, "gvisor", List.of("gate")))),
                 List.of(
-                        new Started("task-reviewer", null, true),
-                        new Started("task-author", null, true),
+                        new Started("task-reviewer", null, true, null, "b"),
+                        new Started("task-author", null, true, null, "a"),
                         new Started("task-other", null, true)));
         helds.read(
                 "other",
@@ -637,6 +713,16 @@ class WorkAnswersTest {
                                 "author",
                                 WorkAnswers.place(resumed.arguments().place()),
                                 null));
+        assertThat(tasks)
+                .as("each task's own protection, absent where no record said it")
+                .extracting(
+                        org.fuin.porelo.contracts.planner.PlanWorkTask::weaker,
+                        org.fuin.porelo.contracts.planner.PlanWorkTask::runtime,
+                        org.fuin.porelo.contracts.planner.PlanWorkTask::lacks)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(null, null, null),
+                        org.assertj.core.groups.Tuple.tuple(true, "gvisor", List.of("gate")),
+                        org.assertj.core.groups.Tuple.tuple(null, null, null));
         assertThat(tasks.get(1).place().pullRequest())
                 .as("the pull request as offered")
                 .isEqualTo("https://github.com/owner/shop/pull/7");

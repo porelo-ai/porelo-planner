@@ -1402,8 +1402,19 @@ class WorkRecordTest {
 
             final Snapshot read =
                     records.open("project", "https://example.org/store.git", null).latest();
-            final var answer = PlanDeputyView.of(rules, read, "plan-a");
+            final var answer =
+                    PlanDeputyView.of(
+                            rules,
+                            read,
+                            "plan-a",
+                            ran ->
+                                    new org.fuin.porelo.planner.core.TaskProtection(
+                                            ran.until() == null, "gvisor", List.of("gate")));
             assertThat(answer).isNotNull();
+            // Harm: a deputy that runs without a gate reads as the one before it.
+            assertThat(answer.ran())
+                    .extracting(org.fuin.porelo.contracts.planner.PlanDeputyRun::weaker)
+                    .containsExactly(false, true);
             // Harm: the right to decide is lost with a restart, or an ended deputy keeps it.
             assertThat(
                             org.fuin.porelo.planner.core.TaskRole.inPlan(
@@ -1432,7 +1443,12 @@ class WorkRecordTest {
                                             + " "
                                             + each.outcome())
                     .containsExactly("AA1 RETRY_START null null", "AA2 null STALLED STOPPED");
-            assertThat(PlanDeputyView.of(rules, read, "plan-b"))
+            assertThat(
+                            PlanDeputyView.of(
+                                    rules,
+                                    read,
+                                    "plan-b",
+                                    ran -> org.fuin.porelo.planner.core.TaskProtection.UNKNOWN))
                     .as("before its first start")
                     .satisfies(
                             none -> {
@@ -1441,11 +1457,23 @@ class WorkRecordTest {
                             });
             assertThat(
                             PlanDeputyView.of(
-                                    new Work(Map.of(), List.of(), Map.of(), null), read, "plan-a"))
+                                    new Work(Map.of(), List.of(), Map.of(), null),
+                                    read,
+                                    "plan-a",
+                                    ran -> org.fuin.porelo.planner.core.TaskProtection.UNKNOWN))
                     .as("without a role of a deputy")
                     .isNull();
 
             final var document = (ObjectNode) json.readTree(Files.readString(file));
+            for (final var time : document.path("deputies").path("plan-a").path("ran")) {
+                assertThat(((ObjectNode) time).remove("key")).isNotNull();
+            }
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThat(deputies(records).get("plan-a").ran())
+                    .as("the times of a record written without their keys")
+                    .extracting(PlanDeputy.Ran::key)
+                    .containsExactly(null, null);
             final var kept = (ObjectNode) document.path("deputies").path("plan-a").path("current");
             kept.put("key", "");
             Files.writeString(file, json.writeValueAsString(document));
@@ -1469,7 +1497,9 @@ class WorkRecordTest {
         final List<PlanDeputy.Ran> ran = new java.util.ArrayList<>();
         final List<PlanDeputy.Act> acts = new java.util.ArrayList<>();
         for (int each = 0; each < 4000; each++) {
-            ran.add(new PlanDeputy.Ran(at.plusSeconds(each), at.plusSeconds(each + 1L)));
+            ran.add(
+                    new PlanDeputy.Ran(
+                            at.plusSeconds(each), at.plusSeconds(each + 1L), "key-" + each));
             acts.add(PlanDeputy.Act.report(at.plusSeconds(each), "AA1", "STALLED", "STOPPED"));
         }
         try (WorkRecord records =

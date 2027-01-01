@@ -146,14 +146,14 @@ class ReadingPlacesTest extends WorkRunSupport {
         assertThat(since).as("the start is known").isNotNull();
         assertThat(f.run.started())
                 .as("the task, its start, still at work, and the container Porelo's records name")
-                .containsExactly(new Started("task", since, true, "box"));
+                .containsExactly(new Started("task", since, true, "box", offer.offer()));
 
         f.run.report(
                 "task",
                 new Report(offer.offer(), Event.ENDED, "box", "workstation", ended("Built")));
         assertThat(f.run.started())
                 .as("an ended task stays listed, no longer at work")
-                .containsExactly(new Started("task", since, false, "box"));
+                .containsExactly(new Started("task", since, false, "box", offer.offer()));
     }
 
     @Test
@@ -206,7 +206,8 @@ class ReadingPlacesTest extends WorkRunSupport {
                                         run.halted(),
                                         run.pending())));
 
-        assertThat(f.run.started()).containsExactly(new Started("task", run.since(), true, "box"));
+        assertThat(f.run.started())
+                .containsExactly(new Started("task", run.since(), true, "box", offer.offer()));
     }
 
     @Test

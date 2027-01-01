@@ -24,6 +24,7 @@ import org.fuin.porelo.contracts.planner.PlanMaker;
 import org.fuin.porelo.contracts.planner.PlanMove;
 import org.fuin.porelo.contracts.planner.PlanOrder;
 import org.fuin.porelo.contracts.planner.PlanPlacement;
+import org.fuin.porelo.contracts.planner.PlanPlacementTask;
 import org.fuin.porelo.contracts.planner.PlanPlacements;
 import org.fuin.porelo.contracts.planner.PlanPreview;
 import org.fuin.porelo.contracts.planner.PlanReadMark;
@@ -84,6 +85,10 @@ public class PlanService {
 
     private PlanListService.@Nullable Records records;
 
+    private TaskHelds helds = new TaskHelds();
+
+    private RunlessTasks runless = new RunlessTasks();
+
     /**
      * Makes the service.
      *
@@ -128,6 +133,18 @@ public class PlanService {
     @Autowired
     void records(final PlanListService.Records read) {
         this.records = read;
+    }
+
+    /**
+     * Takes what was read of the tasks' protection, which a plan's groups and deputy show.
+     *
+     * @param read the tasks of the runs
+     * @param others the tasks that stand in no run
+     */
+    @Autowired
+    void protections(final TaskHelds read, final RunlessTasks others) {
+        this.helds = read;
+        this.runless = others;
     }
 
     /**
@@ -444,7 +461,9 @@ public class PlanService {
             final long revision, final org.fuin.porelo.planner.core.plan.Plan plan) {
         return new PlanPlacements(
                 revision,
-                plan.placements().stream().map(placed -> placement(placed, null)).toList());
+                plan.placements().stream()
+                        .map(placed -> placement(placed, null, Map.of()))
+                        .toList());
     }
 
     /**
@@ -668,7 +687,9 @@ public class PlanService {
                                                 spot(moved.to())))
                         .toList(),
                 placements
-                        ? plan.placements().stream().map(placed -> placement(placed, null)).toList()
+                        ? plan.placements().stream()
+                                .map(placed -> placement(placed, null, Map.of()))
+                                .toList()
                         : null);
     }
 
@@ -910,7 +931,7 @@ public class PlanService {
             final WorkRun work = projects.work(project);
             final PlanReleases.Draft made = work.releases().create(scope, project);
             return draft(
-                    made, true, work.draftAnalysis(made.plan()), deputy(work, made.plan().id()));
+                    made, true, work.draftAnalysis(made.plan()), deputy(project, made.plan().id()));
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         }
@@ -935,7 +956,7 @@ public class PlanService {
             final WorkRun work = projects.work(project);
             final PlanReleases.Draft read =
                     work.releases().read(plans(project, id), person, project);
-            return draft(read, placements, work.draftAnalysis(read.plan()), deputy(work, id));
+            return draft(read, placements, work.draftAnalysis(read.plan()), deputy(project, id));
         } catch (final PlanStore.Unavailable unreadable) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -969,7 +990,7 @@ public class PlanService {
             final WorkRun work = projects.work(project);
             final PlanReleases.Draft set =
                     work.releases().set(plans(project, id), seen, scope, modes, project);
-            return draft(set, true, work.draftAnalysis(set.plan()), deputy(work, id));
+            return draft(set, true, work.draftAnalysis(set.plan()), deputy(project, id));
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -1162,7 +1183,7 @@ public class PlanService {
                                                 modes.chosen(),
                                                 modes.picked()))
                         .toList(),
-                answer(plan, placements, facts(draft.board()), null, deputy, null),
+                answer(plan, placements, facts(draft.board()), null, deputy, null, Map.of()),
                 release(draft.release(), RepositoryKeys.of(draft.board())));
     }
 
@@ -1254,12 +1275,78 @@ public class PlanService {
             final org.fuin.porelo.planner.core.plan.Plan plan,
             final boolean placements,
             final Facts facts) {
-        return answer(plan, placements, facts, null, null, null);
+        return answer(plan, placements, facts, null, null, null, Map.of());
     }
 
-    private static org.fuin.porelo.contracts.planner.@Nullable PlanDeputy deputy(
-            final WorkRun work, final String plan) {
-        return PlanDeputyView.of(work.rules().current(), work.snapshot(), plan);
+    private org.fuin.porelo.contracts.planner.@Nullable PlanDeputy deputy(
+            final String project, final String plan) {
+        final WorkRun work = projects.work(project);
+        return PlanDeputyView.of(
+                work.rules().current(),
+                work.snapshot(),
+                plan,
+                ran -> runless.deputy(project, plan, ran.since()));
+    }
+
+    /**
+     * The tasks a plan's runs started, by each issue they work, every task once with its newest
+     * start.
+     */
+    private Map<String, Map<String, PlanPlacementTask>> tasks(
+            final String project, final String plan) {
+        return tasks(
+                projects.work(project).snapshot().runs().values().stream()
+                        .filter(run -> plan.equals(run.plan()))
+                        .flatMap(run -> run.offers().stream())
+                        .toList(),
+                helds.in(project));
+    }
+
+    /**
+     * The tasks started for offers, by each issue they work. Porelo keeps what its last start gave
+     * a task, so a task that ran more than once stands with that one alone.
+     *
+     * @param offers the offers, in any order
+     * @param read what was read of the tasks
+     * @return each issue's tasks by their names
+     */
+    static Map<String, Map<String, PlanPlacementTask>> tasks(
+            final List<org.fuin.porelo.planner.core.work.Offer> offers,
+            final TaskHelds.Counts read) {
+        final List<org.fuin.porelo.planner.core.work.Offer> started =
+                offers.stream()
+                        .filter(offer -> offer.task() != null)
+                        .sorted(java.util.Comparator.comparing(offer -> startedAt(offer.since())))
+                        .toList();
+        final Map<String, Map<String, PlanPlacementTask>> tasks = new LinkedHashMap<>();
+        for (final org.fuin.porelo.planner.core.work.Offer offer : started) {
+            final String task = String.valueOf(offer.task());
+            final org.fuin.porelo.planner.core.TaskProtection protection =
+                    read.protection(offer.id());
+            final PlanPlacementTask placed =
+                    PlanPlacementTask.builder()
+                            .task(task)
+                            .weaker(protection.weaker())
+                            .runtime(protection.runtime())
+                            .lacks(protection.lacks())
+                            .build();
+            offer.binding()
+                    .issues()
+                    .forEach(
+                            issue ->
+                                    tasks.computeIfAbsent(issue, i -> new LinkedHashMap<>())
+                                            .put(task, placed));
+        }
+        return tasks;
+    }
+
+    /** When an offer's task started; one whose start cannot be read is the oldest. */
+    private static Instant startedAt(final @Nullable String since) {
+        try {
+            return since == null ? Instant.MIN : Instant.parse(since);
+        } catch (final java.time.DateTimeException unreadable) {
+            return Instant.MIN;
+        }
     }
 
     /** One plan answered by itself, which names its deputy as no list of plans does. */
@@ -1274,8 +1361,9 @@ public class PlanService {
                 placements,
                 facts,
                 tokensUsed,
-                deputy(projects.work(project), plan.id()),
-                plan.running() ? inForce(plan.inputs()) : null);
+                deputy(project, plan.id()),
+                plan.running() ? inForce(plan.inputs()) : null,
+                placements ? tasks(project, plan.id()) : Map.of());
     }
 
     private static PlanInputsInForce inForce(
@@ -1300,7 +1388,8 @@ public class PlanService {
             final Facts facts,
             final @Nullable Long tokensUsed,
             final org.fuin.porelo.contracts.planner.@Nullable PlanDeputy deputy,
-            final @Nullable PlanInputsInForce inputs) {
+            final @Nullable PlanInputsInForce inputs,
+            final Map<String, Map<String, PlanPlacementTask>> tasks) {
         final Map<String, PlanStoryBound> storyBounds = new LinkedHashMap<>();
         plan.bounds()
                 .storyBounds()
@@ -1341,7 +1430,12 @@ public class PlanService {
                 stories,
                 placements
                         ? plan.placements().stream()
-                                .map(placed -> placement(placed, facts.issueOf(placed.group())))
+                                .map(
+                                        placed ->
+                                                placement(
+                                                        placed,
+                                                        facts.issueOf(placed.group()),
+                                                        tasks))
                                 .toList()
                         : null,
                 lanes.isEmpty() ? null : lanes,
@@ -1382,7 +1476,14 @@ public class PlanService {
 
     private static PlanPlacement placement(
             final org.fuin.porelo.planner.core.plan.Placement placed,
-            final org.fuin.porelo.planner.store.@Nullable Issue issue) {
+            final org.fuin.porelo.planner.store.@Nullable Issue issue,
+            final Map<String, Map<String, PlanPlacementTask>> tasks) {
+        // Only a group starts a task; a step beside the build has none of its own.
+        final @Nullable Map<String, PlanPlacementTask> its =
+                placed.kind().equals(org.fuin.porelo.planner.core.plan.Placement.GROUP)
+                        ? tasks.get(
+                                org.fuin.porelo.planner.core.plan.Placement.last(placed.group()))
+                        : null;
         final @Nullable String size = issue == null ? null : issue.size();
         final @Nullable String priority = issue == null ? null : issue.priority();
         final @Nullable Instant start = placed.start();
@@ -1410,6 +1511,7 @@ public class PlanService {
                 .startsNow(placed.startsNow())
                 .start(start == null ? null : start.toString())
                 .end(end == null ? null : end.toString())
+                .tasks(its == null ? null : List.copyOf(its.values()))
                 .build();
     }
 

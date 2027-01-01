@@ -20,6 +20,7 @@ import org.fuin.porelo.contracts.planner.ProjectWorkTask;
 import org.fuin.porelo.contracts.planner.ReleaseRepository;
 import org.fuin.porelo.planner.analysis.AnalysisStanding;
 import org.fuin.porelo.planner.analysis.Open;
+import org.fuin.porelo.planner.core.TaskProtection;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.PlanHeld;
@@ -479,6 +480,7 @@ final class ProjectWorks {
                 continue;
             }
             final Ended ended = offer.ended();
+            final TaskProtection protection = held.protection(offer.id());
             tasks.add(
                     ProjectWorkTask.builder()
                             .key(offer.id())
@@ -494,6 +496,9 @@ final class ProjectWorks {
                                             ? null
                                             : WorkAnswers.place(offer.arguments().place()))
                             .threads(AnswerValues.whole(held.of(offer.task())))
+                            .weaker(protection.weaker())
+                            .runtime(protection.runtime())
+                            .lacks(protection.lacks())
                             .build());
         }
         return tasks;

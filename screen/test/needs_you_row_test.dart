@@ -92,7 +92,12 @@ Map<String, dynamic> _board({Map<String, String>? reworkingModels}) => {
       'work': {
         'atWork': false,
         'tasks': [
-          _task('build-broken', 'Broken', _ended(finished: false)),
+          {
+            ..._task('build-broken', 'Broken', _ended(finished: false)),
+            'weaker': true,
+            'runtime': 'microsandbox',
+            'lacks': ['gate'],
+          },
           _task('build-unpushed', 'Unpushed', _ended(finished: true, unpushed: 2)),
           _task('build-nameless', 'Nameless', _ended(finished: true)),
         ],
@@ -249,6 +254,17 @@ void main() {
       expect(opened.tasks, isEmpty, reason: 'nothing is opened');
     });
   }
+
+  // Harm: the person decides on the work of a task without a gate and is not told so.
+  testWidgets("the row of a task's end says what protection the task lacked", (tester) async {
+    await show(tester, row('Held', 'Broken'), changes: _Opened());
+    expect(
+      find.text("Weaker protection under microsandbox: A task's work cannot be held at the git gate for a person."),
+      findsOneWidget,
+    );
+    await show(tester, row('Held', 'Unpushed'), changes: _Opened());
+    expect(find.byKey(const Key('story-work-weaker Unpushed')), findsNothing, reason: 'a whole task has no line');
+  });
 
   // Harm: a row whose board never met the planning screen offers an action that cannot run.
   testWidgets('a row without the window hook says why it cannot open the task', (tester) async {
