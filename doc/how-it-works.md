@@ -211,8 +211,10 @@ Prepare rejection, and whose Backlog carries Straight to Backlog:
   it in the workflow, in any phase, and carries the story's issues standing there along, past any working state
   between them; a closed state's box takes any open story,
   a held one's correction too.
-- **`box` on a working state refuses the project**, naming the state: a working state always has a box of its own, named
-  after it, and a drop there starts its work.
+- **`box` on a working state refuses the project**, naming the state: a working state always has a box of its own,
+  and a drop there starts its work. The box says so for the states of the carried workflow (*Start analysis*, *Start
+  estimation*, *Check for backlog*, *Start implementing*, *Start reading*, *Start rework*); one of any other name shows
+  that name.
 - **Reopen** stands at the top of the phase of the workflow's first state without a key of its own, and takes a closed
   story back to that state; the planner reopens a closed story into no other.
 

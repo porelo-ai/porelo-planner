@@ -41,18 +41,20 @@ tracker, such as its GitHub project, so the tracker always shows the same.
 - **Straight to Backlog** takes a story from any earlier state to Backlog, without the readiness check.
 - **Prepare finished** and **Prepare rejection** close a story as Finished or Rejected.
 - **Reopen** takes a closed story back to New.
-- **A working state's box**, such as In analysis, starts the story's work there.
+- **A working state's box** says what a drop there starts, such as **Start analysis**, and starts that work on the
+  story. One whose name the window does not know shows the state's name.
 
 The column's name and its boxes stay at the top while its cards scroll. A card let go anywhere else stays where it was.
 
 ## You want an agent to work on the board with you
 
-Press **Start assistant** and write what to do, such as making stories of an idea or tidying the backlog. It starts in
-the background: the form closes at once, a line above the board shows how far it is, and once it is ready you open its
-terminal from there. If it is refused, the line says why, and **See why** opens the form again with what you typed. The
-agent talks with you in Porelo, writes on the board as you decide, and asks you before it closes, moves or comments on
-anything. It starts no work. Where the project's `project.yml` does not release the planner's tools yet, the window
-shows the lines to add.
+Press the small robot above the table, **Start Assistant**, and write what to do, such as making stories of an idea or
+tidying the backlog. It starts in the background: the form closes at once, a line above the board shows how far it is,
+and once it is ready you open its terminal from there. The robot carries a mark meanwhile: a ring while it starts, a
+green dot once it is ready, a red cross if it did not start. If it is refused, the line says why, and **See why** opens
+the form again with what you typed. The agent talks with you in Porelo, writes on the board as you decide, and asks you
+before it closes, moves or comments on anything. It starts no work. Where the project's `project.yml` does not release
+the planner's tools yet, the window shows the lines to add.
 
 ## You want a reviewed story reworked
 

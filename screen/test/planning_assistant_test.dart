@@ -8,6 +8,7 @@ import 'package:porelo_contracts_planner/planner.dart'
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/board/ui/board_toolbar.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/read_work.dart';
@@ -174,7 +175,7 @@ void main() {
   // Harm: the person finds no way to start the assistant.
   testWidgets('the button opens the wizard with the steps What to do and Who', (tester) async {
     final shown = await _showBoard(tester);
-    await tester.tap(find.text('Start assistant'));
+    await tester.tap(find.byTooltip('Start Assistant'));
     await settle(tester);
     expect(shown.wizards.titles, ['Start assistant in demo']);
     expect(shown.wizards.steps.map((step) => step.title), ['What to do', 'Who']);
@@ -335,23 +336,17 @@ void main() {
     );
   });
 
-  // Harm: the wizard never opens because the board drew itself anew while the project's file was read.
-  testWidgets('the wizard opens though the board was drawn anew while the file was read', (tester) async {
+  // Harm: the wizard never opens because the board's page was drawn anew while the project's file was read.
+  testWidgets('the wizard opens though its button is gone once the file is read', (tester) async {
     final gate = Completer<void>();
     final shown = await _showBoard(tester, given: (source, _) => source.readGate = gate);
     await _open(tester);
-    final button = tester.element(find.byKey(const Key('planning-start-assistant')));
-    final board = shown.source.board('demo');
-    shown.source.push('demo', {
-      ...board,
-      'phases': [
-        for (final phase in (board['phases'] as List).cast<Map<String, dynamic>>())
-          {...phase, 'name': '${phase['name']} anew'},
-      ],
-      'revision': 'r-anew',
-    });
+    final toolbar = tester.element(find.byType(BoardToolbar));
+    (toolbar.widget as BoardToolbar).model.board
+      ..unsupported = true
+      ..placesChanged();
     await settle(tester);
-    expect(button.mounted, isFalse, reason: 'the button pressed is gone');
+    expect(toolbar.mounted, isFalse, reason: 'the row of the button pressed is gone');
     gate.complete();
     await settle(tester);
     expect(shown.wizards.titles, hasLength(1));

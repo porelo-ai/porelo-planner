@@ -162,7 +162,7 @@ class RunPlaces implements BoardPlaces {
       ),
       AssistantStartState.none => BoardAssistant(
         id: id,
-        label: 'Start assistant',
+        label: 'Start Assistant',
         unavailable: _assistantUnavailable,
         run: () => unawaited(_startAssistant(context)),
       ),

@@ -131,9 +131,10 @@ void main() {
     final story = board.stories.first;
     expect(find.text(story.title), findsOneWidget);
     expect(board.problem, isNull);
-    for (final words in ['run is not known', 'nobody at work', 'Work not reported', 'Start assistant']) {
+    for (final words in ['run is not known', 'nobody at work', 'Work not reported']) {
       expect(find.textContaining(words), findsNothing, reason: words);
     }
+    expect(find.byKey(const Key('planning-start-assistant')), findsNothing, reason: 'no assistant to start');
     await tester.tap(find.byKey(Key('planning-menu ${story.id}')));
     await tester.pumpAndSettle();
     expect(find.text('Start work…'), findsNothing);

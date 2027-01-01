@@ -1085,26 +1085,26 @@ void main() {
   });
 
   // Harm: the assistant's button lost, or offered as a place a card is dropped on.
-  testWidgets('Start assistant stands in the first state\'s column apart from the boxes', (tester) async {
+  testWidgets('the assistant starts from the toolbar and never from a column', (tester) async {
     final (backend, plans) = await _showBoard(tester, wizards: MockWizards());
     final button = find.byKey(const Key('planning-start-assistant'));
-    expect(find.descendant(of: button, matching: find.text('Start assistant')), findsOneWidget);
+    expect(button, findsOneWidget);
     expect(
       find.ancestor(of: button, matching: find.byWidgetPredicate((widget) => widget is DragTarget)),
       findsNothing,
       reason: 'no drop target',
     );
-    final scheme = Theme.of(tester.element(button)).colorScheme;
     expect(
-      tester.widget<FilledButton>(button).style!.backgroundColor!.resolve({}),
-      isNot(PlanningStyle.working(scheme)),
-      reason: 'not the boxes\' working color',
+      tester.getBottomLeft(button).dy,
+      lessThan(tester.getTopLeft(find.byKey(const Key('planning-box Building'))).dy),
+      reason: 'above the columns',
     );
-    expect(tester.widget<FilledButton>(button).onPressed, isNotNull, reason: 'offered while nothing holds it');
+    expect(tester.widget<IconButton>(button).onPressed, isNotNull, reason: 'offered while nothing holds it');
     plans.boards.selected!.unavailableActions['StartAssistant'] = 'The planner refused the assistant.';
     backend.push('checkout', {...backend.boards['checkout']!, 'revision': 'refused'});
     await settle(tester);
-    expect(tester.widget<FilledButton>(button).onPressed, isNull, reason: 'not offered then');
+    expect(tester.widget<IconButton>(button).onPressed, isNull, reason: 'not offered then');
+    expect(tester.getSemantics(button).label, contains('Start Assistant'), reason: 'still named to a screen reader');
     expect(
       find.byWidgetPredicate((widget) => widget is Tooltip && widget.message == 'The planner refused the assistant.'),
       findsOneWidget,
@@ -1177,6 +1177,61 @@ void main() {
     expect(tester.getRect(find.byKey(const Key('planning-box Done'))), next, reason: 'nor did the box below it');
     await drag.cancel();
     await settle(tester);
+  });
+
+  // Harm: a box that says what a drop starts stands for another state, so the drop starts other work than it says.
+  testWidgets('each working state\'s box says the work a drop there starts', (tester) async {
+    const words = {
+      'In analysis': 'Start analysis',
+      'Under estimation': 'Start estimation',
+      'Backlog check': 'Check for backlog',
+      'Implementing': 'Start implementing',
+      'Reading': 'Start reading',
+      'Reworking': 'Start rework',
+      'Finishing': 'Finishing',
+    };
+    final (backend, _) = await _showBoard(tester);
+    // High enough that a card shows below seven boxes.
+    tester.view.physicalSize = const Size(1280, 1600);
+    backend.push('checkout', {
+      ...backend.boards['checkout']!,
+      'revision': 'named',
+      'states': [
+        {'name': 'Ready', 'kind': 'WAITING'},
+        for (final state in words.keys) {'name': state, 'kind': 'WORKING'},
+      ],
+      'phases': [
+        {
+          'name': 'Work',
+          'states': ['Ready', ...words.keys],
+        },
+      ],
+    });
+    await settle(tester);
+    for (final MapEntry(key: state, value: says) in words.entries) {
+      final box = find.byKey(Key('planning-box $state'));
+      expect(
+        find.descendant(of: box, matching: find.text(says)),
+        findsOneWidget,
+        reason: state,
+      );
+    }
+    final drag = await tester.startGesture(
+      tester.getTopLeft(find.byKey(const Key('planning-card StoryOne'))) + const Offset(20, 20),
+    );
+    await drag.moveBy(const Offset(0, -20));
+    await tester.pump();
+    await drag.moveTo(tester.getCenter(find.byKey(const Key('planning-box Implementing'))));
+    await tester.pump();
+    expect(find.text('Drop here to start implementing'), findsOneWidget);
+    await drag.up();
+    await settle(tester);
+    expect(find.byKey(const Key('story-work-dialog')), findsOneWidget, reason: 'a drop still starts the work');
+    expect(
+      tester.widget<Text>(find.byKey(const Key('story-work-head'))).data,
+      contains('Implementing'),
+      reason: 'of the state whose box took it',
+    );
   });
 
   // Harm: a WORKING drop starts without the shell's request or silently does nothing.

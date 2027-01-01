@@ -69,9 +69,6 @@ abstract final class PlanningStyle {
   /// The least height the board keeps below what stands above it.
   static const double boardMinimum = 120;
 
-  /// The least height of the button that shows an assistant's start, and its corner.
-  static const double startButton = 56, startButtonRadius = 22;
-
   /// The height of the bar of an assistant's start.
   static const double startBar = 6;
 
@@ -107,52 +104,39 @@ abstract final class PlanningStyle {
   static Color working(ColorScheme scheme) =>
       scheme.brightness == Brightness.light ? const Color(0xFFFBF6EA) : scheme.tertiaryContainer;
 
-  /// The Start assistant button's own color, apart from the working tint of the boxes beside it.
-  static Color assistant(ColorScheme scheme) =>
-      scheme.brightness == Brightness.light ? const Color(0xFFE3ECFA) : scheme.secondaryContainer;
+  /// The dot of a ready assistant on a light surface, where the line's own mark is too dark to read as green.
+  static const Color readyDot = Color(0xFF4F9A00);
 
-  /// The colors of an assistant's start: its line above the board with the line's border and mark, and its button with
-  /// what stands on it.
-  static ({Color line, Color border, Color mark, Color button, Color onButton}) start(
-    StartLook look,
-    ColorScheme scheme,
-  ) {
+  /// The colors of an assistant's start: its line above the board with the line's border and mark.
+  static ({Color line, Color border, Color mark}) start(StartLook look, ColorScheme scheme) {
     if (scheme.brightness == Brightness.light) {
       return switch (look) {
         StartLook.starting => (
           line: const Color(0xFFEAFBFC),
           border: const Color(0xFF8ADCE4),
           mark: const Color(0xFF006872),
-          button: const Color(0xFFC2F6FA),
-          onButton: const Color(0xFF00474E),
         ),
         StartLook.ready => (
           line: const Color(0xFFF0FADF),
           border: const Color(0xFFA9D36A),
           mark: const Color(0xFF2F5200),
-          button: const Color(0xFFD6F5A4),
-          onButton: const Color(0xFF2F5200),
         ),
         StartLook.failed => (
           line: const Color(0xFFFDEDF0),
           border: const Color(0xFFE79AAA),
           mark: const Color(0xFFB3123A),
-          button: const Color(0xFFFBD9DF),
-          onButton: const Color(0xFF8C0F2E),
         ),
       };
     }
-    final (mark, button, onButton) = switch (look) {
-      StartLook.starting => (scheme.primary, scheme.primaryContainer, scheme.onPrimaryContainer),
-      StartLook.ready => (scheme.tertiary, scheme.tertiaryContainer, scheme.onTertiaryContainer),
-      StartLook.failed => (scheme.error, scheme.errorContainer, scheme.onErrorContainer),
+    final (mark, tint) = switch (look) {
+      StartLook.starting => (scheme.primary, scheme.primaryContainer),
+      StartLook.ready => (scheme.tertiary, scheme.tertiaryContainer),
+      StartLook.failed => (scheme.error, scheme.errorContainer),
     };
     return (
-      line: Color.alphaBlend(button.withValues(alpha: 0.4), scheme.surface),
+      line: Color.alphaBlend(tint.withValues(alpha: 0.4), scheme.surface),
       border: mark.withValues(alpha: 0.5),
       mark: mark,
-      button: button,
-      onButton: onButton,
     );
   }
 

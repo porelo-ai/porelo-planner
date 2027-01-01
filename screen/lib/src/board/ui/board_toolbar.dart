@@ -8,10 +8,12 @@ import '../../shared/planning_machines.dart';
 import 'actions.dart';
 import 'board_filter_menu.dart';
 import 'board_filter_state.dart';
+import 'board_places.dart';
 import 'board_view_model.dart';
 import '../../shared/ui/planner_header.dart';
 import '../board_place.dart';
 import 'planning_leave.dart';
+import '../../shared/ui/starting_mark.dart';
 import '../../shared/ui/style.dart';
 
 /// The board's one toolbar row: the window's page button, or the board's own info where no window gives one, the state
@@ -120,7 +122,9 @@ class BoardToolbar extends StatelessWidget {
           ),
         ),
     ];
+    final assistant = board.reopenTo == null ? null : model.places.assistant(context);
     final buttons = <Widget>[
+      if (assistant != null) AssistantButton(assistant: assistant),
       if (!model.searchOpen)
         IconButton(
           key: const Key('planning-search-open'),
@@ -243,6 +247,68 @@ class BoardToolbar extends StatelessWidget {
       );
     },
   );
+}
+
+/// Start Assistant as a small robot, with a mark of its own while a start is under way, ready or failed.
+class AssistantButton extends StatelessWidget {
+  /// Takes the action behind it.
+  const AssistantButton({required this.assistant, super.key});
+
+  /// The action, with how its start stands.
+  final BoardAssistant assistant;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final look = assistant.look;
+    final color = switch (look) {
+      null => null,
+      StartLook.ready when scheme.brightness == Brightness.light => PlanningStyle.readyDot,
+      _ => PlanningStyle.start(look, scheme).mark,
+    };
+    final says = [assistant.label, ?assistant.detail].join('\n');
+    return IconButton(
+      key: Key(assistant.id),
+      tooltip: assistant.unavailable ?? says,
+      onPressed: assistant.unavailable == null ? assistant.run : null,
+      icon: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Icon(
+            look == StartLook.ready ? Icons.smart_toy : Icons.smart_toy_outlined,
+            // The hover gives the reason alone then, which names no button to a screen reader.
+            semanticLabel: assistant.unavailable == null ? null : says,
+          ),
+          if (look != null)
+            Positioned(
+              right: -5,
+              bottom: -4,
+              child: Container(
+                width: 15,
+                height: 15,
+                alignment: Alignment.center,
+                // Cut out of the robot, so the mark reads on it.
+                decoration: BoxDecoration(color: scheme.surface, shape: BoxShape.circle),
+                child: switch (look) {
+                  StartLook.starting => StartingMark(size: 17, color: color!),
+                  StartLook.ready => Container(
+                    width: 11,
+                    height: 11,
+                    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                  ),
+                  StartLook.failed => Container(
+                    width: 13,
+                    height: 13,
+                    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                    child: Icon(Icons.close, size: 10, color: scheme.surface),
+                  ),
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 /// The row of the mode Analyze stories: how many stories are chosen, Analyze N stories and Cancel.

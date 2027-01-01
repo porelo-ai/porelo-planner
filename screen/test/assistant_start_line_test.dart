@@ -189,6 +189,9 @@ Future<void> _start(WidgetTester tester, String words) async {
 
 Finder _in(Key of, String words) => find.descendant(of: find.byKey(of), matching: find.text(words));
 
+/// What the robot above the board says while the pointer stands on it.
+String _hover(WidgetTester tester) => tester.widget<IconButton>(find.byKey(_button)).tooltip!;
+
 void main() {
   // Harm: the person sees nothing after Start it and begins a second assistant.
   testWidgets('a start under way stands above the stories shown, and the button begins no second one', (tester) async {
@@ -207,7 +210,7 @@ void main() {
       tester.getBottomLeft(find.byKey(_line)).dy,
       lessThanOrEqualTo(tester.getTopLeft(find.byKey(const Key('planning-summary'))).dy),
     );
-    expect(_in(_button, 'Getting the repositories'), findsOneWidget);
+    expect(_hover(tester), contains('Getting the repositories'));
     await _tap(tester, _button);
     expect(board.wizards.titles, hasLength(1), reason: 'the wizard of the first start alone');
     expect(board.source.asked, hasLength(1));
@@ -280,7 +283,7 @@ void main() {
     board.window.starts.value = const [];
     await settle(tester);
     expect(find.byKey(_line), findsNothing);
-    expect(_in(_button, 'Start assistant'), findsOneWidget);
+    expect(_hover(tester), contains('Start Assistant'));
   });
 
   // Harm: the person finds no way to the assistant that waits for them.
@@ -392,7 +395,7 @@ void main() {
     await tester.tap(fold.first);
     await settle(tester);
     expect(tester.takeException(), isNull);
-    expect(_in(_button, 'Ready, open its terminal'), findsOneWidget);
+    expect(_hover(tester), contains('Ready, open its terminal'));
   });
 
   StartedTask answer(String state, {String key = 'k', String? waitsOn}) =>
@@ -432,7 +435,7 @@ void main() {
       findsOneWidget,
     );
     expect(_in(_line, 'Sign in to Claude Code'), findsOneWidget);
-    expect(_in(_button, 'Assistant waits'), findsOneWidget, reason: 'the button says what the line says');
+    expect(_hover(tester), contains('Assistant waits'), reason: 'the button says what the line says');
     await _tap(tester, const Key('assistant-start-remedy'));
     expect(board.window.signedIn, ['claude']);
     board.tell();

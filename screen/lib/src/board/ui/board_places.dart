@@ -66,7 +66,7 @@ class BoardLine {
   int get hashCode => Object.hash(Object.hashAll(texts), kind, needsYou, key, open == null);
 }
 
-/// The action behind the Start assistant button, which shows the start under way too.
+/// The action behind the Start Assistant icon, which shows the start under way too.
 class BoardAssistant extends BoardAction {
   /// Takes the action; [look] and [detail] are its start's, null for none.
   const BoardAssistant({
@@ -81,7 +81,7 @@ class BoardAssistant extends BoardAction {
   /// How the start stands; null where there is none.
   final StartLook? look;
 
-  /// The button's second line, or null for none.
+  /// The second line of the icon's hover, or null for none.
   final String? detail;
 }
 
@@ -121,8 +121,7 @@ abstract interface class BoardPlaces {
   /// The notes at [at], none for an empty list.
   List<Widget> head(BuildContext context, BoardHead at);
 
-  /// The action that starts the person's assistant, whose button stands over the workflow's first state; null for
-  /// none.
+  /// The action that starts the person's assistant, whose icon stands in the toolbar above the board; null for none.
   BoardAssistant? assistant(BuildContext context);
 
   /// The lines of [story]'s card under its title.
