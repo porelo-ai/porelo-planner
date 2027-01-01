@@ -194,6 +194,9 @@ final class Batches {
     static final String NO_PLAN_FIELD =
             "the project's board has no text field Plan, which a released plan marks its issues in";
 
+    /** What the raise of a new issue's story is called among the steps of its command. */
+    private static final String RAISE = "raise";
+
     private final Seen seen;
 
     private final Workflow workflow;
@@ -444,7 +447,12 @@ final class Batches {
             for (int each = first; each < count; each++) {
                 if (group[each] == first) {
                     ids.add(translated.get(each).id());
-                    joined.addAll(translated.get(each).commands());
+                    for (final org.fuin.porelo.issues.api.command.Command one :
+                            translated.get(each).commands()) {
+                        if (!raisedBefore(joined, one, translated.get(each))) {
+                            joined.add(one);
+                        }
+                    }
                     parts.add(guarded.get(each));
                 }
             }
@@ -1224,6 +1232,17 @@ final class Batches {
                         new HashSet<>(),
                         command.since());
         if (story != null && !closed(made)) {
+            // Before the link, which changes the story: a raise refused is then sent again with it.
+            final String standing = board.story(story(issue)).map(Story::priority).orElse(null);
+            if (issue.raises(standing)) {
+                out.add(
+                        new SetField(
+                                id(command.id(), RAISE),
+                                story.ref(),
+                                new FieldName(options.field()),
+                                new FieldValue.Option(
+                                        option(story(issue), issue.storyPriority()))));
+            }
             hang(out, id(command.id(), "story"), story, made);
             // A story closed since the window saw it takes no new issue.
             Guards.add(extra, story.ref(), Part.Own.OPEN);
@@ -1235,6 +1254,30 @@ final class Batches {
                 extra,
                 command.recheck(),
                 made instanceof IssueRef ? List.of(made) : List.of());
+    }
+
+    private static String story(final NewIssue issue) {
+        return Objects.requireNonNull(issue.story());
+    }
+
+    /**
+     * Whether another new issue of the same batch raises the story before this one does: a batch
+     * stops at its first failure, so that raise stands wherever this one would be reached.
+     */
+    private static boolean raisedBefore(
+            final List<org.fuin.porelo.issues.api.command.Command> joined,
+            final org.fuin.porelo.issues.api.command.Command command,
+            final Translated of) {
+        return command instanceof SetField raise
+                && raise.id().equals(id(of.id(), RAISE))
+                && of.commands().size() > 1
+                && joined.stream()
+                        .anyMatch(
+                                other ->
+                                        other instanceof SetField set
+                                                && set.issue().equals(raise.issue())
+                                                && set.field().equals(raise.field())
+                                                && Objects.equals(set.value(), raise.value()));
     }
 
     /** Whether an issue is one that stands and that a person closed. */

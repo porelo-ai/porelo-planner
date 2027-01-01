@@ -361,6 +361,15 @@ public final class LocalDirectoryStore implements PlanningStore {
                             final String storyId = issue.story();
                             final LocalItem story =
                                     storyId == null ? null : plan.edit(story(plan.now, storyId));
+                            if (story != null
+                                    && issue.raises(
+                                            plan.now
+                                                    .board()
+                                                    .story(story.id())
+                                                    .map(Story::priority)
+                                                    .orElse(null))) {
+                                story.choice(FieldNames.PRIORITY, issue.storyPriority());
+                            }
                             return made(
                                     plan,
                                     issue,

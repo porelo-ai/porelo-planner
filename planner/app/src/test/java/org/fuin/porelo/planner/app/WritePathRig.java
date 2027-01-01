@@ -1049,6 +1049,31 @@ final class WritePathRig implements AutoCloseable {
      * @return the analysis's id
      */
     String answeredAnalysis(final int story) throws Exception {
+        final String id = analyzed(story, planned(story));
+        call("POST", "/analyses/{id}/accept-all", List.of(id), "");
+        return id;
+    }
+
+    /** An analysis of a story whose agents plan each of its issues and propose new ones in it. */
+    String splittingAnalysis(final int story, final String... titles) throws Exception {
+        final ObjectNode result = planned(story);
+        for (final String title : titles) {
+            result.withArray("proposals")
+                    .addObject()
+                    .put("id", "n" + result.withArray("proposals").size())
+                    .put("kind", "NEW_ISSUE")
+                    .put("story", story(story))
+                    .put("repository", "example-app")
+                    .put("title", title)
+                    .put("text", "It works.")
+                    .put("size", "S")
+                    .put("estimate", 30);
+        }
+        return analyzed(story, result);
+    }
+
+    /** A result that plans each issue of a story. */
+    private ObjectNode planned(final int story) {
         final ObjectNode result = result();
         for (final String issue : issuesOf(story)) {
             result.withArray("issues")
@@ -1060,9 +1085,7 @@ final class WritePathRig implements AutoCloseable {
                     .put("estimate", 90)
                     .putArray("toCheck");
         }
-        final String id = analyzed(story, result);
-        call("POST", "/analyses/{id}/accept-all", List.of(id), "");
-        return id;
+        return result;
     }
 
     /** An analysis of a story whose agents propose another size of each of its issues. */

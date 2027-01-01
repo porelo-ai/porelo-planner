@@ -40,6 +40,7 @@ import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.SaveOrder;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.issues.BodySections;
@@ -574,9 +575,18 @@ final class AnalysisSaves {
                         null,
                         List.of(),
                         proposal.estimate(),
-                        Map.of()),
+                        Map.of(),
+                        raise(board, story)),
                 new Basis(Map.of(story, version)),
                 Recheck.none());
+    }
+
+    /** The priority a new issue raises its story to, or null where the story is not below it. */
+    private static @Nullable String raise(final Board board, final String story) {
+        // A proposal names no priority, so the store fills one in where the tracker has it.
+        return board.takes().lacks(Takes.FILLED_IN).isPresent()
+                ? null
+                : Edits.raisedByNewIssue(board, story, Takes.FILLED_IN, null).get(story);
     }
 
     private static Issue issue(final Board board, final String id) {

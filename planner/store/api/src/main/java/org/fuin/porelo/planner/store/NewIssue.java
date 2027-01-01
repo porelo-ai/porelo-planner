@@ -22,6 +22,7 @@ import org.jspecify.annotations.Nullable;
  * @param estimateMinutes its estimate in minutes, 1 to {@link Fields#MOST_ESTIMATE}, or null for
  *     none; a store that keeps estimates writes it with the issue's other values
  * @param parts its other parts, each with its text, made with it: none is What must be true
+ * @param storyPriority the priority its story is raised to with it, or null to leave the story's
  */
 public record NewIssue(
         String repository,
@@ -35,7 +36,8 @@ public record NewIssue(
         @Nullable String state,
         List<String> labels,
         @Nullable Integer estimateMinutes,
-        Map<TextEdit.Part, String> parts) {
+        Map<TextEdit.Part, String> parts,
+        @Nullable String storyPriority) {
 
     /**
      * Checks the repository's name, so no store resolves a path from an unchecked one, and the
@@ -68,12 +70,69 @@ public record NewIssue(
     }
 
     /**
+     * Whether its story is still to be raised with it: one raised since is never lowered.
+     *
+     * @param standing the priority the story has now, or null for none
+     * @return true when the story stands below the priority it is raised to
+     */
+    public boolean raises(final @Nullable String standing) {
+        return storyPriority != null
+                && standing != null
+                && Story.PRIORITIES.indexOf(standing) > Story.PRIORITIES.indexOf(storyPriority);
+    }
+
+    /**
      * The change that writes the other parts into a body holding What must be true.
      *
      * @return the change, naming nothing when the issue has no other part
      */
     public TextEdit rest() {
         return new TextEdit(TextEdit.Kind.ISSUE, null, parts, EnumSet.noneOf(TextEdit.Part.class));
+    }
+
+    /**
+     * A new issue that leaves its story's priority.
+     *
+     * @param repository the repository it belongs to
+     * @param title its title
+     * @param mustBeTrue what must be true
+     * @param size its size, or null when unknown
+     * @param worker who works it
+     * @param proposedBy the name of the caller that proposed it, or null
+     * @param priority its priority, or null for the store's own
+     * @param story its story, or null for none
+     * @param state its initial state, or null for the first state
+     * @param labels its topic labels
+     * @param estimateMinutes its estimate in minutes, or null for none
+     * @param parts its other parts
+     */
+    public NewIssue(
+            final String repository,
+            final String title,
+            final String mustBeTrue,
+            final @Nullable String size,
+            final Worker worker,
+            final @Nullable String proposedBy,
+            final @Nullable String priority,
+            final @Nullable String story,
+            final @Nullable String state,
+            final List<String> labels,
+            final @Nullable Integer estimateMinutes,
+            final Map<TextEdit.Part, String> parts) {
+        this(
+                repository,
+                title,
+                mustBeTrue,
+                size,
+                worker,
+                proposedBy,
+                priority,
+                story,
+                state,
+                labels,
+                estimateMinutes,
+                parts,
+                null);
     }
 
     /**

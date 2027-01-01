@@ -351,6 +351,9 @@ final class OutboxStates {
             if (issue.state() != null) {
                 set.put("state", issue.state());
             }
+            if (issue.storyPriority() != null) {
+                set.put("storyPriority", issue.storyPriority());
+            }
             issue.parts().entrySet().stream()
                     .sorted(java.util.Comparator.comparing(each -> each.getKey().name()))
                     .forEach(each -> set.put(PART + each.getKey().name(), each.getValue()));
@@ -643,7 +646,13 @@ final class OutboxStates {
                     if (name.startsWith(PART)) {
                         parts.put(TextEdit.Part.valueOf(name.substring(PART.length())), value);
                     } else if (!Set.of(
-                                    "size", "estimate", "proposedBy", "priority", "story", "state")
+                                    "size",
+                                    "estimate",
+                                    "proposedBy",
+                                    "priority",
+                                    "story",
+                                    "state",
+                                    "storyPriority")
                             .contains(name)) {
                         throw new IllegalArgumentException("an unknown value");
                     }
@@ -660,7 +669,8 @@ final class OutboxStates {
                 set.get("state"),
                 data.labels(),
                 number(set.get("estimate")),
-                parts);
+                parts,
+                set.get("storyPriority"));
     }
 
     /**
