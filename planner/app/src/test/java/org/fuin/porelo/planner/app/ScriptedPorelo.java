@@ -273,6 +273,7 @@ public abstract class ScriptedPorelo implements PoreloCalls {
         final Map<String, ContractOperation> operations = new LinkedHashMap<>();
         Stream.<ContractOperation[]>of(
                         org.fuin.porelo.contracts.daemon.taskcontrol.Operation.values(),
+                        org.fuin.porelo.contracts.daemon.taskcare.Operation.values(),
                         org.fuin.porelo.contracts.daemon.taskhistory.Operation.values(),
                         org.fuin.porelo.contracts.daemon.taskreports.Operation.values(),
                         org.fuin.porelo.contracts.daemon.taskcertificates.Operation.values(),

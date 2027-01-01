@@ -1004,6 +1004,63 @@ class ReworkPlacesTest extends WorkRunSupport {
                 .doesNotContain(FIRST);
     }
 
+    /** The rework of a waiting push that ended finished with so many commits left unpushed. */
+    private static Planner reworkLeft(final int unpushed, final List<NextStep.Landing> landed) {
+        final Planner p = pointAtTheWaitingPush();
+        final Offer rework = p.offered();
+        p.started("task", rework);
+        p.run.report(
+                "task",
+                new Report(
+                        rework.id(),
+                        Event.ENDED,
+                        "box",
+                        "workstation",
+                        new Ended("2026-01-01T00:00:00Z", true, "", "Reworked", unpushed, landed)));
+        return p;
+    }
+
+    @Test
+    void aReworkWhoseUnpushedWorkAPersonPushedGoesOnAsAfterAFinishedOne() {
+        // Harm: the work landed, yet the story stands at the person for ever and nobody reads it.
+        final Planner p = reworkLeft(1, List.of());
+        final Offer rework = p.work().offers().get(1);
+        assertThat(p.issue("AA1").reason()).as("the work left behind asks").isEqualTo("UNPUSHED");
+        assertThat(readers(p)).as("nobody reads what has not arrived").isEmpty();
+
+        p.run.landedAfterAll("task", arrived(rework, SECOND));
+
+        final Planner finished =
+                reworkLeft(0, Objects.requireNonNull(lands(rework, SECOND).landed()));
+        assertThat(p.f.store.board().issue("AA1").orElseThrow().state())
+                .as("where a finished rework takes the issue")
+                .isEqualTo(finished.f.store.board().issue("AA1").orElseThrow().state());
+        assertThat(p.issue("AA1").needsYou()).as("nobody is asked any more").isFalse();
+        assertThat(readers(p)).as("the one next reading").hasSize(1);
+        assertThat(p.offered().arguments().prompt())
+                .as("it reads the work that landed")
+                .contains(SECOND);
+        assertThatThrownBy(() -> p.run.landedAfterAll("task", arrived(rework, SECOND)))
+                .as("the same landing starts no second reading")
+                .isInstanceOf(WorkRefusal.class);
+    }
+
+    /** The end as it reads once all a task had left landed. */
+    private static Report arrived(final Offer offer, final String commit) {
+        return new Report(
+                offer.id(),
+                Event.ENDED,
+                "box",
+                "workstation",
+                new Ended(
+                        "2026-01-01T00:00:00Z",
+                        true,
+                        "",
+                        "Reworked",
+                        0,
+                        lands(offer, commit).landed()));
+    }
+
     private static TaskRecord landedRecord(
             final Planner p, final Offer last, final TaskRecord.@Nullable End end) {
         return new TaskRecord(

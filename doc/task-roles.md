@@ -195,7 +195,9 @@ is refused with `PersonOnly`:
   whatever its checkout holds. `RETURN_TO_WORKING` keeps the ended task as the last build of every issue it worked and
   offers them together, counted for each, so the same task starts again in its own work while it stands; once it is gone
   the person is asked. It is the person's where one of those issues is used up, asks for something else or is the
-  person's, and where the task ran attended, since such a task takes no order.
+  person's, and where the task ran attended, since such a task takes no order. Where a person pushes what a finished
+  task left instead, the issue goes on as after any finished task once all of it landed: nothing is left in the task
+  and its last push is what landed. Until then it goes on asking.
 - **`LEAVE`** leaves the issue to the person: it goes on asking, and the deputy answers it no more until it asks anew.
 - **A plan that reached a usage bound of its own** starts nothing, so it takes `LEAVE` alone; every other answer is
   refused with `PlanNotRunning` and counts nothing.

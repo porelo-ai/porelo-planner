@@ -72,6 +72,15 @@ public final class WorkEnds {
         }
 
         /**
+         * Whether the task finished while its work, or a part of it, had not arrived.
+         *
+         * @return true for such an end, which its work may still follow
+         */
+        public boolean leftWork() {
+            return this != DONE && this != FAILED && this != BLOCKED;
+        }
+
+        /**
          * Reads the outcome from Porelo's record, which says no more than this.
          *
          * @param finished whether the agent's run finished

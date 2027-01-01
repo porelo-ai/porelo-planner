@@ -167,6 +167,10 @@ taskEvent LANDED
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | in analysis 0 | 0 ms | looks -
 
+the landing of all the work a task had left unpushed
+  one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+  four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1550 ms | looks -
+
 chooseReading (four: 4 calls)
   one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 1250 ms | looks -
   four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | in analysis 0 | 2750 ms | looks -

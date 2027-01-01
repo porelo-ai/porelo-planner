@@ -652,7 +652,7 @@ final class WritePaths {
                 path(
                         "taskEvent STARTED",
                         "taskEvent",
-                        "ReportIntake.report",
+                        "ReportIntake.taken",
                         (rig, n) -> {
                             final String offer = taken(rig, n);
                             return () -> report(rig, "build", event(offer, "STARTED", ""));
@@ -661,7 +661,7 @@ final class WritePaths {
                 path(
                         "taskEvent STARTED, of a task started by hand",
                         "taskEvent",
-                        "ReportIntake.report",
+                        "ReportIntake.taken",
                         (rig, n) -> {
                             final String offer = ordered(rig, "Building", n);
                             return () -> report(rig, "build", event(offer, "STARTED", ""));
@@ -670,7 +670,7 @@ final class WritePaths {
                 path(
                         "taskEvent ENDED",
                         "taskEvent",
-                        "ReportIntake.report",
+                        "ReportIntake.taken",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
                             return () -> report(rig, "build", event(offer, "ENDED", "Built"));
@@ -679,7 +679,7 @@ final class WritePaths {
                 path(
                         "taskEvent STOPPED",
                         "taskEvent",
-                        "ReportIntake.report",
+                        "ReportIntake.taken",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
                             return () -> report(rig, "build", event(offer, "STOPPED", ""));
@@ -688,7 +688,7 @@ final class WritePaths {
                 path(
                         "taskEvent REFUSED",
                         "taskEvent",
-                        "ReportIntake.report",
+                        "ReportIntake.taken",
                         (rig, n) -> {
                             final String offer = ordered(rig, "Building", n);
                             return () ->
@@ -711,6 +711,46 @@ final class WritePaths {
                             final String offer = started(rig, "Building", n);
                             report(rig, "build", unlanded(offer));
                             return () -> report(rig, "build", event(offer, "LANDED", ""));
+                        }));
+        all.add(
+                path(
+                        "the landing of all the work a task had left unpushed",
+                        "",
+                        "ReportIntake.taken",
+                        (rig, n) -> {
+                            final String offer = started(rig, "Building", n);
+                            report(
+                                    rig,
+                                    "build",
+                                    unlanded(offer).replace("\"unpushed\":0", "\"unpushed\":1"));
+                            return () ->
+                                    rig.work()
+                                            .landedAfterAll(
+                                                    "build",
+                                                    new org.fuin.porelo.planner.core.work.Report(
+                                                            offer,
+                                                            org.fuin.porelo.planner.core.work.Event
+                                                                    .ENDED,
+                                                            "box-" + offer,
+                                                            "workstation",
+                                                            new org.fuin.porelo.planner.core.work
+                                                                    .Ended(
+                                                                    "2026-01-05T08:00:00Z",
+                                                                    true,
+                                                                    "",
+                                                                    "Built",
+                                                                    0,
+                                                                    List.of(
+                                                                            new org.fuin.porelo
+                                                                                    .planner.core
+                                                                                    .NextStep
+                                                                                    .Landing(
+                                                                                    "main",
+                                                                                    "refs/landed/build/main",
+                                                                                    "origin/landed/build/main",
+                                                                                    "b"
+                                                                                            .repeat(
+                                                                                                    40))))));
                         }));
         all.add(
                 each(

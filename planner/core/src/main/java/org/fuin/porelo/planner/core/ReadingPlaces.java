@@ -1889,6 +1889,16 @@ final class ReadingPlaces {
                 : first.substring(0, first.offsetByCodePoints(0, HandedResults.MOST_LINE));
     }
 
+    /** Whether an offer's end is one a landing may follow: work that ended done and not landed. */
+    static boolean takesLanding(final Offer offer) {
+        final Ended ended = offer.ended();
+        return ended != null
+                && ended.landed().isEmpty()
+                && offer.binding().role().pushesWork()
+                && WorkEnds.judge(false, WorkEnds.Outcome.of(ended), ended.answer())
+                        instanceof WorkEnds.Done;
+    }
+
     /** Plans a landing report as one step under the record's lock; it writes no store item. */
     ReportIntake.Step landedStep(final Session outer, final String task, final Report report) {
         final List<NextStep.Landing> landed = report.landed();
@@ -1936,9 +1946,7 @@ final class ReadingPlaces {
                         throw RunSaves.conflict(
                                 task, Event.LANDED, "The task's work has already landed.");
                     }
-                    if (!known.binding().role().pushesWork()
-                            || !(WorkEnds.judge(false, WorkEnds.Outcome.of(ended), ended.answer())
-                                    instanceof WorkEnds.Done)) {
+                    if (!takesLanding(known)) {
                         throw RunSaves.conflict(task, Event.LANDED, "The task did not end done.");
                     }
                     final Draft draft = new Draft(run);

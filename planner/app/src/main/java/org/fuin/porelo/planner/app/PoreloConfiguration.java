@@ -23,6 +23,7 @@ import org.fuin.porelo.planner.app.porelo.PoreloTaskLook;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLookup;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskResults;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskStops;
+import org.fuin.porelo.planner.app.porelo.PoreloUnpushedWork;
 import org.fuin.porelo.planner.app.porelo.SignInLooksOverCalls;
 import org.fuin.porelo.planner.app.porelo.StartsHoldsOverCalls;
 import org.fuin.porelo.planner.app.porelo.StartsOverCalls;
@@ -502,6 +503,7 @@ public class PoreloConfiguration {
                                 work::takeStageResult),
                         factors);
         follower.gate(new PoreloReviewOpen(calls));
+        follower.leftovers(new PoreloUnpushedWork(calls));
         work.owingStops(follower::changed);
         follower.accounting(
                 new RunAccounts(

@@ -895,6 +895,48 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * Whether a landing of an offer's work would be taken as its end stands, so one that would not
+     * is never offered.
+     *
+     * @param snapshot the work record
+     * @param offer the offer's id
+     * @return true for work that ended done and has not landed
+     */
+    public static boolean takesLanding(final Snapshot snapshot, final String offer) {
+        return snapshot.runs().values().stream()
+                .flatMap(run -> run.offers().stream())
+                .anyMatch(o -> o.id().equals(offer) && ReadingPlaces.takesLanding(o));
+    }
+
+    /**
+     * Whether a finished task's end left work and an issue of it still asks the person for that.
+     *
+     * @param run the run
+     * @param offer an offer of it
+     * @return true while the landing of that work is waited for
+     */
+    public static boolean asksForLeftWork(final Run run, final Offer offer) {
+        return !ReportIntake.askingForLeftWork(run, offer).isEmpty();
+    }
+
+    /**
+     * Takes the landing of work a finished task had left unpushed, once all of it landed: its end
+     * is judged again as one whose work arrived, so its issues that still ask for it go on as after
+     * any finished build. One answered or moved since stays as it is.
+     *
+     * @param task the task
+     * @param report the task's end as it reads now, with nothing unpushed and where the work
+     *     landed; the caller has made sure that the task holds nothing any more and that its last
+     *     push is what landed
+     * @return the run with the offers that follow
+     * @throws WorkRefusal {@code TaskEventConflict} where no issue of the task asks for its work,
+     *     or where the end as it reads now is not done
+     */
+    public Answer landedAfterAll(final String task, final Report report) {
+        return parts.intake.landedAfterAll(task, report);
+    }
+
+    /**
      * The reports of the plans' deputies on tasks of their plans.
      *
      * @return them

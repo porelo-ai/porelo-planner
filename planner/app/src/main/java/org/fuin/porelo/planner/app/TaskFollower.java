@@ -10,14 +10,17 @@ import java.util.Set;
 import java.util.UUID;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLook;
 import org.fuin.porelo.planner.core.NeverLands;
+import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.PlaceReviews;
 import org.fuin.porelo.planner.core.ResultTaking;
+import org.fuin.porelo.planner.core.ReviewOpen;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskFollow;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.TaskRuns;
+import org.fuin.porelo.planner.core.UnpushedWork;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Ended;
@@ -94,6 +97,9 @@ final class TaskFollower implements AutoCloseable {
 
     /** What the gate knows of a task's push, or null where no gate is asked. */
     private volatile @Nullable PlaceReviews gate;
+
+    /** What a task still holds that never reached its gate, or null where nobody is asked. */
+    private volatile @Nullable UnpushedWork leftovers;
 
     /**
      * A follower of the planner's own tasks.
@@ -185,12 +191,22 @@ final class TaskFollower implements AutoCloseable {
     }
 
     /**
-     * Has the gate asked, before a building task's end is taken, whether the task pushed at all.
+     * Has the gate asked what became of a task's own push, also before a building task's end is
+     * taken, whether it pushed at all.
      *
      * @param reviews answers what stands at a task's own push
      */
     void gate(final PlaceReviews reviews) {
         gate = reviews;
+    }
+
+    /**
+     * Has Porelo asked what a task still holds, before work it had left unpushed counts as landed.
+     *
+     * @param held answers what a task holds
+     */
+    void leftovers(final UnpushedWork held) {
+        leftovers = held;
     }
 
     /**
@@ -327,7 +343,7 @@ final class TaskFollower implements AutoCloseable {
                 final TaskRuns.Landed before =
                         TaskRuns.landedBefore(projects.work(project).snapshot(), record);
                 if (before != null) {
-                    service.taskEvent(
+                    event(
                             project,
                             record.name(),
                             new Report(
@@ -338,6 +354,17 @@ final class TaskFollower implements AutoCloseable {
                                     null,
                                     before.landings()));
                 }
+                final Report late = lateLanding(now, record);
+                if (late != null) {
+                    final Ended arrived = java.util.Objects.requireNonNull(late.ended());
+                    if (whole(project, record, arrived.landed())) {
+                        service.landedAfterAll(project, record.name(), late);
+                    } else {
+                        // What is still missing may land without another change of the task.
+                        waiting = true;
+                    }
+                    continue;
+                }
                 TaskRecord told = withPush(project, now, record);
                 if (told == null) {
                     // Whether it pushed is not known yet: its start is taken, and its end, told
@@ -347,7 +374,7 @@ final class TaskFollower implements AutoCloseable {
                 }
                 follow.take(
                         new TaskFollow.Seen(List.of(told)),
-                        event -> service.taskEvent(project, event.task(), event.report()));
+                        event -> event(project, event.task(), event.report()));
             } catch (final RuntimeException refused) {
                 // One task's refusal never keeps the others from being followed; the next pass
                 // shows it again, after the pause.
@@ -527,6 +554,100 @@ final class TaskFollower implements AutoCloseable {
         return record;
     }
 
+    /**
+     * Hands an event to its run. A landing the run cannot take as the task's end stands - failed,
+     * blocked, answered or moved on since - is passed over here, for every case, so it is never
+     * refused at each pass again.
+     */
+    private void event(final String project, final String task, final Report report) {
+        if (report.event() == Event.LANDED
+                && !WorkRun.takesLanding(projects.work(project).snapshot(), report.offer())) {
+            LOG.debug(
+                    "A landing of task {} of project {} moves nothing as its end stands",
+                    LogText.of(task),
+                    LogText.of(project));
+            return;
+        }
+        service.taskEvent(project, task, report);
+    }
+
+    /**
+     * The end as it reads now of a task that had ended with work left unpushed, with where that
+     * work landed since, while an issue still asks for it; null for any other record, also where
+     * the task ran on and its newest end is not done.
+     */
+    private @Nullable Report lateLanding(final Snapshot snapshot, final TaskRecord record) {
+        final String key = record.callerKey();
+        final TaskRecord.Closing closing = record.closing();
+        final Ended newest = closing == null ? null : closing.detail();
+        if (key == null
+                || closing == null
+                || newest == null
+                || record.end() != TaskRecord.End.DONE
+                || WorkEnds.Outcome.of(true, 0, newest.outcome()) != WorkEnds.Outcome.DONE) {
+            return null;
+        }
+        for (final Run run : snapshot.runs().values()) {
+            for (final Offer offer : run.offers()) {
+                if (offer.id().equals(key) && WorkRun.asksForLeftWork(run, offer)) {
+                    final Set<String> known = WorkRun.landed(snapshot, offer);
+                    final List<NextStep.Landing> fresh =
+                            closing.landed().stream()
+                                    .filter(l -> !known.contains(l.commit()))
+                                    .toList();
+                    return fresh.isEmpty()
+                            ? null
+                            : new Report(
+                                    key,
+                                    Event.ENDED,
+                                    record.task(),
+                                    machine,
+                                    new Ended(
+                                            String.valueOf(record.endedAt()),
+                                            true,
+                                            newest.why(),
+                                            newest.answer(),
+                                            0,
+                                            fresh,
+                                            newest.outcome()));
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether a landing holds all the work its task had left: the task holds nothing any more, and
+     * its last push is what landed. The task is asked first, so what it pushed by then is seen at
+     * the gate; without both answers nothing counts as landed.
+     */
+    private boolean whole(
+            final String project, final TaskRecord record, final List<NextStep.Landing> landed) {
+        final PlaceReviews asked = gate;
+        final UnpushedWork held = leftovers;
+        if (asked == null || held == null) {
+            return false;
+        }
+        try {
+            if (!held.none(record.task())) {
+                return false;
+            }
+            final ReviewOpen push =
+                    asked.open(project, RunPlace.gate(null, record.name()), record.name());
+            return push.complete()
+                    && (push.decision() == ReviewOpen.Decision.APPROVED
+                            || push.decision() == ReviewOpen.Decision.LANDED)
+                    && landed.stream().anyMatch(l -> l.commit().equals(push.mergedCommit()));
+        } catch (final TaskRecords.Unanswered unanswered) {
+            LOG.debug(
+                    "Whether all work of task {} of project {} landed has no answer: {}",
+                    LogText.of(record.name()),
+                    LogText.of(project),
+                    LogText.of(String.valueOf(unanswered.getMessage())));
+            return false;
+        }
+    }
+
     private static @Nullable Offer offer(final Snapshot snapshot, final String key) {
         for (final Run run : snapshot.runs().values()) {
             for (final Offer offer : run.offers()) {
@@ -568,7 +689,7 @@ final class TaskFollower implements AutoCloseable {
         Instant earliest = null;
         for (final Run run : snapshot.runs().values()) {
             for (final Offer offer : run.offers()) {
-                if (!waits(offer)) {
+                if (!waits(offer) && !leftWorkWaits(run, offer)) {
                     continue;
                 }
                 // A task that started is read from before its start, whatever was saved or failed
@@ -611,6 +732,14 @@ final class TaskFollower implements AutoCloseable {
                 && ended.finished()
                 && ended.landed().isEmpty()
                 && ended.neverLands() == null;
+    }
+
+    /**
+     * Whether a person may still push what an ended offer's task had left, landed in part or not.
+     */
+    private static boolean leftWorkWaits(final Run run, final Offer offer) {
+        final Ended ended = offer.ended();
+        return ended != null && ended.neverLands() == null && WorkRun.asksForLeftWork(run, offer);
     }
 
     private static @Nullable Instant instant(final String text) {

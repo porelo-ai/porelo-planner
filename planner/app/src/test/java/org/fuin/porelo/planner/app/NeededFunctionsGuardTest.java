@@ -55,6 +55,9 @@ class NeededFunctionsGuardTest {
         // Asked, never needed: without its answer a start that waits for a sign-in is only tried
         // after the pauses instead.
         listed.add("Agents");
+        // Asked, never needed: without its answer a task with work left unpushed waits for the
+        // person.
+        listed.add("TaskCare");
         assertThat(listed)
                 .as("the list names the function of each call")
                 .containsAll(functions.values());

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.WorkRun.Session;
@@ -78,10 +79,24 @@ final class ReportIntake {
         if (report.event() == Event.LANDED) {
             return parts.saves.landed(task, report);
         }
+        return taken(session -> reportStep(session, task, report));
+    }
+
+    /**
+     * Takes the landing of all the work a finished task had left unpushed: the end is judged again
+     * as one whose work arrived.
+     */
+    Answer landedAfterAll(final String task, final Report report) {
+        WorkInputs.checkedReport(task, report);
+        return taken(session -> landedStep(session, task, report));
+    }
+
+    /** Takes a step until it is answered, waiting for a save in flight and writing its own. */
+    private Answer taken(final Function<Session, Step> taking) {
         boolean retried = false;
         @Nullable String waited = null;
         while (true) {
-            final Step step = parts.saves.locked(session -> reportStep(session, task, report));
+            final Step step = parts.saves.locked(taking::apply);
             switch (step) {
                 case Answered answered -> {
                     return answered.answer();
@@ -211,7 +226,7 @@ final class ReportIntake {
             // Only the start itself is judged again; a start resent after the task's end is
             // answered with what stands, so the end is never undone.
             if (known.status().equals("STARTED") && unsaved(run, known)) {
-                return again(session, snapshot, run, known, task, report);
+                return again(session, snapshot, run, known, task, report, "SAVE_REFUSED", Set.of());
             }
             replayFailure(known);
             final String waits = waitsForAgain(run, known, task);
@@ -227,7 +242,7 @@ final class ReportIntake {
                     known.status().equals(report.event().name())
                             && known.fingerprint().equals(RunSaves.fingerprint(report));
             if (same && unsaved(run, known)) {
-                return again(session, snapshot, run, known, task, report);
+                return again(session, snapshot, run, known, task, report, "SAVE_REFUSED", Set.of());
             }
             if (same) {
                 // The author's own end resent, never the end of a run started by hand since.
@@ -265,6 +280,93 @@ final class ReportIntake {
         final Board board = NoStoryRuns.with(store.board(), run);
         final Judged judged = judge(snapshot, run, known, task, report, board);
         return step(parts.saves.saved(session, snapshot, judged, board), judged.following(), true);
+    }
+
+    /** Judges the end of a task again whose unpushed work landed whole since. */
+    private Step landedStep(final Session session, final String task, final Report report) {
+        final Snapshot snapshot = parts.saves.read(session);
+        final Run run =
+                snapshot.runs().values().stream()
+                        .filter(
+                                r ->
+                                        r.offers().stream()
+                                                .anyMatch(o -> o.id().equals(report.offer())))
+                        .findFirst()
+                        .orElseThrow(() -> WorkRefusal.taskNotAnswered(task, report.offer()));
+        final PendingSave inFlight = run.pending();
+        if (inFlight != null) {
+            return new Waiting(run.story(), inFlight.id());
+        }
+        final Offer known =
+                run.offers().stream()
+                        .filter(o -> o.id().equals(report.offer()))
+                        .findFirst()
+                        .orElseThrow();
+        final Ended saved = known.ended();
+        final Ended ended = report.ended();
+        final Set<String> asking = askingForLeftWork(run, known);
+        if (!task.equals(known.task())
+                || !report.container().equals(known.containerId())
+                || saved == null
+                || ended == null
+                || ended.landed().isEmpty()
+                || WorkEnds.Outcome.of(ended) != WorkEnds.Outcome.DONE
+                || asking.isEmpty()) {
+            throw RunSaves.conflict(task, Event.LANDED, "No issue waits for this work to land.");
+        }
+        final List<NextStep.Landing> landed = new ArrayList<>(saved.landed());
+        landed.addAll(ended.landed());
+        final Set<String> apart = new HashSet<>(known.binding().issues());
+        apart.removeAll(asking);
+        final Ended arrived =
+                new Ended(
+                        ended.at(),
+                        ended.finished(),
+                        ended.why(),
+                        ended.answer(),
+                        0,
+                        landed,
+                        ended.outcome());
+        return again(
+                session,
+                snapshot,
+                run,
+                known,
+                task,
+                new Report(
+                        known.id(),
+                        Event.ENDED,
+                        report.container(),
+                        Objects.requireNonNullElse(known.machine(), report.machine()),
+                        arrived),
+                WorkEnds.Outcome.of(saved).name(),
+                apart);
+    }
+
+    /**
+     * The issues of a builder's end that left work not landed which still ask the person for
+     * exactly that; one answered or moved on since is not taken up again.
+     */
+    static Set<String> askingForLeftWork(final Run run, final Offer offer) {
+        final Ended ended = offer.ended();
+        if (run.stopped()
+                || run.halted()
+                || !offer.status().equals("ENDED")
+                || ended == null
+                || !author(offer)) {
+            return Set.of();
+        }
+        final WorkEnds.Outcome outcome = WorkEnds.Outcome.of(ended);
+        if (!outcome.leftWork()) {
+            return Set.of();
+        }
+        return offer.binding().issues().stream()
+                .filter(
+                        id -> {
+                            final NextStep.Progress p = run.issues().get(id);
+                            return p != null && p.needsYou() && p.reason().equals(outcome.name());
+                        })
+                .collect(java.util.stream.Collectors.toSet());
     }
 
     /**
@@ -599,7 +701,8 @@ final class ReportIntake {
     /**
      * Judges an event the store refused before writing once more, on the board read now, from the
      * offer as it stood before the event, and saves it; a state the board already holds writes
-     * nothing, and a save that stands clears the refusal.
+     * nothing, and a save that stands clears the refusal. The ask of its issues for the reason
+     * {@code asked} ends with it; the issues {@code apart} keep what stands of them.
      */
     private Step again(
             final Session session,
@@ -607,7 +710,9 @@ final class ReportIntake {
             final Run run,
             final Offer known,
             final String task,
-            final Report report) {
+            final Report report,
+            final String asked,
+            final Set<String> apart) {
         final boolean start = report.event() == Event.STARTED;
         if (start && run.stopped()) {
             throw WorkRefusal.taskNotAnswered(task, report.offer());
@@ -642,7 +747,7 @@ final class ReportIntake {
                                 draft.progress.computeIfPresent(
                                         id,
                                         (key, p) ->
-                                                p.reason().equals("SAVE_REFUSED")
+                                                p.reason().equals(asked)
                                                         ? new NextStep.Progress(
                                                                 p.rounds(),
                                                                 p.findings(),
@@ -655,7 +760,7 @@ final class ReportIntake {
         runs.put(RunKeys.of(run), reverted);
         final Snapshot base = snapshot.withRuns(snapshot.generation(), runs);
         final Board board = NoStoryRuns.with(store.board(), run);
-        final Judged judged = judge(base, reverted, before, task, report, board);
+        final Judged judged = judge(base, reverted, before, task, report, board, apart);
         return step(parts.saves.saved(session, snapshot, judged, board), judged.following(), false);
     }
 
@@ -671,6 +776,18 @@ final class ReportIntake {
             final String task,
             final Report report,
             final Board board) {
+        return judge(snapshot, run, known, task, report, board, Set.of());
+    }
+
+    /** As the other, with the issues {@code apart} taking no step from the event. */
+    private Judged judge(
+            final Snapshot snapshot,
+            final Run run,
+            final Offer known,
+            final String task,
+            final Report report,
+            final Board board,
+            final Set<String> apart) {
         final Draft draft = new Draft(run);
         Snapshot recorded = snapshot;
         Writes writes = RunGuards.NOTHING;
@@ -851,13 +968,17 @@ final class ReportIntake {
                     // An issue whose kept push still waits takes no step from another's end,
                     // landed or not.
                     final Map<String, String> elsewhere =
-                            authored ? elsewhere(draft, known, task) : Map.of();
+                            new LinkedHashMap<>(
+                                    authored ? elsewhere(draft, known, task) : Map.of());
+                    elsewhere.keySet().removeAll(apart);
                     // Only what the run took moves on; an issue another planner took stays.
                     final Map<String, String> anothers =
                             new LinkedHashMap<>(Takes.anothers(board, run.offers(), known));
                     anothers.keySet().removeAll(elsewhere.keySet());
+                    anothers.keySet().removeAll(apart);
                     final Set<String> left = new HashSet<>(elsewhere.keySet());
                     left.addAll(anothers.keySet());
+                    left.addAll(apart);
                     final NextStep.Result next =
                             parts.saves.next(
                                     board,

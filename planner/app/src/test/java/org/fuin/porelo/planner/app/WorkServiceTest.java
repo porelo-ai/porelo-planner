@@ -1107,6 +1107,391 @@ class WorkServiceTest {
                 .isNotEqualTo("Building");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.CsvSource({
+        "all of it landed,true,APPROVED,true,true",
+        "a commit or a changed file is still held,false,APPROVED,true,false",
+        "a later push still waits,true,OPEN,false,false",
+        "another push landed last,true,APPROVED,false,false"
+    })
+    void workATaskLeftUnpushedGoesOnOnceWhenAllOfItLandedAndWaitsQuietlyUntilThen(
+            final String what,
+            final boolean nothingHeld,
+            final org.fuin.porelo.planner.core.ReviewOpen.Decision decision,
+            final boolean sameCommit,
+            final boolean goesOn)
+            throws Exception {
+        // Harm: a person pushed the work a task had left and it landed, yet its story never goes
+        // on and the log fills at every pass; or it goes on while a part is still missing.
+        final String offer = offer();
+        final Instant began = Instant.now().minusSeconds(120);
+        final String commit = "b".repeat(40);
+        final var record =
+                new java.util.concurrent.atomic.AtomicReference<>(
+                        leftRecord(offer, began, List.of()));
+        final AtomicInteger looks = new AtomicInteger();
+        final AtomicInteger asked = new AtomicInteger();
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            looks.incrementAndGet();
+                            return List.of(record.get());
+                        });
+        follower.leftovers(container -> nothingHeld);
+        follower.gate(
+                (project, place, task) -> {
+                    asked.incrementAndGet();
+                    return new org.fuin.porelo.planner.core.ReviewOpen(
+                            commit,
+                            decision,
+                            decision == org.fuin.porelo.planner.core.ReviewOpen.Decision.OPEN
+                                    ? null
+                                    : sameCommit ? commit : "c".repeat(40),
+                            decision == org.fuin.porelo.planner.core.ReviewOpen.Decision.OPEN
+                                    ? null
+                                    : "main",
+                            began,
+                            List.of(),
+                            0,
+                            0,
+                            true,
+                            null,
+                            "v1");
+                });
+        final var logger =
+                (ch.qos.logback.classic.Logger)
+                        org.slf4j.LoggerFactory.getLogger(TaskFollower.class);
+        final var lines =
+                new ch.qos.logback.core.read.ListAppender<
+                        ch.qos.logback.classic.spi.ILoggingEvent>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            follower.changed("project");
+            until(() -> statusOf(offer).equals("ENDED"));
+            until(follower::idle);
+            assertThat(
+                            projects.work("project")
+                                    .snapshot()
+                                    .runs()
+                                    .get("ST1")
+                                    .issues()
+                                    .get("AA1")
+                                    .reason())
+                    .as("the work left behind asks")
+                    .isEqualTo("UNPUSHED");
+
+            record.set(
+                    leftRecord(
+                            offer,
+                            began,
+                            List.of(
+                                    new org.fuin.porelo.planner.core.NextStep.Landing(
+                                            "feature/cart",
+                                            "refs/landed/task/feature/cart",
+                                            "origin/landed/task/feature/cart",
+                                            commit))));
+            // Several passes see the same landing.
+            for (int pass = 0; pass < 3; pass++) {
+                final int before = looks.get();
+                follower.changed("project");
+                until(() -> looks.get() > before);
+                until(follower::idle);
+            }
+        } finally {
+            follower.close();
+            logger.detachAppender(lines);
+        }
+
+        final Run run = projects.work("project").snapshot().runs().get("ST1");
+        assertThat(landed(offer)).as("the landing is taken").isEqualTo(goesOn);
+        assertThat(run.issues().get("AA1").needsYou())
+                .as("the person is asked")
+                .isNotEqualTo(goesOn);
+        assertThat(store.board().issue("AA1").orElseThrow().state().equals("Building"))
+                .as("the issue stays where its task worked it")
+                .isNotEqualTo(goesOn);
+        assertThat(run.offers().stream().filter(o -> o.binding().reading()).count())
+                .as("readings offered")
+                .isEqualTo(goesOn ? 1 : 0);
+        assertThat(lines.list.stream().map(e -> e.getFormattedMessage()).toList())
+                .as("no pass is refused the landing")
+                .noneMatch(line -> line.contains("was not taken"));
+        assertThat(asked.get())
+                .as("times the gate was asked: once for a landing taken, never while work is held")
+                .satisfies(
+                        times -> {
+                            if (goesOn) {
+                                assertThat(times).isEqualTo(1);
+                            } else if (!nothingHeld) {
+                                assertThat(times).isZero();
+                            } else {
+                                assertThat(times).isPositive();
+                            }
+                        });
+    }
+
+    @Test
+    void aTaskThatPushedNothingGoesOnOnceWhenAPersonPushedItsWorkAndItLanded() throws Exception {
+        // Harm: the person pushes the work by hand, yet goes on being asked about it, and its
+        // landing is refused at every pass.
+        final String offer = offer();
+        final Instant began = Instant.now().minusSeconds(120);
+        final Instant ended = began.plusSeconds(60);
+        final String commit = "b".repeat(40);
+        final var record =
+                new java.util.concurrent.atomic.AtomicReference<>(recordOf(offer, began, ended));
+        final var pushed = new java.util.concurrent.atomic.AtomicBoolean();
+        final AtomicInteger looks = new AtomicInteger();
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            looks.incrementAndGet();
+                            return List.of(record.get());
+                        });
+        follower.leftovers(container -> true);
+        follower.gate(
+                (project, place, task) -> {
+                    if (!pushed.get()) {
+                        throw new org.fuin.porelo.planner.core.PlaceReviews.Refused(
+                                "PlaceUnreadable", "NoSuchPush");
+                    }
+                    return new org.fuin.porelo.planner.core.ReviewOpen(
+                            commit,
+                            org.fuin.porelo.planner.core.ReviewOpen.Decision.APPROVED,
+                            commit,
+                            "main",
+                            began,
+                            List.of(),
+                            0,
+                            0,
+                            true,
+                            null,
+                            "v1");
+                });
+        final var logger =
+                (ch.qos.logback.classic.Logger)
+                        org.slf4j.LoggerFactory.getLogger(TaskFollower.class);
+        final var lines =
+                new ch.qos.logback.core.read.ListAppender<
+                        ch.qos.logback.classic.spi.ILoggingEvent>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            follower.changed("project");
+            until(() -> statusOf(offer).equals("ENDED"));
+            until(follower::idle);
+            assertThat(
+                            projects.work("project")
+                                    .snapshot()
+                                    .runs()
+                                    .get("ST1")
+                                    .issues()
+                                    .get("AA1")
+                                    .reason())
+                    .as("the person is asked")
+                    .isEqualTo("NOTHING_PUSHED");
+
+            pushed.set(true);
+            record.set(
+                    recordOf(offer, began, ended)
+                            .withClosing(
+                                    new org.fuin.porelo.planner.core.TaskRecord.Closing(
+                                            new Ended(ended.toString(), true, "", "Built", 0),
+                                            List.of(
+                                                    new org.fuin.porelo.planner.core.NextStep
+                                                            .Landing(
+                                                            "feature/cart",
+                                                            "refs/landed/task/feature/cart",
+                                                            "origin/landed/task/feature/cart",
+                                                            commit)))));
+            // Several passes see the same landing.
+            for (int pass = 0; pass < 3; pass++) {
+                final int before = looks.get();
+                follower.changed("project");
+                until(() -> looks.get() > before);
+                until(follower::idle);
+            }
+        } finally {
+            follower.close();
+            logger.detachAppender(lines);
+        }
+
+        final Run run = projects.work("project").snapshot().runs().get("ST1");
+        assertThat(lines.list.stream().map(e -> e.getFormattedMessage()).toList())
+                .as("no pass is refused the landing")
+                .noneMatch(line -> line.contains("was not taken"));
+        assertThat(landed(offer)).as("the landing is taken").isTrue();
+        assertThat(run.issues().get("AA1").needsYou()).as("the question ends").isFalse();
+        assertThat(store.board().issue("AA1").orElseThrow().state())
+                .as("the issue goes on")
+                .isNotEqualTo("Building");
+        assertThat(run.offers().stream().filter(o -> o.binding().reading()).count())
+                .as("one reading is offered")
+                .isEqualTo(1);
+    }
+
+    /** Passes three times over one record and gives the lines the follower logged. */
+    private List<String> passedOver(
+            final java.util.function.Supplier<org.fuin.porelo.planner.core.TaskRecord> record)
+            throws Exception {
+        final String commit = "b".repeat(40);
+        final AtomicInteger looks = new AtomicInteger();
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            looks.incrementAndGet();
+                            return List.of(record.get());
+                        });
+        follower.leftovers(container -> true);
+        follower.gate(
+                (project, place, task) ->
+                        new org.fuin.porelo.planner.core.ReviewOpen(
+                                commit,
+                                org.fuin.porelo.planner.core.ReviewOpen.Decision.APPROVED,
+                                commit,
+                                "main",
+                                Instant.EPOCH,
+                                List.of(),
+                                0,
+                                0,
+                                true,
+                                null,
+                                "v1"));
+        final var logger =
+                (ch.qos.logback.classic.Logger)
+                        org.slf4j.LoggerFactory.getLogger(TaskFollower.class);
+        final var lines =
+                new ch.qos.logback.core.read.ListAppender<
+                        ch.qos.logback.classic.spi.ILoggingEvent>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            for (int pass = 0; pass < 3; pass++) {
+                final int before = looks.get();
+                follower.changed("project");
+                // A pass reads no record once nothing waits on a task any more.
+                final Instant until = Instant.now().plusMillis(500);
+                until(() -> looks.get() > before || Instant.now().isAfter(until));
+                until(follower::idle);
+            }
+        } finally {
+            follower.close();
+            logger.detachAppender(lines);
+        }
+        return lines.list.stream().map(e -> e.getFormattedMessage()).toList();
+    }
+
+    /** A record whose work landed, ended so many seconds after its start as told. */
+    private static org.fuin.porelo.planner.core.TaskRecord landedRecord(
+            final String offer,
+            final Instant began,
+            final int seconds,
+            final int unpushed,
+            final org.fuin.porelo.planner.core.WorkEnds.Declared declared,
+            final String answer) {
+        final Instant ended = began.plusSeconds(seconds);
+        return recordOf(offer, began, ended)
+                .withClosing(
+                        new org.fuin.porelo.planner.core.TaskRecord.Closing(
+                                new Ended(
+                                        ended.toString(),
+                                        true,
+                                        declared == null ? "" : "It waits for a key",
+                                        answer,
+                                        unpushed,
+                                        List.of(),
+                                        declared),
+                                List.of(
+                                        new org.fuin.porelo.planner.core.NextStep.Landing(
+                                                "feature/cart",
+                                                "refs/landed/task/feature/cart",
+                                                "origin/landed/task/feature/cart",
+                                                "b".repeat(40)))));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(
+            value = org.fuin.porelo.planner.core.WorkEnds.Declared.class,
+            names = {"BLOCKED", "FAILED"})
+    void aTaskResumedAfterItLeftWorkIsJudgedByItsNewestEnd(
+            final org.fuin.porelo.planner.core.WorkEnds.Declared declared) throws Exception {
+        // Harm: the person resumed the task, it says its work is blocked, and its story goes on
+        // all the same by the end before, with that end's words.
+        final String offer = offer();
+        final Instant began = Instant.now().minusSeconds(120);
+        passedOver(() -> leftRecord(offer, began, List.of()));
+
+        final List<String> lines =
+                passedOver(() -> landedRecord(offer, began, 80, 0, declared, "Blocked now"));
+
+        assertThat(projects.work("project").snapshot().runs().get("ST1").issues().get("AA1"))
+                .as("the person is still asked")
+                .satisfies(p -> assertThat(p.reason()).isEqualTo("UNPUSHED"));
+        assertThat(store.board().issue("AA1").orElseThrow().state())
+                .as("the issue stays")
+                .isEqualTo("Building");
+        assertThat(lines)
+                .as("nothing is refused")
+                .noneMatch(line -> line.contains("was not taken"));
+
+        passedOver(() -> landedRecord(offer, began, 100, 0, null, "Done at last"));
+
+        final Run run = projects.work("project").snapshot().runs().get("ST1");
+        assertThat(run.issues().get("AA1").needsYou()).as("resumed once more, done").isFalse();
+        assertThat(run.offers().getFirst().ended().answer())
+                .as("the words of the end it goes on by")
+                .isEqualTo("Done at last");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"BLOCKED", "FAILED", "stopped"})
+    void aLandingTheRunCannotTakeIsNotOfferedAgainAndAgain(final String how) throws Exception {
+        // Harm: a landing that moves nothing any more writes a warning at every pass, for ever.
+        final String offer = offer();
+        final Instant began = Instant.now().minusSeconds(120);
+        final boolean stopped = how.equals("stopped");
+        if (stopped) {
+            passedOver(() -> leftRecord(offer, began, List.of()));
+            projects.work("project").stop("ST1");
+        }
+
+        final List<String> lines =
+                passedOver(
+                        () ->
+                                landedRecord(
+                                        offer,
+                                        began,
+                                        60,
+                                        stopped ? 1 : 0,
+                                        stopped
+                                                ? null
+                                                : org.fuin.porelo.planner.core.WorkEnds.Declared
+                                                        .valueOf(how),
+                                        "Built"));
+
+        assertThat(statusOf(offer)).as("its end is taken").isEqualTo("ENDED");
+        assertThat(landed(offer)).as("its landing moves nothing").isFalse();
+        assertThat(lines)
+                .as("nothing is refused")
+                .noneMatch(line -> line.contains("was not taken"));
+    }
+
+    /** A task that finished with one commit left unpushed, and what of its work landed since. */
+    private static org.fuin.porelo.planner.core.TaskRecord leftRecord(
+            final String offer,
+            final Instant began,
+            final List<org.fuin.porelo.planner.core.NextStep.Landing> landed) {
+        final Instant ended = began.plusSeconds(60);
+        return recordOf(offer, began, ended)
+                .withClosing(
+                        new org.fuin.porelo.planner.core.TaskRecord.Closing(
+                                new Ended(ended.toString(), true, "", "Built", 1), landed));
+    }
+
     @Test
     void theFollowReadsBackToBeforeAStartedTasksStartWhateverWasSavedMeanwhile() throws Exception {
         // Harm: an end that came before the planner noted the start is never read, so the run

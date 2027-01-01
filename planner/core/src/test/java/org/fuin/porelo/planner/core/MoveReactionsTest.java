@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.groups.Tuple.tuple;
 
@@ -8,8 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Worker;
@@ -462,6 +466,66 @@ class MoveReactionsTest extends WorkRunSupport {
     }
 
     /** Another's save writes an issue's move and ends. */
+    @Test
+    void theIssuesThatStillAskGoOnWhenTheLeftWorkLandedAndOneMovedByHandStays() {
+        // Harm: one issue moved by hand strands the others of its task, though all its work
+        // landed; or the landing takes the moved one from where the person put it.
+        final Fixture f = WorkRunSupport.twoFree();
+        final var build = f.order().tasks().getFirst();
+        f.start(build);
+        f.run.report(
+                "task",
+                new Report(
+                        build.offer(),
+                        Event.ENDED,
+                        "box",
+                        "workstation",
+                        new Ended("2026-01-01T00:00:00Z", true, "", "Built", 1)));
+        assertThat(work(f.run).issues().values().stream().map(NextStep.Progress::reason).toList())
+                .as("both issues of the one task ask")
+                .containsExactly("UNPUSHED", "UNPUSHED");
+        written(f, "AA1", "Review");
+        f.run.savesEnded();
+        assertThat(work(f.run).issues().get("AA1").needsYou()).as("the move answers").isFalse();
+
+        final Report arrived =
+                new Report(
+                        build.offer(),
+                        Event.ENDED,
+                        "box",
+                        "workstation",
+                        new Ended(
+                                "2026-01-01T00:00:00Z",
+                                true,
+                                "",
+                                "Built",
+                                0,
+                                List.of(WorkRunSupport.landing("work/built"))));
+        assertThatCode(() -> f.run.landedAfterAll("task", arrived))
+                .as("the landing is taken")
+                .doesNotThrowAnyException();
+
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("where the person put it")
+                .isEqualTo("Review");
+        assertThat(f.store.board().issue("AA2").orElseThrow().state())
+                .as("the other goes on")
+                .isEqualTo("Reading");
+        assertThat(work(f.run).issues().values())
+                .as("nobody is asked")
+                .noneMatch(NextStep.Progress::needsYou);
+        assertThat(
+                        work(f.run).offers().stream()
+                                .filter(o -> o.binding().reading())
+                                .flatMap(o -> o.binding().issues().stream())
+                                .toList())
+                .as("read next")
+                .containsExactly("AA2");
+        assertThat(WorkRun.asksForLeftWork(work(f.run), work(f.run).offers().getFirst()))
+                .as("the landing is waited for no more")
+                .isFalse();
+    }
+
     private static void written(final Fixture f, final String issue, final String to) {
         final String from = f.store.current.issue(issue).orElseThrow().state();
         f.store.current = RunSaves.staged(f.store.current, Map.of(issue, to));

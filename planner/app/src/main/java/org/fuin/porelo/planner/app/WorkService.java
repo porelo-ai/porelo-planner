@@ -574,6 +574,26 @@ public class WorkService {
                         RepositoryKeys.of(answer.board())));
     }
 
+    /**
+     * Takes the landing of all the work a finished task had left unpushed.
+     *
+     * @param project the project's name
+     * @param task the task's name
+     * @param landing the landing
+     */
+    void landedAfterAll(final String project, final String task, final Report landing) {
+        try {
+            projects.work(project).landedAfterAll(task, landing);
+            LOG.info(
+                    "All work task {} of project {} had left unpushed landed",
+                    LogText.of(task),
+                    LogText.of(project));
+        } finally {
+            changes.saved(project);
+            projects.taskReported(project);
+        }
+    }
+
     /** As {@link #taskEvent}, answering the run as the write of the event left it. */
     Answer reported(final String project, final String task, final Report report) {
         try {
