@@ -167,6 +167,9 @@ class _Page {
     await answered();
   }
 
+  /// Waits until the file is saved to [path] and the area names it no longer, however slow the disk is.
+  Future<void> written(String path) => until(() => File(path).existsSync() && running == null, 'the file $path');
+
   Future<void> press(String key) async {
     final button = find.byKey(Key(key));
     await tester.ensureVisible(button);
@@ -718,6 +721,7 @@ void main() {
       await open(shown);
       await shown.press('planning-attachment-save b.zip');
       expect(suggested, 'b.zip');
+      await shown.written('${folder.path}/chosen.zip');
       expect(File('${folder.path}/chosen.zip').readAsBytesSync(), [1, 2, 3]);
       expect(folder.listSync(), hasLength(1));
 
@@ -745,8 +749,7 @@ void main() {
       await shown.answered();
       expect(shown.running, 'Saving b.zip…');
       answer.complete((bytes: Uint8List(1), location: 'https://example.org/files/b.zip'));
-      await shown.answered();
-      expect(File('${folder.path}/chosen.zip').existsSync(), isTrue);
+      await shown.written('${folder.path}/chosen.zip');
       expect(shown.running, isNull);
     });
 
