@@ -8,9 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import org.fuin.porelo.planner.analysis.Agent;
 import org.fuin.porelo.planner.analysis.Extension;
+import org.fuin.porelo.planner.core.DraftAnalyses;
 import org.fuin.porelo.planner.core.PlanBlockers;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -69,14 +71,21 @@ final class DraftOrder implements Extension {
 
     private final Function<String, @Nullable Plans> plans;
 
+    private final BiPredicate<String, List<String>> covers;
+
     /**
      * The order of one draft.
      *
      * @param draft the draft's id
      * @param work the project's work run, asked only when an order applies
+     * @param covers whether the analysis of an id analyzes exactly the stories given
      */
-    DraftOrder(final String draft, final java.util.function.Supplier<WorkRun> work) {
+    DraftOrder(
+            final String draft,
+            final java.util.function.Supplier<WorkRun> work,
+            final BiPredicate<String, List<String>> covers) {
         this.draft = draft;
+        this.covers = covers;
         this.plans = id -> work.get().plans(id);
     }
 
@@ -228,6 +237,10 @@ final class DraftOrder implements Extension {
         }
         final Ordered ordered = ordered(plan, agent, order);
         if (ordered.lines().isEmpty()) {
+            return List.of();
+        }
+        // The draft's stories changed, and its old analysis is not ended yet.
+        if (!covers.test(analysis, DraftAnalyses.stories(plan.scope()))) {
             return List.of();
         }
         // The lines follow from the member and the draft's issues alone, which an order keeps, so

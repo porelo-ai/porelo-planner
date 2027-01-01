@@ -922,7 +922,10 @@ public class AnalysisService implements OpenAnalysesOf {
     }
 
     private DraftOrder order(final String project, final String draft) {
-        return new DraftOrder(draft, () -> projects.work(project));
+        return new DraftOrder(
+                draft,
+                () -> projects.work(project),
+                (analysis, stories) -> covers(project, analysis, stories));
     }
 
     /** Ends an analysis's key stock now; where Porelo does not answer, the next polls do. */

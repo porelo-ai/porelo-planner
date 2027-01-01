@@ -356,7 +356,7 @@ public record Plan(
      *
      * @param repositories the repositories of the plan's issues, as far as they are known; the
      *     lanes the plan places on are named besides
-     * @return the most by the lane's name, empty while no lane has a figure
+     * @return the most by the lane's name, empty while no lane has a figure or none is known
      */
     public Map<String, Integer> mostPerLane(final Collection<String> repositories) {
         if (inputs.subAgentsMost().isEmpty()) {
@@ -365,9 +365,6 @@ public record Plan(
         final Set<String> lanes = new LinkedHashSet<>();
         placements.forEach(placement -> lanes.add(placement.lane()));
         repositories.forEach(repository -> lanes.add(bounds.laneOf(repository)));
-        if (lanes.isEmpty()) {
-            lanes.addAll(inputs.subAgentsMost().keySet());
-        }
         final Map<String, Integer> most = new LinkedHashMap<>();
         lanes.forEach(lane -> most.put(lane, inputs.mostOf(lane)));
         return most;

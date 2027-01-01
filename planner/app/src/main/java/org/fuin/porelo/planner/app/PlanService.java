@@ -166,7 +166,7 @@ public class PlanService {
             throw WorkRefusal.noPlan(project, "The plan does not run.");
         }
         // Nothing placed and nothing on the board changed, so no window or starter is told.
-        return alone(project, plan, false, Facts.NONE, null);
+        return alone(project, plan, false, facts(project), null);
     }
 
     /**
@@ -353,7 +353,12 @@ public class PlanService {
     public Plan end(final String project, final String id, final long seen) {
         try {
             final Plan ended =
-                    alone(project, plans(project, id).end(seen, project), false, Facts.NONE, null);
+                    alone(
+                            project,
+                            plans(project, id).end(seen, project),
+                            false,
+                            facts(project),
+                            null);
             // The board names its running plan, so its windows learn of the end at once.
             changes.saved(project);
             // Its issues not built are free again; a field left is told and cleared at the next
@@ -1050,7 +1055,7 @@ public class PlanService {
             changes.keepRunning(project);
         }
         return new PlanReleased(
-                alone(project, released.plan(), false, Facts.NONE, null),
+                alone(project, released.plan(), false, facts(project), null),
                 released.orders().stream().map(PlanService::order).toList());
     }
 

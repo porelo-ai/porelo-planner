@@ -515,6 +515,54 @@ class DraftAnalysisHttpTest {
     }
 
     @Test
+    void theAnswerOfAReleaseNamesEveryLaneWithItsMost() throws Exception {
+        // Harm: a lane left out of the answer reads as one that takes no sub-agent, though it
+        // takes the most there is.
+        board = twoLanes();
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+        handTo(1, 1, "\"order\":{\"subAgentsMost\":2}");
+        service.tick(List.of("project"));
+        accepted(analysis);
+        final long seen =
+                json(send(get(PLANS + "/" + id + "/draft"), null), 200).path("revision").asLong();
+
+        final JsonNode released = json(release(id, seen), 200);
+
+        assertThat(lanes(released.path("plan")))
+                .as("the lane whose agent gave no figure too")
+                .containsExactlyInAnyOrder("alpha=2", "beta=4");
+    }
+
+    @Test
+    void anAnalysisOfOtherStoriesOrdersNothingInTheDraft() throws Exception {
+        // Harm: a planner stopped between the change of the draft's stories and the end of the
+        // analysis they had lets that analysis bound the lanes of a plan it never saw.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+        final Plans plans = Objects.requireNonNull(projects.work("project").plans(id));
+        plans.setDraft(
+                draft.path("revision").asLong(),
+                new org.fuin.porelo.planner.core.plan.Scope(
+                        List.of(
+                                new org.fuin.porelo.planner.core.plan.Scope.Entry("AA1", "ST1"),
+                                new org.fuin.porelo.planner.core.plan.Scope.Entry("AA3", "ST2"))),
+                "project");
+
+        handTo(1, 1, "\"order\":{\"subAgentsMost\":1}");
+        service.tick(List.of("project"));
+
+        assertThat(ordersOf(id)).as("nothing of the analysis of other stories").isZero();
+        assertThat(plans.draft("project").inputs().subAgentsMost())
+                .as("the changed draft's lanes stay without a figure")
+                .isEmpty();
+    }
+
+    @Test
     void aFigureOfAReviewerOrOutsideItsRangeIsRefused() throws Exception {
         // Harm: a plan keeps a bound of a lane that does not exist, or one the scheduler never
         // takes.
@@ -544,6 +592,15 @@ class DraftAnalysisHttpTest {
             handTo(1, 1, "\"order\":{\"subAgentsMost\":" + wrong + "}");
             service.tick(List.of("project"));
             assertThat(ordersOf(id)).as(wrong).isZero();
+            assertThat(journal.events(analysis).getLast())
+                    .as("%s is told to its agent, never passed over", wrong)
+                    .isInstanceOfSatisfying(
+                            Event.ResultTaken.class,
+                            taken ->
+                                    assertThat(taken.faults())
+                                            .singleElement()
+                                            .asString()
+                                            .contains("subAgentsMost"));
         }
         handTo(1, 1, "\"order\":{\"subAgentsMost\":4}");
         service.tick(List.of("project"));
