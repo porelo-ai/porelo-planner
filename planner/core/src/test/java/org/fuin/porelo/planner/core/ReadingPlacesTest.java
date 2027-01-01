@@ -1784,6 +1784,9 @@ class ReadingPlacesTest extends WorkRunSupport {
             assertThat(f.store.board().issue("AA1").orElseThrow().state())
                     .as("%s moves the issue on to Review", done)
                     .isEqualTo("Review");
+            assertThat(f.queue.groups.getLast().rules())
+                    .as("the work rule the report names for the planner's own move")
+                    .isEqualTo(Map.of("AA1", "Reading"));
             assertThat(f.run.work("ST1").offers()).as("nothing offered").hasSize(offers);
             assertThat(f.run.work("ST1").issues().get("AA1").needsYou())
                     .as("nothing asked")

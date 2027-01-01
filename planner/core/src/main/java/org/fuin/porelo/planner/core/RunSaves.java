@@ -998,7 +998,7 @@ final class RunSaves {
      *
      * @param rules by the id of each issue moved on the working state whose rule moves it
      */
-    private Planned save(
+    Planned save(
             final Session session,
             final boolean owner,
             final Snapshot before,

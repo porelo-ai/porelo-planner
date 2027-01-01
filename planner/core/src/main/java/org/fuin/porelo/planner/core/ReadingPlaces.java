@@ -1136,7 +1136,8 @@ final class ReadingPlaces {
                         board,
                         issueId,
                         Basis.of(board),
-                        RunReads.recheck(board, run.story()));
+                        RunReads.recheck(board, run.story()),
+                        Map.of(issueId, issue.state()));
         return new PlaceStep(
                 why != null || draft.progress(issueId).needsYou()
                         ? PlaceOutcome.NEEDS_YOU
