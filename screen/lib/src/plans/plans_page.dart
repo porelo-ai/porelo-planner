@@ -642,6 +642,8 @@ class _PlansPageState extends State<_PlansView> {
       });
       return;
     }
+    // Read as releasable now, so what an earlier release was refused for is settled.
+    setState(() => _refused.remove(plan.id));
     final asked = await askPlanRelease(
       context,
       keys: keys,
@@ -651,7 +653,6 @@ class _PlansPageState extends State<_PlansView> {
       title: draft.name ?? _page.plans.list?.draftTitle(plan.project, draft.id, draft.madeAt, now: _now),
     );
     if (!mounted || asked == null) return;
-    setState(() => _refused.remove(plan.id));
     String? said;
     await _act(plan.id, (source) async {
       try {

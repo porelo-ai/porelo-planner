@@ -30,9 +30,8 @@ class PlanCheckGroup {
   /// Whether leaving its issues out settles it, as the planner names for each of its checks.
   bool get leavesOut => _checks.every((check) => check.ways.contains(PlanDraftSettle.leaveOut));
 
-  /// Whether the person can settle it from the draft: by a way the planner names, or by accepting its analysis.
-  bool get settledHere =>
-      kind == PlanDraftCheckKind.analysisNotAccepted || _checks.any((check) => check.ways.isNotEmpty);
+  /// Whether the planner names a way to settle it from the draft.
+  bool get settledHere => _checks.any((check) => check.ways.isNotEmpty);
 
   /// Whether it is about its issues; a check of the board or of the whole draft names an issue only to stand on.
   bool get ofIssues => switch (kind) {

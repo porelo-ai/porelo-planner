@@ -578,7 +578,9 @@ class _PlanDraftViewState extends State<PlanDraftView> {
     const addKey = Key('plan-draft-add');
     const addWords = Text('Add stories and issues');
     // A check settled elsewhere, as one of the tracker's board, says itself what helps.
-    final open = _groupsOfChecks(draft).where((group) => group.settledHere).length;
+    final open = _groupsOfChecks(draft)
+        .where((group) => group.settledHere || _analysisOf(draft, group.first) != null)
+        .length;
     return Wrap(
       spacing: 12,
       runSpacing: 8,
