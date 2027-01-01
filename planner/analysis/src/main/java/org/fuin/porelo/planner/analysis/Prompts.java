@@ -44,7 +44,9 @@ final class Prompts {
               the new issue's own text: it opens with the line `## What must be true`, and its other
               sections, such as `## What is there now`, `## Plan` and `## Acceptance`, each stand once
               under a second-level heading. It holds no first-level heading, no date and no section
-              Operator decisions, Also needs or Attachments. A new issue has no entry in `issues`.
+              Operator decisions, Also needs or Attachments. A new issue has no entry in `issues`. Its
+              repository is one a task can work in: never the project's own, which holds `project.yml`,
+              where the project names other repositories.
             - Where a story has no issue yet, a question or finding about it names the story's id in
               its `issues`. Work the person's answer into the text of the issues you propose.
             - `questions`: to the person, `{"id", "text", "example", "issues", "choices"}` and,

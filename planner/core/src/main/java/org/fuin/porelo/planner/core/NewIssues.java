@@ -17,6 +17,11 @@ import org.jspecify.annotations.Nullable;
  */
 public final class NewIssues {
 
+    /** Why an issue of the project's own repository is held where the project names others. */
+    static final String OWN_REPOSITORY =
+            "No task works in the project's own repository, since the project names other"
+                    + " repositories.";
+
     /** The refusal's name the window reads. */
     public static final String REFUSED = "IssueNotAllowed";
 
@@ -107,6 +112,35 @@ public final class NewIssues {
             throw refused("proposedBy", "The member proposedBy must be a caller's name.");
         }
         return new NewIssue(repository, line, mustBeTrue, size, worker(worker), proposedBy);
+    }
+
+    /**
+     * Refuses a new issue for a task in a repository where no task starts, by the rule of the start
+     * itself.
+     *
+     * @param board the board the window shows
+     * @param repository the repository's name
+     * @throws Moves.Refused {@code IssueNotAllowed} naming the repositories it may lie in
+     */
+    public static void startable(final Board board, final String repository) {
+        if (noTaskWorksIn(board, repository)) {
+            throw refused(
+                    "repository",
+                    OWN_REPOSITORY
+                            + " The issue can lie in one of these: "
+                            + String.join(
+                                    ", ",
+                                    board.names().stream()
+                                            .filter(name -> !noTaskWorksIn(board, name))
+                                            .toList())
+                            + ".");
+        }
+    }
+
+    /** Whether a repository is the project's own beside others, where no task starts. */
+    static boolean noTaskWorksIn(final Board board, final String repository) {
+        return board.repositories().size() > 1
+                && repository.equals(board.repositories().getFirst().name());
     }
 
     private static Worker worker(final @Nullable String worker) {

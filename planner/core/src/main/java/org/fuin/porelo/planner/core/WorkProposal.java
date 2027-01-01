@@ -371,11 +371,6 @@ public record WorkProposal(
                         + ".");
     }
 
-    /** Why an issue of the project's own repository is held where the project names others. */
-    static final String OWN_REPOSITORY =
-            "No task works in the project's own repository, since the project names other"
-                    + " repositories.";
-
     static Story story(final Board board, final String id) {
         Ids.story(id);
         final java.util.Optional<String> twice = board.twice(id);
@@ -626,9 +621,8 @@ public record WorkProposal(
      * beside others, or a warning holds it. Empty when only a blocker or a wait could hold it.
      */
     static java.util.Optional<String> heldForItself(final Board board, final Issue issue) {
-        return board.repositories().size() > 1
-                        && issue.repository().equals(board.repositories().getFirst().name())
-                ? java.util.Optional.of(OWN_REPOSITORY)
+        return NewIssues.noTaskWorksIn(board, issue.repository())
+                ? java.util.Optional.of(NewIssues.OWN_REPOSITORY)
                 : board.holdsWork(issue.id());
     }
 

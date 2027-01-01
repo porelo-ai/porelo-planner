@@ -347,7 +347,8 @@ Every other item a person edited into something the board cannot hold is shown, 
   whole body: each of its second-level sections stands as its own. It is refused with a section twice, a code block left open, or a section
   *Operator decisions*, *Also needs* or *Attachments*.
 - **Proposed by an analysis:** A new issue an analysis's agent proposes is checked so when the agent gives its result;
-  a refusal goes back to the agent, and its earlier result stays.
+  a refusal goes back to the agent, and its earlier result stays. One in the project's own repository beside others,
+  where no task starts, is refused too, naming the repositories it may lie in, and again at the acceptance.
 - **Rejected text:** Any other *What must be true* holding a heading of the first or second level or leaving a code block open
   is refused.
 - **Idea story:** An idea's story is made first in the project's own repository, of the issue type `Story`, its gain and

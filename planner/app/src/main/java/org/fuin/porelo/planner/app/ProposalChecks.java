@@ -20,6 +20,7 @@ import org.fuin.porelo.planner.core.NewIssues;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.NewIssue;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -195,16 +196,16 @@ final class ProposalChecks {
                         why -> {
                             throw NewIssues.refused("story", why);
                         });
-        BoardTextChecks.judge(
-                BoardTextChecks.newIssue(
-                        NewIssues.check(
-                                now,
-                                proposal.repository(),
-                                proposal.title(),
-                                proposal.text(),
-                                proposal.size(),
-                                null)),
-                true);
+        final NewIssue checked =
+                NewIssues.check(
+                        now,
+                        proposal.repository(),
+                        proposal.title(),
+                        proposal.text(),
+                        proposal.size(),
+                        null);
+        NewIssues.startable(now, checked.repository());
+        BoardTextChecks.judge(BoardTextChecks.newIssue(checked), true);
         final org.fuin.porelo.planner.store.Story held =
                 now.story(story)
                         .orElseThrow(

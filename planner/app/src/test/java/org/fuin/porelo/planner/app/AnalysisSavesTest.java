@@ -187,6 +187,56 @@ class AnalysisSavesTest {
                 .contains("date", "Ship on 2026-12-24.");
     }
 
+    // Harm: the person accepts an issue no task can ever start on, and learns it only at the start.
+    @Test
+    void anAgentsNewIssueInTheRepositoryNoTaskWorksInIsRefusedNamingThoseItCanTake() {
+        assertThat(AnalysisSaves.refusal(board(List.of("AA1")), proposed("project", "It is.")))
+                .as("the project's own repository beside another")
+                .isNotNull()
+                .contains("No task works in the project's own repository")
+                .endsWith(": alpha.");
+    }
+
+    // Harm: an analysis of a project of one repository can propose no issue at all.
+    @Test
+    void anAgentsNewIssueInTheOnlyRepositoryOfAProjectIsTaken() {
+        final Board two = board(List.of("AA1"));
+        final Board one =
+                new Board(
+                        two.revision(),
+                        two.workflow(),
+                        two.stories(),
+                        two.issues(),
+                        ProjectRepository.named(List.of("alpha")));
+
+        assertThat(AnalysisSaves.refusal(one, proposed("alpha", "It is.")))
+                .as("tasks work in the own repository where it is the only one")
+                .isNull();
+    }
+
+    // Harm: a proposal handed in before is filed where no task can ever start on it.
+    @Test
+    void theAcceptanceRefusesANewIssueInTheRepositoryNoTaskWorksIn() {
+        final IssueWrites.Whole whole =
+                new IssueWrites.Whole(
+                        Map.of(),
+                        List.of(new IssueWrites.Change("alpha/n1", proposed("project", "It is."))),
+                        Map.of());
+
+        assertThat(
+                        ProposalChecks.refused(
+                                board(List.of("AA1")),
+                                whole,
+                                refused -> String.valueOf(refused.getMessage())))
+                .as("the reason the person reads")
+                .singleElement()
+                .asString()
+                .contains(
+                        "New issue \"Split\" in ST1",
+                        "No task works in the project's own repository",
+                        "Reject this proposal");
+    }
+
     private static Result.Proposal proposed(final String repository, final String text) {
         return new Result.Proposal(
                 "n1",

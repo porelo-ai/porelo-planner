@@ -543,6 +543,7 @@ final class AnalysisSaves {
                         proposal.text(),
                         proposal.size(),
                         null);
+        NewIssues.startable(board, checked.repository());
         BoardTextChecks.judge(BoardTextChecks.newIssue(checked), true);
         return checked;
     }
