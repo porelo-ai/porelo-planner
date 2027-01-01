@@ -662,11 +662,11 @@ class CommandOutboxTest {
                 .isInstanceOf(IllegalStateException.class);
         other.close();
 
-        edit("\"format\":16", "\"format\":17");
+        edit("\"format\":17", "\"format\":18");
         assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("a newer form")
                 .isInstanceOf(WorkRefusal.class);
-        edit("\"format\":17", "\"format\":16");
+        edit("\"format\":18", "\"format\":17");
         edit("\"project\":\"planning\"", "\"project\":\"another\"");
         assertThatThrownBy(() -> outbox("feature").open(ids -> BEFORE))
                 .as("another project's")
@@ -737,10 +737,10 @@ class CommandOutboxTest {
         final List<String> forged =
                 List.of(
                         good.substring(0, good.length() / 2),
-                        good.replace("\"format\":16", "\"format\":16,\"extra\":1"),
-                        good.replace("\"format\":16", "\"format\":16,\"format\":16"),
+                        good.replace("\"format\":17", "\"format\":17,\"extra\":1"),
+                        good.replace("\"format\":17", "\"format\":17,\"format\":17"),
                         good.replace("\"tries\":[]", "\"tries\":null"),
-                        good.replace("\"format\":16", "\"format\":1"),
+                        good.replace("\"format\":17", "\"format\":1"),
                         good.replace("\"text\":\"\"", "\"text\":null"),
                         good.replace("\"AA1\":\"Building\"", "\"AA1\":null"),
                         good.replace("\"kind\":\"write\"", "\"kind\":\"comment\""),
@@ -1821,7 +1821,7 @@ class CommandOutboxTest {
         upgraded.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":16", "\"untold\":false");
+                .contains("\"format\":17", "\"untold\":false");
     }
 
     @Test
@@ -2005,7 +2005,7 @@ class CommandOutboxTest {
                 .containsExactly(State.REFUSED);
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":16", "\"tries\":[]", "\"caller\":\"\"", "\"recordsDue\":[]");
+                .contains("\"format\":17", "\"tries\":[]", "\"caller\":\"\"", "\"recordsDue\":[]");
     }
 
     @Test
@@ -2246,10 +2246,10 @@ class CommandOutboxTest {
         again.close();
 
         final String text = Files.readString(file());
-        assertThat(text).as("written in the new form").contains("\"format\":16");
+        assertThat(text).as("written in the new form").contains("\"format\":17");
         for (final String forged :
                 List.of(
-                        text.replace("\"format\":16", "\"format\":2"),
+                        text.replace("\"format\":17", "\"format\":2"),
                         text.replace(
                                 "\"answer\":{\"status\":0,\"text\":\"\"",
                                 "\"answer\":{\"status\":0,\"text\":\"\\u0007\""),
@@ -2463,7 +2463,7 @@ class CommandOutboxTest {
         final tools.jackson.databind.node.ObjectNode former =
                 (tools.jackson.databind.node.ObjectNode)
                         WorkRecord.JSON.readTree(Files.readString(file()));
-        assertThat(former.get("format").asInt()).as("written in this form").isEqualTo(16);
+        assertThat(former.get("format").asInt()).as("written in this form").isEqualTo(17);
         former.put("format", 4);
         former.remove("recordsDue");
         planless(former);
@@ -2482,7 +2482,7 @@ class CommandOutboxTest {
         assertThat(again.waiting()).containsExactly("g1");
         final CommandOutbox.Document written =
                 WorkRecord.JSON.readValue(Files.readAllBytes(file()), CommandOutbox.Document.class);
-        assertThat(written.format()).as("written in the new form").isEqualTo(16);
+        assertThat(written.format()).as("written in the new form").isEqualTo(17);
         assertThat(written.recordsDue()).as("with no record due").isEmpty();
         assertThat(Files.readString(file())).contains("\"recordsDue\":[]");
     }
@@ -2790,7 +2790,7 @@ class CommandOutboxTest {
         again.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":16");
+                .contains("\"format\":17");
 
         for (final String forged : List.of(waited, refusedWaiting())) {
             Files.writeString(file(), forged);
@@ -2830,8 +2830,39 @@ class CommandOutboxTest {
                         });
     }
 
+    /** Takes a file back to form 16: no work rule on a command or an ended group. */
+    static void formSixteen(final tools.jackson.databind.node.ObjectNode document) {
+        document.get("entries").values().forEach(CommandOutboxTest::ruleless);
+        final tools.jackson.databind.JsonNode earlier = document.get("earlier");
+        if (earlier != null) {
+            earlier.values()
+                    .forEach(
+                            each ->
+                                    each.get("entries")
+                                            .values()
+                                            .forEach(CommandOutboxTest::ruleless));
+        }
+        final tools.jackson.databind.JsonNode written = document.get("written");
+        if (written != null) {
+            written.values()
+                    .forEach(
+                            each -> {
+                                ((tools.jackson.databind.node.ObjectNode) each).remove("rules");
+                                final tools.jackson.databind.JsonNode refused = each.get("refused");
+                                if (refused != null) {
+                                    refused.values().forEach(CommandOutboxTest::ruleless);
+                                }
+                            });
+        }
+    }
+
+    private static void ruleless(final tools.jackson.databind.JsonNode command) {
+        ((tools.jackson.databind.node.ObjectNode) command).remove("rule");
+    }
+
     /** Takes a file back to form 15: no number of a create on an ended group. */
     static void formFifteen(final tools.jackson.databind.node.ObjectNode document) {
+        formSixteen(document);
         final tools.jackson.databind.JsonNode written = document.get("written");
         if (written != null) {
             written.values()
@@ -3143,6 +3174,149 @@ class CommandOutboxTest {
     }
 
     @Test
+    void aFileOfForm16OpensWithItsSavesNamingNoWorkRule() throws IOException {
+        // Harm: the outbox kept before the update cannot be opened, and every save held in it is
+        // lost to the person.
+        final CommandOutbox first = outbox();
+        first.open(ids -> BEFORE);
+        first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        first.begin(List.of("c1"), READY);
+        first.done(List.of("c1"));
+        first.enqueue(new CommandGroup("g2", List.of(move("c2", "AB2", "Building")), true));
+        first.close();
+        final tools.jackson.databind.node.ObjectNode former =
+                (tools.jackson.databind.node.ObjectNode)
+                        WorkRecord.JSON.readTree(Files.readString(file()));
+        former.put("format", 16);
+        formSixteen(former);
+        Files.writeString(file(), WorkRecord.JSON.writeValueAsString(former));
+
+        final CommandOutbox again = outbox();
+        again.open(ids -> BEFORE);
+
+        assertThat(again.waiting()).as("what waits").containsExactly("g2");
+        assertThat(again.since(0).saves())
+                .singleElement()
+                .satisfies(
+                        save -> {
+                            assertThat(save.rules()).as("none kept then").isEmpty();
+                            assertThat(save.after()).isEqualTo(Map.of("AA1", "Building"));
+                        });
+        again.close();
+    }
+
+    @Test
+    void thePlannersOwnMovesEndWithTheirStatesAndRulesAlsoAfterARestartInTheirMiddle() {
+        // Harm: the planner stops between its write and the plan's event, and nobody ever learns
+        // which issues it moved on, from where and by which rule.
+        final CommandOutbox first = outbox();
+        first.open(ids -> BEFORE);
+        first.enqueue(
+                new CommandGroup(
+                                "g1",
+                                List.of(
+                                        new Command.SaveResult(
+                                                "c2",
+                                                "AB2",
+                                                results().get(1).result(),
+                                                null,
+                                                Basis.of(BEFORE),
+                                                Recheck.none()),
+                                        move("c3", "AC3", "Building"),
+                                        move("c1", "AA1", "Building")),
+                                true)
+                        .under(Map.of("AA1", "Analysis", "AB2", "Estimate")));
+        first.begin(List.of("c2"), Map.of("c2", Map.of("AB2", "Ready")));
+        first.done(List.of("c2"));
+        first.begin(List.of("c3"), Map.of("c3", Map.of("AC3", "Ready")));
+        first.done(List.of("c3"));
+        first.begin(List.of("c1"), READY);
+        first.close();
+
+        final CommandOutbox again = outbox();
+        again.open(
+                ids ->
+                        board(
+                                issue("AA1", "Building", List.of("AB2")),
+                                issue("AB2", "Building", List.of()),
+                                issue("AC3", "Building", List.of())));
+        again.close();
+        final CommandOutbox third = outbox();
+        third.open(ids -> BEFORE);
+
+        assertThat(third.since(0).saves())
+                .singleElement()
+                .satisfies(
+                        save -> {
+                            assertThat(save.rules())
+                                    .as("each with the rule it was made under")
+                                    .isEqualTo(Map.of("AA1", "Analysis", "AB2", "Estimate"));
+                            assertThat(save.before())
+                                    .as("where each came from, none for a move of no rule")
+                                    .isEqualTo(Map.of("AA1", "Ready", "AB2", "Ready"));
+                            assertThat(save.after())
+                                    .as("where each went")
+                                    .isEqualTo(Map.of("AA1", "Building", "AB2", "Building"));
+                        });
+        third.close();
+    }
+
+    @Test
+    void ofARunsSaveRefusedInPartTheMovesThatStandAreToldOnceAndTheRestOnceItIsWritten() {
+        // Harm: a task's end whose second issue the tracker refuses hides the move of the first,
+        // or tells it again with each try of the rest.
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(
+                new CommandGroup(
+                                "g1",
+                                List.of(
+                                        move("c1", "AA1", "Building"),
+                                        move("c2", "AB2", "Building")),
+                                true)
+                        .under(Map.of("AA1", "Analysis", "AB2", "Analysis")));
+        outbox.begin(List.of("c1"), READY);
+        outbox.done(List.of("c1"));
+        assertThat(outbox.since(0).saves()).as("while the rest may still stand").isEmpty();
+        outbox.begin(List.of("c2"), Map.of("c2", Map.of("AB2", "Ready")));
+        outbox.refused("c2", new StoreException.NotSavable("AB2", "failed"), false, null);
+
+        assertThat(outbox.since(0).saves())
+                .singleElement()
+                .satisfies(
+                        save ->
+                                assertThat(save.after())
+                                        .as("what stands")
+                                        .isEqualTo(Map.of("AA1", "Building")));
+        assertThat(outbox.settles("g1")).as("still its run's to settle").isTrue();
+        outbox.close();
+        final CommandOutbox again = outbox();
+        again.open(ids -> BEFORE);
+        assertThat(again.since(0).saves()).as("once, also after a restart").hasSize(1);
+
+        again.drop("g1");
+
+        assertThat(again.since(0).saves()).as("and once it is dropped").hasSize(1);
+        again.close();
+    }
+
+    @Test
+    void aRunsSaveThatWroteNothingTellsNoMove() {
+        // Harm: the plan's report names a move the tracker refused.
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(
+                new CommandGroup("g1", List.of(move("c1", "AA1", "Building")), true)
+                        .under(Map.of("AA1", "Analysis")));
+        outbox.begin(List.of("c1"), READY);
+        outbox.refused("c1", new StoreException.NotSavable("AA1", "failed"), false, null);
+
+        assertThat(outbox.since(0).saves()).isEmpty();
+        outbox.drop("g1");
+        assertThat(outbox.since(0).saves()).as("dropped").isEmpty();
+    }
+
+    @Test
     void aFileOfForm15OpensWithItsEndedSavesTellingNoNumberOfACreate() throws IOException {
         // Harm: the outbox kept before the update cannot be opened, and every save held in it is
         // lost to the person.
@@ -3405,7 +3579,7 @@ class CommandOutboxTest {
         assertThat(again.settles("g1")).as("the run's").isTrue();
         assertThat(again.settles("g2")).as("the window's").isFalse();
         again.close();
-        former.put("format", 16);
+        former.put("format", 17);
         Files.writeString(file(), WorkRecord.JSON.writeValueAsString(former));
         assertThatThrownBy(() -> outbox().open(ids -> BEFORE))
                 .as("this form never names a story")
@@ -3479,7 +3653,7 @@ class CommandOutboxTest {
         again.close();
         assertThat(Files.readString(file()))
                 .as("written in the new form")
-                .contains("\"format\":16")
+                .contains("\"format\":17")
                 .doesNotContain("\"name\":true");
     }
 

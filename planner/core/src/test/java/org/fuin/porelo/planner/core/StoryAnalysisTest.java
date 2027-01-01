@@ -178,6 +178,9 @@ class StoryAnalysisTest {
         assertThat(s.store.state("AA1"))
                 .as("moved to the rule's done at the acceptance")
                 .isEqualTo(HandedResultsTest.DONE);
+        assertThat(s.queue.groups.getLast().rules())
+                .as("the rule that asked, which the plan's report names")
+                .isEqualTo(java.util.Map.of("AA1", HandedResultsTest.WORKING));
         assertThat(run().taken()).as("nothing open any more").isNull();
     }
 

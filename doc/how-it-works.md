@@ -766,7 +766,15 @@ baselines and forecasts are kept per story, and per issue of no story.
   - A plan reads from the number that stood when it started. Saves kept no more are told by the board's note alone,
     with a line that says so.
   - A save of the local directory store is numbered as well, in memory.
-  - A run's save is told by its run.
+  - A run's save is told by its run, except for the moves the planner makes itself by a work rule.
+- **The planner's own moves name their work rule**: after a task's end, a stage's result or an accepted analysis the save
+  keeps, for each issue it moves on, the working state whose rule it follows, and the plan writes one event per issue.
+  - Its maker is the planner, in whosever call the save was made, and it names the rule and the states from and to.
+  - A take into work and a story that follows its issues get no such event.
+  - A save refused in part tells the moves that stand, once; one that wrote nothing tells none.
+  - In a tracked project they are kept in the outbox, so a stop before the plan's event loses none. The local directory
+    store keeps them in memory alone: a stop between its write and the event leaves the move without one.
+  - A plan that ended still takes the moves its own tasks leave.
 - **The comments that name the task on what it changed are a save of their own**, queued in the same write that ends
   the task's save, so a rate limit or a stop delays them and loses none.
 - **After a restart the first read only notes the board**: a move made on the tracker while the planner was down is
@@ -1093,9 +1101,10 @@ baselines and forecasts are kept per story, and per issue of no story.
   signed call is answered too.
 - **`GET /projects/{project}/plans/{plan}/report`** answers what happened under one plan, running or ended, for a person
   who was away: its events in groups - left for the person, a task stopped, a decision, work at the gate, work landed,
-  an issue created, a forecast moved, usage, the planner away - and leaves out the rest, such as each new placement. An
-  attention, a refused order or a hold is left for the person only while no later event of the plan, one after the page
-  too, ended it; the plan's end ends every hold.
+  an issue created, a forecast moved, usage, the planner away - and leaves out the rest, such as each new placement. A
+  move the planner made by a work rule is a decision, with that rule and the states from and to. An attention, a
+  refused order or a hold is left for the person only while no later event of the plan, one after the page too, ended
+  it; the plan's end ends every hold.
   A forecast that moved names the event that moved it, a stopped task the attention it raised.
   - Without `since` the person's report starts after the revision they marked as read, a task's at the plan's start. A
     start the log keeps no more answers RevisionGone with the oldest kept revision.

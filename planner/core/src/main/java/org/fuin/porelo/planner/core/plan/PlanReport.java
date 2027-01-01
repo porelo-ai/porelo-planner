@@ -209,6 +209,17 @@ public record PlanReport(
         return by == null ? null : byRevision.get(Long.parseLong(by));
     }
 
+    /**
+     * Whether the planner moved an issue on by a work rule: a take into work and a save told by its
+     * count name no states, and a story that follows its issues no rule.
+     */
+    private static boolean movedOn(final PlanEvent event) {
+        return event.maker().kind() == Maker.Kind.PLANNER
+                && event.rule() != null
+                && event.change().containsKey("from")
+                && event.change().containsKey("to");
+    }
+
     /** The group of an event that is no story's end, or null for one that tells nothing. */
     private static @Nullable Group group(final PlanEvent event, final Set<Long> open) {
         return switch (event.kind()) {
@@ -228,6 +239,7 @@ public record PlanReport(
             case ISSUE_MOVED ->
                     event.maker().kind() == Maker.Kind.TASK
                                     || event.maker().kind() == Maker.Kind.OUTSIDE
+                                    || movedOn(event)
                             ? Group.DECISION
                             : null;
             case ATTENTION_RAISED -> open.contains(event.revision()) ? Group.LEFT_FOR_PERSON : null;

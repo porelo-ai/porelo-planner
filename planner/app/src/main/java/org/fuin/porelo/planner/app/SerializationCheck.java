@@ -734,7 +734,8 @@ final class SerializationCheck {
                                 Map.of("AA1", "Review"),
                                 Map.of("AA1", "ST1"),
                                 List.of(),
-                                Map.of("00000000-0000-0000-0000-000000000099/0", "AA1"))),
+                                Map.of("00000000-0000-0000-0000-000000000099/0", "AA1"),
+                                Map.of("AA1", "Working"))),
                 7,
                 // A group in part: an issue made, a version left and a refusal told.
                 List.of(

@@ -686,6 +686,9 @@ class HandedResultsTest {
         final HandedResults.Answer answer = f.handIn(offer, valid());
 
         assertThat(answer.outcome()).as("the one hand-in").isEqualTo(HandedResults.SAVED);
+        assertThat(f.queue.groups.getLast().rules())
+                .as("the save worked out anew names the stage's rule too")
+                .isEqualTo(java.util.Map.of("AA1", WORKING));
         assertThat(f.store.results).as("written once").hasSize(1);
         assertThat(f.store.attempts).as("the refused try and the one after it").isEqualTo(2);
         assertThat(f.store.current.issue("AA1").orElseThrow().title())

@@ -170,6 +170,8 @@ final class StartOrders {
         if (moves.isEmpty()) {
             return true;
         }
+        final Map<String, String> under = new LinkedHashMap<>();
+        moves.keySet().forEach(issue -> under.put(issue, run.to()));
         final org.fuin.porelo.planner.store.CommandOutcome outcome =
                 parts.saves
                         .queue()
@@ -183,7 +185,8 @@ final class StartOrders {
                                                 .landed(board),
                                         org.fuin.porelo.planner.store.Basis.of(board),
                                         org.fuin.porelo.planner.store.Recheck.none(),
-                                        board));
+                                        board,
+                                        under));
         if (outcome instanceof org.fuin.porelo.planner.store.CommandOutcome.Done) {
             return true;
         }
@@ -243,7 +246,8 @@ final class StartOrders {
 
     private boolean moved(final String analysis, final List<String> issues) {
         final Board board = store.board();
-        final Map<String, String> moves = targets(issues, board);
+        final Map<String, String> under = new LinkedHashMap<>();
+        final Map<String, String> moves = targets(issues, board, under);
         if (moves.isEmpty()) {
             return true;
         }
@@ -260,7 +264,8 @@ final class StartOrders {
                                                 .landed(board),
                                         org.fuin.porelo.planner.store.Basis.of(board),
                                         org.fuin.porelo.planner.store.Recheck.none(),
-                                        board));
+                                        board,
+                                        under));
         if (outcome instanceof org.fuin.porelo.planner.store.CommandOutcome.Done) {
             return true;
         }
@@ -282,17 +287,25 @@ final class StartOrders {
         return moves;
     }
 
-    /** Where the acceptance of a draft's analysis moves each of its issues it moves at all. */
-    private Map<String, String> targets(final List<String> issues, final Board board) {
+    /**
+     * Where the acceptance of a draft's analysis moves each of its issues it moves at all.
+     *
+     * @param under takes by each of those issues the working state whose rule moves it
+     */
+    private Map<String, String> targets(
+            final List<String> issues, final Board board, final Map<String, String> under) {
         final Map<String, String> moves = new LinkedHashMap<>();
         for (final String id : issues) {
             board.issue(id)
                     .ifPresent(
                             issue -> {
-                                for (final WorkRule rule : rules.current().rules().values()) {
+                                for (final Map.Entry<String, WorkRule> each :
+                                        rules.current().rules().entrySet()) {
+                                    final WorkRule rule = each.getValue();
                                     if (StoryAnalyses.asks(rule)
                                             && rule.from().contains(issue.state())) {
                                         moves.put(id, rule.done());
+                                        under.put(id, each.getKey());
                                         return;
                                     }
                                 }
@@ -323,7 +336,7 @@ final class StartOrders {
                 moves.putAll(targets(run, rule, board));
             }
         }
-        targets(ofDraft, board).forEach(moves::putIfAbsent);
+        targets(ofDraft, board, new LinkedHashMap<>()).forEach(moves::putIfAbsent);
         moves.keySet().removeAll(kept);
         return moves;
     }

@@ -934,6 +934,9 @@ class DraftAnalysisReleaseTest {
         assertThat(f.store.board().issue("AA3").orElseThrow().state())
                 .as("one where the analysis rule takes from moves to its done state")
                 .isEqualTo("Analyzed");
+        assertThat(f.queue.groups.getLast().rules())
+                .as("the rule that asked, by the issue it moved")
+                .isEqualTo(Map.of("AA3", "In analysis"));
     }
 
     @Test

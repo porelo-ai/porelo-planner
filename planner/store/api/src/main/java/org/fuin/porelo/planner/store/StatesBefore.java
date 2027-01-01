@@ -40,6 +40,12 @@ public final class StatesBefore {
                             id,
                             board == null ? null : board.story(id).map(Story::state).orElse(null));
                 }
+            } else if (command instanceof Command.SaveResult save) {
+                final String id = save.issue();
+                put(
+                        from,
+                        id,
+                        board == null ? null : board.issue(id).map(Issue::state).orElse(null));
             }
         }
         return from;
@@ -52,10 +58,7 @@ public final class StatesBefore {
      */
     public void wrote(final List<Command> commands) {
         for (final Command command : commands) {
-            if (command instanceof Command.Write write) {
-                written.putAll(write.writes().issues());
-                written.putAll(write.writes().stories());
-            }
+            written.putAll(gives(command));
         }
     }
 
@@ -76,6 +79,24 @@ public final class StatesBefore {
             states.wrote(List.of(command));
         }
         return each;
+    }
+
+    /**
+     * Answers the state a command gives each item it moves.
+     *
+     * @param command the command
+     * @return the states by the items' ids, none for a command that moves nothing
+     */
+    public static Map<String, String> gives(final Command command) {
+        final Map<String, String> states = new HashMap<>();
+        if (command instanceof Command.Write write) {
+            states.putAll(write.writes().stories());
+            states.putAll(write.writes().issues());
+        } else if (command instanceof Command.SaveResult save) {
+            save.result().issues().forEach(issue -> states.put(issue.id(), issue.to()));
+            save.result().verdicts().forEach(verdict -> states.put(verdict.id(), verdict.to()));
+        }
+        return states;
     }
 
     private void put(

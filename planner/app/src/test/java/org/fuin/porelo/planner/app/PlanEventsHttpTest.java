@@ -57,6 +57,25 @@ class PlanEventsHttpTest {
                                     Roles.forRule(null, null))),
                     List.of());
 
+    /** The same rules, the working state asking for the story's analysis. */
+    private static final Work ANALYZED =
+            new Work(
+                    Map.of(
+                            "Building",
+                            new WorkRule(
+                                    List.of("Backlog"),
+                                    "Review",
+                                    null,
+                                    null,
+                                    WorkRule.Per.REPOSITORY,
+                                    List.of("AGENT"),
+                                    "Analyze {story}: {issues}; {tasks}",
+                                    Map.of("codex", "model-a"),
+                                    Map.of(),
+                                    WorkRule.Result.ANALYSIS,
+                                    Roles.forRule(null, WorkRule.Result.ANALYSIS))),
+                    List.of());
+
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** A task Porelo certified for the project, whose offer the test reports started. */
@@ -384,6 +403,144 @@ class PlanEventsHttpTest {
             projects.forgetAll();
             second.close();
         }
+    }
+
+    @Test
+    void aTasksEndTellsEachIssueThePlannerMovedWithItsStatesAndTheRuleOnceInTheReport()
+            throws Exception {
+        // Harm: the issues a finished task leaves move without a word, so the person reads the
+        // plan's report and never learns what the planner moved, from where and by which rule.
+        released("ST1");
+
+        endedAs(TASK, startedAs(TASK, "ST1"));
+        changes.refresh("project");
+
+        assertThat(reportedMoves())
+                .as("each issue once, by the planner, under the rule of the task")
+                .containsExactly(
+                        "AA1 Building-Review by PLANNER under Building",
+                        "AA2 Building-Review by PLANNER under Building");
+    }
+
+    @Test
+    void aTasksEndCutOffAfterItsFirstWriteTellsThatMoveOnceAfterTheRestartAndNoOther()
+            throws Exception {
+        // Harm: a stop between the planner's save at the tracker and its plan events loses the
+        // move from the report, tells it twice once the next start finds it standing, or tells
+        // one that never reached the tracker.
+        changes.close();
+        final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
+        final WorkRecord first = new WorkRecord(environment, false);
+        projects = TestProjects.of(Openers.ruled(() -> store(), () -> RULES), first);
+        projects.put("project", "https://example.org/p/project.git", null);
+        serve();
+        released("ST1");
+        final String offer = startedAs(TASK, "ST1");
+        diesAfterSave = new StackOverflowError();
+
+        org.assertj.core.api.Assertions.catchThrowable(() -> endedAs(TASK, offer));
+        assertThat(diesAfterSave).as("the planner wrote a move and died").isNull();
+        assertThat(states).as("it stands at the tracker").containsEntry("AA1", "Review");
+        changes.close();
+        projects.forgetAll();
+        first.close();
+
+        final WorkRecord second = new WorkRecord(environment, false);
+        try {
+            projects = TestProjects.of(Openers.ruled(() -> store(), () -> RULES), second);
+            projects.put("project", "https://example.org/p/project.git", null);
+            serve();
+            List<String> told = List.of();
+            for (int look = 0; look < 100 && told.isEmpty(); look++) {
+                // The start's resume settles what was due on a thread of its own.
+                changes.refresh("project");
+                told = reportedMoves();
+                if (told.isEmpty()) {
+                    Thread.sleep(50);
+                }
+            }
+            changes.refresh("project");
+
+            assertThat(reportedMoves())
+                    .as("what stands, once")
+                    .containsExactly("AA1 Building-Review by PLANNER under Building");
+            assertThat(states).as("the rest was not written").containsEntry("AA2", "Building");
+        } finally {
+            changes.close();
+            projects.forgetAll();
+            second.close();
+        }
+    }
+
+    @Test
+    void anAcceptedAnalysisTellsEachIssueThePlannerMovedOnWithTheRuleThatAskedForIt()
+            throws Exception {
+        // Harm: the person accepts an analysis and the plan's report tells its issues as moved
+        // outside the planner, or not at all.
+        projects = TestProjects.of(Openers.ruled(() -> store(), () -> ANALYZED));
+        projects.put("project", "https://example.org/p/project.git", null);
+        changes.close();
+        serve();
+        final WritePaths.StandInAnalyses analyses = new WritePaths.StandInAnalyses();
+        projects.work("project").analyses(analyses);
+        released("ST1");
+
+        analyses.state = org.fuin.porelo.planner.core.StoryAnalyses.State.ACCEPTED;
+        projects.work("project").analysisAccepted("ST1");
+        changes.refresh("project");
+
+        assertThat(reportedMoves())
+                .as("each issue once, by the planner, under the rule that asked")
+                .containsExactly(
+                        "AA1 Building-Review by PLANNER under Building",
+                        "AA2 Building-Review by PLANNER under Building");
+    }
+
+    /** Reports the offer's task ended done, its work landed, as Porelo's follow does. */
+    private void endedAs(final Caller caller, final String offer) {
+        projects.work("project")
+                .report(
+                        caller.name().substring(caller.name().lastIndexOf(':') + 1),
+                        new Report(
+                                offer,
+                                Event.ENDED,
+                                "box",
+                                "workstation",
+                                new org.fuin.porelo.planner.core.work.Ended(
+                                        java.time.Instant.EPOCH.toString(),
+                                        true,
+                                        "",
+                                        "Done.",
+                                        0,
+                                        List.of(
+                                                new org.fuin.porelo.planner.core.NextStep.Landing(
+                                                        "work/built",
+                                                        "refs/landed/task/work/built",
+                                                        "origin/landed/task/work/built",
+                                                        "0123456789abcdef0123456789abcdef01234567")),
+                                        null)));
+    }
+
+    /** The moves the plan's report shows, each as its issue, states, maker and rule. */
+    private List<String> reportedMoves() throws Exception {
+        final JsonNode report = json(call(get(plan() + "/report?since=1")), 200);
+        final List<String> told = new ArrayList<>();
+        for (final JsonNode entry : report.path("entries")) {
+            final JsonNode event = entry.path("event");
+            if ("ISSUE_MOVED".equals(event.path("kind").asString())) {
+                told.add(
+                        event.path("subject").asString()
+                                + " "
+                                + event.path("change").path("from").asString()
+                                + "-"
+                                + event.path("change").path("to").asString()
+                                + " by "
+                                + event.path("maker").path("kind").asString()
+                                + " under "
+                                + event.path("rule").asString("none"));
+            }
+        }
+        return told;
     }
 
     /** The events of one item. */

@@ -86,6 +86,25 @@ class PlanEventsTest {
                             after,
                             made));
         }
+
+        /** Keeps a save the planner made by the rules given, by the issue each moved. */
+        void ruled(
+                final String caller,
+                final Map<String, String> before,
+                final Map<String, String> after,
+                final Map<String, String> rules) {
+            newest++;
+            kept.add(
+                    new EndedSave(
+                            newest,
+                            "save-" + newest,
+                            caller,
+                            T0.plusSeconds(60),
+                            before,
+                            after,
+                            Map.of(),
+                            rules));
+        }
     }
 
     /** A clock that stands still until the test sets it, back too. */
@@ -1400,6 +1419,81 @@ class PlanEventsTest {
                                     .containsEntry("save", "save-1");
                         });
         assertThat(p.told).as("nothing failed").isEmpty();
+    }
+
+    @Test
+    void aMoveOfAWorkRuleIsThePlannersInWhoseverCallItWasMadeAndIsToldOnce() {
+        // Harm: a task's own call ends its stage, and the report tells the planner's move as the
+        // task's, without the rule, or a second time after a restart.
+        final Planned p = new Planned();
+        p.order();
+        p.plans().saved();
+        p.move("AA1", "Reading");
+        p.saves.ruled(
+                OFFERED,
+                Map.of("AA1", "Building", "ST1", "Building"),
+                Map.of("AA1", "Reading", "ST1", "Reading"),
+                Map.of("AA1", "Building"));
+
+        p.plans().saved();
+        p.restarted().recording().opened();
+
+        assertThat(p.moves())
+                .as("the issue's move alone, the story's own left out")
+                .singleElement()
+                .satisfies(
+                        event -> {
+                            assertThat(event.maker()).as("who").isEqualTo(Maker.PLANNER);
+                            assertThat(event.rule()).as("by which rule").isEqualTo("Building");
+                            assertThat(event.subject()).isEqualTo("AA1");
+                            assertThat(event.change())
+                                    .as("from and to")
+                                    .containsEntry("from", "Building")
+                                    .containsEntry("to", "Reading");
+                        });
+    }
+
+    @Test
+    void afterAPlansEndOnlyWhatItsOwnTaskLeftIsTakenIntoItsLog() {
+        // Harm: a task that runs on past its plan's end moves its issue and no log says so, or the
+        // ended plan's log tells what a person or another rule moved long after.
+        final Planned p = new Planned();
+        p.order();
+        p.plans().saved();
+        final org.fuin.porelo.planner.core.work.Run run =
+                Objects.requireNonNull(p.run.work("ST1"), "run");
+        p.run.report(
+                "author",
+                new org.fuin.porelo.planner.core.work.Report(
+                        run.offers().getFirst().id(),
+                        org.fuin.porelo.planner.core.work.Event.STARTED,
+                        "box",
+                        "workstation",
+                        null));
+        final Plans plans = p.plans();
+        plans.end(Objects.requireNonNull(plans.plan(), "plan").revision(), "project");
+        final int before = named(p).size();
+        final Map<String, String> from = Map.of("AA1", "Building");
+        final Map<String, String> to = Map.of("AA1", "Reading");
+
+        p.saves.end("", from, to);
+        p.saves.ruled("", from, to, Map.of("AA1", "Elsewhere"));
+        plans.saved();
+        assertThat(named(p)).as("what was not its task's").hasSize(before);
+        p.saves.ruled("", from, to, Map.of("AA1", "Building"));
+        plans.saved();
+        p.restarted().recording().opened();
+
+        assertThat(named(p)).as("its task's move, once").hasSize(before + 1);
+        assertThat(named(p).getLast().rule()).isEqualTo("Building");
+        assertThat(Objects.requireNonNull(plans.plan(), "plan").running())
+                .as("the plan stays ended")
+                .isFalse();
+    }
+
+    /** The moves the plan's log tells by the save that made them. */
+    private static List<PlanEvent> named(final Planned p) {
+        return p.moves().stream().filter(event -> event.change().containsKey("save")).toList();
     }
 
     @Test

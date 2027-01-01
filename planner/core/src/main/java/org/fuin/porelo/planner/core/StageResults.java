@@ -434,7 +434,8 @@ final class StageResults {
             }
         }
         session.preflight(HandedResults.pending(snapshot, offer, task, asked, save, stood));
-        final CommandQueue.Placed place = saves.place(group(save, result, stood, asked, board));
+        final CommandQueue.Placed place =
+                saves.place(group(save, result, stood, asked, board, binding.state()));
         final Mark mark =
                 RunSaves.markedIn(
                         place,
@@ -470,7 +471,14 @@ final class StageResults {
         for (int again = 0; ; again++) {
             final CommandGroup group;
             try {
-                group = group(flight.save(), flight.result(), flight.stood(), left, board);
+                group =
+                        group(
+                                flight.save(),
+                                flight.result(),
+                                flight.stood(),
+                                left,
+                                board,
+                                flight.binding().state());
             } catch (final RuntimeException | Error notBuilt) {
                 // Nothing of it was sent, so it is refused; only an earlier try may still stand.
                 throw ended(flight, notBuilt, left, unsure(flight.before()));
@@ -528,13 +536,16 @@ final class StageResults {
     /**
      * The commands of a result's issues, each on the version the board shows of its issue and none
      * needing another, so one that is held keeps none of the others from its save.
+     *
+     * @param state the working state the stage completes, whose rule moves each issue on
      */
     private CommandGroup group(
             final String save,
             final StageResult result,
             final Map<String, Map<String, String>> stood,
             final List<String> issues,
-            final Board board) {
+            final Board board,
+            final String state) {
         final Basis all = Basis.of(board);
         final List<Command> commands = new java.util.ArrayList<>();
         for (final String id : issues) {
@@ -551,7 +562,9 @@ final class StageResults {
         }
         final Map<String, List<String>> alone = new java.util.HashMap<>();
         commands.forEach(command -> alone.put(command.id(), List.of()));
-        return new CommandGroup(save, commands, true).needing(alone);
+        final Map<String, String> rules = new java.util.HashMap<>();
+        issues.forEach(id -> rules.put(id, state));
+        return new CommandGroup(save, commands, true).needing(alone).under(rules);
     }
 
     /**

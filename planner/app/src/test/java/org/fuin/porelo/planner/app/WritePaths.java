@@ -1747,7 +1747,7 @@ final class WritePaths {
     }
 
     /** The analyses of the story's runs, kept in memory: the module's own files are no call. */
-    private static final class StandInAnalyses implements StoryAnalyses {
+    static final class StandInAnalyses implements StoryAnalyses {
 
         volatile State state = State.NONE;
 

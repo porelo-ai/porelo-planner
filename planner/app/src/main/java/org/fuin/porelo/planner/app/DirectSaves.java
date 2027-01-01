@@ -162,17 +162,18 @@ final class DirectSaves implements CommandQueue, HeldSaves {
     }
 
     /**
-     * Writes a group and numbers it with the states it moved its items from and to; a run's group
-     * is not numbered, as its run tells its moves.
+     * Writes a group and numbers it with the states it moved its items from and to; of a run's
+     * group only the moves the planner makes by a work rule are told, as its run tells the others.
      */
     private CommandOutcome written(
             final CommandGroup group, final Function<CommandGroup, CommandOutcome> write) {
         final Set<String> items = new HashSet<>();
-        group.commands().forEach(command -> items.addAll(gives(command).keySet()));
+        group.commands().forEach(command -> items.addAll(StatesBefore.gives(command).keySet()));
         writing.lock();
         try {
+            final boolean told = !group.settles() || !group.rules().isEmpty();
             final Map<String, Map<String, String>> before =
-                    !group.settles() && !items.isEmpty()
+                    told && !items.isEmpty()
                             ? StatesBefore.each(held(), group.commands())
                             : Map.of();
             synchronized (ended) {
@@ -185,7 +186,7 @@ final class DirectSaves implements CommandQueue, HeldSaves {
                         case CommandOutcome.Refused refused -> refused.done();
                         case CommandOutcome.Held held -> held.done();
                     };
-            if (!group.settles() && !stand.isEmpty()) {
+            if (told && !stand.isEmpty()) {
                 number(group, before, stand, created(outcome));
             }
             return outcome;
@@ -213,19 +214,31 @@ final class DirectSaves implements CommandQueue, HeldSaves {
                     made.put(one.item(), story);
                 }
             }
-            final Map<String, String> gives = gives(command);
+            final Map<String, String> gives = StatesBefore.gives(command);
             before.getOrDefault(command.id(), Map.of())
                     .forEach(
                             (item, state) -> {
+                                if (group.settles() && !group.rules().containsKey(item)) {
+                                    return;
+                                }
                                 from.putIfAbsent(item, state);
                                 to.put(item, Objects.requireNonNull(gives.get(item)));
                             });
         }
+        final Map<String, String> rules = new HashMap<>(group.rules());
+        rules.keySet().retainAll(to.keySet());
         synchronized (ended) {
             newest++;
             numbered.addLast(
                     new EndedSave(
-                            newest, group.id(), group.caller(), clock.instant(), from, to, made));
+                            newest,
+                            group.id(),
+                            group.caller(),
+                            clock.instant(),
+                            from,
+                            to,
+                            made,
+                            rules));
             while (numbered.size() > MOST_KEPT) {
                 numbered.removeFirst();
             }
@@ -239,16 +252,6 @@ final class DirectSaves implements CommandQueue, HeldSaves {
             case CommandOutcome.Refused refused -> refused.created();
             case CommandOutcome.Held held -> held.created();
         };
-    }
-
-    /** The state a command gives each item it moves. */
-    private static Map<String, String> gives(final Command command) {
-        if (!(command instanceof Command.Write write)) {
-            return Map.of();
-        }
-        final Map<String, String> states = new HashMap<>(write.writes().stories());
-        states.putAll(write.writes().issues());
-        return states;
     }
 
     /** The board the store holds, or null when it cannot answer; the write goes on either way. */

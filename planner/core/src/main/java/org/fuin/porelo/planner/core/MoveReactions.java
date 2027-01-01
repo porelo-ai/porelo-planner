@@ -372,7 +372,8 @@ final class MoveReactions implements WorkRun.Record {
                 .waiting()
                 .forEach((story, issues) -> waiting.put(story, new LinkedHashMap<>(issues)));
         for (final EndedSave save : unread.saves()) {
-            if (save.number() <= read) {
+            // What the planner moved on by a rule is a run's own save, which answers nothing.
+            if (save.number() <= read || !save.rules().isEmpty()) {
                 continue;
             }
             save.after()

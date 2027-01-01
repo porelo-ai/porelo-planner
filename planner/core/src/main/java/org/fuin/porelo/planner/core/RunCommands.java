@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.core;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -39,6 +40,22 @@ final class RunCommands {
             final Basis basis,
             final Recheck recheck,
             final Board board) {
+        return group(id, settles, writes, basis, recheck, board, Map.of());
+    }
+
+    /**
+     * As the other, for a save the planner makes itself by its work rules.
+     *
+     * @param rules by the id of each issue moved on the working state whose rule moves it
+     */
+    static CommandGroup group(
+            final String id,
+            final boolean settles,
+            final Writes writes,
+            final Basis basis,
+            final Recheck recheck,
+            final Board board,
+            final Map<String, String> rules) {
         final Set<String> order = new LinkedHashSet<>();
         order.addAll(writes.issues().keySet());
         order.addAll(writes.workers().keySet());
@@ -58,6 +75,6 @@ final class RunCommands {
                             commands.isEmpty() ? recheck : Recheck.none()));
         }
         commands.addAll(FreedBlockers.of(board, writes, id, commands.size()));
-        return new CommandGroup(id, commands, settles);
+        return new CommandGroup(id, commands, settles).under(rules);
     }
 }

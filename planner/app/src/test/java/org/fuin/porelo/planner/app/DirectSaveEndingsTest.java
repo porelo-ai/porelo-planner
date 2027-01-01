@@ -219,6 +219,45 @@ class DirectSaveEndingsTest {
     }
 
     @Test
+    void thePlannersOwnMovesAreNumberedWithTheirStatesAndRulesAndARunsOthersAreNot() {
+        // Harm: in a project without an adapter nobody learns which issues the planner moved on
+        // after a task's end, or the run's own moves are told a second time.
+        final Board seen = store.board();
+        final Command result =
+                new Command.SaveResult(
+                        "r/0",
+                        issue,
+                        new org.fuin.porelo.planner.store.StageResult(
+                                org.fuin.porelo.planner.store.StageResult.Kind.READINESS,
+                                List.of(),
+                                List.of(
+                                        new org.fuin.porelo.planner.store.StageResult.Verdict(
+                                                issue, "Idea", "Backlog", "It names no plan"))),
+                        null,
+                        Basis.of(seen),
+                        Recheck.none());
+        saves =
+                new DirectSaves(
+                        "alpha",
+                        each -> new CommandOutcome.Done(seen, Map.of()),
+                        CLOCK,
+                        store::board);
+
+        saves.submit(new CommandGroup("r", List.of(result), true).under(Map.of(issue, "Check")));
+        saves.submit(new CommandGroup("s", moving(seen, "Done").commands(), true));
+
+        assertThat(saves.ended().since(0).saves())
+                .as("the planner's own alone")
+                .singleElement()
+                .satisfies(
+                        save -> {
+                            assertThat(save.rules()).isEqualTo(Map.of(issue, "Check"));
+                            assertThat(save.before()).isEqualTo(Map.of(issue, "Idea"));
+                            assertThat(save.after()).isEqualTo(Map.of(issue, "Backlog"));
+                        });
+    }
+
+    @Test
     void aSaveNamesTheIssueItMadeWithTheStoryItWasMadeIn() {
         // Harm: a plan never learns of an issue a task made in one of its stories.
         final Command made =

@@ -64,10 +64,11 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * group, no class of an unexpected failure, and every command of a group waiting on each one
      * before it, one of form 11 or earlier with no stage's result among its commands, one of form
      * 12 or earlier with the plan's events it had due, one of form 13 or earlier with the story
-     * whose run settles a command, and one of form 14 or earlier with no issue made in a story on
-     * an ended group.
+     * whose run settles a command, one of form 14 or earlier with no issue made in a story on an
+     * ended group, one of form 15 or earlier with no item by the create that made it, and one of
+     * form 16 or earlier with no work rule on a command or an ended group.
      */
-    static final int FORMAT = 16;
+    static final int FORMAT = 17;
 
     /** The fixed id a Labels correction's command once had, before each had one of its own. */
     static final String LEGACY_LABELS_ID = "labels";
@@ -567,7 +568,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * @param notBefore when a command waiting for the tracker's wait may be sent again, in UTC;
      *     {@link #NOW} for one that may be sent at once
      * @param before the state each item it moves stood in before it, by the item's id, read when it
-     *     was begun; empty for one not begun, for one that moves nothing and for a run's
+     *     was begun; empty for one not begun, for one that moves nothing, for a run's that names no
+     *     rule, and once a plan was told of its part of a group
      * @param window the window whose save queued its group, empty for an agent's or a run's
      * @param behind the earlier groups of the same window, pending when its group was queued, that
      *     write one of its group's items, in the order taken: its group is judged on the versions
@@ -576,6 +578,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      *     {@link #NOW} for a command not begun
      * @param needs the commands of its group before it that it cannot stand without, by id: one of
      *     them refused or held stops it, and no other does
+     * @param rule the working state whose work rule the planner moves its issue on by, empty for a
+     *     save the planner does not make itself
      */
     record Entry(
             String group,
@@ -595,7 +599,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             String window,
             List<String> behind,
             Instant begun,
-            List<String> needs) {
+            List<String> needs,
+            String rule) {
 
         /** Copies the tries, keeping the newest {@link #MOST_TRIES} of a longer list. */
         Entry {
@@ -627,7 +632,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 final Map<String, String> before) {
             this(
                     group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
-                    tries, notBefore, before, "", List.of(), NOW, List.of());
+                    tries, notBefore, before, "", List.of(), NOW, List.of(), "");
         }
 
         /** An entry that moved nothing yet. */
@@ -692,39 +697,43 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                     window,
                     behind,
                     next == State.IN_FLIGHT ? begun : NOW,
-                    needs);
+                    needs,
+                    rule);
         }
 
         Entry resumed(final boolean again) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, again, settles, caller,
-                    tries, notBefore, before, window, behind, begun, needs);
+                    tries, notBefore, before, window, behind, begun, needs, rule);
         }
 
         Entry tried(final List<Try> all) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
-                    all, notBefore, before, window, behind, begun, needs);
+                    all, notBefore, before, window, behind, begun, needs, rule);
         }
 
         /** The entry waiting, as it stands, until the time given. */
         Entry until(final Instant time) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
-                    tries, time, before, window, behind, begun, needs);
+                    tries, time, before, window, behind, begun, needs, rule);
         }
 
         /** The entry with the states its items stood in before it. */
         Entry from(final Map<String, String> states) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
-                    tries, notBefore, states, window, behind, begun, needs);
+                    tries, notBefore, states, window, behind, begun, needs, rule);
         }
 
         /** The state it gives each item it moves, by the item's id. */
         Map<String, String> gives() {
             final Map<String, String> states = new HashMap<>(changes.storyStates());
             states.putAll(changes.issueStates());
+            if (kind.equals(RESULT_KIND)) {
+                states.putAll(ResultValues.gives(target, changes.values()));
+            }
             return states;
         }
 
@@ -735,28 +744,43 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
         Entry queued(final String by, final List<String> after) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
-                    tries, notBefore, before, by, after, begun, needs);
+                    tries, notBefore, before, by, after, begun, needs, rule);
         }
 
         /** The entry judged on the versions given, those it names no more kept as they were. */
         Entry judged(final Map<String, String> versions) {
             return new Entry(
                     group, id, kind, target, versions, changes, state, why, resumed, settles,
-                    caller, tries, notBefore, before, window, behind, begun, needs);
+                    caller, tries, notBefore, before, window, behind, begun, needs, rule);
         }
 
         /** The entry begun at the time given. */
         Entry begun(final Instant time) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
-                    tries, notBefore, before, window, behind, time, needs);
+                    tries, notBefore, before, window, behind, time, needs, rule);
         }
 
         /** The entry that cannot stand without the commands before it given. */
         Entry needing(final List<String> ids) {
             return new Entry(
                     group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
-                    tries, notBefore, before, window, behind, begun, ids);
+                    tries, notBefore, before, window, behind, begun, ids, rule);
+        }
+
+        /** The entry of a save the planner makes itself, its issue moved under the rule given. */
+        Entry under(final String named) {
+            return new Entry(
+                    group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
+                    tries, notBefore, before, window, behind, begun, needs, named);
+        }
+
+        /**
+         * Whether a plan is told where its items came from by the states kept here: not for a run's
+         * save, which its run tells, but for an issue the planner moves on by a work rule.
+         */
+        boolean tells() {
+            return !settles || !rule.isEmpty();
         }
 
         /** Whether it waits to be sent or is being sent. */
@@ -897,6 +921,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * @param refused the commands of a refused group that do not stand, as they were refused, so
      *     what it would have written can still be read
      * @param numbers the item each create of it that stands made, by the command's id
+     * @param rules the working state whose work rule the planner moved each issue on by, by the
+     *     issue's id; empty for a group the planner did not make itself
      */
     record Saved(
             String group,
@@ -913,7 +939,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             Map<String, String> after,
             Map<String, String> made,
             List<Entry> refused,
-            Map<String, String> numbers) {
+            Map<String, String> numbers,
+            Map<String, String> rules) {
 
         /** Copies the items, the versions, the states and the commands. */
         Saved {
@@ -924,6 +951,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             made = Map.copyOf(made);
             refused = List.copyOf(refused);
             numbers = Map.copyOf(numbers);
+            rules = Map.copyOf(rules);
         }
 
         /** A group written by the window, not numbered yet. */
@@ -937,7 +965,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 final Note note) {
             this(
                     group, window, at, revision, items, left, note, 0, "", Why.NONE, Map.of(),
-                    Map.of(), Map.of(), List.of(), Map.of());
+                    Map.of(), Map.of(), List.of(), Map.of(), Map.of());
         }
 
         /** Whether the group was refused rather than written. */
@@ -962,7 +990,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                     ? this
                     : new Saved(
                             group, window, at, revision, items, Map.of(), note, number, caller, why,
-                            before, after, made, refused, numbers);
+                            before, after, made, refused, numbers, rules);
         }
     }
 
@@ -1285,7 +1313,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                             entry.window(),
                             entry.behind(),
                             entry.begun(),
-                            entry.needs()));
+                            entry.needs(),
+                            entry.rule()));
         }
         return List.copyOf(named);
     }
@@ -1452,7 +1481,12 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 .map(
                         entry ->
                                 entry.queued(group.window(), behind)
-                                        .needing(needs.getOrDefault(entry.id(), List.of())))
+                                        .needing(needs.getOrDefault(entry.id(), List.of()))
+                                        .under(
+                                                entry.gives().containsKey(entry.target())
+                                                        ? group.rules()
+                                                                .getOrDefault(entry.target(), "")
+                                                        : ""))
                 .toList();
     }
 
@@ -1609,14 +1643,21 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * @param written the groups ended
      * @param ended the number of the newest
      * @param refused the ids of those that end refused now, whose commands leave the file
+     * @param told the ids of those that stay, whose moves that stand are told now
      */
-    private record Ending(List<Saved> written, long ended, Set<String> refused) {
+    private record Ending(List<Saved> written, long ended, Set<String> refused, Set<String> told) {
 
-        /** The commands given without those of the groups that end refused. */
+        /**
+         * The commands given without those of the groups that end refused; what is told now is kept
+         * with no states, so it is never told again.
+         */
         List<Entry> without(final List<Entry> list) {
-            return refused.isEmpty()
+            return refused.isEmpty() && told.isEmpty()
                     ? list
-                    : list.stream().filter(e -> !refused.contains(e.group())).toList();
+                    : list.stream()
+                            .filter(e -> !refused.contains(e.group()))
+                            .map(e -> told.contains(e.group()) ? e.from(Map.of()) : e)
+                            .toList();
         }
     }
 
@@ -1652,6 +1693,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             final @Nullable Left left) {
         final Map<String, List<Entry>> groups = groups(next);
         final Set<String> refused = new HashSet<>();
+        final Set<String> tells = new HashSet<>();
         final Set<String> needed = needed(next);
         final List<Saved> all = new ArrayList<>(kept);
         long count = number;
@@ -1681,6 +1723,13 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                                     versions,
                                     ++count));
                     refused.add(each.getKey());
+                } else {
+                    final @Nullable Saved stands = standingPart(of, count + 1);
+                    if (stands != null) {
+                        all.add(stands);
+                        count++;
+                        tells.add(each.getKey());
+                    }
                 }
                 continue;
             }
@@ -1705,9 +1754,77 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                             moved.after(),
                             madeInStories(of, made),
                             List.of(),
-                            numbers(of, made)));
+                            numbers(of, made),
+                            moved.rules()));
         }
-        return new Ending(List.copyOf(all), count, refused);
+        return new Ending(List.copyOf(all), count, refused, tells);
+    }
+
+    /**
+     * As {@link #leaving}, for a write that stops a command: every group stays, and of one that did
+     * not stand whole the moves that stand are told.
+     */
+    private Ending stopping(final List<Entry> next) {
+        final List<Saved> all = new ArrayList<>(written);
+        final Set<String> tells = new HashSet<>();
+        long count = ended;
+        for (final Map.Entry<String, List<Entry>> each : groups(next).entrySet()) {
+            if (each.getValue().stream().noneMatch(Entry::stopped)) {
+                continue;
+            }
+            final @Nullable Saved stands = standingPart(each.getValue(), count + 1);
+            if (stands != null) {
+                all.add(stands);
+                count++;
+                tells.add(each.getKey());
+            }
+        }
+        return new Ending(List.copyOf(all), count, Set.of(), tells);
+    }
+
+    /**
+     * The moves that stand of a group of a run that did not stand whole, as an ended save of their
+     * own, so the plan learns of them though the run settles the rest. It is named by its number
+     * too, since the run may send the rest again under the group's id.
+     *
+     * @param of the group's commands
+     * @param number the number it takes
+     * @return the save, or null where nothing of the group is to be told, or some of it is sent
+     */
+    private @Nullable Saved standingPart(final List<Entry> of, final long number) {
+        if (of.stream().anyMatch(Entry::goes)) {
+            return null;
+        }
+        final List<Entry> stand =
+                of.stream()
+                        .filter(
+                                e ->
+                                        e.settles()
+                                                && e.state() == State.DONE
+                                                && !e.before().isEmpty())
+                        .toList();
+        if (stand.isEmpty()) {
+            return null;
+        }
+        final Moved moved = Moved.by(stand);
+        final Entry first = stand.getFirst();
+        return new Saved(
+                first.group() + "/" + number,
+                "",
+                clock.instant(),
+                "",
+                List.copyOf(items(stand, Map.of())),
+                Map.of(),
+                Note.NONE,
+                number,
+                first.caller(),
+                Why.NONE,
+                moved.before(),
+                moved.after(),
+                Map.of(),
+                List.of(),
+                Map.of(),
+                moved.rules());
     }
 
     /** The items the commands given wrote, what a create made in the place of its target. */
@@ -1806,12 +1923,17 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 && (entry.state() == State.REFUSED || entry.tries().isEmpty());
     }
 
-    /** The state each item of commands that stand stood in before them and was left in by them. */
-    private record Moved(Map<String, String> before, Map<String, String> after) {
+    /**
+     * The state each item of commands that stand stood in before them and was left in by them, with
+     * the work rule the planner moved it by, where it did.
+     */
+    private record Moved(
+            Map<String, String> before, Map<String, String> after, Map<String, String> rules) {
 
         static Moved by(final List<Entry> stand) {
             final Map<String, String> before = new HashMap<>();
             final Map<String, String> after = new HashMap<>();
+            final Map<String, String> rules = new HashMap<>();
             for (final Entry entry : stand) {
                 final Map<String, String> gives = entry.gives();
                 entry.before()
@@ -1821,9 +1943,12 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                                     after.put(
                                             item,
                                             java.util.Objects.requireNonNull(gives.get(item)));
+                                    if (!entry.rule().isEmpty()) {
+                                        rules.put(item, entry.rule());
+                                    }
                                 });
             }
-            return new Moved(before, after);
+            return new Moved(before, after, rules);
         }
     }
 
@@ -1953,7 +2078,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         known == null ? Map.of() : known.after(),
                         known == null ? Map.of() : known.made(),
                         List.of(),
-                        known == null ? Map.of() : known.numbers()),
+                        known == null ? Map.of() : known.numbers(),
+                        known == null ? Map.of() : known.rules()),
                 entries,
                 recordsDue);
     }
@@ -1986,6 +2112,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         Map.of(),
                         Map.of(),
                         List.of(),
+                        Map.of(),
                         Map.of()),
                 entries,
                 recordsDue);
@@ -2159,7 +2286,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                                 saved.at(),
                                 saved.before(),
                                 saved.after(),
-                                saved.made()));
+                                saved.made(),
+                                saved.rules()));
             }
         }
         saves.sort(java.util.Comparator.comparingLong(EndedSave::number));
@@ -2407,7 +2535,10 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             begun.put(
                     at,
                     entry.to(State.IN_FLIGHT, Why.NONE)
-                            .from(statesOf(entry, before.getOrDefault(id, Map.of())))
+                            .from(
+                                    entry.tells()
+                                            ? statesOf(entry, before.getOrDefault(id, Map.of()))
+                                            : Map.of())
                             .begun(begins(entry, now)));
         }
         replaceEach(begun, false);
@@ -2907,7 +3038,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 moved.after(),
                 madeInStories(stand, made),
                 of.stream().filter(Entry::stopped).toList(),
-                numbers(stand, made));
+                numbers(stand, made),
+                moved.rules());
     }
 
     /**
@@ -3026,6 +3158,17 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      */
     synchronized boolean settles(final String group) {
         return group(group).getFirst().settles();
+    }
+
+    /**
+     * Whether a plan is told where the items of a group of this source came from, for one of its
+     * commands at least.
+     *
+     * @param group the group's id
+     * @return false for a run's save that names no work rule
+     */
+    synchronized boolean tells(final String group) {
+        return group(group).stream().anyMatch(Entry::tells);
     }
 
     /**
@@ -3393,6 +3536,15 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                     LogText.of(project));
             return;
         }
+        final @Nullable Saved part = standingPart(own, ended + 1);
+        if (part != null) {
+            ended(
+                    part,
+                    entries.stream()
+                            .map(e -> e.group().equals(group) ? e.from(Map.of()) : e)
+                            .toList(),
+                    recordsDue);
+        }
         final List<Earlier> kept = new ArrayList<>();
         for (final Earlier each : earlier) {
             final List<Entry> left =
@@ -3564,7 +3716,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         moved.after(),
                         madeInStories(of, made),
                         List.of(),
-                        numbers(of, made)),
+                        numbers(of, made),
+                        moved.rules()),
                 left,
                 due);
         LOG.info(
@@ -3977,11 +4130,11 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
         final boolean grows = next.size() > entries.size();
         final List<RecordDue> marks = List.copyOf(due);
         final Ending ending =
-                prune
-                        ? leaving(next, marks, written, ended, parts, created, left)
-                        : new Ending(written, ended, Set.of());
+                prune ? leaving(next, marks, written, ended, parts, created, left) : stopping(next);
         final List<Entry> kept =
-                prune ? OutboxRecovery.pruned(ending.without(next), due) : List.copyOf(next);
+                prune
+                        ? OutboxRecovery.pruned(ending.without(next), due)
+                        : List.copyOf(ending.without(next));
         final List<Part> stand = standing(known(next, created, left), kept);
         final Document document =
                 ending.ended() == ended && !grows

@@ -164,7 +164,31 @@ final class RunSaves {
                 board,
                 null,
                 Basis.of(board),
-                RunReads.recheck(board, judged.draft().story));
+                RunReads.recheck(board, judged.draft().story),
+                movedOn(judged));
+    }
+
+    /**
+     * The working state whose rule each issue an event moves on follows, by the issue's id: that of
+     * the event's offer. An issue moved into that state is taken into work, which is no move on.
+     */
+    private static Map<String, String> movedOn(final ReportIntake.Judged judged) {
+        final Map<String, String> rules = new LinkedHashMap<>();
+        judged.draft().offers.stream()
+                .filter(offer -> offer.id().equals(judged.offer()))
+                .map(offer -> offer.binding().state())
+                .findFirst()
+                .ifPresent(
+                        state ->
+                                judged.writes()
+                                        .issues()
+                                        .forEach(
+                                                (issue, to) -> {
+                                                    if (!to.equals(state)) {
+                                                        rules.put(issue, state);
+                                                    }
+                                                }));
+        return rules;
     }
 
     /** The binding without the issues given, which its end leaves where they stand. */
@@ -954,6 +978,39 @@ final class RunSaves {
             final @Nullable String issue,
             final Basis seen,
             final Recheck recheck) {
+        return save(
+                session,
+                owner,
+                before,
+                snapshot,
+                draft,
+                writes,
+                eventOffer,
+                base,
+                issue,
+                seen,
+                recheck,
+                Map.of());
+    }
+
+    /**
+     * As the other, for a save whose issues the planner moves on by its work rules.
+     *
+     * @param rules by the id of each issue moved on the working state whose rule moves it
+     */
+    private Planned save(
+            final Session session,
+            final boolean owner,
+            final Snapshot before,
+            final Snapshot snapshot,
+            final Draft draft,
+            final Writes writes,
+            final @Nullable String eventOffer,
+            final Board base,
+            final @Nullable String issue,
+            final Basis seen,
+            final Recheck recheck,
+            final Map<String, String> rules) {
         final Run finalRun = draft.freeze();
         final Board planned = issue == null ? base : staged(base, writes.issues());
         try {
@@ -978,7 +1035,8 @@ final class RunSaves {
                         writes.landed(base),
                         seen,
                         recheck,
-                        base);
+                        base,
+                        rules);
         final PendingSave pending = PendingSave.of(group.id(), writes);
         draft.pending = pending;
         final Run marked = draft.freeze();

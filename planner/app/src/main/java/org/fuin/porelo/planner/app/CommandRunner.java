@@ -2278,8 +2278,9 @@ final class CommandRunner implements CommandQueue {
         } catch (final RuntimeException refused) {
             return unjudged(group, answered, refused, done, left);
         }
-        // A run's save is told by its run, so nobody asks where its items came from.
-        final boolean asked = !outbox.settles(group);
+        // A run's save is told by its run, so nobody asks where its items came from, but for the
+        // issues the planner moves on by a work rule.
+        final boolean asked = outbox.tells(group);
         final @Nullable Board before = naming != null || asked ? boardBefore(group) : null;
         if (naming != null) {
             naming.before(before, left);

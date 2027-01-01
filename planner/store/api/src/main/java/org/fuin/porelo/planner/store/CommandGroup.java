@@ -20,6 +20,9 @@ import java.util.regex.Pattern;
  *     save of the same window is judged behind it on the items it writes
  * @param needs by a command's id the commands before it that it cannot stand without; a command not
  *     named here cannot stand without any one before it
+ * @param rules for a save the planner makes itself, by the id of each issue it moves on, the
+ *     working state whose work rule it follows; such a move is the planner's, whoever's call the
+ *     group is made in. Empty for any other save
  */
 public record CommandGroup(
         String id,
@@ -27,7 +30,8 @@ public record CommandGroup(
         boolean settles,
         String caller,
         String window,
-        Map<String, List<String>> needs) {
+        Map<String, List<String>> needs,
+        Map<String, String> rules) {
 
     /** The most characters a window's id holds. */
     public static final int MOST_WINDOW = 64;
@@ -94,7 +98,7 @@ public record CommandGroup(
             final boolean settles,
             final String caller,
             final String window) {
-        this(id, commands, settles, caller, window, Map.of());
+        this(id, commands, settles, caller, window, Map.of(), Map.of());
     }
 
     /**
@@ -119,6 +123,7 @@ public record CommandGroup(
         final var copied = new HashMap<String, List<String>>();
         needs.forEach((command, before) -> copied.put(command, List.copyOf(before)));
         needs = Map.copyOf(copied);
+        rules = Map.copyOf(rules);
         for (final Command command : commands) {
             if (!ids.containsAll(needs.getOrDefault(command.id(), List.of()))) {
                 throw new IllegalArgumentException("A command needs one that is not before it.");
@@ -150,7 +155,7 @@ public record CommandGroup(
      * @return the group with that window
      */
     public CommandGroup from(final String named) {
-        return new CommandGroup(id, commands, settles, caller, named, needs);
+        return new CommandGroup(id, commands, settles, caller, named, needs, rules);
     }
 
     /**
@@ -160,7 +165,7 @@ public record CommandGroup(
      * @return the group with those needs
      */
     public CommandGroup needing(final Map<String, List<String>> named) {
-        return new CommandGroup(id, commands, settles, caller, window, named);
+        return new CommandGroup(id, commands, settles, caller, window, named, rules);
     }
 
     /**
@@ -170,6 +175,16 @@ public record CommandGroup(
      * @return the group with that caller
      */
     public CommandGroup by(final String named) {
-        return new CommandGroup(id, commands, settles, named, window, needs);
+        return new CommandGroup(id, commands, settles, named, window, needs, rules);
+    }
+
+    /**
+     * Answers the same group as one the planner makes itself by its work rules.
+     *
+     * @param named by the id of each issue it moves on the working state whose rule it follows
+     * @return the group with those rules
+     */
+    public CommandGroup under(final Map<String, String> named) {
+        return new CommandGroup(id, commands, settles, caller, window, needs, named);
     }
 }

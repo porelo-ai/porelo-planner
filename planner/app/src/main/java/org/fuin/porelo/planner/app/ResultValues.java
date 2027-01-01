@@ -114,6 +114,18 @@ final class ResultValues {
     }
 
     /**
+     * Reads the state a result gives its issue.
+     *
+     * @param issue the issue's id
+     * @param values the values
+     * @return the state by the issue's id, none when the values name none
+     */
+    static Map<String, String> gives(final String issue, final Map<String, String> values) {
+        final @Nullable String to = values.get(TO);
+        return to == null ? Map.of() : Map.of(issue, to);
+    }
+
+    /**
      * Reads a result from its values.
      *
      * @param issue the issue's id

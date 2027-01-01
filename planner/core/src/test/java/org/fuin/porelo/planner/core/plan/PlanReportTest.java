@@ -206,6 +206,40 @@ class PlanReportTest {
     }
 
     @Test
+    void anIssueThePlannerMovedOnByARuleIsADecisionAndItsOwnBookkeepingIsNot() {
+        // Harm: the person never reads which issues the planner moved on, or reads each take into
+        // work and each save's count beside them.
+        final Map<String, String> states = Map.of("story", "ST1", "from", "Building", "to", "Done");
+        final Log log = new Log().started();
+        int revision = 2;
+        for (final @Nullable String rule : new String[] {"Building", null}) {
+            log.events.add(
+                    new PlanEvent(
+                            revision++,
+                            T0,
+                            EventKind.ISSUE_MOVED,
+                            Maker.PLANNER,
+                            PlanReasons.MOVED,
+                            rule,
+                            "AA1",
+                            states));
+        }
+        log.events.add(
+                new PlanEvent(
+                        revision,
+                        T0,
+                        EventKind.ISSUE_MOVED,
+                        Maker.PLANNER,
+                        PlanReasons.SAVED,
+                        "Building",
+                        "ST1",
+                        Map.of("items", "2")));
+
+        assertThat(log.groups().stream().filter(each -> !each.startsWith("1 ")).toList())
+                .containsExactly("2 DECISION");
+    }
+
+    @Test
     void whatWasAnsweredLeftRaisedAgainOrOrderedAgainWaitsForThePersonNoMore() {
         // Harm: the person is sent to a question that is settled, or never sees the open one.
         final Log log =

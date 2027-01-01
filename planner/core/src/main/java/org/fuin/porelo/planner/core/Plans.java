@@ -2026,12 +2026,16 @@ public final class Plans {
      * event that names the save and its number: the event and that the save was read are one write,
      * so a stop between two of them leaves the rest to the next read, and none is written twice.
      *
+     * <p>Of an ended plan whose tasks run on only what the planner moved on after one of them is
+     * written, as their ends are.
+     *
      * @return what is open once nothing is left to read, or null while no plan runs
      * @throws PlanStore.Unavailable when the plan's log cannot be read or written
      */
     private @Nullable Read read() {
         while (true) {
-            final @Nullable Plan plan = runningPlan();
+            final @Nullable Plan running = runningPlan();
+            final @Nullable Plan plan = running == null ? endedPlan() : running;
             if (plan == null) {
                 return null;
             }
@@ -2054,7 +2058,7 @@ public final class Plans {
                 ended.get().past(last);
                 continue;
             }
-            if (since.lost()) {
+            if (since.lost() && plan.running()) {
                 setup.told()
                         .accept(
                                 "The plan "
@@ -2071,7 +2075,7 @@ public final class Plans {
             }
             readTo = Math.max(readTo, since.newest());
             if (wrote == 0) {
-                return new Read(plan, since, seen);
+                return plan.running() ? new Read(plan, since, seen) : null;
             }
         }
     }
@@ -2086,6 +2090,10 @@ public final class Plans {
         Plan.@Nullable SavesRead at = plan.saves();
         int count = 0;
         for (final EndedSave save : saves) {
+            if (!plan.running() && save.rules().isEmpty()) {
+                // What others move after its end is not the plan's.
+                continue;
+            }
             for (final String item : new java.util.TreeSet<>(save.after().keySet())) {
                 final @Nullable String story = storyOf.get(item);
                 final @Nullable String from = save.before().get(item);
@@ -2097,7 +2105,16 @@ public final class Plans {
                         || before(plan, story, save)) {
                     continue;
                 }
-                final Maker maker = setup.makers().saved(record.latest(), story, save.caller());
+                final @Nullable String rule = save.rules().get(item);
+                // Beside the moves of a rule stand only those a run tells itself.
+                if (rule == null && !save.rules().isEmpty()
+                        || rule != null && !plan.running() && !ownTask(item, rule)) {
+                    continue;
+                }
+                final Maker maker =
+                        rule == null
+                                ? setup.makers().saved(record.latest(), story, save.caller())
+                                : Maker.PLANNER;
                 final Plan.@Nullable SavesRead expected = at;
                 final Plan[] after = new Plan[1];
                 try {
@@ -2106,7 +2123,7 @@ public final class Plans {
                             revision -> {
                                 final @Nullable Plan current = standing();
                                 if (current == null
-                                        || !current.running()
+                                        || current.state() != plan.state()
                                         || !java.util.Objects.equals(current.saves(), expected)
                                         || !story.equals(storyOf(current).get(item))) {
                                     throw new Superseded();
@@ -2118,7 +2135,7 @@ public final class Plans {
                                                 EventKind.ISSUE_MOVED,
                                                 maker,
                                                 PlanReasons.MOVED,
-                                                null,
+                                                rule,
                                                 item,
                                                 java.util.Map.of(
                                                         "story",
@@ -2133,7 +2150,9 @@ public final class Plans {
                                                         Long.toString(save.number())));
                                 after[0] = PlanFold.apply(current, event);
                                 // Before the log names it: who finds the save read finds it known.
-                                moved(item, story, from, to, new Follows(maker, save.id()));
+                                if (current.running()) {
+                                    moved(item, story, from, to, new Follows(maker, save.id()));
+                                }
                                 return setup.codec().line(event);
                             });
                 } catch (final Superseded goneOn) {
@@ -2212,6 +2231,28 @@ public final class Plans {
         return after[0];
     }
 
+    /**
+     * Whether an issue the planner moved on was worked by a task of this plan alone: another plan
+     * or a run of no plan may work it once this plan ended, and its moves are not this plan's.
+     */
+    private boolean ownTask(final String issue, final String rule) {
+        boolean own = false;
+        for (final org.fuin.porelo.planner.core.work.Run run : record.latest().runs().values()) {
+            final boolean worked =
+                    run.offers().stream()
+                            .anyMatch(
+                                    offer ->
+                                            offer.task() != null
+                                                    && offer.binding().state().equals(rule)
+                                                    && offer.binding().issues().contains(issue));
+            if (worked && !id.equals(run.plan())) {
+                return false;
+            }
+            own |= worked;
+        }
+        return own;
+    }
+
     /** Whether a save ended before the story joined the plan, so its moves are not the plan's. */
     private static boolean before(final Plan plan, final String story, final EndedSave save) {
         final org.fuin.porelo.planner.core.plan.@Nullable Baseline joined =
@@ -2243,6 +2284,23 @@ public final class Plans {
     private boolean saving() {
         return record.latest().runs().values().stream()
                 .anyMatch(run -> id.equals(run.plan()) && run.pending() != null && !run.halted());
+    }
+
+    /**
+     * The plan once it ended, while a run of it stands and a save ended that it has not read; else
+     * null, so an ended plan costs a look nothing more.
+     */
+    private @Nullable Plan endedPlan() {
+        final Installation.Kind installed = setup.installation().read().kind();
+        if (ended.get().since(readTo).saves().stream().allMatch(save -> save.rules().isEmpty())
+                || installed == Installation.Kind.UNREADABLE
+                || installed == Installation.Kind.HOMESERVER_MISSING
+                || record.latest().runs().values().stream()
+                        .noneMatch(run -> id.equals(run.plan()))) {
+            return null;
+        }
+        final @Nullable Plan plan = standing();
+        return plan != null && plan.state() == PlanState.ENDED ? plan : null;
     }
 
     /**

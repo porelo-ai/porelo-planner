@@ -112,7 +112,8 @@ final class OutboxFile {
                 || format.intValue() < 13 && !plansRead(tree)
                 || format.intValue() < 14 && !settled(tree)
                 || format.intValue() < 15 && !unmade(tree)
-                || format.intValue() < FORMAT && !numberless(tree)) {
+                || format.intValue() < 16 && !numberless(tree)
+                || format.intValue() < 17 && !ruleless(tree)) {
             throw unavailable("The outbox does not have its form.");
         }
         landed(tree);
@@ -290,6 +291,44 @@ final class OutboxFile {
                 return false;
             }
             saved.putObject("numbers");
+        }
+        return true;
+    }
+
+    /**
+     * Gives each command and each ended group of form 16 or earlier, which kept no work rule, none:
+     * nobody can tell later which rule the planner followed.
+     *
+     * @return false when the file holds what its form did not keep
+     */
+    static boolean ruleless(final JsonNode tree) {
+        final JsonNode written = tree.get("written");
+        if (written == null || !written.isArray()) {
+            return false;
+        }
+        final List<JsonNode> lists = new ArrayList<>();
+        lists.add(tree.get("entries"));
+        final JsonNode kept = tree.get("earlier");
+        if (kept != null && kept.isArray()) {
+            kept.values().forEach(each -> lists.add(each.get("entries")));
+        }
+        for (final JsonNode each : written.values()) {
+            if (!(each instanceof ObjectNode saved) || saved.has("rules")) {
+                return false;
+            }
+            saved.putObject("rules");
+            lists.add(saved.get("refused"));
+        }
+        for (final JsonNode list : lists) {
+            if (list == null || !list.isArray()) {
+                return false;
+            }
+            for (final JsonNode entry : list.values()) {
+                if (!(entry instanceof ObjectNode command) || command.has("rule")) {
+                    return false;
+                }
+                command.put("rule", "");
+            }
         }
         return true;
     }
@@ -648,6 +687,10 @@ final class OutboxFile {
                     || !each.items().containsAll(each.numbers().values())) {
                 throw new IllegalArgumentException("a create that made no item of its group");
             }
+            if (!each.after().keySet().containsAll(each.rules().keySet())
+                    || !each.rules().values().stream().allMatch(OutboxFile::state)) {
+                throw new IllegalArgumentException("a rule of no issue moved");
+            }
             for (final Entry refused : each.refused()) {
                 if (!refused.group().equals(each.group()) || !refused.stopped()) {
                     throw new IllegalArgumentException("a refused command of another group");
@@ -756,14 +799,19 @@ final class OutboxFile {
                     .queued(entry.window(), entry.behind())
                     .begun(entry.begun())
                     .needing(entry.needs())
+                    .under(entry.rule())
                     .equals(entry)) {
                 throw new IllegalArgumentException("changes not of their kind");
             }
             if (!entry.gives().keySet().containsAll(entry.before().keySet())
                     || !entry.before().values().stream().allMatch(OutboxFile::state)
-                    || !entry.before().isEmpty() && entry.settles()) {
-                // A run's save is told by its run, never by the states it keeps here.
+                    || !entry.before().isEmpty() && !entry.tells()) {
+                // A run's save that names no rule is told by its run, never by states kept here.
                 throw new IllegalArgumentException("a state before of no item it moves");
+            }
+            if (!entry.rule().isEmpty()
+                    && (!state(entry.rule()) || !entry.gives().containsKey(entry.target()))) {
+                throw new IllegalArgumentException("a rule of no issue it moves");
             }
             if (entry.waits() && (!runs || entry.state() != State.QUEUED)) {
                 // Only a command of this source put back to wait for the tracker waits for it.

@@ -3217,6 +3217,9 @@ class ReportIntakeTest extends WorkRunSupport {
         final Offered build = f.order().tasks().getFirst();
         assertThat(build.task().issues()).as("the blocker is built").containsExactly("AA1");
         f.start(build);
+        assertThat(f.queue.groups)
+                .as("a take into work is no move on by a rule")
+                .allSatisfy(each -> assertThat(each.rules()).isEmpty());
         f.run.report(
                 "task",
                 new Report(build.offer(), Event.ENDED, "box", "workstation", unlanded("Built")));
@@ -3228,6 +3231,9 @@ class ReportIntakeTest extends WorkRunSupport {
                 .as("the issue it blocked is free")
                 .isEmpty();
         final org.fuin.porelo.planner.store.CommandGroup group = f.queue.groups.getLast();
+        assertThat(group.rules())
+                .as("the rule of the task's stage")
+                .isEqualTo(java.util.Map.of("AA1", "Building"));
         assertThat(group.commands())
                 .as("the move and the link's removal are one group")
                 .anyMatch(
