@@ -728,7 +728,7 @@ class _ReworkingDialogState extends State<_ReworkingDialog> {
         TextButton(
           key: const Key('reading-rework-more'),
           onPressed: () => Navigator.pop(context, const _Decision('ONE_MORE_ROUND')),
-          child: const Text('One more reading'),
+          child: const Text('One more round'),
         ),
         FilledButton(
           key: const Key('reading-rework-send'),

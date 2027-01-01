@@ -90,7 +90,10 @@ public final class ReadingCycle {
     public enum Choice {
         /** Review anyway, the findings going with the issue. */
         REVIEW_ANYWAY,
-        /** One more reading. */
+        /**
+         * One more round: a rework with the blocking findings, whose work is read next, or a
+         * reading of the same work where there is nothing to rework or no rule to rework by.
+         */
         ONE_MORE_ROUND,
         /** Rework with the blocking findings and the operator's words, if any. */
         REWORK
@@ -124,6 +127,7 @@ public final class ReadingCycle {
      * @param words the operator's words, required for a rework only without blocking findings
      * @param findings the stopped reading's saved findings, never a request's word for them
      * @param unreadable whether the reading stopped because its findings could not be read
+     * @param reworks whether the project's rules take the issue from its reading to a rework
      * @return the rounds after the choice and where the issue goes: Review, or work for one more
      *     reading or a rework; no reading is counted before it ends
      * @throws Refused when the reading is not stopped, the round moved on, a rework follows a
@@ -136,7 +140,8 @@ public final class ReadingCycle {
             final Choice choice,
             final String words,
             final List<WorkEnds.Finding> findings,
-            final boolean unreadable) {
+            final boolean unreadable,
+            final boolean reworks) {
         Objects.requireNonNull(words, "words");
         if (!rounds.stopped()) {
             throw new Refused("ReadingNotStopped");
@@ -154,7 +159,12 @@ public final class ReadingCycle {
             case REVIEW_ANYWAY ->
                     new Counted(
                             new Rounds(rounds.rounds(), rounds.roundsMost(), false), Next.REVIEW);
-            case ONE_MORE_ROUND -> new Counted(granted, Next.READ);
+            case ONE_MORE_ROUND ->
+                    new Counted(
+                            granted,
+                            reworks && !unreadable && new WorkEnds.Read(findings).blocking()
+                                    ? Next.REWORK
+                                    : Next.READ);
             case REWORK -> {
                 if (unreadable) {
                     throw new Refused("ReworkNeedsFindings");

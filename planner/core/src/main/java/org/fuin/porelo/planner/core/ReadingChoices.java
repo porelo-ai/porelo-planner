@@ -131,7 +131,8 @@ final class ReadingChoices {
                                                 choice,
                                                 comment,
                                                 previous.findings(),
-                                                previous.unreadable());
+                                                previous.unreadable(),
+                                                reworks(board, work, run, issue));
                             } catch (final ReadingCycle.Refused refused) {
                                 if ("ReadingRoundChanged".equals(refused.getMessage())) {
                                     throw WorkRefusal.readingRoundChanged(
@@ -194,6 +195,20 @@ final class ReadingChoices {
                                     following);
                         });
         return saves.answer(saves.landed(chosen.planned()), chosen.following());
+    }
+
+    /** Whether the rule of the issue's last reading takes it from its state to a rework. */
+    private static boolean reworks(
+            final Board board, final Work work, final Run run, final Issue issue) {
+        final Map<String, WorkRule> rules = WorkRules.check(board.workflow(), work).rules();
+        return run.offers().stream()
+                .filter(ReportIntake::landedReader)
+                .filter(o -> o.binding().issues().equals(List.of(issue.id())))
+                .reduce((left, right) -> right)
+                .map(o -> o.binding().rule().blocked())
+                .map(rules::get)
+                .filter(rule -> rule.from().contains(issue.state()))
+                .isPresent();
     }
 
     /**
@@ -372,7 +387,8 @@ final class ReadingChoices {
                         choice,
                         "",
                         stopped.findings(),
-                        stopped.unreadable());
+                        stopped.unreadable(),
+                        true);
         follow(
                 saves, board, work, draft, run, reading, issue, counted, choice, "", null,
                 following);

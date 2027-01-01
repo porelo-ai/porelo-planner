@@ -264,7 +264,7 @@ void main() {
     await tester.tap(find.byKey(const Key('reading-resolve Stopped REWORK')));
     await settle(tester);
     expect(find.byKey(const Key('reading-rework-review')), findsOneWidget, reason: 'Review anyway is offered');
-    expect(find.byKey(const Key('reading-rework-more')), findsOneWidget, reason: 'One more reading is offered');
+    expect(find.byKey(const Key('reading-rework-more')), findsOneWidget, reason: 'One more round is offered');
     await tester.tap(find.byKey(const Key('reading-rework-send')));
     await settle(tester);
     final sent = backend.work.calls.where((call) => call.$1 == 'ResolveIssueReading').map((call) => call.$2);

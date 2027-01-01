@@ -1762,6 +1762,8 @@ class WorkRunTest extends WorkRunSupport {
                         "box",
                         "workstation",
                         ended("Findings:\n1. blocking | - | - | Preserve data")));
+        f.store.work =
+                NextStepTest.withRule(f.store.work, "Reworking", NextStepTest.choices("Backlog"));
         final var again =
                 f.run.choose(
                         "ST1",
@@ -1808,6 +1810,8 @@ class WorkRunTest extends WorkRunSupport {
                         "workstation",
                         ended("Findings:\n1. blocking | - | - | Preserve data")));
         f.record.value = withoutLandings(f.record.value);
+        f.store.work =
+                NextStepTest.withRule(f.store.work, "Reworking", NextStepTest.choices("Backlog"));
         final var again =
                 f.run.choose(
                         "ST1",
@@ -2830,9 +2834,40 @@ class WorkRunTest extends WorkRunSupport {
     }
 
     @Test
+    void oneMoreRoundAfterABlockingFindingReworksItBeforeItIsReadAgain() {
+        // Harm: a round that only reads finds the same again, and the finding is never mended.
+        final Fixture f = reworkingThenReading();
+
+        final var again =
+                f.run.choose(
+                        "ST1",
+                        "AA1",
+                        1,
+                        ReadingCycle.Choice.ONE_MORE_ROUND,
+                        "",
+                        Basis.of(f.store.board()),
+                        null);
+
+        assertThat(again.tasks())
+                .as("one rework is offered, with the finding")
+                .singleElement()
+                .satisfies(
+                        o -> {
+                            assertThat(offerOf(f.run.work("ST1"), o.offer()).binding().state())
+                                    .as("the rework's state")
+                                    .isEqualTo("Reworking");
+                            assertThat(o.task().prompt())
+                                    .as("the finding")
+                                    .contains("Preserve data");
+                        });
+    }
+
+    @Test
     void anotherRoundOfAReadingStartedByHandReadsTheSameBuild() {
         // A round with no build to read is lost, and the issue stays stuck in Reading.
         final Fixture f = blockedHandReading();
+        f.store.work =
+                NextStepTest.withRule(f.store.work, "Reworking", NextStepTest.choices("Backlog"));
         final var again =
                 f.run.choose(
                         "ST1",

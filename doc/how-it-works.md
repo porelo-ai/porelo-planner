@@ -749,6 +749,9 @@ baselines and forecasts are kept per story, and per issue of no story.
   findings and the Reworking rule's first mode and model, as the person's choice of a rework without words does. The
   person is asked after the last round, when the findings cannot be read, and when no rework can follow. A run of no
   plan, or of a plan that ended, asks the person at each blocking reading.
+- **One more round of a stopped reading begins with the rework of its blocking findings**, in the Reworking rule's
+  first mode and model, and the new work is read next. Where the findings could not be read, or no rule takes the issue
+  to a rework, the same work is read again.
 - **A released plan holds its issues in the tracker's text field `Plan`**, which reads `<host id>/<plan id>`: the
   host id is the planner's own opaque id, made once and kept in its state folder. Before the release's PLAN_STARTED,
   the draft's mark is written on each of its issues that lacks it, through the store's field write and checked

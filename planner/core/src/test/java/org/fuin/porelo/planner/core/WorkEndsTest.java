@@ -261,7 +261,6 @@ class WorkEndsTest {
                         "Findings:\n1. blocking | - | - | a finding\n(none)",
                         "Findings: (none)\nFindings:\n",
                         "Findings: two words",
-                        "Findings:\nFindings:\n",
                         "Findings:\n1. note | - | - | a\nFindings:\n",
                         "Findings:\n2. note | - | - | skips one",
                         "Findings:\n1. note | - | - | a\n\n2. note | - | - | gap",
@@ -299,6 +298,26 @@ class WorkEndsTest {
         answer.append(WorkEnds.MOST_FINDINGS + 1).append(". note | - | - | n\n");
         assertThat(WorkEnds.judge(true, Outcome.DONE, answer.toString()))
                 .as("one more")
+                .isEqualTo(new NeedsOperator(Reason.INVALID_FINDINGS));
+    }
+
+    @Test
+    void aFindingsBlockRepeatedWordForWordIsReadOnce() {
+        // Harm: an answer that names its findings stops the reading as one nobody can read.
+        final String block =
+                "Findings:\n1. blocking | a.txt | 3 | Broken.\n2. note | - | - | Fine.";
+        final Read read =
+                (Read)
+                        WorkEnds.judge(
+                                true, Outcome.DONE, "Read it.\n\n" + block + "\n\n" + block + "\n");
+        assertThat(read.findings()).as("each finding once").hasSize(2);
+        assertThat(read.blocking()).as("the blocking one counts").isTrue();
+        assertThat(
+                        WorkEnds.judge(
+                                true,
+                                Outcome.DONE,
+                                block + "\n\nFindings:\n1. note | - | - | Something else."))
+                .as("another block could hide the first")
                 .isEqualTo(new NeedsOperator(Reason.INVALID_FINDINGS));
     }
 }

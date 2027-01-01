@@ -225,7 +225,8 @@ public final class WorkEnds {
     }
 
     /**
-     * Reads the one findings block at the end of a reader's answer.
+     * Reads the one findings block at the end of a reader's answer, which may be repeated word for
+     * word.
      *
      * @param answer the reader's last message
      * @return the findings, empty for none, or null when the answer holds no single well-formed
@@ -236,20 +237,26 @@ public final class WorkEnds {
             return null;
         }
         final List<String> lines = List.of(answer.replace("\r\n", "\n").split("\n", -1));
-        int block = -1;
+        final List<Integer> blocks = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++) {
             final String line = lines.get(i).strip();
             if (line.equals(BLOCK) || line.startsWith(BLOCK + " ")) {
-                if (block >= 0) {
-                    // A second block could hide the reader's own behind one written by another.
-                    return null;
-                }
-                block = i;
+                blocks.add(i);
             }
         }
-        if (block < 0) {
+        if (blocks.isEmpty()) {
             return null;
         }
+        // A block repeated word for word says nothing else; any other second block could hide the
+        // reader's own behind one written by another.
+        for (int i = 1; i < blocks.size(); i++) {
+            final int end = i + 1 < blocks.size() ? blocks.get(i + 1) : lines.size();
+            if (!said(lines.subList(blocks.get(i - 1), blocks.get(i)))
+                    .equals(said(lines.subList(blocks.get(i), end)))) {
+                return null;
+            }
+        }
+        final int block = blocks.getLast();
         final String after = lines.get(block).strip().substring(BLOCK.length()).strip();
         final List<String> rows = new ArrayList<>(lines.subList(block + 1, lines.size()));
         // Markdown puts a blank line under a heading; a gap between rows stays refused.
@@ -286,6 +293,11 @@ public final class WorkEnds {
             findings.add(finding);
         }
         return findings;
+    }
+
+    /** A block's text without the blank space around it. */
+    private static String said(final List<String> block) {
+        return String.join("\n", block).strip();
     }
 
     private static boolean none(final String words) {

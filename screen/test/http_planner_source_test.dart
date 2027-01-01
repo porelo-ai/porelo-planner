@@ -1343,7 +1343,6 @@ void main() {
   test('HTTP reading decisions refuse mismatched roles and decided issues', () async {
     final (planner, source) = await startedSources();
     for (final (choice, task) in [
-      ('ONE_MORE_ROUND', servedFollowUp(10, role: 'author')),
       ('ONE_MORE_ROUND', servedFollowUp(10)..['issues'] = ['PR1.1']),
       ('REWORK', servedFollowUp(10)),
       ('REWORK', servedFollowUp(10, role: 'author')..['issues'] = ['PR1.1']),

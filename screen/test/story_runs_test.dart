@@ -295,7 +295,6 @@ void main() {
     final decision = await reading();
     source.reply['work'] = servedContinuationWork(anotherAtWork: true);
     for (final (choice, task) in [
-      ('ONE_MORE_ROUND', servedFollowUp(10, role: 'author')),
       ('ONE_MORE_ROUND', _follow(10)..['issues'] = ['PR1.1']),
       ('REWORK', _follow(10)),
       ('REWORK', servedFollowUp(10, role: 'author')..['issues'] = ['PR1.1']),
@@ -309,6 +308,16 @@ void main() {
     }
     source.reply['tasks'] = [_follow(10)];
     await decision.resolve('ONE_MORE_ROUND');
+    expect(decision.submitted, isTrue);
+  });
+
+  // Harm: the rework one more round begins with is refused as an answer nobody asked for.
+  test('one more round may begin with a rework', () async {
+    final decision = await reading();
+    source.reply['work'] = servedContinuationWork(anotherAtWork: true);
+    source.reply['tasks'] = [servedFollowUp(10, role: 'author')];
+    await decision.resolve('ONE_MORE_ROUND');
+    expect(decision.problem, isNull);
     expect(decision.submitted, isTrue);
   });
 

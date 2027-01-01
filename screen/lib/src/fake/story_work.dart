@@ -420,8 +420,10 @@ class MockStoryWork {
         final most = issue['roundsMost'] as int;
         issue['roundsMost'] = most > rounds ? most : rounds + 1;
         issue['atWork'] = true;
-        issue['state'] = choice == 'REWORK' ? 'Reworking' : 'Reading';
-        if (choice == 'ONE_MORE_ROUND') issue['rounds'] = rounds + 1;
+        // One more round reworks the blocking findings first; a reading nobody could read is only read again.
+        final reworks = choice == 'REWORK' || blocking && !unreadable.containsKey(issue['id']);
+        issue['state'] = reworks ? 'Reworking' : 'Reading';
+        if (!reworks) issue['rounds'] = rounds + 1;
       }
       final work = <String, dynamic>{
         ...emptyWork(),

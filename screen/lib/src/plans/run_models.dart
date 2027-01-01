@@ -243,11 +243,11 @@ extension IssueWorkReplyView on IssueWorkReply {
 /// The checks of the authoritative outcome of a reading decision.
 extension ReadingReplyCheck on ReadingReply {
   /// Refuses an answer whose work or follow-ups the screen cannot act on, or that does not confirm the decision
-  /// [choice] on [decided]: one more round reads the work again, a rework pushes it.
+  /// [choice] on [decided]: a rework pushes the work, and one more round does so or reads the work again.
   void check(String decided, String choice) {
     checkFollowUps(revision, tasks, work);
     bool fits(TaskRole? role) => switch (choice) {
-      ReadingChoice.oneMoreRound => role?.readsWork == true,
+      ReadingChoice.oneMoreRound => role?.readsWork == true || role?.pushesWork == true,
       ReadingChoice.rework => role?.pushesWork == true,
       _ => false,
     };
