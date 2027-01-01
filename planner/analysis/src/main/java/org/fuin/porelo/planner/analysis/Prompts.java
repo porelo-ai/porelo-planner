@@ -1,6 +1,9 @@
 package org.fuin.porelo.planner.analysis;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /** The words an analysis gives its agents: the first turn and the given files. */
 final class Prompts {
@@ -114,11 +117,23 @@ final class Prompts {
      * The stories as the agents read them.
      *
      * @param stories the stories
+     * @param taken what the project's finished issues took
      * @param revision the revision
      * @return the text of stories.md
      */
-    static String stories(final List<Story> stories, final int revision) {
+    static String stories(final List<Story> stories, final Taken taken, final int revision) {
         final StringBuilder text = new StringBuilder("# Revision ").append(revision).append("\n");
+        text.append("\n## What finished issues took, in minutes and new tokens\n");
+        stories.stream()
+                .flatMap(story -> story.issues().stream())
+                .map(Story.Issue::repository)
+                .distinct()
+                .forEach(
+                        repository ->
+                                sizes(
+                                        text,
+                                        repository,
+                                        taken.sizes().getOrDefault(repository, List.of())));
         for (final Story story : stories) {
             text.append("\n## Story ")
                     .append(story.id())
@@ -136,12 +151,76 @@ final class Prompts {
                         .append(issue.size() == null ? "none" : issue.size())
                         .append("\n- Estimate: ")
                         .append(issue.estimate() == null ? "none" : issue.estimate() + " min")
+                        .append("\n- Most like it among the finished issues: ")
+                        .append(nearest(taken.nearest().get(issue.id())))
                         .append("\n\n")
                         .append(issue.text())
                         .append("\n");
             }
         }
         return text.toString();
+    }
+
+    private static void sizes(
+            final StringBuilder text, final String repository, final List<Taken.Size> sizes) {
+        text.append("\n### Repository ").append(repository).append("\n\n");
+        final List<Taken.Size> measured =
+                sizes.stream()
+                        .filter(size -> size.minutes() != null || size.tokens() != null)
+                        .toList();
+        if (measured.isEmpty()) {
+            text.append("Nothing is measured yet.\n");
+            return;
+        }
+        for (final Taken.Size size : measured) {
+            text.append("- ").append(size.size()).append(": minutes ");
+            figures(text, size.minutes());
+            text.append("; new tokens ");
+            figures(text, size.tokens());
+            text.append("\n");
+        }
+    }
+
+    private static void figures(final StringBuilder text, final Taken.@Nullable Figures figures) {
+        if (figures == null) {
+            text.append("not measured yet");
+            return;
+        }
+        text.append("median ")
+                .append(number(figures.median()))
+                .append(", 80th percentile ")
+                .append(number(figures.p80()))
+                .append(", from ")
+                .append(figures.issues())
+                .append(figures.own() ? " issues of this repository" : " issues of the project");
+    }
+
+    private static String nearest(final Taken.@Nullable Nearest nearest) {
+        if (nearest == null) {
+            return "none";
+        }
+        return nearest.id()
+                + ": "
+                + Analyses.oneLine(nearest.title())
+                + " (size "
+                + (nearest.size() == null ? "unknown" : nearest.size())
+                + ", "
+                + (nearest.minutes() == null
+                        ? "minutes unknown"
+                        : number(nearest.minutes()) + " min")
+                + ", "
+                + (nearest.tokens() == null
+                        ? "new tokens unknown"
+                        : number(nearest.tokens()) + " new tokens")
+                + ")";
+    }
+
+    /** A figure with at most one decimal and no exponent, which a sum of tokens would get. */
+    private static String number(final double figure) {
+        return BigDecimal.valueOf(figure)
+                .setScale(1, RoundingMode.HALF_UP)
+                .stripTrailingZeros()
+                .toPlainString();
     }
 
     /**

@@ -109,4 +109,42 @@ class IssueTest {
                 .as("a store that cannot tell")
                 .isNull();
     }
+
+    @Test
+    void everyCopyOfAnIssueKeepsItsTokens() {
+        // Harm: a write or a correction of the board copies the issue, and what it cost is gone
+        // from the figures until the store is read anew.
+        final Issue issue =
+                new Issue(
+                                "AB1",
+                                "alpha",
+                                "Part",
+                                "Parked",
+                                "S",
+                                List.of(),
+                                null,
+                                null,
+                                "",
+                                Worker.AGENT,
+                                Risk.ORDINARY)
+                        .withTokens(1200.0);
+
+        assertThat(
+                        List.of(
+                                issue.withNames(issue.names()),
+                                issue.withVersion(issue.version()),
+                                issue.withState("Done"),
+                                issue.withStateSince(null),
+                                issue.withCreated(null),
+                                issue.withPlan("plan"),
+                                issue.withPriority("High"),
+                                issue.withWarnings(List.of()),
+                                issue.withWorkerAndRisk(Worker.MANUAL, Risk.HARM),
+                                issue.withBlockedBy(List.of()),
+                                issue.withWaits(List.of()),
+                                issue.withLabels(List.of())))
+                .as("each copy")
+                .extracting(Issue::tokens)
+                .containsOnly(1200.0);
+    }
 }

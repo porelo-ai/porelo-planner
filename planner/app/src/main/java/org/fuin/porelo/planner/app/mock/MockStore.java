@@ -353,6 +353,7 @@ public final class MockStore implements PlanningStore {
                         issue.waitsOn(),
                         labels)
                 .withStateSince(issue.stateSince())
+                .withTokens(issue.tokens())
                 .withPlan(issue.plan());
     }
 
@@ -630,6 +631,7 @@ public final class MockStore implements PlanningStore {
                                             issue.waitsOn())
                                     .withLabels(issue.labels())
                                     .withStateSince(issue.stateSince())
+                                    .withTokens(issue.tokens())
                                     .withPlan(issue.plan()));
         }
         final Board sized =
@@ -716,6 +718,7 @@ public final class MockStore implements PlanningStore {
                                             known.waitsOn())
                                     .withLabels(known.labels())
                                     .withStateSince(known.stateSince())
+                                    .withTokens(known.tokens())
                                     .withPlan(known.plan())
                             : known);
         }
@@ -821,6 +824,7 @@ public final class MockStore implements PlanningStore {
                                             known.waitsOn())
                                     .withLabels(known.labels())
                                     .withStateSince(known.stateSince())
+                                    .withTokens(known.tokens())
                                     .withPlan(known.plan())
                             : known);
         }
@@ -919,6 +923,7 @@ public final class MockStore implements PlanningStore {
                                             known.waitsOn())
                                     .withLabels(newLabels)
                                     .withStateSince(known.stateSince())
+                                    .withTokens(known.tokens())
                                     .withPlan(known.plan())
                             : known);
         }
@@ -1363,6 +1368,7 @@ public final class MockStore implements PlanningStore {
                                     issue.labels())
                             // A moved issue has not stood in its new state before.
                             .withStateSince(state.equals(issue.state()) ? issue.stateSince() : null)
+                            .withTokens(issue.tokens())
                             .withPlan(issue.plan()));
         }
         final List<Story> stories = new ArrayList<>();

@@ -23,6 +23,8 @@ import org.jspecify.annotations.Nullable;
  *     is worked with the higher of its own and its parent's
  * @param estimate the minutes it is expected to take, if it was estimated
  * @param minutes the minutes its work took so far, if the store keeps them
+ * @param tokens the new tokens its work spent so far, or null where the store keeps none or cannot
+ *     read them
  * @param priority its priority, one of {@link Story#PRIORITIES}, or null when the store holds none
  *     or one outside them
  * @param warnings what the store could not read in it; its state may be none of the workflow's only
@@ -58,6 +60,7 @@ public record Issue(
         Risk risk,
         @Nullable Double estimate,
         @Nullable Double minutes,
+        @Nullable Double tokens,
         @Nullable String priority,
         List<Warning> warnings,
         List<Wait> waitsOn,
@@ -91,6 +94,9 @@ public record Issue(
         if (minutes != null && !(minutes >= 0 && Double.isFinite(minutes))) {
             throw new IllegalArgumentException("Issue " + id + " has no sound minutes");
         }
+        if (tokens != null && !(tokens >= 0 && Double.isFinite(tokens))) {
+            throw new IllegalArgumentException("Issue " + id + " has no sound tokens");
+        }
         if (priority != null && !Story.PRIORITIES.contains(priority)) {
             throw new IllegalArgumentException(
                     "The priority of " + id + " is none of " + Story.PRIORITIES);
@@ -99,6 +105,81 @@ public record Issue(
         if (plan != null && plan.isBlank()) {
             plan = null;
         }
+    }
+
+    /**
+     * An issue whose store keeps no tokens, or cannot read them.
+     *
+     * @param id the id
+     * @param repository the repository
+     * @param title the title
+     * @param state the state
+     * @param size the size, or null
+     * @param blockedBy the blockers
+     * @param parent the parent, or null
+     * @param link the link, or null
+     * @param text the text
+     * @param worker the worker
+     * @param risk the risk
+     * @param estimate the estimate, or null
+     * @param minutes the minutes taken, or null
+     * @param priority the priority, or null
+     * @param warnings the warnings
+     * @param waitsOn the waits outside the board
+     * @param version the version
+     * @param labels the labels
+     * @param stateSince when it entered its state, or null
+     * @param created when it was made on its tracker, or null
+     * @param plan the text of its field {@code Plan}, or null
+     * @param names how its tracker names it
+     */
+    public Issue(
+            final String id,
+            final String repository,
+            final String title,
+            final String state,
+            final @Nullable String size,
+            final List<String> blockedBy,
+            final @Nullable String parent,
+            final @Nullable URI link,
+            final String text,
+            final Worker worker,
+            final Risk risk,
+            final @Nullable Double estimate,
+            final @Nullable Double minutes,
+            final @Nullable String priority,
+            final List<Warning> warnings,
+            final List<Wait> waitsOn,
+            final Version version,
+            final List<String> labels,
+            final @Nullable Instant stateSince,
+            final @Nullable Instant created,
+            final @Nullable String plan,
+            final ItemNames names) {
+        this(
+                id,
+                repository,
+                title,
+                state,
+                size,
+                blockedBy,
+                parent,
+                link,
+                text,
+                worker,
+                risk,
+                estimate,
+                minutes,
+                null,
+                priority,
+                warnings,
+                waitsOn,
+                version,
+                labels,
+                stateSince,
+                created,
+                plan,
+                names);
     }
 
     /**
@@ -194,6 +275,7 @@ public record Issue(
                 risk,
                 estimate,
                 minutes,
+                tokens,
                 priority,
                 warnings,
                 waitsOn,
@@ -668,6 +750,7 @@ public record Issue(
                 risk,
                 estimate,
                 minutes,
+                tokens,
                 priority,
                 warnings,
                 waitsOn,
@@ -700,12 +783,46 @@ public record Issue(
                 risk,
                 estimate,
                 minutes,
+                tokens,
                 priority,
                 warnings,
                 waitsOn,
                 version,
                 labels,
                 null,
+                created,
+                plan,
+                names);
+    }
+
+    /**
+     * This issue with the new tokens its work spent given.
+     *
+     * @param spent the new tokens, or null where they are unknown
+     * @return the issue with them
+     */
+    public Issue withTokens(final @Nullable Double spent) {
+        return new Issue(
+                id,
+                repository,
+                title,
+                state,
+                size,
+                blockedBy,
+                parent,
+                link,
+                text,
+                worker,
+                risk,
+                estimate,
+                minutes,
+                spent,
+                priority,
+                warnings,
+                waitsOn,
+                version,
+                labels,
+                stateSince,
                 created,
                 plan,
                 names);
@@ -732,6 +849,7 @@ public record Issue(
                 risk,
                 estimate,
                 minutes,
+                tokens,
                 priority,
                 warnings,
                 waitsOn,
@@ -764,6 +882,7 @@ public record Issue(
                 risk,
                 estimate,
                 minutes,
+                tokens,
                 priority,
                 warnings,
                 waitsOn,
@@ -797,6 +916,7 @@ public record Issue(
                 risk,
                 estimate,
                 minutes,
+                tokens,
                 priority,
                 warnings,
                 waitsOn,
@@ -890,6 +1010,7 @@ public record Issue(
                 risk,
                 estimate,
                 minutes,
+                tokens,
                 priority,
                 warnings,
                 waitsOn,
@@ -922,6 +1043,7 @@ public record Issue(
                 risk,
                 estimate,
                 minutes,
+                tokens,
                 priority,
                 warnings,
                 waitsOn,
@@ -956,6 +1078,7 @@ public record Issue(
                 risk,
                 estimate,
                 minutes,
+                tokens,
                 priority,
                 warnings,
                 waitsOn,
@@ -988,6 +1111,7 @@ public record Issue(
                 risk,
                 estimate,
                 minutes,
+                tokens,
                 priority,
                 warnings,
                 waitsOn,
@@ -1020,6 +1144,7 @@ public record Issue(
                 risk,
                 estimate,
                 minutes,
+                tokens,
                 priority,
                 warnings,
                 waits,
@@ -1052,6 +1177,7 @@ public record Issue(
                 risk,
                 estimate,
                 minutes,
+                tokens,
                 priority,
                 warnings,
                 waitsOn,

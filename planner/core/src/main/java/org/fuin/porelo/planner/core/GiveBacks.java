@@ -302,6 +302,7 @@ final class GiveBacks {
                                                         i.risk(),
                                                         i.estimate(),
                                                         i.minutes(),
+                                                        i.tokens(),
                                                         i.priority(),
                                                         i.warnings(),
                                                         i.waitsOn(),

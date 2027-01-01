@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Workflow;
@@ -12,7 +13,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The minutes a repository's finished issues of one size took, read from the board alone: each task
- * adds what it took to the issues it worked, so the figures hold also where its record is gone.
+ * adds what it took to the issues it worked, so the figures hold also where its record is gone. The
+ * new tokens the issues spent are told by the same rule.
  */
 public final class Velocity {
 
@@ -83,11 +85,30 @@ public final class Velocity {
      * @return the sorted samples by repository, then size, in the board's order of first sight
      */
     public static Map<String, Map<String, List<Double>>> samples(final Board board) {
+        return samples(board, Issue::minutes);
+    }
+
+    /**
+     * Groups the new tokens each finished, not rejected issue with a size spent, as {@link
+     * #samples(Board)} groups the minutes. An issue whose tokens are unknown gives no sample.
+     *
+     * @param board the board with the issues and their tokens
+     * @return the sorted samples by repository, then size, in the board's order of first sight
+     */
+    public static Map<String, Map<String, List<Double>>> tokens(final Board board) {
+        return samples(board, Issue::tokens);
+    }
+
+    private static Map<String, Map<String, List<Double>>> samples(
+            final Board board, final Function<Issue, @Nullable Double> figure) {
         final Map<String, Map<String, List<Double>>> samples = new LinkedHashMap<>();
         for (final Issue issue : board.issues()) {
-            final Double taken = issue.minutes();
+            final Double taken = figure.apply(issue);
             final String size = issue.size();
-            if (taken != null && size != null && measured(board.workflow(), issue)) {
+            if (taken != null
+                    && taken > 0
+                    && size != null
+                    && finished(board.workflow(), issue.state())) {
                 samples.computeIfAbsent(issue.repository(), key -> new LinkedHashMap<>())
                         .computeIfAbsent(size, key -> new ArrayList<>())
                         .add(taken);

@@ -2248,11 +2248,14 @@ public final class Analyses {
 
     /** The files every agent is given at a start; the issues' texts in them go into texts. */
     private Map<String, String> given(final State state, final Map<String, String> texts) {
-        final List<Story> read = board.stories(state.storyIds());
+        final Board.Measured measured = board.measured(state.storyIds());
+        final List<Story> read = measured.stories();
         read.forEach(story -> story.issues().forEach(issue -> texts.put(issue.id(), issue.text())));
         final Map<String, String> given = new LinkedHashMap<>();
         // An issue added since the start is none an agent may give an analysis.
-        given.put("stories.md", Prompts.stories(ordered(read, state.issueIds()), state.revision));
+        given.put(
+                "stories.md",
+                Prompts.stories(ordered(read, state.issueIds()), measured.taken(), state.revision));
         given.put("answers.md", Prompts.answers(state));
         given.put("format.md", Prompts.FORMAT_GUIDE);
         if (state.extension != null) {

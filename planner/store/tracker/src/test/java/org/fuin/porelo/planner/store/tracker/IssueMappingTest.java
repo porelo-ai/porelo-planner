@@ -1979,6 +1979,29 @@ class IssueMappingTest {
     }
 
     @Test
+    void anIssuesTokensAreReadFromTheirFieldAndOneMissingOrUnreadableIsUnknown() {
+        // Harm: an issue nobody measured counts as one that cost no tokens, and lowers the figure
+        // every estimate is made on.
+        final Item known =
+                new Item("example-lib", 1)
+                        .field(FieldNames.STATUS, "Backlog")
+                        .field(FieldNames.TOKENS, "300");
+        final Item missing = new Item("example-lib", 2).field(FieldNames.STATUS, "Backlog");
+        final Item unreadable =
+                new Item("example-lib", 3)
+                        .field(FieldNames.STATUS, "Backlog")
+                        .field(FieldNames.TOKENS, "1.5");
+
+        assertThat(read(known, missing, unreadable).issues())
+                .as("only the sound one is known")
+                .extracting(Issue::id, Issue::tokens)
+                .containsExactly(
+                        Tuple.tuple("example-lib#1", 300.0),
+                        Tuple.tuple("example-lib#2", null),
+                        Tuple.tuple("example-lib#3", null));
+    }
+
+    @Test
     void aStageSumFieldOutOfItsBoundsIsWarnedByNameThoughTheBoardShowsItNot() {
         // Harm: a VM minutes, Tokens or Stages set by hand to what no stage can add to, with no
         // sign on the card until a stage's save is refused over it.

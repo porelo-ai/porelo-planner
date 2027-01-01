@@ -71,6 +71,10 @@ class BoardWalksTest {
                     entry("core.MinutesLeft", "samples all finished issues once per board"),
                     entry("core.MoveIssues", "maps the board once per step of a batch"),
                     entry("core.Moves", "plans a batch over all issues, once per batch"),
+                    entry(
+                            "core.NearestIssue",
+                            "compares an issue's words with every finished issue's, once per issue"
+                                    + " of an analysis that starts its agents"),
                     entry("core.NextStep", "a rule over all sub-issues, once per writes"),
                     entry("core.RunReads", "a run's reads over all issues, once per judgment"),
                     entry("core.RunSaves", "maps the board once per staged save"),

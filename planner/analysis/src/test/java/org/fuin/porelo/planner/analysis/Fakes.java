@@ -268,6 +268,9 @@ final class Fakes {
     static final class Board implements org.fuin.porelo.planner.analysis.Board {
         final Map<String, Story> stories = new LinkedHashMap<>();
 
+        /** What finished issues took; nothing is measured by default. */
+        Taken taken = new Taken(Map.of(), Map.of());
+
         void put(final Story story) {
             stories.put(story.id(), story);
         }
@@ -283,6 +286,11 @@ final class Fakes {
                 found.add(story);
             }
             return found;
+        }
+
+        @Override
+        public Measured measured(final List<String> ids) {
+            return new Measured(stories(ids), taken);
         }
 
         /** The issues the board holds as closed. */

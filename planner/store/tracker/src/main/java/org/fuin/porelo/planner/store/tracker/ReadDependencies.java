@@ -219,6 +219,7 @@ final class ReadDependencies implements Dependencies {
                 item.risk(),
                 item.estimate(),
                 item.minutes(),
+                item.tokens(),
                 options.read(FieldValues.words(now.fields().get(new FieldName(options.field())))),
                 item.warnings(),
                 item.waitsOn(),

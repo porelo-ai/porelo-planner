@@ -59,6 +59,23 @@ class VelocityTest {
                 .containsExactly(60.0, 90.0, 120.0);
     }
 
+    // Harm: an issue whose tokens nobody could read counts as one that cost nothing, and an agent
+    // estimates too few.
+    @Test
+    void theTokensOfFinishedIssuesAreSampledAndAnUnknownOneIsNoSample() {
+        issue("EX1", "own", "M", "Finished", 10.0);
+        issue("EX2", "own", "M", "Finished", null);
+        issue("EX3", "own", "M", "Rejected", 10.0);
+        issue("EX4", "own", "M", "Finished", 10.0);
+        issues.set(0, issues.get(0).withTokens(5000.0));
+        issues.set(1, issues.get(1).withTokens(3000.0));
+        issues.set(2, issues.get(2).withTokens(1.0));
+
+        assertThat(Velocity.tokens(board()))
+                .as("the two finished issues with known tokens, with or without minutes")
+                .isEqualTo(Map.of("own", Map.of("M", List.of(3000.0, 5000.0))));
+    }
+
     private void issue(
             final String id,
             final String repository,

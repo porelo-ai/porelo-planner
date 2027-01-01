@@ -1272,6 +1272,13 @@ the person answers each point before the analysis is accepted and written to the
   an extension), which the keys are kept within; `getAnalysis` shows the analysis's own end beside it. A start Porelo
   itself refuses, such as for an agent that is not signed in, is answered `AnalysisStartRefused` with Porelo's name for
   it, its parameters and its words; `PoreloUnreachable` stays for a Porelo that gave no answer.
+- **What the agents estimate on.** Each agent's file `stories.md` holds, beside the stories and their issues, what the
+  project's finished issues took, from the same one read of the board: for each repository of these issues and each size
+  the median and the 80th percentile of the minutes and of the new tokens, from how many issues, and whether they are
+  the repository's own figures or the project's, by the rule of the velocity; and for each issue the finished issue of
+  its repository that shares the most words with it, with its id, title, size, minutes and new tokens. Where nothing is
+  measured the file says so and gives no figure, the minutes `stats/seed.csv` expects included. Costs are given in
+  tokens alone.
 - **Bounds.** An analysis ends at its end time, by default one hour after its first start, and at its usage bound,
   by default 40,000,000 tokens per issue. The usage is summed from Porelo's task records of its tasks since the first
   start. A poll that cannot read the usage, as while Porelo restarts, leaves the tasks running; the third such poll in

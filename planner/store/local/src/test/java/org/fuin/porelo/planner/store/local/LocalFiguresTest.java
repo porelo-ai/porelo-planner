@@ -114,6 +114,9 @@ class LocalFiguresTest {
         write(run("a", 1, 40.0, 900L));
 
         assertThat(fields()).as("the run once").isEqualTo(sums(12.5, 100, 1));
+        assertThat(store.board().issue(id).orElseThrow().tokens())
+                .as("the new tokens are read back as they were added")
+                .isEqualTo(100.0);
         assertThat(Files.readString(file())).as("the file untouched").isEqualTo(once);
     }
 

@@ -17,6 +17,29 @@ public interface Board {
     List<Story> stories(List<String> stories);
 
     /**
+     * Stories and what the project's finished issues took, all of one read of the board.
+     *
+     * @param stories the stories, in the order asked
+     * @param taken what finished issues took, for every issue of the stories and its repository
+     */
+    record Measured(List<Story> stories, Taken taken) {
+
+        /** Keeps its list as it is. */
+        public Measured {
+            stories = List.copyOf(stories);
+        }
+    }
+
+    /**
+     * Reads stories as {@link #stories} does, with what the project's finished issues took.
+     *
+     * @param stories the stories' ids
+     * @return both, of one read
+     * @throws AnalysisRefusal where a story is not on the board
+     */
+    Measured measured(List<String> stories);
+
+    /**
      * Which of these issues the board holds as closed now.
      *
      * @param issues the issues' ids

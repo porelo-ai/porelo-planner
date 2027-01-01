@@ -536,23 +536,24 @@ final class LocalReader {
             }
             issues.add(
                     new Issue(
-                            issue.id(),
-                            issue.repository(),
-                            issue.title(),
-                            issue.state(),
-                            issue.size(),
-                            issue.blockedBy(),
-                            issue.parent(),
-                            null,
-                            issue.text(),
-                            issue.worker(),
-                            issue.risk(),
-                            issue.estimate(),
-                            issue.minutes(),
-                            issue.priority(),
-                            warnings,
-                            issue.waitsOn(),
-                            issue.labels()));
+                                    issue.id(),
+                                    issue.repository(),
+                                    issue.title(),
+                                    issue.state(),
+                                    issue.size(),
+                                    issue.blockedBy(),
+                                    issue.parent(),
+                                    null,
+                                    issue.text(),
+                                    issue.worker(),
+                                    issue.risk(),
+                                    issue.estimate(),
+                                    issue.minutes(),
+                                    issue.priority(),
+                                    warnings,
+                                    issue.waitsOn(),
+                                    issue.labels())
+                            .withTokens(issue.tokens()));
         }
         final List<Story> stories = new ArrayList<>();
         for (final Story story : mapped.stories()) {

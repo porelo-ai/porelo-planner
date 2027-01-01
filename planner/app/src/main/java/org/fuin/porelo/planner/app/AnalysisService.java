@@ -37,13 +37,16 @@ import org.fuin.porelo.planner.analysis.Rules;
 import org.fuin.porelo.planner.analysis.Scope;
 import org.fuin.porelo.planner.analysis.Seen;
 import org.fuin.porelo.planner.analysis.Story;
+import org.fuin.porelo.planner.analysis.Taken;
 import org.fuin.porelo.planner.analysis.WorkRules;
 import org.fuin.porelo.planner.app.porelo.AnalysisStartRefused;
 import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.Moves;
+import org.fuin.porelo.planner.core.NearestIssue;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.StoryAnalyses;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.Velocity;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
@@ -54,6 +57,7 @@ import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.porelo.TaskNames;
 import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.StoreException;
@@ -966,6 +970,14 @@ public class AnalysisService implements OpenAnalysesOf {
                     }
 
                     @Override
+                    public Measured measured(final List<String> ids) {
+                        final Board now = projects.given(project).store().board();
+                        read.set(now);
+                        final List<Story> stories = AnalysisService.stories(now, ids);
+                        return new Measured(stories, taken(now, stories));
+                    }
+
+                    @Override
                     public java.util.Set<String> closed(final Collection<String> issues) {
                         return AnalysisService.closed(
                                 projects.given(project).store().board(), issues);
@@ -1099,6 +1111,56 @@ public class AnalysisService implements OpenAnalysesOf {
             stories.add(new Story(story.id(), story.title(), story.version().value(), issues));
         }
         return stories;
+    }
+
+    /** What the board's finished issues took, for each of the stories' issues and repositories. */
+    private static Taken taken(final Board now, final List<Story> stories) {
+        final Map<String, Map<String, List<Double>>> minutes = Velocity.samples(now);
+        final Map<String, Map<String, List<Double>>> tokens = Velocity.tokens(now);
+        final Map<String, List<Taken.Size>> sizes = new LinkedHashMap<>();
+        final Map<String, Taken.Nearest> nearest = new LinkedHashMap<>();
+        for (final Story story : stories) {
+            for (final Story.Issue issue : story.issues()) {
+                sizes.computeIfAbsent(
+                        issue.repository(),
+                        repository ->
+                                Fields.SIZES.stream()
+                                        .map(
+                                                size ->
+                                                        new Taken.Size(
+                                                                size,
+                                                                figures(minutes, repository, size),
+                                                                figures(tokens, repository, size)))
+                                        .toList());
+                now.issue(issue.id())
+                        .flatMap(held -> NearestIssue.of(held, now))
+                        .ifPresent(
+                                like ->
+                                        nearest.put(
+                                                issue.id(),
+                                                new Taken.Nearest(
+                                                        like.id(),
+                                                        like.title(),
+                                                        like.size(),
+                                                        like.minutes(),
+                                                        like.tokens())));
+            }
+        }
+        return new Taken(sizes, nearest);
+    }
+
+    private static Taken.@Nullable Figures figures(
+            final Map<String, Map<String, List<Double>>> samples,
+            final String repository,
+            final String size) {
+        final Velocity.Figures figures = Velocity.figures(samples, repository, size);
+        final @Nullable Double median = figures.median();
+        final @Nullable Double p80 = figures.p80();
+        if (median == null || p80 == null) {
+            return null;
+        }
+        final boolean own = figures.source() == Velocity.Source.REPOSITORY;
+        return new Taken.Figures(own, own ? figures.own() : figures.project(), median, p80);
     }
 
     /** An issue as an analysis is given it: its estimate in whole minutes. */

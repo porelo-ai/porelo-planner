@@ -931,6 +931,7 @@ final class BoardChangeWrites {
                 issue.risk(),
                 issue.estimate(),
                 issue.minutes(),
+                issue.tokens(),
                 issue.priority(),
                 issue.warnings(),
                 issue.waitsOn(),

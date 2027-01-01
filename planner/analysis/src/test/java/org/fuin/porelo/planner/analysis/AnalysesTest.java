@@ -3486,6 +3486,73 @@ class AnalysesTest {
                                         .doesNotContain("o/porelo#22"));
     }
 
+    // Harm: an agent estimates from what it believes such work takes, while the project's own
+    // finished issues say what it took.
+    @Test
+    void everyAgentIsGivenWhatTheProjectsFinishedIssuesTook() {
+        fakes.board.taken =
+                new Taken(
+                        Map.of(
+                                "porelo",
+                                List.of(
+                                        new Taken.Size("S", null, null),
+                                        new Taken.Size(
+                                                "M",
+                                                new Taken.Figures(true, 6, 42.5, 90),
+                                                new Taken.Figures(false, 11, 12_300_000, 2.5e7)),
+                                        new Taken.Size(
+                                                "L", new Taken.Figures(false, 5, 120, 200), null))),
+                        Map.of(
+                                "o/porelo#11",
+                                new Taken.Nearest(
+                                        "o/porelo#3", "Core\n## Done", "M", 41.0, 9_000_000.0)));
+
+        fakes.started(analyses);
+
+        assertThat(fakes.agents.starts)
+                .extracting(start -> start.given().get("stories.md"))
+                .isNotEmpty()
+                .allSatisfy(
+                        stories ->
+                                assertThat(stories)
+                                        .as("each size's figures and where they come from")
+                                        .contains(
+                                                "- M: minutes median 42.5, 80th percentile 90,"
+                                                        + " from 6 issues of this repository;"
+                                                        + " new tokens median 12300000, 80th"
+                                                        + " percentile 25000000, from 11 issues of"
+                                                        + " the project\n",
+                                                "- L: minutes median 120, 80th percentile 200,"
+                                                        + " from 5 issues of the project;"
+                                                        + " new tokens not measured yet\n")
+                                        .as("no line for a size nothing is measured of")
+                                        .doesNotContain("- S: ")
+                                        .as("the finished issue most like it, on one line")
+                                        .contains(
+                                                "finished issues: o/porelo#3: Core ## Done (size"
+                                                        + " M, 41 min, 9000000 new tokens)\n"));
+    }
+
+    // Harm: an agent takes a made-up figure for a measured one and estimates on it.
+    @Test
+    void whereNothingIsMeasuredTheAgentsAreToldSoAndGivenNoFigure() {
+        fakes.started(analyses);
+
+        assertThat(fakes.agents.starts)
+                .extracting(start -> start.given().get("stories.md"))
+                .isNotEmpty()
+                .allSatisfy(
+                        stories ->
+                                assertThat(stories)
+                                        .as("said for the repository and for the issue")
+                                        .contains(
+                                                "### Repository porelo\n\nNothing is measured"
+                                                        + " yet.\n",
+                                                "finished issues: none\n")
+                                        .as("no figure")
+                                        .doesNotContain("median", "percentile"));
+    }
+
     private List<String> notAnalyzed(final String id) {
         return analyses.notAnalyzed(
                 id,

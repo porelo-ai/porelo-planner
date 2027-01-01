@@ -734,6 +734,7 @@ public final class IssueMapping {
                 issue.risk(),
                 issue.estimate(),
                 issue.minutes(),
+                issue.tokens(),
                 issue.priority(),
                 warnings,
                 issue.waitsOn(),
@@ -892,10 +893,10 @@ public final class IssueMapping {
         final String priority = priority(item, config.options(), found);
         final Double estimate = figure(item, FieldNames.ESTIMATE, found);
         final Double minutes = figure(item, FieldNames.MINUTES, found);
-        // The board shows none of the stage sums but Minutes; each is still warned, as no stage
+        // The board keeps neither the VM minutes nor the stages; each is still warned, as no stage
         // is saved over it.
         figure(item, FieldNames.VM_MINUTES, found);
-        figure(item, FieldNames.TOKENS, found);
+        final Double tokens = figure(item, FieldNames.TOKENS, found);
         figure(item, FieldNames.STAGES, found);
         final Worker worker = workerOf(item);
         if (worker == null) {
@@ -930,6 +931,7 @@ public final class IssueMapping {
                 risk == null ? Risk.HARM : risk,
                 estimate,
                 minutes,
+                tokens,
                 priority,
                 warnings,
                 waitsOn,

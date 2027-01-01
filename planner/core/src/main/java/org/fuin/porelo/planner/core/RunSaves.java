@@ -1917,6 +1917,7 @@ final class RunSaves {
                                                         i.priority(),
                                                         i.warnings(),
                                                         i.waitsOn())
+                                                .withTokens(i.tokens())
                                                 .withPlan(i.plan())
                                                 .withNames(i.names()))
                         .toList(),

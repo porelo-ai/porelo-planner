@@ -314,6 +314,7 @@ core.MovePreview tracker
 core.MoveReactions planner
 core.MoveSaves tracker
 core.Moves tracker
+core.NearestIssue tracker
 core.NeverLands planner
 core.NewIdeas tracker
 core.NewIssues tracker

@@ -305,6 +305,34 @@ class AnalysisHttpTest {
     }
 
     @Test
+    void theAgentsAreGivenWhatTheBoardsFinishedIssuesTookAndNeverTheExpectedMinutes()
+            throws Exception {
+        // Harm: an agent estimates without the project's own figures, or takes the minutes only
+        // expected of a size for measured ones.
+        final String id = madeId();
+        store.finish(5);
+
+        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+
+        assertThat(asked("Start"))
+                .as("each agent's text")
+                .hasSize(2)
+                .allSatisfy(
+                        start ->
+                                assertThat(String.valueOf(start.get("given")))
+                                        .contains(
+                                                "- M: minutes median 30, 80th percentile 40, from"
+                                                        + " 5 issues of this repository; new"
+                                                        + " tokens median 3000, 80th percentile"
+                                                        + " 4000, from 5 issues of this"
+                                                        + " repository",
+                                                "finished issues: BB1: Issue AA1 (size M, 10"
+                                                        + " min, 1000 new tokens)")
+                                        .as("the seed of size L")
+                                        .doesNotContain("- L: ", "777"));
+    }
+
+    @Test
     void aStartWithTooFewKeysIsRefusedWithTheReleaseAndStartsNothing() throws Exception {
         // Harm: agents start without keys and fail one by one, or the person is not told what to
         // release.
@@ -2632,6 +2660,9 @@ class AnalysisHttpTest {
         private volatile Map<String, String> repositories = Map.of();
         private volatile Board current;
 
+        /** How many finished issues of size M the board holds beside, from the next place on. */
+        private volatile int finished;
+
         /** Whether the board shows no story, from the next place on. */
         volatile boolean storyGone;
 
@@ -2655,6 +2686,12 @@ class AnalysisHttpTest {
         void place(final List<String> ids, final Map<String, String> repositories) {
             this.ids = ids;
             this.repositories = repositories;
+            current = built();
+        }
+
+        /** Shows so many finished issues of size M beside the story's. */
+        void finish(final int count) {
+            finished = count;
             current = built();
         }
 
@@ -2714,10 +2751,32 @@ class AnalysisHttpTest {
                                                         java.util.Set.of(Warning.Concern.WORKER))))
                                 : issue);
             }
+            for (int number = 1; number <= finished; number++) {
+                issues.add(
+                        new Issue(
+                                        "BB" + number,
+                                        "alpha",
+                                        "Issue AA1",
+                                        "Done",
+                                        "M",
+                                        List.of(),
+                                        null,
+                                        null,
+                                        "",
+                                        Worker.AGENT,
+                                        Risk.ORDINARY,
+                                        null,
+                                        10.0 * number)
+                                .withTokens(1000.0 * number));
+            }
             return new Board(
                     new Revision("r" + states.hashCode() + "-" + bodies.hashCode()),
-                    new Workflow(List.of("Backlog", "In analysis", "Done"), List.of(), List.of())
-                            .marked(List.of("In analysis"), null),
+                    new Workflow(
+                                    List.of("Backlog", "In analysis", "Done"),
+                                    List.of(),
+                                    finished == 0 ? List.of() : List.of("Done"))
+                            .marked(List.of("In analysis"), null)
+                            .withSeed(Map.of("L", 777.0)),
                     storyGone
                             ? List.of()
                             : List.of(
