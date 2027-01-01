@@ -633,8 +633,9 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         planner.answer =
                 new PoreloStarts.Outcome.Refused(
                         new PoreloStarts.Refusal.NoCertifiedKey("alpha", "planner"));
-        planner.keys = 0;
+        // Another start draws the last key between the look at the stock and this Start.
         planner.pass(offered);
+        planner.keys = 0;
         // The give-back writes the issue back and clears the take, as for a key timeout.
         f.store.current = moved(f.store.current, "AA1", "Backlog");
         final Run given = Objects.requireNonNull(f.run.work("ST1"));
@@ -661,6 +662,34 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                 .last()
                 .isEqualTo(new StartResult.Starting());
         assertThat(state(f)).as("the issue is taken again").isEqualTo("Building");
+    }
+
+    @Test
+    void aStartPressedBeforeItsKeysAreCertifiedWaitsUnsentAndGoesOnceOneIsThere() {
+        // Harm: the window certifies only once the run stands, so the first Start of every press
+        // came too early: its issues moved on the board and the person read a refusal.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.keys = 0;
+        final String before = state(f);
+        final int saves = f.store.saves;
+
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("no Start Porelo would refuse is sent").isEmpty();
+        assertThat(f.store.saves).as("nothing is written on the board").isEqualTo(saves);
+        assertThat(state(f)).as("the issue stays where it stands").isEqualTo(before);
+        assertThat(planner.tells(offered.offer()))
+                .as("it waits for a key")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.NO_CERTIFIED_KEY));
+        assertThat(planner.refusals).as("no refusal is told").isEmpty();
+
+        planner.keys = 1;
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("once certified it is started").hasSize(1);
+        assertThat(state(f)).as("and its issue taken").isEqualTo("Building");
     }
 
     @Test
@@ -1062,6 +1091,28 @@ class ClaimBeforeStartTest extends WorkRunSupport {
 
         assertThat(Objects.requireNonNull(planner.offer(offered).claim()).owedBack())
                 .as("Porelo refused that Start, so its take is owed back")
+                .isTrue();
+    }
+
+    @Test
+    void aTakeIsGivenBackOnceTheLastKeyIsGoneWhileItsStartWaits() {
+        // Harm: a Start waits with its issues taken, its last key runs out, and they stand in
+        // their working state with no task until somebody certifies anew.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.MemoryShort("2 GB free"));
+        planner.pass(offered);
+        assertThat(state(f)).as("taken for its Start").isEqualTo("Building");
+        planner.keys = 0;
+
+        planner.pass(offered);
+        planner.now = planner.now.plus(Duration.ofMinutes(3));
+        planner.pass(offered);
+
+        assertThat(Objects.requireNonNull(planner.offer(offered).claim()).owedBack())
+                .as("its take is owed back")
                 .isTrue();
     }
 

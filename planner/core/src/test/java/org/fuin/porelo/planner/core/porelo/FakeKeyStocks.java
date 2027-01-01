@@ -3,11 +3,12 @@ package org.fuin.porelo.planner.core.porelo;
 import java.util.List;
 
 /**
- * An in-memory {@link KeyStocks}: records each call, answers as scripted, else none left and done.
+ * An in-memory {@link KeyStocks}: records each call, answers as scripted, else plenty left and
+ * done, since Porelo refuses each start from a stock that holds no key.
  */
 public final class FakeKeyStocks implements KeyStocks {
 
-    private final Script<List<String>, StockLeft> left = new Script<>(new StockLeft.Count(0));
+    private final Script<List<String>, StockLeft> left = new Script<>(new StockLeft.Count(1000));
     private final Script<List<String>, EndStock> ended = new Script<>(new EndStock.Done());
 
     /**

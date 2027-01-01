@@ -593,15 +593,15 @@ class OfferStarterTest {
         // Harm: the person certified the key, and the start stands still for the rest of the pause.
         final PressStock stock = new PressStock();
         pausingLong(stock, Duration.ofHours(1));
-        starts.then(noKey(), new PoreloStarts.Outcome.Started("box-1"));
+        starts.then(new PoreloStarts.Outcome.Started("box-1"));
 
         stock.offer = service.startAssistant("project", "Tidy.", false, null, null).task().offer();
         final int before = stock.looks.get();
         eventually(() -> stock.looks.get() > before + 2);
-        assertThat(starts.asked()).as("no Start without a key").hasSize(1);
+        assertThat(starts.asked()).as("no Start without a key").isEmpty();
         stock.keys = 1;
 
-        eventually(() -> starts.asked().size() == 2);
+        eventually(() -> starts.asked().size() == 1);
     }
 
     @Test
@@ -661,6 +661,7 @@ class OfferStarterTest {
     void anotherWaitLooksForNoKey() throws Exception {
         // Harm: a locked vault has Porelo asked for a stock twice a second.
         final PressStock stock = new PressStock();
+        stock.keys = 1;
         pausingLong(stock, Duration.ofHours(1));
         starts.then(new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.VaultLocked()));
 

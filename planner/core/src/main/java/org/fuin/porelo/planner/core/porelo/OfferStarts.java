@@ -1269,6 +1269,11 @@ public final class OfferStarts {
                 final StartResult result = new StartResult.Waiting(waits);
                 results.put(key, result);
                 waitForKey(project, candidate, result);
+                // A take from a Start that waited for something else stands while its key is gone.
+                // One sent before a restart may have made its task, so that take stays.
+                if (!takes.unanswered(project, key(candidate))) {
+                    oweAfterWait(project, candidate);
+                }
                 return false;
             }
         }
@@ -1634,8 +1639,8 @@ public final class OfferStarts {
 
     /**
      * What the candidate waits for before its take, or null where it goes on: a stock no key left
-     * of fits, one that is empty after its Start found no key, or one that reads as it did before
-     * its Start was refused as not released.
+     * of fits, one that is empty, or one that reads as it did before its Start was refused as not
+     * released.
      */
     private StartResult.@Nullable WaitsOn keyWait(
             final String project,
@@ -1656,11 +1661,16 @@ public final class OfferStarts {
         if (keptForDeputy(project, candidate, left)) {
             return StartResult.WaitsOn.NO_CERTIFIED_KEY;
         }
-        if (takes == OfferTakes.NONE || !found) {
+        if (takes == OfferTakes.NONE) {
             return null;
         }
-        if (fit == StockEnds.Fit.EMPTY) {
+        // The window certifies only once the run stands, so the first look mostly comes before. One
+        // sent before a restart may have drawn the last key, so its task is looked for.
+        if (fit == StockEnds.Fit.EMPTY && (found || !takes.unanswered(project, key(candidate)))) {
             return StartResult.WaitsOn.NO_CERTIFIED_KEY;
+        }
+        if (!found) {
+            return null;
         }
         if (notReleased.containsKey(key)) {
             // A Porelo whose stock names no release refuses the start alike until it changes.
