@@ -83,6 +83,22 @@ class HttpAnalysisSource implements AnalysisSource {
 
   PlannerWire get _wire => connection.wire;
 
+  /// How long the planner may take for one agent before the factor `services`: 10 minutes for its start, and 3 for what
+  /// it asks Porelo around it, such as stopping the others after one failed. It starts one after another.
+  static const defaultAgentStart = Duration(minutes: 13);
+
+  /// How long the planner may take before the first agent's start, before the factor `services`: for the tools, the keys
+  /// and the usage so far.
+  static const defaultBeforeStarts = Duration(minutes: 6);
+
+  /// How long a call that starts every agent of [analysis] may take: what the planner gives all of it, beside what any
+  /// write may take, so a start that fails late is still told with its reason.
+  Future<Duration> _startWait(String project, String analysis) async {
+    final known = _of(project, analysis).value ?? await readAnalysis(project, analysis);
+    return connection.limits.servicesOf(defaultBeforeStarts + defaultAgentStart * known.agents.length) +
+        connection.writeTimeout;
+  }
+
   final _watched = <(String, String), ValueNotifier<Analysis?>>{};
 
   /// Counts the calls and what is told, so that of two the later one is known.
@@ -184,7 +200,8 @@ class HttpAnalysisSource implements AnalysisSource {
 
   @override
   Future<void> startAnalysis(String project, String analysis) async {
-    await _wire.ofProject(project, (client) => client.startAnalysis(project, analysis));
+    final wait = await _startWait(project, analysis);
+    await _wire.ofProject(project, (client) => client.startAnalysis(project, analysis), wait: wait);
     await readAnalysis(project, analysis);
   }
 
@@ -235,7 +252,8 @@ class HttpAnalysisSource implements AnalysisSource {
 
   @override
   Future<void> analyzeAgain(String project, String analysis) async {
-    await _wire.ofProject(project, (client) => client.analyzeAgain(project, analysis));
+    final wait = await _startWait(project, analysis);
+    await _wire.ofProject(project, (client) => client.analyzeAgain(project, analysis), wait: wait);
     await readAnalysis(project, analysis);
   }
 
@@ -247,7 +265,8 @@ class HttpAnalysisSource implements AnalysisSource {
     required int tokensPerIssue,
   }) async {
     final request = AnalysisExtendRequest(hours: hours, tokensPerIssue: tokensPerIssue);
-    await _wire.ofProject(project, (client) => client.extendAnalysis(project, analysis, request));
+    final wait = await _startWait(project, analysis);
+    await _wire.ofProject(project, (client) => client.extendAnalysis(project, analysis, request), wait: wait);
     await readAnalysis(project, analysis);
   }
 }
