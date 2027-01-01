@@ -222,6 +222,20 @@ class LocalFiguresTest {
     }
 
     @Test
+    void anEarlierRunAddedLateLeavesNoTokensToBeCountedAgain() throws Exception {
+        // Harm: a run sent again after the next one sets the count back, so the run after that adds
+        // tokens the issue holds already.
+        write(run("a", 2, 20.0, 160L));
+        write(run("a", 1, 10.0, 100L));
+
+        write(run("a", 3, 30.0, 200L));
+
+        assertThat(fields())
+                .as("the task's 200 tokens once, and each run's minutes")
+                .isEqualTo(sums(60, 200, 3));
+    }
+
+    @Test
     void stagesAndFiguresStandBesideEachOther() throws Exception {
         // Harm: a stage saved after a run drops the run's entry, so the run is added again; or the
         // run's entry makes the stages unreadable.

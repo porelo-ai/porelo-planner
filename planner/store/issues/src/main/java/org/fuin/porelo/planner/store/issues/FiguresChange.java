@@ -86,7 +86,8 @@ public record FiguresChange(
         for (final FiguresEntry entry : earlier) {
             final Long then = entry.taskTokens();
             if (then != null && entry.task().equals(figures.task())) {
-                counted = then;
+                // A run added late stands after a later one, whose count is the higher.
+                counted = Math.max(counted, then);
             }
         }
         final long added = Math.max(0, taskTokens - counted);

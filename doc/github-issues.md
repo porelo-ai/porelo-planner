@@ -122,6 +122,10 @@ shows each `Status` change with its time, its actor and the states before and af
   finished by the next try, or by the next run's save, from the figures the comment holds. A run whose comment stands is
   never added twice, and one sent again never takes back what a later run added.
 - **A person's value:** A field without a value counts as 0. A value a person set stays, and later runs add to it.
+  One exception: a field set back to exactly the value before the last run reads as cut off, so the next run adds the
+  last one again.
+- **Two planners at once:** A save guards the fields, not the comments. If one planner stops right after its comment
+  while another saves to the same issue, the first one's run can be missing from the sums.
 - **Board:** The board shows the number fields as GitHub holds them and never reads the comments.
 - **Invalid values:** A field the board reads as none, a sum that would pass the field's bound, or a comment of this
   kind that cannot be read refuses the save, naming the issue. So does every later run until a person mends it.
