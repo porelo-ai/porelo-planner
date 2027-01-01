@@ -214,6 +214,7 @@ public sealed interface AssistantChange {
                 was.waits(),
                 was.person(),
                 remaining,
-                planBlockers);
+                planBlockers,
+                was.subAgentsMost());
     }
 }

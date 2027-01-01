@@ -914,7 +914,7 @@ final class Fakes {
         }
 
         @Override
-        public List<String> check(final String agent, final String member, final Object value) {
+        public List<String> check(final Agent agent, final String member, final Object value) {
             checked.add(value);
             if (value == Extension.JSON_NULL) {
                 return List.of();
@@ -928,7 +928,7 @@ final class Fakes {
         public List<String> apply(
                 final String analysis,
                 final int revision,
-                final String agent,
+                final Agent agent,
                 final String member,
                 final Object value) {
             if (failing) {

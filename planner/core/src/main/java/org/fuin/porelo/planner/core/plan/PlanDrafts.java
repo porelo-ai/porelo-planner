@@ -143,12 +143,12 @@ public final class PlanDrafts {
             final Maker maker,
             final @Nullable Reason reason,
             final Instant now) {
-        return drafted(id, scope, Map.of(), Map.of(), rules, maker, reason, now);
+        return drafted(id, scope, Map.of(), Map.of(), Map.of(), rules, maker, reason, now);
     }
 
     /**
      * The event that sets a draft's scope and the work modes chosen, with no blockers, as {@link
-     * #drafted(String, Scope, Map, Map, PlanRules, Maker, Reason, Instant)}.
+     * #drafted(String, Scope, Map, Map, Map, PlanRules, Maker, Reason, Instant)}.
      *
      * @param id the draft's plan id
      * @param scope its issues, each with its story
@@ -167,7 +167,7 @@ public final class PlanDrafts {
             final Maker maker,
             final @Nullable Reason reason,
             final Instant now) {
-        return drafted(id, scope, modes, Map.of(), rules, maker, reason, now);
+        return drafted(id, scope, modes, Map.of(), Map.of(), rules, maker, reason, now);
     }
 
     /**
@@ -181,6 +181,7 @@ public final class PlanDrafts {
      * @param scope its issues, each with its story
      * @param modes the mode chosen for each story and issue of no story, by its id
      * @param blockers the blockers its analysis set, by the issue's id
+     * @param most the most sub-agents each lane's agent found sensible, by the lane's name
      * @param rules the work rules' bounds
      * @param maker who drafts
      * @param reason the reason the maker gave, or null for none
@@ -192,6 +193,7 @@ public final class PlanDrafts {
             final Scope scope,
             final Map<String, String> modes,
             final Map<String, List<String>> blockers,
+            final Map<String, Integer> most,
             final PlanRules rules,
             final Maker maker,
             final @Nullable Reason reason,
@@ -204,6 +206,9 @@ public final class PlanDrafts {
         final String kept = PlanFold.blockers(within(blockers, scope));
         if (!kept.isEmpty()) {
             change.put(PlanFold.BLOCKERS, kept);
+        }
+        if (!most.isEmpty()) {
+            change.put(PlanFold.SUB_AGENTS_MOST, PlanFold.subAgentsMost(most));
         }
         return new PlanEvent(
                 0,
@@ -283,6 +288,11 @@ public final class PlanDrafts {
         if (!blockers.isEmpty()) {
             change.put(PlanFold.BLOCKERS, blockers);
         }
+        if (!draft.inputs().subAgentsMost().isEmpty()) {
+            change.put(
+                    PlanFold.SUB_AGENTS_MOST,
+                    PlanFold.subAgentsMost(draft.inputs().subAgentsMost()));
+        }
         draft.calibration().write(change);
         if (!draft.modes().isEmpty()) {
             change.put(PlanFold.MODES, PlanFold.pairs(draft.modes()));
@@ -304,13 +314,14 @@ public final class PlanDrafts {
 
     /**
      * The change of a draft's order by its analysis's agent: the draft's scope in the agent's
-     * order, with the blockers it set, by the planner, the reason naming the agent, and the
-     * analysis and its revision whose result it applies.
+     * order, with the blockers and the most sub-agents it set, by the planner, the reason naming
+     * the agent, and the analysis and its revision whose result it applies.
      *
      * @param id the draft's plan id
      * @param scope its issues in the agent's order
      * @param modes the work modes the draft holds, kept as they stand
      * @param blockers the blockers between them
+     * @param most the most sub-agents each lane's agent found sensible, by the lane's name
      * @param rules the work rules' bounds
      * @param agent the agent's name
      * @param analysis the analysis's id
@@ -323,6 +334,7 @@ public final class PlanDrafts {
             final Scope scope,
             final Map<String, String> modes,
             final Map<String, List<String>> blockers,
+            final Map<String, Integer> most,
             final PlanRules rules,
             final String agent,
             final String analysis,
@@ -334,6 +346,7 @@ public final class PlanDrafts {
                         scope,
                         modes,
                         blockers,
+                        most,
                         rules,
                         Maker.PLANNER,
                         PlanReasons.orderSet(agent),

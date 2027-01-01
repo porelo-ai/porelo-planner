@@ -95,7 +95,15 @@ class PlanMarksAfterAStopTest {
         final Plan made =
                 rig.work().releases().create(new Scope(entries), WritePathRig.PROJECT).plan();
         final Plans plans = Objects.requireNonNull(rig.work().plans(made.id()));
-        assertThat(plans.orderDraft("a1", 1, made.revision(), "analyst", made.scope(), blockers))
+        assertThat(
+                        plans.orderDraft(
+                                "a1",
+                                1,
+                                made.revision(),
+                                "analyst",
+                                made.scope(),
+                                blockers,
+                                Map.of()))
                 .as("the draft ordered")
                 .isTrue();
         return Objects.requireNonNull(plans.plan());

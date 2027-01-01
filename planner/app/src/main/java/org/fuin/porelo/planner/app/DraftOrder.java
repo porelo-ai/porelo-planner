@@ -9,21 +9,24 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import org.fuin.porelo.planner.analysis.Agent;
 import org.fuin.porelo.planner.analysis.Extension;
 import org.fuin.porelo.planner.core.PlanBlockers;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanSchedule;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.PlanChat;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The order a plan's draft adds to its analysis: the agents give the draft's order as moves and the
- * blockers between its issues in one result member, {@code order}, and each one taken becomes a
- * revision of the draft by the planner, naming the agent, with no answer of the person. The
- * blockers stay in the draft until its release writes them to the board.
+ * The order a plan's draft adds to its analysis: the agents give the draft's order as moves, the
+ * blockers between its issues and the most sub-agents their own lane takes in one result member,
+ * {@code order}, and each one taken becomes a revision of the draft by the planner, naming the
+ * agent, with no answer of the person. The blockers stay in the draft until its release writes them
+ * to the board.
  *
  * <p>It is made for any key of its form, also one a restart reads from the journal, and reaches the
  * draft only when it applies: a draft that was released, deleted or changed to other issues
@@ -37,23 +40,30 @@ final class DraftOrder implements Extension {
     /** The one result member it reads. */
     static final String MEMBER = "order";
 
+    /** The member of an order that names the most sub-agents the agent's own lane takes. */
+    private static final String MOST = "subAgentsMost";
+
     /** What the agents are given on the member, beside the analysis's own files. */
     static final String GUIDE =
             """
             # The plan's order
 
             The stories you analyze are a plan's draft. Besides the analysis's members, your result \
-            may hold one member `order`, an object with two lists, each optional:
+            may hold one member `order`, an object with two lists and a number, each optional:
 
             - `moves`: the plan's order, as `{"issue": "<id>", "place": <n>}`, place 1 the first \
             issue worked; the moves apply one after another.
             - `blockers`: blockers between the plan's issues, as `{"issue": "<id>", "blocker": \
             "<id>", "added": true}`; `"added": false` takes one out.
+            - `subAgentsMost`: the most sub-agents that make sense at once for the work of your own \
+            lane, a whole number from 0 to %d; the person gives your lane as many or fewer. A \
+            reviewer of the whole set has no lane and leaves it out.
 
             Give the plan's order here, not as a finding about time and order. Each one is applied \
             to the draft at once, as a revision of the plan named after you; the blockers hold \
             their issues on the board from the plan's release on.
-            """;
+            """
+                    .formatted(PlanSchedule.MOST_SUB_AGENTS);
 
     private final String draft;
 
@@ -119,17 +129,17 @@ final class DraftOrder implements Extension {
     }
 
     @Override
-    public List<String> check(final String agent, final String member, final Object value) {
+    public List<String> check(final Agent agent, final String member, final Object value) {
         final List<String> faults = new ArrayList<>();
         if (value == JSON_NULL) {
             return faults;
         }
         if (!(value instanceof Map<?, ?> order)) {
-            faults.add("order: It must be an object of moves and blockers.");
+            faults.add("order: It must be an object of moves, blockers and subAgentsMost.");
             return faults;
         }
         for (final Object name : order.keySet()) {
-            if (!"moves".equals(name) && !"blockers".equals(name)) {
+            if (!"moves".equals(name) && !"blockers".equals(name) && !MOST.equals(name)) {
                 faults.add("order." + name + ": It is no member of an order.");
             }
         }
@@ -162,11 +172,24 @@ final class DraftOrder implements Extension {
                     }
                     only(blocker, Set.of("issue", "blocker", "added"), at, faults);
                 });
+        if (order.containsKey(MOST)) {
+            if (agent.kind() != Agent.Kind.LANE) {
+                faults.add("order.subAgentsMost: A reviewer of the whole set has no lane.");
+            } else if (!(order.get(MOST) instanceof BigDecimal most)
+                    || most.signum() < 0
+                    || most.stripTrailingZeros().scale() > 0
+                    || most.compareTo(BigDecimal.valueOf(PlanSchedule.MOST_SUB_AGENTS)) > 0) {
+                faults.add(
+                        "order.subAgentsMost: It must be a whole number from 0 to "
+                                + PlanSchedule.MOST_SUB_AGENTS
+                                + ".");
+            }
+        }
         if (faults.isEmpty()) {
             final @Nullable Plans found = plans.apply(draft);
             final @Nullable Plan plan = found == null ? null : found.plan();
             if (found != null && plan != null && plan.state() == PlanState.DRAFT) {
-                final Ordered ordered = ordered(plan, order);
+                final Ordered ordered = ordered(plan, agent, order);
                 final @Nullable String circle = PlanBlockers.circle(ordered.blockers());
                 if (circle != null) {
                     faults.add(
@@ -176,7 +199,11 @@ final class DraftOrder implements Extension {
                 }
                 // Before the result is kept, which would else be applied again at each start.
                 if (!found.orderFits(
-                        plan, agent, new Scope(ordered.entries()), ordered.blockers())) {
+                        plan,
+                        agent.name(),
+                        new Scope(ordered.entries()),
+                        ordered.blockers(),
+                        ordered.most())) {
                     faults.add("order: " + Plans.DRAFT_TOO_LARGE);
                 }
             }
@@ -188,7 +215,7 @@ final class DraftOrder implements Extension {
     public List<String> apply(
             final String analysis,
             final int revision,
-            final String agent,
+            final Agent agent,
             final String member,
             final Object value) {
         if (value == JSON_NULL || !(value instanceof Map<?, ?> order)) {
@@ -199,7 +226,7 @@ final class DraftOrder implements Extension {
         if (found == null || plan == null || plan.state() != PlanState.DRAFT) {
             return List.of();
         }
-        final Ordered ordered = ordered(plan, order);
+        final Ordered ordered = ordered(plan, agent, order);
         if (ordered.lines().isEmpty()) {
             return List.of();
         }
@@ -210,16 +237,18 @@ final class DraftOrder implements Extension {
         }
         // An order the draft holds already forms no revision.
         if (ordered.entries().equals(plan.scope().issues())
-                && ordered.blockers().equals(plan.inputs().blockers())) {
+                && ordered.blockers().equals(plan.inputs().blockers())
+                && ordered.most().equals(plan.inputs().subAgentsMost())) {
             return List.of();
         }
         return found.orderDraft(
                         analysis,
                         revision,
                         plan.revision(),
-                        agent,
+                        agent.name(),
                         new Scope(ordered.entries()),
-                        ordered.blockers())
+                        ordered.blockers(),
+                        ordered.most())
                 ? ordered.lines()
                 : List.of();
     }
@@ -241,11 +270,17 @@ final class DraftOrder implements Extension {
         return held;
     }
 
-    /** The draft's issues and blockers as an order leaves them, with a line for each proposal. */
+    /**
+     * The draft's issues, blockers and most sub-agents per lane as an order leaves them, with a
+     * line for each proposal.
+     */
     private record Ordered(
-            List<Scope.Entry> entries, Map<String, List<String>> blockers, List<String> lines) {}
+            List<Scope.Entry> entries,
+            Map<String, List<String>> blockers,
+            Map<String, Integer> most,
+            List<String> lines) {}
 
-    private static Ordered ordered(final Plan plan, final Map<?, ?> order) {
+    private static Ordered ordered(final Plan plan, final Agent agent, final Map<?, ?> order) {
         final List<String> lines = new ArrayList<>();
         final List<Scope.Entry> entries = new ArrayList<>(plan.scope().issues());
         for (final Object item : list(order.get("moves"))) {
@@ -285,7 +320,13 @@ final class DraftOrder implements Extension {
                 blockers.put(issue, List.copyOf(now));
             }
         }
-        return new Ordered(List.copyOf(entries), blockers, lines);
+        final Map<String, Integer> most = new LinkedHashMap<>(plan.inputs().subAgentsMost());
+        if (order.get(MOST) instanceof BigDecimal given) {
+            most.put(agent.name(), given.intValue());
+            lines.add(
+                    "Lane " + agent.name() + " takes at most " + given.intValue() + " sub-agents.");
+        }
+        return new Ordered(List.copyOf(entries), blockers, most, lines);
     }
 
     private static int indexOf(final List<Scope.Entry> entries, final @Nullable String issue) {

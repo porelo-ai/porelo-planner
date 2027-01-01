@@ -886,7 +886,13 @@ final class WritePaths {
                             final org.fuin.porelo.planner.core.Plans plans =
                                     java.util.Objects.requireNonNull(rig.work().plans(made.id()));
                             if (!plans.orderDraft(
-                                    "a1", 1, made.revision(), "analyst", made.scope(), blockers)) {
+                                    "a1",
+                                    1,
+                                    made.revision(),
+                                    "analyst",
+                                    made.scope(),
+                                    blockers,
+                                    Map.of())) {
                                 throw new AssertionError("The draft is not ordered.");
                             }
                             final Plan draft = java.util.Objects.requireNonNull(plans.plan());

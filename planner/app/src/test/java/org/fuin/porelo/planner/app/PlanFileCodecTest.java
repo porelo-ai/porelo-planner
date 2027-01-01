@@ -110,7 +110,7 @@ class PlanFileCodecTest {
         assertThat(codec.file(codec.file(file))).as("written again").isEqualTo(file);
         assertThat(new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
                 .as("the file's head")
-                .startsWith("{\"version\":2,\"taken\":1,\"oldest\":1,\"plan\":{");
+                .startsWith("{\"version\":3,\"taken\":1,\"oldest\":1,\"plan\":{");
     }
 
     @Test
@@ -597,6 +597,69 @@ class PlanFileCodecTest {
     }
 
     @Test
+    void theMostPerLaneStandsFromTheDraftThroughItsReleaseEveryInputAndARestart() {
+        // Harm: a lane takes four sub-agents again once the plan runs, after the person's or the
+        // assistant's next input or after a restart, though its agent found two sensible.
+        final Map<String, Integer> most = Map.of("alpha", 2, "beta", 0);
+        final PlanEvent draft =
+                PlanDrafts.drafted(
+                                "plan-2",
+                                new Scope(List.of(new Scope.Entry("AA1", "ST1"))),
+                                Map.of(),
+                                Map.of(),
+                                most,
+                                PlanRules.DEFAULT,
+                                Maker.PERSON,
+                                null,
+                                AT)
+                        .withRevision(1);
+        final byte[] drafts =
+                codec.apply(null, List.of(new PlanStore.Line(1, codec.line(draft))), 1);
+        final Plan drafted = codec.file(drafts).plan();
+        final List<PlanStore.Line> lines = new java.util.ArrayList<>();
+        lines.add(
+                new PlanStore.Line(
+                        2,
+                        codec.line(
+                                PlanDrafts.start(
+                                                drafted,
+                                                PlanRules.DEFAULT,
+                                                PlanDrafts.Given.of(PlanRules.DEFAULT, AT),
+                                                Maker.PERSON,
+                                                null,
+                                                AT)
+                                        .withRevision(2))));
+        lines.add(
+                new PlanStore.Line(
+                        3,
+                        codec.line(inputs(3, Maker.PERSON, Map.of("wip", "4", "order", "AA1")))));
+        final List<Map<String, String>> changes =
+                List.of(
+                        Map.of("remainingEstimate", "AA1=20"),
+                        Map.of("planBlocker", "AA1=AA2"),
+                        Map.of("subAgents", "alpha=0"),
+                        Map.of("wip", "2"));
+        for (final Map<String, String> change : changes) {
+            final long revision = lines.size() + 2L;
+            lines.add(
+                    new PlanStore.Line(
+                            revision,
+                            codec.line(inputs(revision, Maker.task("assistant", "k"), change))));
+        }
+
+        assertThat(drafted.inputs().subAgentsMost()).as("the draft's").isEqualTo(most);
+        for (int kept = 1; kept <= lines.size(); kept++) {
+            assertThat(
+                            codec.file(codec.apply(drafts, lines.subList(0, kept), 1))
+                                    .plan()
+                                    .inputs()
+                                    .subAgentsMost())
+                    .as("after revision " + (kept + 1))
+                    .isEqualTo(most);
+        }
+    }
+
+    @Test
     void whatTheAssistantChangedReadsBackBesideWhatThePersonSet() {
         // Harm: after a restart the assistant's limit is taken for the person's, or a blocker and
         // what is left of an issue are lost.
@@ -638,7 +701,8 @@ class PlanFileCodecTest {
                                 Map.of(),
                                 new Inputs.Person(Map.of("alpha", 3), 4),
                                 Map.of("AA1", new Inputs.Remaining(20, AT)),
-                                Map.of("AA2", List.of("AA1"))));
+                                Map.of("AA2", List.of("AA1")),
+                                Map.of()));
     }
 
     @Test
@@ -776,6 +840,9 @@ class PlanFileCodecTest {
                     .isEqualTo(new Inputs.Person(Map.of("alpha", 3), 4));
             assertThat(file.plan().inputs().wip()).as("in force").isEqualTo(2);
             assertThat(file.plan().inputs().planBlockers()).as("the assistant's").hasSize(1);
+            assertThat(file.plan().inputs().subAgentsMost())
+                    .as("no lane's most before version 3, version " + version)
+                    .isEqualTo(version < 3 ? Map.of() : Map.of("alpha", 2));
         }
     }
 
@@ -849,7 +916,8 @@ class PlanFileCodecTest {
                                 Map.of("AA1", "a wait"),
                                 new Inputs.Person(Map.of("alpha", 3), 4),
                                 Map.of("AA1", new Inputs.Remaining(10, at.plusSeconds(3600))),
-                                Map.of("AA1", List.of("NS1"))),
+                                Map.of("AA1", List.of("NS1")),
+                                Map.of("alpha", 2)),
                         List.of(
                                 new org.fuin.porelo.planner.core.plan.Placement(
                                         "ST1:AA1:AA2",

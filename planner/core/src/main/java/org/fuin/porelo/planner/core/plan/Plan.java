@@ -1,10 +1,13 @@
 package org.fuin.porelo.planner.core.plan;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -345,6 +348,29 @@ public record Plan(
                 analysisOf,
                 endedAt,
                 chosen);
+    }
+
+    /**
+     * The most sub-agents of every lane of the plan, once one lane's agent gave a figure: a lane
+     * left out would read as one that takes none.
+     *
+     * @param repositories the repositories of the plan's issues, as far as they are known; the
+     *     lanes the plan places on are named besides
+     * @return the most by the lane's name, empty while no lane has a figure
+     */
+    public Map<String, Integer> mostPerLane(final Collection<String> repositories) {
+        if (inputs.subAgentsMost().isEmpty()) {
+            return Map.of();
+        }
+        final Set<String> lanes = new LinkedHashSet<>();
+        placements.forEach(placement -> lanes.add(placement.lane()));
+        repositories.forEach(repository -> lanes.add(bounds.laneOf(repository)));
+        if (lanes.isEmpty()) {
+            lanes.addAll(inputs.subAgentsMost().keySet());
+        }
+        final Map<String, Integer> most = new LinkedHashMap<>();
+        lanes.forEach(lane -> most.put(lane, inputs.mostOf(lane)));
+        return most;
     }
 
     /**

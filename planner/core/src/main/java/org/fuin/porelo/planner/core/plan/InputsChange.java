@@ -167,7 +167,8 @@ public record InputsChange(
                         subAgents == null ? person.subAgents() : subAgents,
                         wip == null ? person.wip() : wip),
                 was.remaining(),
-                was.planBlockers());
+                was.planBlockers(),
+                was.subAgentsMost());
     }
 
     private static <V> String pairs(final Map<String, V> map, final Function<V, String> text) {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
@@ -122,6 +123,9 @@ class DraftAnalysisHttpTest {
 
     private volatile Board board = startBoard();
 
+    /** The project's work rules as the planner reads them now. */
+    private volatile Work rules = RULES;
+
     /** The blockers the store was asked to set, by issue. */
     private final Map<String, List<String>> blockersSet = new ConcurrentHashMap<>();
 
@@ -213,7 +217,7 @@ class DraftAnalysisHttpTest {
                 };
         projects =
                 TestProjects.of(
-                        Openers.ruled(() -> store, () -> RULES),
+                        Openers.ruled(() -> store, () -> rules),
                         new WorkRecord(Map.of(), true),
                         new RunnerQueues(),
                         PlanVelocities.NONE,
@@ -459,6 +463,131 @@ class DraftAnalysisHttpTest {
         assertThat(json(read(ANALYSES + "/" + analysis), 200).path("revision").asInt())
                 .as("no new revision")
                 .isEqualTo(2);
+    }
+
+    @Test
+    void eachLaneShowsAndTakesAtMostWhatItsAgentGaveAlsoAfterARestart() throws Exception {
+        // Harm: a figure alone in a result is lost, or the released plan shows no bound, so a
+        // person gives a lane sub-agents its agent found of no use.
+        board = twoLanes();
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        assertThat(draft.path("plan").has("lanes")).as("no figure before the analysis").isFalse();
+        assertThat(listedLanes(id)).as("none in the list either").isEmpty();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+
+        handTo(1, 1, "\"order\":{\"subAgentsMost\":2}");
+        service.tick(List.of("project"));
+
+        assertThat(listedLanes(id))
+                .as("the lane without a figure takes the most of all, and is not left out")
+                .containsExactlyInAnyOrder("alpha=2", "beta=4");
+        restart();
+        handTo(2, 2, "\"order\":{\"subAgentsMost\":0,\"moves\":[{\"issue\":\"AA2\",\"place\":1}]}");
+        service.tick(List.of("project"));
+
+        final JsonNode ordered = json(send(get(PLANS + "/" + id + "/draft"), null), 200);
+        assertThat(ordered.path("issues").findValuesAsString("issue"))
+                .as("the order beside the figure")
+                .containsExactly("AA2", "AA1");
+        assertThat(lanes(ordered.path("plan")))
+                .as("each lane's own")
+                .containsExactlyInAnyOrder("alpha=2", "beta=0");
+        final long changes = ordersOf(id);
+        handTo(1, 3, "\"order\":{\"subAgentsMost\":2}");
+        service.tick(List.of("project"));
+        assertThat(ordersOf(id)).as("an unchanged figure changes nothing").isEqualTo(changes);
+
+        accepted(analysis);
+        json(release(id, ordered.path("revision").asLong()), 200);
+
+        final JsonNode plan = json(read(PLANS + "/" + id), 200);
+        assertThat(lanes(plan)).containsExactlyInAnyOrder("alpha=2", "beta=0");
+        assertThat(listedLanes(id)).containsExactlyInAnyOrder("alpha=2", "beta=0");
+        final String one =
+                "{\"subAgents\":{\"beta\":1},\"seen\":{\"revision\":"
+                        + plan.path("revision").asLong()
+                        + "}}";
+        final JsonNode refused = json(send(patch(PLANS + "/" + id + "/inputs"), one), 400);
+        assertThat(refused.path("title").asString()).isEqualTo("InvalidInput");
+        assertThat(refused.path("detail").asString()).as("naming the lane").contains("beta", "0");
+    }
+
+    @Test
+    void aFigureOfAReviewerOrOutsideItsRangeIsRefused() throws Exception {
+        // Harm: a plan keeps a bound of a lane that does not exist, or one the scheduler never
+        // takes.
+        final Work.AnalysisRules asked = Objects.requireNonNull(RULES.analysis());
+        rules =
+                new Work(
+                        RULES.rules(),
+                        List.of(),
+                        RULES.roles(),
+                        null,
+                        new Work.AnalysisRules(
+                                null,
+                                null,
+                                asked.lane(),
+                                List.of(
+                                        new Work.Reviewer(
+                                                "Architect", Roles.ANALYST, "claude", "opus"))));
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+
+        handTo(2, 1, "\"order\":{\"subAgentsMost\":1}");
+        service.tick(List.of("project"));
+        assertThat(ordersOf(id)).as("a reviewer's").isZero();
+        for (final String wrong : List.of("5", "-1", "1.5", "\"2\"", "null")) {
+            handTo(1, 1, "\"order\":{\"subAgentsMost\":" + wrong + "}");
+            service.tick(List.of("project"));
+            assertThat(ordersOf(id)).as(wrong).isZero();
+        }
+        handTo(1, 1, "\"order\":{\"subAgentsMost\":4}");
+        service.tick(List.of("project"));
+        assertThat(ordersOf(id)).as("the most there is, of the lane's agent").isEqualTo(1);
+    }
+
+    /** ST1's second issue in a repository of its own, so the draft has two lanes. */
+    private static Board twoLanes() {
+        final Board one = startBoard();
+        return new Board(
+                one.revision(),
+                one.workflow(),
+                one.stories(),
+                one.issues().stream()
+                        .map(
+                                issue ->
+                                        issue.id().equals("AA2")
+                                                ? PlanDraftHttpTest.issue("AA2", "beta", 30.0)
+                                                : issue)
+                        .toList(),
+                org.fuin.porelo.planner.store.ProjectRepository.named(
+                        List.of("project", "alpha", "beta")));
+    }
+
+    /** The lanes a plan's answer names, each with its most. */
+    private static List<String> lanes(final JsonNode plan) {
+        return plan.path("lanes")
+                .valueStream()
+                .map(
+                        lane ->
+                                lane.path("lane").asString()
+                                        + "="
+                                        + lane.path("subAgentsMost").asInt(-1))
+                .toList();
+    }
+
+    /** The lanes the Plans page lists of a plan. */
+    private List<String> listedLanes(final String id) {
+        return new PlanListService(projects, (project, since) -> List.of())
+                .list().plans().stream()
+                        .filter(summary -> summary.id().equals(id))
+                        .flatMap(summary -> summary.lanes().stream())
+                        .map(lane -> lane.lane() + "=" + lane.subAgentsMost())
+                        .toList();
     }
 
     @Test
@@ -949,15 +1078,20 @@ class DraftAnalysisHttpTest {
 
     private void hand(final int revision, final String member) {
         for (int task = 1; task <= containers.get(); task++) {
-            results.put(
-                    "task-" + task,
-                    "{\"format\":\"porelo-analysis-result-1\",\"revision\":"
-                            + revision
-                            + ","
-                            + "\"state\":\"DONE\","
-                            + member
-                            + "}");
+            handTo(task, revision, member);
         }
+    }
+
+    /** One agent's result; the lanes' agents are started in their names' order, then reviewers. */
+    private void handTo(final int task, final int revision, final String member) {
+        results.put(
+                "task-" + task,
+                "{\"format\":\"porelo-analysis-result-1\",\"revision\":"
+                        + revision
+                        + ","
+                        + "\"state\":\"DONE\","
+                        + member
+                        + "}");
     }
 
     /**

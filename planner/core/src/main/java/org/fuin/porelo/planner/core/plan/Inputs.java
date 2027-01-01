@@ -22,6 +22,8 @@ import org.jspecify.annotations.Nullable;
  * @param person what the person set, which bounds what the assistant puts in force
  * @param remaining what was said to be left of an issue in this plan, by the issue's id
  * @param planBlockers the blockers the assistant added in this plan alone, by the issue's id
+ * @param subAgentsMost the most sub-agents each lane's agent found sensible in the plan's analysis,
+ *     by the lane's name; a lane it does not name has no such figure
  */
 public record Inputs(
         List<String> order,
@@ -32,7 +34,8 @@ public record Inputs(
         Map<String, String> waits,
         Person person,
         Map<String, Remaining> remaining,
-        Map<String, List<String>> planBlockers) {
+        Map<String, List<String>> planBlockers,
+        Map<String, Integer> subAgentsMost) {
 
     /** No input set. */
     public static final Inputs EMPTY =
@@ -96,7 +99,21 @@ public record Inputs(
                 waits,
                 new Person(subAgents, wip),
                 Map.of(),
+                Map.of(),
                 Map.of());
+    }
+
+    /**
+     * The most sub-agents a lane may be given: what its agent found sensible, else the scheduler's
+     * most.
+     *
+     * @param lane the lane's name
+     * @return the most
+     */
+    public int mostOf(final String lane) {
+        return Math.min(
+                PlanSchedule.MOST_SUB_AGENTS,
+                subAgentsMost.getOrDefault(lane, PlanSchedule.MOST_SUB_AGENTS));
     }
 
     /**
@@ -121,6 +138,7 @@ public record Inputs(
         waits = Collections.unmodifiableMap(new LinkedHashMap<>(waits));
         remaining = Collections.unmodifiableMap(new LinkedHashMap<>(remaining));
         planBlockers = copied(planBlockers);
+        subAgentsMost = Collections.unmodifiableMap(new LinkedHashMap<>(subAgentsMost));
     }
 
     private static Map<String, List<String>> copied(final Map<String, List<String>> blockers) {

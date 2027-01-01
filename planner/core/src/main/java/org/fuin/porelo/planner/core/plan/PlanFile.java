@@ -20,7 +20,7 @@ public record PlanFile(
      * The file's version. It rises with every change of the members the file holds, and the codec
      * then takes a step from the version before.
      */
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
 
     /** Keeps the variants, and drops them with their plan's end. */
     public PlanFile {

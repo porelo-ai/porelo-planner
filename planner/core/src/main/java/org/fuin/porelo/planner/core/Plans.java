@@ -25,7 +25,6 @@ import org.fuin.porelo.planner.core.plan.PlanPlacements;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.plan.PlanReport;
 import org.fuin.porelo.planner.core.plan.PlanRules;
-import org.fuin.porelo.planner.core.plan.PlanSchedule;
 import org.fuin.porelo.planner.core.plan.PlanSetup;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.PlanVariant;
@@ -505,6 +504,7 @@ public final class Plans {
                                             scope,
                                             kept,
                                             plan == null ? Map.of() : plan.inputs().blockers(),
+                                            most(plan, scope),
                                             setup.rules().get(),
                                             Maker.PERSON,
                                             null,
@@ -517,11 +517,24 @@ public final class Plans {
     }
 
     /**
+     * The most sub-agents per lane a draft keeps with a new scope: none once its stories change, as
+     * its lanes' agents judged the work of the stories it had.
+     */
+    private static Map<String, Integer> most(final @Nullable Plan plan, final Scope scope) {
+        return plan != null
+                        && new java.util.HashSet<>(DraftAnalyses.stories(plan.scope()))
+                                .equals(new java.util.HashSet<>(DraftAnalyses.stories(scope)))
+                ? plan.inputs().subAgentsMost()
+                : Map.of();
+    }
+
+    /**
      * Sets a draft's order as its analysis's agent gave it: the draft's issues in that order, with
-     * the blockers it set and the work modes the draft holds, as one change of the planner's whose
-     * reason names the agent. It applies one result of the analysis once: a change that names the
-     * analysis and revision already stands is not written again. A plan that is no draft any more
-     * takes nothing, nor one changed since it was read, so a person's change made meanwhile stands.
+     * the blockers and the most sub-agents per lane it set and the work modes the draft holds, as
+     * one change of the planner's whose reason names the agent. It applies one result of the
+     * analysis once: a change that names the analysis and revision already stands is not written
+     * again. A plan that is no draft any more takes nothing, nor one changed since it was read, so
+     * a person's change made meanwhile stands.
      *
      * @param analysis the analysis's id
      * @param revision the analysis's revision whose result it applies
@@ -529,6 +542,7 @@ public final class Plans {
      * @param agent the agent's name
      * @param scope the draft's issues in the agent's order, the same issues the draft holds
      * @param blockers the draft's blockers as the agent leaves them, by the issue's id
+     * @param most the most sub-agents per lane as the agent leaves them, by the lane's name
      * @return whether the change stands now: written, or written before
      * @throws WorkRefusal {@code InvalidSettings} when the draft takes more than one event may
      * @throws PlanStore.Unavailable when the plan's log cannot be read or written
@@ -539,7 +553,8 @@ public final class Plans {
             final long read,
             final String agent,
             final Scope scope,
-            final Map<String, List<String>> blockers) {
+            final Map<String, List<String>> blockers,
+            final Map<String, Integer> most) {
         if (ordered(analysis, revision)) {
             return true;
         }
@@ -561,6 +576,7 @@ public final class Plans {
                                                 scope,
                                                 plan.modes(),
                                                 blockers,
+                                                most,
                                                 setup.rules().get(),
                                                 agent,
                                                 analysis,
@@ -759,13 +775,15 @@ public final class Plans {
      * @param agent the agent's name
      * @param scope the draft's issues in the agent's order
      * @param blockers the draft's blockers as the agent leaves them, by the issue's id
+     * @param most the most sub-agents per lane as the agent leaves them, by the lane's name
      * @return whether it fits
      */
     public boolean orderFits(
             final Plan plan,
             final String agent,
             final Scope scope,
-            final Map<String, List<String>> blockers) {
+            final Map<String, List<String>> blockers,
+            final Map<String, Integer> most) {
         // The analysis's id and every number at their longest, so the event written later fits too.
         final PlanEvent event =
                 PlanDrafts.ordered(
@@ -773,6 +791,7 @@ public final class Plans {
                                 scope,
                                 plan.modes(),
                                 blockers,
+                                most,
                                 setup.rules().get(),
                                 agent,
                                 "a".repeat(Ids.MOST),
@@ -867,8 +886,8 @@ public final class Plans {
      * @throws WorkRefusal {@code NoPlan} when the plan does not run, {@code PlanChanged} when its
      *     revision is not the one seen, {@code InvalidInput} for an issue of the order the plan
      *     does not hold or one named twice, or sub-agents above {@link
-     *     PlanSchedule#MOST_SUB_AGENTS}, {@code InvalidSettings} for another end than the plan's
-     *     that is {@link PlanDrafts#tooLate}
+     *     org.fuin.porelo.planner.core.plan.Inputs#mostOf its lane's most}, {@code InvalidSettings}
+     *     for another end than the plan's that is {@link PlanDrafts#tooLate}
      */
     public Plan setInputs(final long seen, final InputsChange change, final String project) {
         return changed(
@@ -1348,8 +1367,8 @@ public final class Plans {
      * @throws WorkRefusal {@code NoPlan} when the plan does not run, {@code PlanChanged} when its
      *     revision is not the one seen, {@code InvalidInput} for a story the board does not hold,
      *     an issue of the order the plan and the preview do not hold or one named twice, or
-     *     sub-agents above {@link PlanSchedule#MOST_SUB_AGENTS}, {@code InvalidSettings} for an end
-     *     as {@link #setInputs}
+     *     sub-agents above {@link org.fuin.porelo.planner.core.plan.Inputs#mostOf its lane's most},
+     *     {@code InvalidSettings} for an end as {@link #setInputs}
      */
     public org.fuin.porelo.planner.core.plan.PlanPreview preview(
             final long seen,
@@ -1770,12 +1789,11 @@ public final class Plans {
                     throw WorkRefusal.invalidInput(
                             project, "The plan has no such lane.", lane.getKey());
                 }
-                if (lane.getValue() > PlanSchedule.MOST_SUB_AGENTS) {
+                final int most = plan.inputs().mostOf(lane.getKey());
+                if (lane.getValue() > most) {
                     throw WorkRefusal.invalidInput(
                             project,
-                            "A lane has more sub-agents than the most of "
-                                    + PlanSchedule.MOST_SUB_AGENTS
-                                    + ".",
+                            "The lane " + lane.getKey() + " takes at most " + most + " sub-agents.",
                             lane.getKey());
                 }
             }

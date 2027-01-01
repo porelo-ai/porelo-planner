@@ -51,13 +51,13 @@ public interface Extension {
     /**
      * Checks a member the extension reads.
      *
-     * @param agent the agent that gave it
+     * @param agent the agent that gave it, as the analysis recorded it when it was made
      * @param member the member's name
      * @param value its JSON value: a map, list, string, {@link java.math.BigDecimal}, boolean or
      *     {@link #JSON_NULL}
      * @return the faults, each starting with the member it names; empty when it is sound
      */
-    List<String> check(String agent, String member, Object value);
+    List<String> check(Agent agent, String member, Object value);
 
     /**
      * Applies the proposals of a member the extension reads, without an answer of the person. A
@@ -67,13 +67,13 @@ public interface Extension {
      * @param analysis the analysis's id
      * @param revision the analysis's revision the result was given to, which this application forms
      *     the next one after
-     * @param agent the agent that gave it
+     * @param agent the agent that gave it, as the analysis recorded it when it was made
      * @param member the member's name
      * @param value its JSON value, checked
      * @return one line per change applied; empty when nothing changed. Changes form a revision that
      *     stays out of the change list and blocks nothing.
      */
-    List<String> apply(String analysis, int revision, String agent, String member, Object value);
+    List<String> apply(String analysis, int revision, Agent agent, String member, Object value);
 
     /**
      * The blockers this extension holds beside the board's, which an accepted blocker must not

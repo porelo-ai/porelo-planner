@@ -98,6 +98,13 @@ public final class PlanFold {
      */
     public static final String BLOCKERS = "blockers";
 
+    /**
+     * The member of a draft's change, and of the start that releases it, that names the most
+     * sub-agents each lane's agent found sensible: {@code <lane>=<most>} joined by commas, absent
+     * where none gave a figure.
+     */
+    public static final String SUB_AGENTS_MOST = "subAgentsMost";
+
     /** The member of a draft's change by its analysis's agent that names that analysis. */
     public static final String ANALYSIS = "analysis";
 
@@ -391,12 +398,37 @@ public final class PlanFold {
                 .withModes(owners(change.get(MODES)));
     }
 
-    /** The inputs a draft's change or its start names: the blockers its analysis set. */
+    /**
+     * The inputs a draft's change or its start names: the blockers its analysis set and the most
+     * sub-agents per lane.
+     */
     private static Inputs inputs(final Map<String, String> change) {
-        final @Nullable String blockers = change.get(BLOCKERS);
-        return blockers == null || blockers.isEmpty()
-                ? Inputs.EMPTY
-                : new Inputs(List.of(), Map.of(), blockers(blockers), Map.of(), null, Map.of());
+        final Map<String, Integer> most = new LinkedHashMap<>();
+        owners(change.get(SUB_AGENTS_MOST))
+                .forEach((lane, count) -> most.put(lane, Integer.valueOf(count)));
+        return new Inputs(
+                List.of(),
+                Map.of(),
+                blockers(change.getOrDefault(BLOCKERS, "")),
+                Map.of(),
+                null,
+                Map.of(),
+                new Inputs.Person(Map.of(), null),
+                Map.of(),
+                Map.of(),
+                most);
+    }
+
+    /**
+     * The most sub-agents per lane as a draft's change or a release carries them.
+     *
+     * @param most the most per lane, by the lane's name
+     * @return the text of {@link #SUB_AGENTS_MOST}
+     */
+    static String subAgentsMost(final Map<String, Integer> most) {
+        final Map<String, String> texts = new LinkedHashMap<>();
+        most.forEach((lane, count) -> texts.put(lane, count.toString()));
+        return pairs(texts);
     }
 
     /**

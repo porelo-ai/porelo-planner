@@ -689,7 +689,7 @@ class WorkRecordPlanTest {
                         .isEqualTo(PlanState.RUNNING);
                 assertThat(Files.readString(planFile("older-" + at)))
                         .as("its file on the disk")
-                        .startsWith("{\"version\":2,");
+                        .startsWith("{\"version\":3,");
             }
         }
     }

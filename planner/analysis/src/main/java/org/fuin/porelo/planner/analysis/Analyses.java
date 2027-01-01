@@ -1925,7 +1925,11 @@ public final class Analyses {
                         (member, value) ->
                                 lines.addAll(
                                         extension.apply(
-                                                state.id, state.revision, agent, member, value)));
+                                                state.id,
+                                                state.revision,
+                                                state.agent(agent),
+                                                member,
+                                                value)));
         // Cleared once applied, so an application that threw is tried again.
         state.pendingAgent = null;
         if (!lines.isEmpty()) {
@@ -2375,7 +2379,8 @@ public final class Analyses {
             result.extension()
                     .forEach(
                             (member, value) ->
-                                    faults.addAll(extension.check(agent, member, value)));
+                                    faults.addAll(
+                                            extension.check(state.agent(agent), member, value)));
         }
         record(state, new Event.ResultTaken(now(), agent, content, faults));
         if (!faults.isEmpty()) {
@@ -2399,7 +2404,7 @@ public final class Analyses {
                                             extension.apply(
                                                     state.id,
                                                     state.revision,
-                                                    agent,
+                                                    state.agent(agent),
                                                     member,
                                                     value)));
             if (!lines.isEmpty()) {
@@ -3784,6 +3789,17 @@ public final class Analyses {
                 return Live.ASKING;
             }
             return finished(agent) ? Live.RESULT_GIVEN : Live.RUNNING;
+        }
+
+        /** The agent of a name, as it was recorded when the analysis was made. */
+        private Agent agent(final String name) {
+            return agents.stream()
+                    .filter(agent -> agent.name().equals(name))
+                    .findFirst()
+                    .orElseThrow(
+                            () ->
+                                    new IllegalStateException(
+                                            "The analysis has no agent " + name + "."));
         }
 
         /** Whether an open issue of the lane's repositories still needs an analysis. */

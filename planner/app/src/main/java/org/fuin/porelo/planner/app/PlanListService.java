@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.fuin.porelo.contracts.planner.PlanLane;
 import org.fuin.porelo.contracts.planner.PlanReason;
 import org.fuin.porelo.contracts.planner.PlanStock;
 import org.fuin.porelo.contracts.planner.PlanSummary;
@@ -246,7 +245,8 @@ public class PlanListService {
                                     : PlanList.tokensUsed(plan, snapshot.runs(), started, tasks),
                             (int) asking.stream().filter(plan.scope()::holds).count()
                                     + (overBound || plansAsking.contains(plan.id()) ? 1 : 0),
-                            List.<PlanLane>of(),
+                            PlanService.lanes(
+                                    plan, id -> board == null ? Optional.empty() : board.issue(id)),
                             draft && board != null
                                     ? checks(
                                             projects.work(project),

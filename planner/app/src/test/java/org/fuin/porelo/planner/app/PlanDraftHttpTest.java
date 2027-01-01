@@ -1319,7 +1319,8 @@ class PlanDraftHttpTest {
                                             changed.path("revision").asLong(),
                                             "analyst",
                                             new Scope(entries.reversed()),
-                                            blockers))
+                                            blockers,
+                                            Map.of()))
                     .as("ordered by its analysis")
                     .isTrue();
             projects.forgetAll();
@@ -1399,7 +1400,8 @@ class PlanDraftHttpTest {
                                         made.revision(),
                                         "analyst",
                                         scope,
-                                        blockers))
+                                        blockers,
+                                        Map.of()))
                 .isInstanceOfSatisfying(
                         org.fuin.porelo.planner.core.WorkRefusal.class,
                         refused -> assertThat(refused.name()).isEqualTo("InvalidSettings"));
@@ -1492,9 +1494,13 @@ class PlanDraftHttpTest {
     }
 
     static Issue issue(final String id, final Double estimate) {
+        return issue(id, "alpha", estimate);
+    }
+
+    static Issue issue(final String id, final String repository, final Double estimate) {
         return new Issue(
                 id,
-                "alpha",
+                repository,
                 "Issue " + id,
                 "Backlog",
                 null,

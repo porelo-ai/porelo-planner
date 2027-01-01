@@ -480,8 +480,12 @@ baselines and forecasts are kept per story, and per issue of no story.
   no story alone has none, and a draft whose id gives no chat name is refused as InvalidSettings with nothing written.
   The analysis's agents set the plan's order in their result: each move of an issue and each blocker between two of
   its issues becomes a revision of the draft by the planner, one DRAFT_CHANGED naming the agent that keeps the draft's
-  modes, with no answer of the person; the draft keeps those blockers, and its plan is placed by them. A stop between
-  taking such a result and its revision applies it at the next start, once. Until the person accepts the analysis the
+  modes, with no answer of the person; the draft keeps those blockers, and its plan is placed by them. A lane's agent
+  also gives the most sub-agents that make sense for its own lane, a whole number from 0 to 4, in the same member
+  `order` of its result; a reviewer of the whole set has no lane and is refused one. The draft, its release and the
+  plan keep each lane's figure until the draft's stories change; a later result of the same agent replaces its own.
+  Once one lane has a figure, the plan and its row in the list name every lane's most, 4 for a lane without one. A stop
+  between taking such a result and its revision applies it at the next start, once. Until the person accepts the analysis the
   draft names the open check ANALYSIS_NOT_ACCEPTED, and its release is refused as DraftAnalysisNotAccepted, or as
   DraftNotReady beside other checks. A draft whose analysis could not be made stands all the same and names
   ANALYSIS_NOT_MADE instead, with the reason in one sentence for the person; the log has the whole cause. The person's
@@ -978,7 +982,8 @@ baselines and forecasts are kept per story, and per issue of no story.
   sample; results of another duration model supply none either. A snapshot without measurement fields reads as
   factor 1, source NONE, with no analysis marker or first planned end.
 - **The person sets the plan's inputs** (`PATCH /projects/{project}/plans/{plan}/inputs` with the revision seen): the
-  order of the stories, sub-agents per lane (at most 4), the WIP limit, the end, the usage bound and per story what the
+  order of the stories, sub-agents per lane (at most what the lane's agent found sensible in the plan's analysis, and
+  never more than 4; more is refused naming the lane and its most, for a preview and a variant too), the WIP limit, the end, the usage bound and per story what the
   assistant may add. The change is one INPUT_CHANGED event of the person's, committed on its own under the record's
   lock, and the groups are then placed anew; nothing is written on the board, whose priorities stay. A task's signed
   call is refused, as for every operation of the person's. An end more than 168 hours after now is refused as

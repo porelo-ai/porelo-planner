@@ -197,12 +197,25 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         }
     }
 
+    /**
+     * Fills in what a file before version 3 lacks: no lane's agent had given its most sub-agents.
+     */
+    private static void beforeVersion3(final JsonNode node) {
+        if (node.path("plan").path("inputs") instanceof final ObjectNode inputs
+                && !inputs.has(PlanFold.SUB_AGENTS_MOST)) {
+            inputs.putObject(PlanFold.SUB_AGENTS_MOST);
+        }
+    }
+
     @Override
     public PlanFile file(final byte[] bytes) {
         final JsonNode node = tree(bytes);
         final int version = version(node);
         if (version == 1) {
             fromVersion1(node);
+        }
+        if (version < 3) {
+            beforeVersion3(node);
         }
         try {
             final List<PlanVariant> variants = new ArrayList<>();
@@ -500,6 +513,8 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                                         .put("minutes", left.minutes())
                                         .put("at", left.at().toString()));
         blockers(node.putObject("planBlockers"), inputs.planBlockers());
+        final ObjectNode most = node.putObject(PlanFold.SUB_AGENTS_MOST);
+        inputs.subAgentsMost().forEach(most::put);
     }
 
     private static void blockers(final ObjectNode node, final Map<String, List<String>> blockers) {
@@ -698,7 +713,8 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                         subAgents(person.required("subAgents")),
                         personWip == null ? null : personWip.intValue()),
                 remaining,
-                blockers(node.required("planBlockers")));
+                blockers(node.required("planBlockers")),
+                subAgents(node.required(PlanFold.SUB_AGENTS_MOST)));
     }
 
     private static void reason(final ObjectNode node, final Reason reason) {

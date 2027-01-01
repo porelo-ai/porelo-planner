@@ -343,7 +343,8 @@ class DraftAnalysisReleaseTest {
                                 draft.plan().revision(),
                                 "porelo",
                                 reordered,
-                                Map.of("AA1", List.of("AA2"))))
+                                Map.of("AA1", List.of("AA2")),
+                                Map.of()))
                 .as("written")
                 .isTrue();
         assertThat(
@@ -353,7 +354,8 @@ class DraftAnalysisReleaseTest {
                                 draft.plan().revision(),
                                 "porelo",
                                 reordered,
-                                Map.of("AA1", List.of("AA2"))))
+                                Map.of("AA1", List.of("AA2")),
+                                Map.of()))
                 .as("standing already")
                 .isTrue();
 
@@ -382,6 +384,88 @@ class DraftAnalysisReleaseTest {
     }
 
     @Test
+    void aLaneTakesAtMostWhatItsAgentFoundSensibleOnceThePlanRuns() {
+        // Harm: a person gives a lane more sub-agents than its agent found sensible, and the plan
+        // computes an end its work cannot reach.
+        final PlanReleases.Draft draft = drafted("AA1", "AA2");
+        final Plans plans = plans(draft);
+        most(plans, 1, Map.of("alpha", 2));
+        drafts.accepted.add("analysis-1");
+        final Plan running = release(plans.id()).plan();
+
+        assertThatThrownBy(() -> plans.setInputs(now(plans), subAgents(3), "project"))
+                .as("one more than the lane's agent gave")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> {
+                            assertThat(refused.name()).isEqualTo("InvalidInput");
+                            assertThat(refused.getMessage())
+                                    .as("naming the lane and its most")
+                                    .contains("alpha", "2");
+                        });
+        assertThatThrownBy(() -> plans.preview(now(plans), subAgents(3), null, "project"))
+                .as("a preview refuses as the save does")
+                .isInstanceOf(WorkRefusal.class);
+
+        final Plan set = plans.setInputs(now(plans), subAgents(2), "project");
+
+        assertThat(running.inputs().subAgentsMost())
+                .as("kept by the release")
+                .isEqualTo(Map.of("alpha", 2));
+        assertThat(set.inputs().subAgents())
+                .as("as many as sensible")
+                .isEqualTo(Map.of("alpha", 2));
+        assertThatThrownBy(() -> plans.setInputs(now(plans), subAgents(3), "project"))
+                .as("still refused after an input was set")
+                .isInstanceOf(WorkRefusal.class);
+    }
+
+    @Test
+    void theMostPerLaneGoesOnlyWithTheDraftsStories() {
+        // Harm: a lane is held to what its agent said of other stories, or loses the bound because
+        // the person chose a mode or changed an issue of the same story.
+        final PlanReleases.Draft draft = drafted("AA1", "AA2");
+        final Plans plans = plans(draft);
+        most(plans, 1, Map.of("alpha", 2));
+
+        plans.setDraft(now(plans), draft.plan().scope(), Map.of("ST1", "AGENT"), "project");
+        assertThat(mostOf(plans)).as("the same stories").isEqualTo(Map.of("alpha", 2));
+
+        plans.setDraft(now(plans), new Scope(List.of(new Scope.Entry("AA1", "ST1"))), "project");
+        assertThat(mostOf(plans)).as("a story taken out").isEmpty();
+    }
+
+    /** Writes the most per lane alone, as an agent's result of an analysis's revision does. */
+    private static void most(
+            final Plans plans, final int revision, final Map<String, Integer> most) {
+        final Plan plan = Objects.requireNonNull(plans.plan(), "the draft");
+        assertThat(
+                        plans.orderDraft(
+                                "analysis-1",
+                                revision,
+                                plan.revision(),
+                                "alpha",
+                                plan.scope(),
+                                plan.inputs().blockers(),
+                                most))
+                .as("written")
+                .isTrue();
+    }
+
+    private static Map<String, Integer> mostOf(final Plans plans) {
+        return Objects.requireNonNull(plans.plan(), "the plan").inputs().subAgentsMost();
+    }
+
+    private static long now(final Plans plans) {
+        return Objects.requireNonNull(plans.plan(), "the plan").revision();
+    }
+
+    private static org.fuin.porelo.planner.core.plan.InputsChange subAgents(final int count) {
+        return new org.fuin.porelo.planner.core.plan.InputsChange(
+                null, Map.of("alpha", count), null, null, null, null, null);
+    }
+
+    @Test
     void anAgentsOrderKeepsTheModesThePersonChose() {
         // Harm: the agent's revision drops the person's modes, so the release orders each story
         // in the plan's default mode instead.
@@ -404,6 +488,7 @@ class DraftAnalysisReleaseTest {
                                         List.of(
                                                 new Scope.Entry("AA2", "ST3"),
                                                 new Scope.Entry("AA1", "ST1"))),
+                                Map.of(),
                                 Map.of()))
                 .as("written")
                 .isTrue();
@@ -445,6 +530,7 @@ class DraftAnalysisReleaseTest {
                                         List.of(
                                                 new Scope.Entry("AA1", "ST1"),
                                                 new Scope.Entry("AA2", "ST3"))),
+                                Map.of(),
                                 Map.of()))
                 .as("not written")
                 .isFalse();
@@ -465,7 +551,8 @@ class DraftAnalysisReleaseTest {
                 draft.plan().revision(),
                 "porelo",
                 draft.plan().scope(),
-                Map.of("AA2", List.of("AA1")));
+                Map.of("AA2", List.of("AA1")),
+                Map.of());
         drafts.accepted.add("analysis-1");
 
         final PlanReleases.Released released = release(draft.plan().id());
@@ -500,7 +587,8 @@ class DraftAnalysisReleaseTest {
                 draft.plan().revision(),
                 "porelo",
                 draft.plan().scope(),
-                Map.of("AA2", List.of("AA1")));
+                Map.of("AA2", List.of("AA1")),
+                Map.of());
         drafts.accepted.add("analysis-1");
         final Plan seen = Objects.requireNonNull(plans.plan(), "the draft");
         // A person's change of the draft while the release writes its marks.
@@ -568,7 +656,8 @@ class DraftAnalysisReleaseTest {
                                 draft.revision(),
                                 "porelo",
                                 draft.scope(),
-                                blockers))
+                                blockers,
+                                Map.of()))
                 .as("the blockers kept in the draft")
                 .isTrue();
     }
@@ -742,7 +831,8 @@ class DraftAnalysisReleaseTest {
                 draft.plan().revision(),
                 "porelo",
                 draft.plan().scope(),
-                Map.of("AA2", List.of("AA1")));
+                Map.of("AA2", List.of("AA1")),
+                Map.of());
         drafts.accepted.add("analysis-1");
         f.store.onSave =
                 () -> {
@@ -784,6 +874,7 @@ class DraftAnalysisReleaseTest {
                                         seen.revision(),
                                         "porelo",
                                         seen.scope(),
+                                        Map.of(),
                                         Map.of()),
                         () -> release(seen.id()))) {
             assertThatThrownBy(call)
@@ -810,7 +901,8 @@ class DraftAnalysisReleaseTest {
                 draft.plan().revision(),
                 "porelo",
                 draft.plan().scope(),
-                Map.of("AA2", List.of("AA1")));
+                Map.of("AA2", List.of("AA1")),
+                Map.of());
         drafts.accepted.add("analysis-1");
         final List<String> written = new ArrayList<>();
         f.store.onSave = () -> written.add("a save");

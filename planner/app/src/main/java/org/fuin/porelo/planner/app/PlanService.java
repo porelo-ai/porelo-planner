@@ -17,6 +17,7 @@ import org.fuin.porelo.contracts.planner.PlanDraftIssue;
 import org.fuin.porelo.contracts.planner.PlanEvent;
 import org.fuin.porelo.contracts.planner.PlanEvents;
 import org.fuin.porelo.contracts.planner.PlanInputsInForce;
+import org.fuin.porelo.contracts.planner.PlanLane;
 import org.fuin.porelo.contracts.planner.PlanList;
 import org.fuin.porelo.contracts.planner.PlanListed;
 import org.fuin.porelo.contracts.planner.PlanMaker;
@@ -1315,6 +1316,8 @@ public class PlanService {
                         .map(owner -> story(plan, owner, facts))
                         .toList();
         final @Nullable Reason ended = plan.ended();
+        final List<PlanLane> lanes =
+                lanes(plan, id -> java.util.Optional.ofNullable(facts.issues().get(id)));
         return new Plan(
                 plan.id(),
                 plan.name(),
@@ -1336,7 +1339,7 @@ public class PlanService {
                                 .map(placed -> placement(placed, facts.issueOf(placed.group())))
                                 .toList()
                         : null,
-                null,
+                lanes.isEmpty() ? null : lanes,
                 tokensUsed,
                 new PlanCalibration(
                         plan.calibration().factor(),
@@ -1348,6 +1351,28 @@ public class PlanService {
                         : org.fuin.porelo.planner.core.porelo.PlanChat.name(plan.id()),
                 deputy,
                 inputs);
+    }
+
+    /**
+     * The most sub-agents of each lane of a plan, as both answers of a plan name them.
+     *
+     * @param plan the plan
+     * @param issues finds an issue of the board by its id
+     * @return the lanes, empty while no lane's agent gave a figure
+     */
+    static List<PlanLane> lanes(
+            final org.fuin.porelo.planner.core.plan.Plan plan,
+            final java.util.function.Function<
+                            String, java.util.Optional<org.fuin.porelo.planner.store.Issue>>
+                    issues) {
+        final List<String> repositories =
+                plan.scope().ids().stream()
+                        .flatMap(id -> issues.apply(id).stream())
+                        .map(org.fuin.porelo.planner.store.Issue::repository)
+                        .toList();
+        return plan.mostPerLane(repositories).entrySet().stream()
+                .map(lane -> new PlanLane(lane.getKey(), lane.getValue()))
+                .toList();
     }
 
     private static PlanPlacement placement(
