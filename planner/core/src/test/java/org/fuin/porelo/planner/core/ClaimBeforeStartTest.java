@@ -281,7 +281,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                         Map.of(),
                         List.of(),
                         null);
-        return new org.fuin.porelo.planner.core.plan.PlanSchedule(f.store::board, Map::of)
+        return new org.fuin.porelo.planner.core.plan.PlanSchedule(f.store::board)
                         .place(plan, inPlan(planner.record.latest(), plan.id()), HOST, now)
                         .placements()
                         .stream()
@@ -344,8 +344,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                         f.queue,
                         new org.fuin.porelo.planner.core.plan.PlanSetup(
                                 codec,
-                                new org.fuin.porelo.planner.core.plan.PlanSchedule(
-                                        f.store::board, Map::of),
+                                new org.fuin.porelo.planner.core.plan.PlanSchedule(f.store::board),
                                 work -> org.fuin.porelo.planner.core.plan.Maker.PERSON,
                                 () -> org.fuin.porelo.planner.core.plan.PlanRules.DEFAULT,
                                 () -> "plan-1",

@@ -959,7 +959,7 @@ public interface PlanningStore {
      *
      * @param basis the issue's version the caller judged the result on
      * @param result the stage's result, of one issue
-     * @param stage the stage's figures with the mark that counts them once, or null for none
+     * @param stage the stage with the key that keeps it once, or null for none
      * @param recheck the rules checked again on dependencies read now
      * @return the board after the save
      */
@@ -978,11 +978,11 @@ public interface PlanningStore {
     /**
      * Saves what a stage handed back for an issue, with its new state. An issue that stands in its
      * new state already takes what of the result it does not hold yet, so one sent again after its
-     * answer was lost is written once; a stage whose mark the issue holds is not counted again.
+     * answer was lost is written once; a stage whose key the issue holds is not kept again.
      *
      * @param revision the board's revision the result is laid on
      * @param result the stage's result
-     * @param stage the stage's figures with the mark that counts them once, or null for none
+     * @param stage the stage with the key that keeps it once, or null for none
      * @return the board after the save
      * @throws StoreException.StaleRevision if the board moved on
      * @throws StoreException.NoSuchIssue if the board has no issue the result names
@@ -992,6 +992,43 @@ public interface PlanningStore {
      */
     default Board saveResult(
             final Revision revision, final StageResult result, final @Nullable StageEntry stage) {
+        throw new UnsupportedOperationException(NOT_OFFERED);
+    }
+
+    /**
+     * Adds what one run of a task took to an issue, on the board as it stands: no version is
+     * checked, since a figure is added to whatever the issue holds.
+     *
+     * @param issue the issue's id
+     * @param figures what the run took of the issue
+     * @return the board after the save, the one held when nothing was left to add
+     * @throws StoreException as {@link #addFigures(Revision, String, RunFigures)} gives it
+     */
+    default Board addFigures(final String issue, final RunFigures figures) {
+        return held(
+                Basis.none(),
+                board -> Set.of(),
+                Recheck.none(),
+                revision -> addFigures(revision, issue, figures));
+    }
+
+    /**
+     * Adds what one run of a task took to an issue: its minutes, its new tokens and one stage. The
+     * issue keeps what was added, so the same run sent again adds nothing twice and finishes what
+     * an earlier try left out.
+     *
+     * @param revision the board's revision the figures are added on
+     * @param issue the issue's id
+     * @param figures what the run took of the issue
+     * @return the board after the save, the one held when nothing was left to add
+     * @throws StoreException.StaleRevision if the board moved on
+     * @throws StoreException.NoSuchIssue if the board has no such issue
+     * @throws StoreException.NotSavable if what was added before cannot be read, or a field holds
+     *     no number in range or would pass its bound
+     * @throws StoreException.Busy if another save or a check holds the project too long
+     */
+    default Board addFigures(
+            final Revision revision, final String issue, final RunFigures figures) {
         throw new UnsupportedOperationException(NOT_OFFERED);
     }
 

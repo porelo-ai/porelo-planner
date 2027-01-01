@@ -59,7 +59,7 @@ class PlanWritesTest {
                                         final Snapshot work,
                                         final String host,
                                         final Instant now) {
-                                    return new PlanPlacements.Schedule(List.of(), Map.of(), true);
+                                    return new PlanPlacements.Schedule(List.of(), Map.of());
                                 }
                             },
                             work -> Maker.PERSON,
@@ -97,7 +97,7 @@ class PlanWritesTest {
         for (final PlanEvent event :
                 PlanWrites.placements(
                         plan,
-                        new PlanPlacements.Schedule(List.of(forge, raise), Map.of(), true),
+                        new PlanPlacements.Schedule(List.of(forge, raise), Map.of()),
                         0,
                         T0)) {
             plan =
@@ -197,7 +197,6 @@ class PlanWritesTest {
                         new PlanPlacements.Schedule(
                                 List.of(),
                                 Map.of("ST1", new PlanPlacements.Ends(first, null)),
-                                true,
                                 Map.of("ST1", 120.0),
                                 Map.of()),
                         0,

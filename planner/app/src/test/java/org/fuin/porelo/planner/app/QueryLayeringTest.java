@@ -41,7 +41,6 @@ class QueryLayeringTest {
                     VIEWS + "Caller",
                     VIEWS + "Owners",
                     VIEWS + "Held",
-                    VIEWS + "Records",
                     VIEWS + "PlanReads");
 
     // Harm: an app class that reaches a parser or row builder ties the HTTP layer to the language's

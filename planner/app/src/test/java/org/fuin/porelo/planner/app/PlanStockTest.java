@@ -91,7 +91,6 @@ class PlanStockTest {
                         Openers.ruled(() -> store, () -> RULES),
                         records,
                         new RunnerQueues(),
-                        PlanVelocities.NONE,
                         () -> installation);
         projects.put(PROJECT, "https://example.org/store.git", null);
         changes =

@@ -1001,7 +1001,7 @@ class DeputyReportsTest extends WorkRunSupport {
         final PlanSetup setup =
                 new PlanSetup(
                         codec,
-                        new PlanSchedule(f.store::board, Map::of),
+                        new PlanSchedule(f.store::board),
                         new PlanMakers() {
                             @Override
                             public Maker maker(final Snapshot of, final String story) {

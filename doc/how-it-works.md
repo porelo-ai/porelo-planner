@@ -198,6 +198,12 @@ refuses it once it no longer reads it:
 
 A `planner.yml` with a key it does not know or a setting of the wrong shape refuses the project, naming the key.
 
+`stats/seed.csv` of the project's own repository gives the minutes an issue of each size is expected to take until five
+finished issues of the size are measured: the header `size,minutes`, then one line per size, such as `XS,10`. It is read
+at the same commit as the workflow. Without the file, or for a size it does not name, nothing is expected; a malformed
+file refuses the project, naming the file and the line. An issue without an estimate takes the median of its size from
+at least five finished issues of its repository, else of the project, else this figure.
+
 The workflow, `stories/workflow.yml`, names each state as `{name, closed, measured, working, review, box}`; without the
 file the planner carries its own, whose Accepted, Finished and Rejected carry the boxes Accept, Prepare finished and
 Prepare rejection, and whose Backlog carries Straight to Backlog:
@@ -961,10 +967,13 @@ baselines and forecasts are kept per story, and per issue of no story.
   the issue's size and repository, absent where an estimated issue of the story is not measured). When a recompute
   placed any group again, each story whose ends moved by a minute or more gets a PLACED event, ENDS_MOVED, that names
   its baseline, its minutes against it and, in `movedBy`, the revision of the event of the same write that moved it;
-  a write with no event of its own names none. The velocity comes from the task records the `durations` view reads,
-  kept per project and read again on a thread of its own once five minutes old, so the plan never waits for porelod
-  inside the work record's lock. A failed read keeps the samples last read; until the first read ends, a recompute
-  keeps each story's stored 80th percentile end instead of dropping it.
+  a write with no event of its own names none. The velocity is computed from the minutes the finished issues hold, on
+  the very board the plan is placed on, and asks nothing of porelod. A story's 80th percentile end that appears or goes
+  is written by the next recompute though no group moved; one that only changed its value waits for the next movement.
+- **Once a run of a task ended, its issues get what it took**, whoever started the task: minutes, new tokens and one
+  stage, as [github-issues.md](github-issues.md#what-a-run-took) describes. The planner reads the ended runs from
+  Porelo's records after each look at its tasks. A task that names no issue, such as an analysis's agent, adds nothing.
+  A project it never read before is read one day back, so work that ended earlier is not added afterwards.
 - **A plan freezes the throughput it starts with**: ordinary plans of the current duration model supply one sample
   for each story or issue of no story whose first planned end and first reached review time are known. A sample is
   the reached span divided by the planned span, both counted from joining, times the factor that plan used. Null,
@@ -1048,8 +1057,7 @@ baselines and forecasts are kept per story, and per issue of no story.
 - **The person keeps variants of a running plan** (`GET`, `PUT` and `DELETE /projects/{project}/plans/{plan}/variants`):
   inputs under a name, at most 10 for a plan and each at most 64 KiB as the plan's file writes it. A variant holds every
   input it stands for, each story's two ends as a preview of those inputs gives them, and the estimates and the
-  calibration they were computed with, all from one read. While the velocity is not read, the end at the 80th percentile
-  is left out. It is no plan: nothing of it is placed, started or shown on the board, and keeping, replacing or removing
+  calibration they were computed with, all from one read. It is no plan: nothing of it is placed, started or shown on the board, and keeping, replacing or removing
   one makes no event and moves no revision. Keeping the same inputs under the same name at the same revision answers the
   variant kept before. Whether the plan still runs, its revision, the count and the size are judged under the record's
   lock, so a variant that meets the plan's end is refused. An ended plan has none, and no plan reads another's. Keeping
@@ -1427,6 +1435,7 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 | The keys callers gave their saves, each with its answer, and the names of those let go | `key-<digest>.json` and `keys-gone.json` beside it |
 | The work record, the plan and its events | `$XDG_STATE_HOME/porelo-planner/<project>/` |
 | The limits line porelod last gave | `$XDG_STATE_HOME/porelo-planner/limits` |
+| How far each project's tasks are accounted for: one line per project, its name and a time | `$XDG_STATE_HOME/porelo-planner/accounted` |
 | The time the planner last ran | `$XDG_STATE_HOME/porelo-planner/last-ran` |
 | The clones | `$XDG_CACHE_HOME/porelo-planner/<project>/` |
 | The log, beside the window's | `$XDG_STATE_HOME/porelo/logs/planner.log` |

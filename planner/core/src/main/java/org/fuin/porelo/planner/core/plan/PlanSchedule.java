@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Supplier;
+import org.fuin.porelo.planner.core.Velocity;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Story;
@@ -31,39 +32,30 @@ public final class PlanSchedule implements PlanPlacements {
 
     private final Supplier<Calibration> calibration;
     private final Supplier<Board> board;
-    private final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples;
     private final Supplier<Steps> steps;
 
     /**
-     * A scheduler over a board and the velocity samples whose issues take no steps beside their
-     * build.
+     * A scheduler over a board whose issues take no steps beside their build.
      *
      * @param board the board as last read
-     * @param samples the velocity samples by repository, then size, or null while none was read
      */
-    public PlanSchedule(
-            final Supplier<Board> board,
-            final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples) {
-        this(board, samples, () -> Steps.NONE, () -> Calibration.NONE);
+    public PlanSchedule(final Supplier<Board> board) {
+        this(board, () -> Steps.NONE, () -> Calibration.NONE);
     }
 
     /**
-     * A scheduler over a board, the velocity samples, the work rules' steps and the project's
-     * calibration.
+     * A scheduler over a board, the work rules' steps and the project's calibration.
      *
      * @param board the board as last read
-     * @param samples the velocity samples by repository, then size, or null while none was read
      * @param steps the steps each issue takes beside its build, as the work rules last read give
      * @param calibration the project's current throughput for new plans and draft previews
      */
     public PlanSchedule(
             final Supplier<Board> board,
-            final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples,
             final Supplier<Steps> steps,
             final Supplier<Calibration> calibration) {
         this.calibration = calibration;
         this.board = board;
-        this.samples = samples;
         this.steps = steps;
     }
 
@@ -312,12 +304,11 @@ public final class PlanSchedule implements PlanPlacements {
             final Snapshot work,
             final String host,
             final Instant now) {
-        final @Nullable Map<String, Map<String, List<Double>>> read = samples.get();
-        if (read == null) {
-            return schedule(plan, PlanFacts.facts(plan, work, on, host, Map.of(), steps.get()), now)
-                    .withVelocityUnread();
-        }
-        return schedule(plan, PlanFacts.facts(plan, work, on, host, read, steps.get()), now);
+        // The figures of the board it places on, so the ends agree with what else is judged there.
+        return schedule(
+                plan,
+                PlanFacts.facts(plan, work, on, host, Velocity.samples(on), steps.get()),
+                now);
     }
 
     /**
@@ -423,7 +414,6 @@ public final class PlanSchedule implements PlanPlacements {
         return new Schedule(
                 placements,
                 ends,
-                true,
                 PlanFacts.estimates(plan, facts),
                 PlanFacts.used(plan.inputs(), facts));
     }

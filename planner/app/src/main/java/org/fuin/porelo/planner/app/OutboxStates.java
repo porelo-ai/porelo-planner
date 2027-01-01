@@ -37,6 +37,7 @@ import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.RepositoryWarning;
+import org.fuin.porelo.planner.store.RunFigures;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.StoryFromIssues;
 import org.fuin.porelo.planner.store.TextEdit;
@@ -201,6 +202,23 @@ final class OutboxStates {
                 kind = CommandOutbox.RESULT_KIND;
                 target = save.issue();
                 changes = values(ResultValues.of(save.result(), save.stage(), save.stood()));
+            }
+            case Command.AddFigures add -> {
+                kind = "figures";
+                target = add.issue();
+                final RunFigures figures = add.figures();
+                final Map<String, String> values = new LinkedHashMap<>();
+                values.put("task", figures.task());
+                values.put("run", Integer.toString(figures.run()));
+                values.put("from", Double.toString(figures.from()));
+                values.put("to", Double.toString(figures.to()));
+                if (figures.minutes() != null) {
+                    values.put("minutes", figures.minutes().toString());
+                }
+                if (figures.taskTokens() != null) {
+                    values.put("taskTokens", figures.taskTokens().toString());
+                }
+                changes = values(values);
             }
             case Command.CorrectLabels labels -> {
                 kind = CommandOutbox.LABELS_KIND;
@@ -485,6 +503,21 @@ final class OutboxStates {
                             basis,
                             recheck,
                             ResultValues.stood(changes.values()));
+            case "figures" -> {
+                final Map<String, String> values = changes.values();
+                final String minutes = values.get("minutes");
+                final String taskTokens = values.get("taskTokens");
+                yield new Command.AddFigures(
+                        commandId,
+                        target,
+                        new RunFigures(
+                                need(values, "task"),
+                                Integer.parseInt(need(values, "run")),
+                                minutes == null ? null : Double.valueOf(minutes),
+                                Double.parseDouble(need(values, "from")),
+                                Double.parseDouble(need(values, "to")),
+                                taskTokens == null ? null : Long.valueOf(taskTokens)));
+            }
             case "labels" -> {
                 final List<RepositoryWarning.Call> calls = new ArrayList<>();
                 for (final CallData call : changes.calls()) {

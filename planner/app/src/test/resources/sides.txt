@@ -107,6 +107,7 @@ app.ItemEditService tracker
 app.KeptHost planner
 app.KeptKeys tracker
 app.KeptLimits planner
+app.KeptSince planner
 app.KeptTime planner
 app.KeyedSaves tracker
 app.LaidRows tracker
@@ -157,7 +158,6 @@ app.PlanRequests planner
 app.PlanResultCodec planner
 app.PlanService planner
 app.PlanUsages planner
-app.PlanVelocities planner
 app.PlanWatchService planner
 app.PlanWorkService planner
 app.PlannedProjects wiring
@@ -186,7 +186,6 @@ app.Projects planner
 app.ProjectsController wiring
 app.ProposalChecks planner
 app.QueryCalls neutral
-app.QueryRecords planner
 app.ReadingStates tracker
 app.RecordCodec planner
 app.RecordFile planner
@@ -354,6 +353,7 @@ core.RunParts planner
 core.RunPlace planner
 core.RunReads planner
 core.RunSaves planner
+core.RunShares planner
 core.RunStops planner
 core.SaveOutcomes tracker
 core.SearchIndex tracker
@@ -364,7 +364,6 @@ core.SplitCall planner
 core.SplitGroups planner
 core.SplitJoins planner
 core.SplitSaves planner
-core.StageMetrics planner
 core.StageOrder planner
 core.StageResults planner
 core.StartAcceptance planner
@@ -385,8 +384,7 @@ core.TaskRole planner
 core.TaskRuns planner
 core.TaskTokens planner
 core.ToolCheck planner
-core.Velocity planner
-core.VelocitySamples planner
+core.Velocity tracker
 core.WatchRules planner
 core.Work planner
 core.WorkEnds planner
@@ -415,7 +413,6 @@ core.views.PlanReads planner
 core.views.PlanRows planner
 core.views.PlanViews planner
 core.views.QueryVisibility planner
-core.views.Records planner
 core.views.Rows tracker
 core.views.RunIssueRows planner
 core.views.RunLookup planner
@@ -476,6 +473,7 @@ store.RepositoryWarning tracker
 store.ResultText tracker
 store.Revision tracker
 store.Risk tracker
+store.RunFigures tracker
 store.SaveOrder tracker
 store.SaveTurns tracker
 store.ScrubbedText neutral
@@ -544,6 +542,7 @@ store.git.ProjectFileLines tracker
 store.git.Remote tracker
 store.git.RepoPath tracker
 store.git.Repository tracker
+store.git.SeedFile tracker
 store.git.Who tracker
 store.git.Workflow tracker
 store.issues.* tracker
@@ -554,4 +553,6 @@ app.TrackerListener tracker
 app.TrackerTells tracker
 app.LeftGroups tracker
 app.PlanDeputyView planner
+app.ProjectAccounts wiring
+app.RunAccounts planner
 app.TrackerProjects tracker

@@ -174,10 +174,7 @@ class PlanEventsHttpTest {
                                 new PlanController(new PlanService(projects, changes)),
                                 new TrackerQueryController(new BoardReads(projects.tracker())),
                                 new PlanQueryController(
-                                        new PlanQueries(
-                                                projects::work,
-                                                new TaskHelds(),
-                                                QueryRecords.none())))
+                                        new PlanQueries(projects::work, new TaskHelds())))
                         .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new PlanNoteHolds(projects))

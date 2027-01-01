@@ -137,7 +137,6 @@ public final class Projects implements WorkProjects, TrackerListener {
 
     private final WorkRecord records;
 
-    private final PlanVelocities velocities;
     private final Installation installation;
 
     /** The planner's own host id, which its plans' issues carry in their field Plan. */
@@ -170,7 +169,6 @@ public final class Projects implements WorkProjects, TrackerListener {
      * @param tracker the projects the tracker has open
      * @param rules reads each project's work rules
      * @param records the durable or mock work records
-     * @param velocities makes the velocity samples each project's plan reads
      * @param installation reads the installation
      * @param host the planner's own host id, as its state folder keeps it
      * @param features holds the features
@@ -181,7 +179,6 @@ public final class Projects implements WorkProjects, TrackerListener {
             final TrackerProjects tracker,
             final RulesOf rules,
             final WorkRecord records,
-            final PlanVelocities velocities,
             final Installation installation,
             final String host,
             final FeatureHolder features,
@@ -190,7 +187,6 @@ public final class Projects implements WorkProjects, TrackerListener {
         this.tracker = tracker;
         this.rules = rules;
         this.records = records;
-        this.velocities = velocities;
         this.installation = installation;
         this.host = host;
         this.features = features;
@@ -425,7 +421,6 @@ public final class Projects implements WorkProjects, TrackerListener {
                             throw new IllegalStateException("The project is not open.");
                         },
                         ProjectRules.NONE,
-                        () -> null,
                         () -> org.fuin.porelo.planner.core.plan.Calibration.NONE);
         place.reads(
                 () ->
@@ -661,7 +656,6 @@ public final class Projects implements WorkProjects, TrackerListener {
                                     project,
                                     store::board,
                                     ruled,
-                                    velocities.of(project, store),
                                     () -> records.calibration(project)),
                             place);
             work.analyses(storyAnalyses.apply(project));
@@ -724,21 +718,17 @@ public final class Projects implements WorkProjects, TrackerListener {
     /**
      * The plan's setup of a project's runs: its events as JSON, its groups placed by the scheduler
      * over the board as last read, the maker by the call, the bounds and the steps beside each
-     * build from the work rules as they stand now, else the built-in ones. The velocity samples are
-     * those last read outside the record's lock; until a read ended, the forecasts keep their
-     * stored 80th percentile ends.
+     * build from the work rules as they stand now, else the built-in ones.
      */
     private org.fuin.porelo.planner.core.plan.PlanSetup planSetup(
             final String project,
             final Supplier<org.fuin.porelo.planner.store.Board> board,
             final ProjectRules rules,
-            final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples,
             final Supplier<org.fuin.porelo.planner.core.plan.Calibration> calibration) {
         return org.fuin.porelo.planner.core.plan.PlanSetup.of(
                 new PlanFileCodec(),
                 new org.fuin.porelo.planner.core.plan.PlanSchedule(
                         board,
-                        samples,
                         () -> org.fuin.porelo.planner.core.plan.Steps.of(rules.current().plan()),
                         calibration),
                 new CallerMakers(),

@@ -559,6 +559,7 @@ final class CommandGroups {
             case Command.SetStoryIssues set -> set.story();
             case Command.SetText set -> set.item();
             case Command.SaveResult save -> save.issue();
+            case Command.AddFigures add -> add.issue();
             default -> command.id();
         };
     }

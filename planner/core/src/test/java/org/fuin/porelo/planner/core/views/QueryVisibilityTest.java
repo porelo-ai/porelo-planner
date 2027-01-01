@@ -26,8 +26,7 @@ class QueryVisibilityTest {
                 task -> {
                     held.add(task);
                     return 3;
-                },
-                List::of);
+                });
     }
 
     private List<List<Object>> rows(final Caller caller, final String text) {

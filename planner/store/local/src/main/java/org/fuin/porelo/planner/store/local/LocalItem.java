@@ -25,14 +25,15 @@ import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.FiguresEntry;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.fuin.porelo.planner.store.issues.ItemView;
 import org.jspecify.annotations.Nullable;
 
 /**
  * One item file: a JSON head of the form {@code local-item-1}, the body's sections as a tracker's
- * issue holds them, and the item's stages in a section of their own after a fixed line, which the
- * body's sections never read or edit.
+ * issue holds them, and the item's stages and runs' figures in a section of their own after a fixed
+ * line, which the body's sections never read or edit.
  */
 final class LocalItem {
 
@@ -43,6 +44,9 @@ final class LocalItem {
     static final String STAGES_LINE = "<!-- porelo:local-stages -->";
 
     private static final String STAGES = "\n" + STAGES_LINE + "\n## Stages\n\n";
+
+    /** The field that tells a run's figures from a stage, which has none of its name. */
+    private static final String RUN = "run";
 
     private static final String OPENING = "```json\n";
 
@@ -100,6 +104,9 @@ final class LocalItem {
 
     private final List<LocalStage.Entry> stages;
 
+    /** What runs added to the number fields, oldest first. */
+    private final List<FiguresEntry> figures;
+
     private final List<Warning> warnings;
 
     /** The stages' section as it was read, kept to be written back when it cannot be read. */
@@ -109,11 +116,13 @@ final class LocalItem {
             final ObjectNode head,
             final String body,
             final List<LocalStage.Entry> stages,
+            final List<FiguresEntry> figures,
             final List<Warning> warnings,
             final @Nullable String unreadStages) {
         this.head = head;
         this.body = body;
         this.stages = new ArrayList<>(stages);
+        this.figures = new ArrayList<>(figures);
         this.warnings = List.copyOf(warnings);
         this.unreadStages = unreadStages;
     }
@@ -181,12 +190,15 @@ final class LocalItem {
         final int at = rest.indexOf(STAGES);
         final String body = at < 0 ? rest : rest.substring(0, at);
         final List<LocalStage.Entry> stages = new ArrayList<>();
+        final List<FiguresEntry> figures = new ArrayList<>();
         String unread = null;
         if (at >= 0) {
             try {
-                stages.addAll(stages(rest.substring(at + STAGES.length())));
+                read(rest.substring(at + STAGES.length()), stages, figures);
             } catch (final IOException | IllegalArgumentException | DateTimeException e) {
                 unread = rest.substring(at);
+                stages.clear();
+                figures.clear();
                 warnings.add(
                         new Warning(
                                 "LocalStagesUnclear",
@@ -194,11 +206,18 @@ final class LocalItem {
                                 Set.of(Warning.Concern.FIGURES)));
             }
         }
-        return new LocalItem(head, body, stages, warnings, unread);
+        return new LocalItem(head, body, stages, figures, warnings, unread);
     }
 
-    /** The stages' section: one JSON array of entries, each key once, oldest first. */
-    private static List<LocalStage.Entry> stages(final String section) throws IOException {
+    /**
+     * Reads the stages' section: one JSON array of the stages, each key once, oldest first, and of
+     * the runs' figures, each run once, oldest first.
+     */
+    private static void read(
+            final String section,
+            final List<LocalStage.Entry> stages,
+            final List<FiguresEntry> figures)
+            throws IOException {
         if (!section.startsWith(OPENING) || !section.endsWith(CLOSING)) {
             throw new IllegalArgumentException("the stages are not one JSON block");
         }
@@ -208,18 +227,24 @@ final class LocalItem {
         if (array == null || !array.isArray()) {
             throw new IllegalArgumentException("the stages are no array");
         }
-        final List<LocalStage.Entry> read = new ArrayList<>();
         final Set<String> keys = new HashSet<>();
         Instant previous = Instant.MIN;
         for (final JsonNode node : array) {
+            if (node.has(RUN)) {
+                final FiguresEntry entry = FiguresEntry.read(node);
+                if (!keys.add(entry.task() + " " + entry.run())) {
+                    throw new IllegalArgumentException("the figures repeat a run");
+                }
+                figures.add(entry);
+                continue;
+            }
             final LocalStage.Entry entry = LocalStage.read(node);
             if (!keys.add(entry.stage().key()) || entry.end().isBefore(previous)) {
                 throw new IllegalArgumentException("the stages repeat a key or are out of order");
             }
-            read.add(entry);
+            stages.add(entry);
             previous = entry.end();
         }
-        return read;
     }
 
     /** Whether every key is one of the form's and every value of its kind. */
@@ -280,7 +305,7 @@ final class LocalItem {
         head.putNull("parent");
         head.putArray("issues");
         head.putArray("blockedBy");
-        return new LocalItem(head, body, List.of(), List.of(), null);
+        return new LocalItem(head, body, List.of(), List.of(), List.of(), null);
     }
 
     /**
@@ -289,7 +314,7 @@ final class LocalItem {
      * @return the copy
      */
     LocalItem copy() {
-        return new LocalItem(head.deepCopy(), body, stages, warnings, unreadStages);
+        return new LocalItem(head.deepCopy(), body, stages, figures, warnings, unreadStages);
     }
 
     String id() {
@@ -346,6 +371,10 @@ final class LocalItem {
 
     List<LocalStage.Entry> stages() {
         return List.copyOf(stages);
+    }
+
+    List<FiguresEntry> figures() {
+        return List.copyOf(figures);
     }
 
     /**
@@ -542,6 +571,19 @@ final class LocalItem {
     }
 
     /**
+     * Adds a run's figures after those kept.
+     *
+     * @param entry the figures
+     * @throws IllegalStateException when its stages could not be read
+     */
+    void append(final FiguresEntry entry) {
+        if (unreadStages != null) {
+            throw new IllegalStateException("No figures are added to stages that cannot be read");
+        }
+        figures.add(entry);
+    }
+
+    /**
      * The file's text.
      *
      * @return the text
@@ -556,9 +598,10 @@ final class LocalItem {
         if (unreadStages != null) {
             // Kept as read, so a slip by hand can be mended and no stage is lost.
             text.append(unreadStages);
-        } else if (!stages.isEmpty()) {
+        } else if (!stages.isEmpty() || !figures.isEmpty()) {
             final ArrayNode array = JSON.createArrayNode();
             stages.forEach(stage -> array.add(LocalStage.write(stage)));
+            figures.forEach(entry -> array.add(entry.json()));
             text.append(STAGES).append(OPENING).append(pretty(array)).append(CLOSING);
         }
         return text.toString();

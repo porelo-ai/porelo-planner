@@ -132,8 +132,7 @@ class PlanEventsTest {
             setup =
                     new PlanSetup(
                             codec,
-                            new org.fuin.porelo.planner.core.plan.PlanSchedule(
-                                    f.store::board, java.util.Map::of),
+                            new org.fuin.porelo.planner.core.plan.PlanSchedule(f.store::board),
                             new PlanMakers() {
                                 @Override
                                 public Maker maker(final Snapshot work, final String story) {

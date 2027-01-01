@@ -36,7 +36,7 @@ final class LocalStage {
      * @throws IllegalArgumentException when a value would not read back as written
      */
     static ObjectNode write(final Entry entry) {
-        final String comment = StageComment.write(entry.stage(), null);
+        final String comment = StageComment.write(entry.stage());
         try {
             final int from = comment.indexOf(OPENING) + OPENING.length();
             final ObjectNode node =
@@ -68,7 +68,7 @@ final class LocalStage {
         final StageComment.Read read =
                 StageComment.read(new CommentView("local", comment, end))
                         .orElseThrow(() -> new IllegalArgumentException("a stage is no stage"));
-        if (!(read instanceof StageComment.Stage stage) || stage.base() != null) {
+        if (!(read instanceof StageComment.Stage stage)) {
             throw new IllegalArgumentException("a stage holds a field or value it cannot have");
         }
         return new Entry(stage.entry(), end);

@@ -1,6 +1,5 @@
 package org.fuin.porelo.planner.core;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -8,29 +7,28 @@ import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Tells each issue's minutes left: what is expected of it less what it took so far, never below
  * zero, for an issue neither closed nor waiting for review.
  *
- * <p>What is expected is its estimate; without one, the median minutes of the finished issues of
- * its size in its repository; without those, the median of the finished issues of its size in every
- * repository. An issue without a size and without an estimate has none, as has one whose size is
- * not measured. The medians are read once and hold for any board of the same workflow and finished
- * issues.
+ * <p>What is expected is its estimate; without one, the median {@link Velocity} gives its size in
+ * its repository, from the repository's own finished issues or the project's; without that, the
+ * minutes the project's seed gives the size. An issue without a size and without an estimate has
+ * none, as has one whose size is neither measured nor seeded. The medians are read once and hold
+ * for any board of the same workflow and finished issues.
  */
 public final class MinutesLeft {
 
-    private static final String REJECTED = "Rejected";
+    private final Workflow workflow;
 
-    private final List<String> closed;
+    /** What a size takes in a repository that has measured any size, by repository, then size. */
+    private final Map<String, Map<String, Double>> byRepository = new HashMap<>();
 
-    private final @Nullable String review;
-
-    private final Map<String, Double> byRepository = new HashMap<>();
-
-    private final Map<String, Double> bySize = new HashMap<>();
+    /** What a size takes in every other repository. */
+    private final Map<String, Double> bySize;
 
     /**
      * Reads the medians of a board's finished issues.
@@ -38,22 +36,33 @@ public final class MinutesLeft {
      * @param board the board
      */
     public MinutesLeft(final Board board) {
-        this.closed = board.workflow().closed();
-        this.review = board.workflow().review();
-        final Map<String, List<Double>> repositorySamples = new HashMap<>();
-        final Map<String, List<Double>> sizeSamples = new HashMap<>();
-        for (final Issue issue : board.issues()) {
-            if (sample(issue)) {
-                final Double taken = java.util.Objects.requireNonNull(issue.minutes());
-                final String size = java.util.Objects.requireNonNull(issue.size());
-                repositorySamples
-                        .computeIfAbsent(issue.repository() + " " + size, key -> new ArrayList<>())
-                        .add(taken);
-                sizeSamples.computeIfAbsent(size, key -> new ArrayList<>()).add(taken);
-            }
+        this.workflow = board.workflow();
+        final Map<String, Map<String, List<Double>>> samples = Velocity.samples(board);
+        final Map<String, Double> seed = board.workflow().seed();
+        this.bySize = expected(samples, null, seed);
+        for (final String repository : samples.keySet()) {
+            byRepository.put(repository, expected(samples, repository, seed));
         }
-        repositorySamples.forEach((key, samples) -> byRepository.put(key, median(samples)));
-        sizeSamples.forEach((key, samples) -> bySize.put(key, median(samples)));
+    }
+
+    /** The minutes expected of each size: its measured median, else the seed's. */
+    private static Map<String, Double> expected(
+            final Map<String, Map<String, List<Double>>> samples,
+            final @Nullable String repository,
+            final Map<String, Double> seed) {
+        final Map<String, Double> expected = new HashMap<>(seed);
+        samples.values().stream()
+                .flatMap(sizes -> sizes.keySet().stream())
+                .distinct()
+                .forEach(
+                        size -> {
+                            final Double median =
+                                    Velocity.figures(samples, repository, size).median();
+                            if (median != null) {
+                                expected.put(size, median);
+                            }
+                        });
+        return expected;
     }
 
     /**
@@ -64,12 +73,7 @@ public final class MinutesLeft {
      * @return true for a sample
      */
     public boolean sample(final Issue issue) {
-        final Double taken = issue.minutes();
-        return taken != null
-                && taken > 0
-                && issue.size() != null
-                && closed.contains(issue.state())
-                && !REJECTED.equals(issue.state());
+        return Velocity.measured(workflow, issue);
     }
 
     /**
@@ -79,15 +83,12 @@ public final class MinutesLeft {
      * @return its minutes left, or null when it has none
      */
     public @Nullable Double left(final Issue issue) {
-        if (closed.contains(issue.state()) || issue.state().equals(review)) {
+        if (workflow.closed().contains(issue.state()) || issue.state().equals(workflow.review())) {
             return null;
         }
         Double expected = issue.estimate();
         if (expected == null && issue.size() != null) {
-            expected = byRepository.get(issue.repository() + " " + issue.size());
-            if (expected == null) {
-                expected = bySize.get(issue.size());
-            }
+            expected = byRepository.getOrDefault(issue.repository(), bySize).get(issue.size());
         }
         if (expected == null) {
             return null;
@@ -140,15 +141,5 @@ public final class MinutesLeft {
      */
     public static Map<String, Double> of(final Board board) {
         return new MinutesLeft(board).all(board);
-    }
-
-    private static Double median(final List<Double> samples) {
-        final List<Double> sorted = new ArrayList<>(samples);
-        sorted.sort(Double::compare);
-        final int middle = sorted.size() / 2;
-        // Halved apart, so two of the largest figures never add up past a double.
-        return sorted.size() % 2 == 1
-                ? sorted.get(middle)
-                : sorted.get(middle - 1) / 2 + sorted.get(middle) / 2;
     }
 }

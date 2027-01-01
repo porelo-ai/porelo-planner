@@ -1504,7 +1504,7 @@ class DeputyAnswersTest {
     private PlanSetup setup() {
         return new PlanSetup(
                 codec,
-                new PlanSchedule(f.store::board, Map::of),
+                new PlanSchedule(f.store::board),
                 work -> Maker.PLANNER,
                 () -> PlanRules.DEFAULT,
                 () -> PLAN,

@@ -33,6 +33,8 @@ class MinutesLeftTest {
 
     private final List<Issue> issues = new ArrayList<>();
 
+    private Workflow workflow = WORKFLOW;
+
     // Minutes told for work that is done would promise a story later than it ends.
     @Test
     void anIssueInReviewOrClosedHasNoMinutesLeft() {
@@ -112,20 +114,64 @@ class MinutesLeftTest {
     void minutesComeFromTheEstimateThenTheRepositoryMedianThenTheMedianOfEveryRepository() {
         issue("own#1", "Backlog", "S", 20.0, null);
         issue("own#2", "Backlog", "S", null, null);
-        issue("other#3", "Backlog", "M", null, null);
+        issue("other#3", "Backlog", "S", null, null);
         issue("own#4", "Backlog", "L", null, null);
-        issue("own#10", "Finished", "S", null, 10.0);
-        issue("own#11", "Finished", "S", null, 30.0);
-        issue("other#12", "Finished", "S", null, 100.0);
-        issue("own#13", "Finished", "M", null, 40.0);
-        issue("own#14", "Rejected", "M", null, 400.0);
+        finished("own", "S", 10.0, 20.0, 30.0, 40.0, 50.0);
+        finished("other", "S", 100.0, 110.0);
 
-        final Map<String, Double> minutes = MinutesLeft.of(board());
-
-        assertThat(minutes)
-                .as("own#1 its estimate; own#2 the S median of own; other#3 the M median of all")
+        assertThat(MinutesLeft.of(board()))
+                .as("own#1 its estimate; own#2 the S median of own; other#3 the S median of all")
                 .containsExactlyInAnyOrderEntriesOf(
-                        Map.of("own#1", 20.0, "own#2", 20.0, "other#3", 40.0));
+                        Map.of("own#1", 20.0, "own#2", 30.0, "other#3", 40.0));
+    }
+
+    // Harm: two or three lucky issues stand for a size, so a story is promised on a guess that
+    // looks measured.
+    @Test
+    void fourMeasuredIssuesOfASizeGiveNoMinutesAndFiveDo() {
+        issue("own#1", "Backlog", "S", null, null);
+        finished("own", "S", 10.0, 20.0, 30.0, 40.0);
+
+        assertThat(MinutesLeft.of(board())).as("four measured").isEmpty();
+
+        finished("own", "S", 50.0);
+
+        assertThat(MinutesLeft.of(board()))
+                .as("five measured: their median")
+                .isEqualTo(Map.of("own#1", 30.0));
+    }
+
+    // Harm: a new project shows no minutes for weeks, or keeps its first guess although its own
+    // issues say otherwise by now.
+    @Test
+    void aSizeWithNeitherAnEstimateNorAMedianTakesTheSeedAndAMedianReplacesIt() {
+        workflow = WORKFLOW.withSeed(Map.of("S", 25.0, "M", 70.0));
+        issue("own#1", "Backlog", "S", null, null);
+        issue("own#2", "Implementing", "M", null, 30.0);
+        issue("own#3", "Backlog", "L", null, null);
+        issue("own#4", "Backlog", "M", 15.0, null);
+        finished("own", "S", 1.0, 2.0, 3.0, 4.0);
+
+        assertThat(MinutesLeft.of(board()))
+                .as("the seed of S; of M, less what it took; none for L; the estimate before it")
+                .isEqualTo(Map.of("own#1", 25.0, "own#2", 40.0, "own#4", 15.0));
+
+        finished("other", "S", 5.0);
+
+        assertThat(MinutesLeft.of(board()))
+                .as("the project's median of S now that five are measured")
+                .containsEntry("own#1", 3.0);
+    }
+
+    // Harm: work given up half way pulls down what every later issue of its size is expected to
+    // take.
+    @Test
+    void aRejectedIssueNeverCounts() {
+        issue("own#1", "Backlog", "S", null, null);
+        finished("own", "S", 10.0, 20.0, 30.0, 40.0);
+        issue("own#50", "Rejected", "S", null, 1.0);
+
+        assertThat(MinutesLeft.of(board())).as("still four measured").isEmpty();
     }
 
     // Work that took longer than expected must not count as negative time left.
@@ -143,21 +189,28 @@ class MinutesLeftTest {
     @Test
     void theMedianOfTheLargestFiguresStaysFinite() {
         issue("own#1", "Backlog", "S", null, null);
-        issue("own#10", "Finished", "S", null, Double.MAX_VALUE);
-        issue("own#11", "Finished", "S", null, Double.MAX_VALUE);
+        final Double most = Double.MAX_VALUE;
+        finished("own", "S", most, most, most, most, most, most);
 
         assertThat(MinutesLeft.of(board()).get("own#1"))
-                .as("the median of two of the largest doubles")
+                .as("the median of six of the largest doubles")
                 .isEqualTo(Double.MAX_VALUE);
+    }
+
+    /** Finished issues of a repository and size, one for each of the minutes. */
+    private void finished(final String repository, final String size, final Double... minutes) {
+        for (final Double taken : minutes) {
+            issue(repository + "#" + (100 + issues.size()), "Finished", size, null, taken);
+        }
     }
 
     private Board board() {
         return new Board(
                 new Revision("r1"),
-                WORKFLOW,
+                workflow,
                 List.of(
                         new Story(
-                                "own#100",
+                                "own#900",
                                 "A story",
                                 "Backlog",
                                 "High",

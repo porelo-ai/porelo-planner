@@ -82,7 +82,7 @@ public record ProjectConfig(
     }
 
     /** Raised when what {@link #shape()} describes changes its form, not its content. */
-    private static final String SHAPE_VERSION = "shape-3";
+    private static final String SHAPE_VERSION = "shape-4";
 
     /**
      * Makes the configuration before the organization's issue field Priority is read.

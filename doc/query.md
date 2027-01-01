@@ -73,8 +73,8 @@ name the counts behind them in `samples` and `projectSamples`; a repository has 
 measured, with `samples` 0 where it has none of its own. `WHERE repository IS NOT NULL` gives the repositories' rows
 alone, and `WHERE source <> 'none'` only rows with figures.
 
-`durations` reads Porelo's records of the project's tasks, which takes a subprocess, so it is slower than the other
-views. Without a Porelo executable it answers no rows; when Porelo does not answer it is refused as `ViewUnavailable`.
+`durations` reads the minutes the board's finished, not rejected issues hold, never Porelo's records, so it answers
+without Porelo too. An issue without a size or without minutes counts nowhere.
 
 ## What a caller sees of running work
 

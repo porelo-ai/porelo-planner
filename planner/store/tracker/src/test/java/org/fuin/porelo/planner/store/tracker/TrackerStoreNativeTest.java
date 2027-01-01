@@ -31,9 +31,8 @@ class TrackerStoreNativeTest {
                         30,
                         2,
                         Map.of("claude_input_tokens", 100L));
-        final StageComment.Base base = new StageComment.Base(10, 0.5, 300, 2);
 
-        final String comment = StageComment.write(entry, base);
+        final String comment = StageComment.write(entry);
         final StageComment.Read read =
                 StageComment.read(new CommentView("IC_1", comment, end)).orElseThrow();
 
@@ -42,7 +41,7 @@ class TrackerStoreNativeTest {
                 .startsWith(StageComment.MARKER)
                 .contains("\"key\" : \"task-1:3\"");
         assertThat(read)
-                .as("the stage context and the base, ignoring the stage's figures")
+                .as("the stage context, ignoring the stage's figures")
                 .isEqualTo(
                         new StageComment.Stage(
                                 new StageEntry(
@@ -55,7 +54,6 @@ class TrackerStoreNativeTest {
                                         0,
                                         0,
                                         Map.of()),
-                                end,
-                                base));
+                                end));
     }
 }

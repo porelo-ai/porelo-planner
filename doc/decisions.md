@@ -106,8 +106,10 @@ project's repositories as one tree, since an agent needs one.
 
 The checks of stories and issues belong to the store that keeps them; a store kept in an outside tool checks as that
 tool does. Recording an issue's stages belongs to the
-store too. The velocity does not: `core` computes it from Porelo's own record of each task over the issues the store
-answers, so every store has it alike. Every repository's issues are checked against the project's one workflow. The planner reads no issue
+store too, and so do the minutes and new tokens each task adds to its issues. The velocity does not: `core` computes it
+from the finished issues of the board alone, never from Porelo's records, so every store has it alike and it holds after
+the computer that ran the tasks is gone. Until five issues of a size are measured, `stats/seed.csv` of the project's own
+repository gives what an issue of the size is expected to take; the velocity never shows that figure as measured. Every repository's issues are checked against the project's one workflow. The planner reads no issue
 prefixes from `project.yml`: a tracker names an issue by its own reference, and the planner hands a task its issues
 and phase as parameters of Start.
 
@@ -304,7 +306,7 @@ Each command is answered on its own: done, unchanged, written in part, failed be
 conflict, not sent, or unknown. A call that broke after it may have been sent, or an answer that leaves a command out,
 is unknown, never not sent: the items it names are read again by name and one found written is saved; any other the
 outbox holds and looks up before it is sent again, and the next open of the project settles a command whose call was out at a stop from one read of the items it names.
-A command that writes a comment besides its state - a closing reason, a readiness verdict, a measured stage's figures -
+A command that writes a comment besides its state - a closing reason, a readiness verdict, a stage, what a run took -
 is guarded on the whole issue, so the same comment is not posted twice, and reads the issue's comments first: a comment
 that already stands is not posted again, and one an earlier try left out is posted though the state stands already.
 A new issue or story first looks among the issues the person saw for one an earlier try left unfinished - the same

@@ -10,8 +10,8 @@ import org.jspecify.annotations.Nullable;
  * One change of one item, judged on that item's version and on the items its rule read: the {@link
  * Basis} holds the versions the change was judged on, the target's among them, and the {@link
  * Recheck} the read set its rule checks again before the write. A create has no target version yet,
- * and a comment and a repository's labels carry none; each command is named by its own id, which is
- * what keeps a comment from being written twice.
+ * and a comment, a run's figures and a repository's labels carry none; each command is named by its
+ * own id, which is what keeps a comment from being written twice.
  */
 public sealed interface Command
         permits Command.Write,
@@ -22,7 +22,8 @@ public sealed interface Command
                 Command.SaveResult,
                 Command.CorrectLabels,
                 Command.Create,
-                Command.Comment {
+                Command.Comment,
+                Command.AddFigures {
 
     /**
      * Answers the command's own id.
@@ -156,8 +157,7 @@ public sealed interface Command
      * @param id the command's id
      * @param issue the issue
      * @param result the stage's result, of this issue alone
-     * @param stage the stage's figures with the mark that counts them once, or null when none is
-     *     known
+     * @param stage the stage with the key that keeps it once, or null when none is known
      * @param basis the version of the issue the result was judged on
      * @param recheck the read set checked again
      * @param stood how the parts the result writes over stood when it was first judged, as {@link
@@ -189,7 +189,7 @@ public sealed interface Command
          * @param id the command's id
          * @param issue the issue
          * @param result the stage's result, of this issue alone
-         * @param stage the stage's figures, or null
+         * @param stage the stage, or null
          * @param basis the version of the issue the result was judged on
          * @param recheck the read set checked again
          */
@@ -287,6 +287,35 @@ public sealed interface Command
 
         /** Checks the ids. */
         public Comment {
+            named(id);
+            Ids.issue(issue);
+        }
+
+        @Override
+        public Basis basis() {
+            return Basis.none();
+        }
+
+        @Override
+        public Recheck recheck() {
+            return Recheck.none();
+        }
+    }
+
+    /**
+     * What one run of a task took, added to an issue it worked. It carries no version: a figure is
+     * added to whatever stands, and the issue itself keeps what was added, so one sent again adds
+     * nothing twice and finishes what an earlier try left out. A group holds at most one for an
+     * issue.
+     *
+     * @param id the command's id
+     * @param issue the issue
+     * @param figures what the run took of it
+     */
+    record AddFigures(String id, String issue, RunFigures figures) implements Command {
+
+        /** Checks the ids. */
+        public AddFigures {
             named(id);
             Ids.issue(issue);
         }

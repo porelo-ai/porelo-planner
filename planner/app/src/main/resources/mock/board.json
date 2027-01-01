@@ -90,7 +90,8 @@
       "Reworking",
       "Finishing"
     ],
-    "review": "Review"
+    "review": "Review",
+    "seed": {}
   },
   "roles": {
     "author": {

@@ -235,6 +235,48 @@ class FrameAnswersTest {
         }
     }
 
+    // Harm: the fifth measured issue of a size, one measured anew or one reopened changes what
+    // every
+    // open issue of the size is expected to take, and the board goes on showing the old minutes.
+    @Test
+    void theMinutesOfEveryIssueFollowASampleThatComesChangesOrGoes() throws IOException {
+        issue(10, "Backlog", null, List.of(), null, null);
+        for (int number = 21; number <= 24; number++) {
+            issue(number, "Finished", null, List.of(), null, 10.0, null);
+        }
+        issue(25, "Implementing", null, List.of(), null, null);
+        final FrameAnswers frames = new FrameAnswers();
+        final BoardChanges laidSent = new BoardChanges();
+        final BoardChanges wholeSent = new BoardChanges();
+        final Captured laidStream = new Captured();
+        final Captured wholeStream = new Captured();
+        final List<@Nullable Double> minutes = new ArrayList<>();
+        for (final Step step :
+                List.of(
+                        new Step("four measured", true, () -> {}),
+                        new Step("a fifth finished", false, () -> finish(25, 40.0)),
+                        new Step(
+                                "three took longer",
+                                false,
+                                () -> {
+                                    finish(21, 30.0);
+                                    finish(22, 30.0);
+                                    finish(23, 30.0);
+                                }),
+                        new Step("one reopened", false, () -> move(25, "Implementing")))) {
+            step.change().run();
+            minutes.add(
+                    frame(frames, laidSent, wholeSent, laidStream, wholeStream, step.name())
+                            .board()
+                            .noStory()
+                            .getFirst()
+                            .minutesLeft());
+        }
+        assertThat(minutes)
+                .as("what the open issue is expected to take after each step")
+                .containsExactly(null, 10.0, 30.0, null);
+    }
+
     // Harm: a story's move carries the sub-issues of its issues, and its preview names them as
     // targets, but the board shows them nowhere, neither in the story nor among the issues in no
     // story; the window finds no version for them, refuses every move of the story as changed

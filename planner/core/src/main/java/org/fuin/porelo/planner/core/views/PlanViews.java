@@ -8,8 +8,9 @@ import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 
 /**
- * The views of the planner's side: its plans, its runs and what its tasks took. They may join the
- * board read with the running work, which the tracker's own views never do the other way around.
+ * The views of the planner's side: its plans, its runs and what its finished issues took. They may
+ * join the board read with the running work, which the tracker's own views never do the other way
+ * around.
  */
 public final class PlanViews {
 
@@ -24,7 +25,6 @@ public final class PlanViews {
      * @param caller who asks
      * @param owners says which person owns a run
      * @param held counts the items held for a task
-     * @param records reads Porelo's records of the project's tasks
      * @return the catalog of the seven views, the plan's answered empty
      */
     public static Catalog of(
@@ -32,9 +32,8 @@ public final class PlanViews {
             final Snapshot snapshot,
             final Caller caller,
             final Owners owners,
-            final Held held,
-            final Records records) {
-        return of(board, snapshot, caller, owners, held, records, PlanReads.NONE);
+            final Held held) {
+        return of(board, snapshot, caller, owners, held, PlanReads.NONE);
     }
 
     /**
@@ -47,7 +46,6 @@ public final class PlanViews {
      * @param caller who asks
      * @param owners says which person owns a run
      * @param held counts the items held for a task
-     * @param records reads Porelo's records of the project's tasks
      * @param plan reads the project's plan, only when a view of it is read
      * @return the catalog of the seven views
      */
@@ -57,7 +55,6 @@ public final class PlanViews {
             final Caller caller,
             final Owners owners,
             final Held held,
-            final Records records,
             final PlanReads plan) {
         final RunLookup lookup =
                 new RunLookup(board, snapshot, new QueryVisibility(caller, owners));
@@ -66,7 +63,7 @@ public final class PlanViews {
                         List.of(
                                 RunRows.view(lookup, held),
                                 RunIssueRows.view(lookup),
-                                DurationRows.view(lookup, records),
+                                DurationRows.view(lookup),
                                 OfferRows.view(lookup)));
         views.addAll(PlanRows.views(lookup, plan));
         return Catalog.of(views);

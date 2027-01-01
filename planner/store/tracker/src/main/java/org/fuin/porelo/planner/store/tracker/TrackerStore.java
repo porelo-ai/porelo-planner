@@ -1854,8 +1854,13 @@ public final class TrackerStore implements PlanningStore {
         }
         Snapshot read = held;
         if (!makes) {
+            // A run's figures carry no version, yet their issue's fields tell what is left to add.
+            final Set<String> named =
+                    command instanceof Command.AddFigures add
+                            ? Set.of(add.issue())
+                            : command.basis().items().keySet();
             final List<String> items =
-                    command.basis().items().keySet().stream()
+                    named.stream()
                             .filter(
                                     id ->
                                             held.items().containsKey(id)

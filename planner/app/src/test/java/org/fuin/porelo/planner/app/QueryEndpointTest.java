@@ -44,7 +44,7 @@ class QueryEndpointTest {
 
     @BeforeEach
     void serve() throws Exception {
-        mvc = build(storeOf(current), QueryRecords.none());
+        mvc = build(storeOf(current));
     }
 
     private PlanningStore storeOf(final Board ignored) {
@@ -71,7 +71,7 @@ class QueryEndpointTest {
         };
     }
 
-    private MockMvc build(final PlanningStore store, final QueryRecords records) throws Exception {
+    private MockMvc build(final PlanningStore store) throws Exception {
         final Projects projects = TestProjects.of((project, repository, branch) -> store, work);
         final MockMvc built =
                 MockMvcBuilders.standaloneSetup(
@@ -83,7 +83,7 @@ class QueryEndpointTest {
                                                 Executors.newSingleThreadScheduledExecutor())),
                                 new TrackerQueryController(new BoardReads(projects.tracker())),
                                 new PlanQueryController(
-                                        new PlanQueries(projects::work, new TaskHelds(), records)))
+                                        new PlanQueries(projects::work, new TaskHelds())))
                         .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
@@ -254,34 +254,6 @@ class QueryEndpointTest {
         }
     }
 
-    // A view the planner cannot build now is the planner's to refuse, not the text's: 503.
-    @Test
-    void aViewPorelosSilenceBlocksIsRefusedWith503() throws Exception {
-        final QueryRecords silent =
-                new QueryRecords(
-                        (project, since) -> {
-                            throw new org.fuin.porelo.planner.core.TaskRecords.Unanswered(
-                                    "Porelo gave no answer");
-                        });
-        final PlanningStore store = storeOf(current);
-        final MockMvc silentMvc = build(store, silent);
-
-        silentMvc
-                .perform(
-                        post("/projects/alpha/query/plans")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(body("SELECT size FROM durations", null)))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.title").value("ViewUnavailable"))
-                .andExpect(jsonPath("$.parameters.view").value("durations"));
-        silentMvc
-                .perform(
-                        post("/projects/alpha/query")
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(body("SELECT id FROM issues", null)))
-                .andExpect(status().isOk());
-    }
-
     // A cursor of another generation of the work must not be followed.
     @Test
     void theCursorKeyHoldsTheRevisionAndTheGeneration() {
@@ -290,13 +262,54 @@ class QueryEndpointTest {
                 .isNotEqualTo(PlanQueryController.cursorKey("c2", 1));
     }
 
-    // The durations view reads Porelo's records; without Porelo it claims nothing.
+    // Harm: the figures are gone with the computer that ran the tasks, although the issues still
+    // hold what they took.
     @Test
-    void durationsAnswerNoRowsWithoutPorelo() throws Exception {
-        askPlansBody(body("SELECT repository, size FROM durations", null))
+    void durationsAreReadFromTheIssuesWithNoPoreloAtAll() throws Exception {
+        current = measured();
+
+        askPlansBody(
+                        body(
+                                "SELECT repository, samples, median, p80 FROM durations"
+                                        + " WHERE repository IS NOT NULL",
+                                null))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.rows.length()").value(0))
-                .andExpect(jsonPath("$.columns.length()").value(2));
+                .andExpect(jsonPath("$.rows.length()").value(1))
+                .andExpect(jsonPath("$.rows[0][0]").value("own"))
+                .andExpect(jsonPath("$.rows[0][1]").value(5))
+                .andExpect(jsonPath("$.rows[0][2]").value(30.0))
+                .andExpect(jsonPath("$.rows[0][3]").value(40.0));
+    }
+
+    /** A board of five finished issues of one size, which took 10 to 50 minutes. */
+    private static Board measured() {
+        final Board board = board(0, "c1");
+        final List<Issue> list = new ArrayList<>();
+        for (int i = 1; i <= 5; i++) {
+            list.add(
+                    new Issue(
+                            "own#" + i,
+                            "own",
+                            "Issue " + i,
+                            "Finished",
+                            "S",
+                            List.of(),
+                            null,
+                            null,
+                            "",
+                            Worker.AGENT,
+                            Risk.ORDINARY,
+                            null,
+                            10.0 * i));
+        }
+        return new Board(
+                board.revision(),
+                board.workflow(),
+                List.of(),
+                list,
+                board.repositories(),
+                List.of(),
+                false);
     }
 
     // An answer over the bound must come in pages of whole rows, each page under the bound, that

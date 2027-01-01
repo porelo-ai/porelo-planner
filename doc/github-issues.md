@@ -26,7 +26,10 @@ the workflow or the work rules it carries.
 | The order within a priority | The number field `Rank`, sorted by the planner |
 | What is true now | The issue's body, as sections |
 | The course in time | One comment per stage |
-| The sums of the stages | The number fields `Estimate`, `Minutes`, `VM minutes`, `Tokens`, `Stages` |
+| What each run of a task took | One comment per run, on each issue it worked |
+| The sums of the runs | The number fields `Minutes`, `Tokens`, `Stages` |
+| The estimate | The number field `Estimate` |
+| Minutes waited on a machine | The number field `VM minutes`, which the planner reads and never adds to |
 
 The planner uses 9 fields of its own on the project, which a person adds to it. A GitHub project holds at most 50, 13 of them GitHub's own.
 
@@ -80,9 +83,8 @@ A result is written into the body only when the body splits into sections unambi
 - **Comment contents:** Each stage is one comment, written with the person's access, so GitHub shows the person as its
   author. It starts with the line `<!-- porelo:stage -->`, says the stage and its result in words, and holds a JSON
   block: a key, the stage, the result, the actor, the model and the effort.
-- **Recovery base:** A summed stage's `base` holds the issue's Minutes, VM minutes, Tokens and Stages as numbers before
-  the stage was added to them. The base supports recovery; the stage's own figures are kept only in the project fields.
-- **Stage key:** The key names the task and the stage, so a stage written twice counts once.
+- **No figures:** A stage's comment holds no figures and adds to no field. What an older one holds of them is ignored.
+- **Stage key:** The key names the task and the stage, so a stage written twice is kept once.
 
 A stage ends at the comment's `createdAt`, the second GitHub wrote it. A person's move is no comment: GitHub's timeline
 shows each `Status` change with its time, its actor and the states before and after.
@@ -100,30 +102,33 @@ shows each `Status` change with its time, its actor and the states before and af
 - **Repeated moves:** The marker is read before the write, so the same move sent again after a comment that failed
   writes only what is missing and never one twice, while a new sentence after a reopen is written again.
 
-### Totals and recovery
+### What a run took
 
-- **Board totals:** The comments are the course of the work, the record a person reads; the board never reads them, and
-  shows the number fields as GitHub holds them.
-- **Stage save:** A stage's save adds its minutes, VM minutes, new tokens and one stage to the fields as the board read
-  them, in the same call as its state, and refuses the save, naming the issue, when GitHub's value changed since.
-- **Base values:** Its comment is written before the fields and names, as `base`, the four fields as they stood before
-  the stage was added to them.
-- **Missing and manual values:** A field without a value counts as 0, and a value a person set stays the base later
-  stages add to, with no warning; the planner never sums the comments.
-- **Invalid values:** A field the board reads as none, or a sum that would pass the field's bound, is never written: the
-  save is refused, naming the issue and the field.
+- **When:** Once a run of a Porelo task ended, whoever started it, each issue the task worked gets its part of the run's
+  minutes added to `Minutes`, its part of the new tokens to `Tokens`, and one to `Stages`. Porelo measured both; what an
+  agent says of itself is never added. A task that names no issue, as an analysis's agents do, adds nothing. `VM minutes`
+  stays as it is, since Porelo measures none.
+- **New tokens:** Input, cache writes and output count; cache reads do not. Reasoning is inside the output already.
+- **The part of an issue:** A sub-agent named as an issue gives that issue its time; the rest of the run is split evenly
+  among the issues. Tokens are split as the minutes are.
+- **A later run of the same task:** Porelo's record sums all runs of a task. So its tokens are the sum less what the
+  issue's comments say was counted before, and its minutes start with the run's own first call, without the pause
+  before it. Where a run ended and the next began before the planner saw the end, the tokens come with the next run and
+  the minutes of the earlier one are not known.
+- **The comment:** Each issue gets one comment per run, which starts with `<!-- porelo:figures -->` and holds the task,
+  the run, what was added, the task's tokens so far and the fields as they stood before. It is written before the
+  fields.
+- **Interrupted:** The comment is what is known after a stop, so a save cut off between the comment and the fields is
+  finished by the next try, or by the next run's save, from the figures the comment holds. A run whose comment stands is
+  never added twice, and one sent again never takes back what a later run added.
+- **A person's value:** A field without a value counts as 0. A value a person set stays, and later runs add to it.
+- **Board:** The board shows the number fields as GitHub holds them and never reads the comments.
+- **Invalid values:** A field the board reads as none, a sum that would pass the field's bound, or a comment of this
+  kind that cannot be read refuses the save, naming the issue. So does every later run until a person mends it.
 - **Bounds:** The bounds are one rule for the board and the save: `Minutes` and `VM minutes` from 0 to 10,000,000,
   `Tokens` and `Stages` whole numbers from 0.
-- **Retry after interruption:** A stage whose comment, found by its key, already stands is not written again, and its
-  figures are added only to a field that still stands at the comment's base, so a result taken again after a save
-  cut off between the comment and the fields counts the stage once; with a comment that names no base, none is added
-  again.
-- **Changed totals:** A summed field that no longer stands at the base when the result is taken again counts the
-  stage as added there, so a person's edit of it between the two tries, or another stage of the issue saved in between,
-  is kept and the stage's figure for that field is not added; such a field, one the board reads as none too, does not
-  refuse the save.
-- **Comment figures:** A stage comment that carries its own figures is read with those figures ignored.
-- **Measured kinds:** Only an agent's stages of the measured kinds are added; a pause and a person's move are shown, not summed.
+- **After a loss of the planner's state:** The planner keeps how far it has read each project's tasks. Without that it
+  reads one day back; the comments keep it from adding anything twice.
 
 ## States and ids
 

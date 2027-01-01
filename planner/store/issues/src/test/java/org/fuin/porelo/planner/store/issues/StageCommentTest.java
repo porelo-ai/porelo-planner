@@ -10,17 +10,15 @@ import org.fuin.porelo.planner.store.StageEntry;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
-/** A stage written as its comment, read back, and which stages add to an issue's fields. */
+/** A stage written as its comment and read back. */
 class StageCommentTest {
 
     private static final Instant END = Instant.parse("2026-11-20T09:44:45Z");
 
     @Test
-    void aCommentWithFiguresIsReadForDuplicateDetectionAndRecovery() {
-        // Harm: a stage handed in again cannot tell whether its figures were added, as the
-        // fields they were added to are lost in the comment.
+    void anOldCommentWithFiguresAndABaseIsReadAsItsStageWhateverTheySay() {
+        // Harm: a stage an older planner wrote is not recognized, so its comment is posted twice.
         final StageEntry entry = stage("task-1:3", "implement", "agent", 30);
-        final StageComment.Base base = new StageComment.Base(10, 0.5, 300, 2);
 
         final String written = commentWithFigures();
         for (final String comment :
@@ -33,34 +31,14 @@ class StageCommentTest {
                                 "\"claude_input_tokens\" : 99999999999999999999999"),
                         written.replaceFirst(
                                 "\"claude_input_tokens\" : [0-9]+",
-                                "\"claude_input_tokens\" : 9007199254740992"))) {
+                                "\"claude_input_tokens\" : 9007199254740992"),
+                        written.replace("\"stages\" : 2.0", "\"stages\" : \"two\""))) {
             final StageComment.Read read =
                     StageComment.read(new CommentView("IC_1", comment, END)).orElseThrow();
 
             assertThat(read)
-                    .as("the stage context and numeric base, ignoring the stage's figures")
-                    .isEqualTo(new StageComment.Stage(withoutFigures(entry), END, base));
-        }
-    }
-
-    @Test
-    void aStageCommentWhoseBaseIsNotFourNumbersIsBroken() {
-        // Harm: a base edited by hand taken for the fields a stage was added to.
-        final String written =
-                StageComment.write(
-                        stage("task-1:3", "implement", "agent", 30),
-                        new StageComment.Base(10, 0.5, 300, 2));
-
-        for (final String comment : List.of(written, commentWithFigures())) {
-            assertThat(
-                            StageComment.read(
-                                    new CommentView(
-                                            "IC_1",
-                                            comment.replace(
-                                                    "\"stages\" : 2.0", "\"stages\" : \"two\""),
-                                            END)))
-                    .as("a base with an invalid value")
-                    .containsInstanceOf(StageComment.Broken.class);
+                    .as("the stage context alone")
+                    .isEqualTo(new StageComment.Stage(withoutFigures(entry), END));
         }
     }
 
@@ -70,13 +48,13 @@ class StageCommentTest {
         final StageEntry entry = stage("task-1:3", "implement", "agent", 30);
 
         final StageComment.Read read =
-                StageComment.read(new CommentView("IC_1", StageComment.write(entry, null), END))
+                StageComment.read(new CommentView("IC_1", StageComment.write(entry), END))
                         .orElseThrow();
 
         assertThat(read)
                 .as("the stage, its end the comment's createdAt")
-                .isEqualTo(new StageComment.Stage(withoutFigures(entry), END, null));
-        assertThat(StageComment.write(entry, null))
+                .isEqualTo(new StageComment.Stage(withoutFigures(entry), END));
+        assertThat(StageComment.write(entry))
                 .as("the marker as the first line, then the words, then the JSON block")
                 .startsWith(StageComment.MARKER + "\nimplement: done\n```json\n{");
     }
@@ -84,8 +62,7 @@ class StageCommentTest {
     @Test
     void aCommentWithoutTheMarkerAsItsFirstLineIsNoStageComment() {
         // Harm: a person's own comment counted, or named as broken, in an issue's sums.
-        final String written =
-                StageComment.write(stage("task-1:3", "implement", "agent", 30), null);
+        final String written = StageComment.write(stage("task-1:3", "implement", "agent", 30));
 
         assertThat(StageComment.read(new CommentView("IC_1", "Looks fine to me.", END)))
                 .as("a person's comment")
@@ -146,34 +123,6 @@ class StageCommentTest {
                 .as("the fault for a comment with an odd id")
                 .startsWith("A stage comment")
                 .doesNotContain("leaked");
-    }
-
-    @Test
-    void onlyAnAgentsMeasuredStagesAddToTheFields() {
-        // Harm: waits, a person's moves or an estimate's own time counted as work, so the
-        // velocity of a size is wrong.
-        assertThat(StageEntry.MEASURED)
-                .as("the measured stages")
-                .containsExactlyInAnyOrder(
-                        "plan", "implement", "test", "review", "rework", "handover");
-        assertThat(StageComment.summed(stage("task-1:6", "implement", "agent", 30)))
-                .as("an agent's implementation")
-                .isTrue();
-        assertThat(StageComment.summed(stage("task-1:5", "review", "agent", 11)))
-                .as("an agent's review")
-                .isTrue();
-        assertThat(StageComment.summed(stage("task-1:1", "estimate", "agent", 7)))
-                .as("an estimate")
-                .isFalse();
-        assertThat(StageComment.summed(stage("task-1:2", "wait", "agent", 120)))
-                .as("a wait")
-                .isFalse();
-        assertThat(StageComment.summed(stage("task-1:3", "move", "person", 1)))
-                .as("a person's move")
-                .isFalse();
-        assertThat(StageComment.summed(stage("task-1:4", "implement", "subagent", 13)))
-                .as("a sub-agent's implementation")
-                .isFalse();
     }
 
     private static StageEntry stage(

@@ -318,7 +318,8 @@ public final class PoreloTaskRecords implements TaskRecords {
                                 place,
                                 held,
                                 callerKey);
-                final TaskRecord counted = read.withTokens(tokens).withModel(record.model());
+                final TaskRecord counted =
+                        read.withTokens(tokens).withModel(record.model()).withRuns(runs());
                 final TaskRecord closed = closing == null ? counted : counted.withClosing(closing);
                 final TaskRecord.AfterRestart restart = afterRestart();
                 return restart == null
@@ -519,6 +520,29 @@ public final class PoreloTaskRecords implements TaskRecords {
             return new TaskTokens(sum, requests, uncounted);
         }
 
+        /**
+         * The runs the record sums, with the new tokens Porelo counted: cache reads are left out. A
+         * request that broke off never gets a count, so it adds nothing; only a task with no count
+         * at all has none.
+         */
+        private TaskRecord.@Nullable Runs runs() {
+            final Long runs = record.runs();
+            final int count = runs == null ? 0 : small(runs, "runs");
+            if (count == 0) {
+                return null;
+            }
+            final UsageTotals totals = record.totals();
+            Long sum = null;
+            for (final UsageCount kind :
+                    List.of(totals.input(), totals.cacheWrite(), totals.output())) {
+                final Long tokens = kind.tokens();
+                if (tokens != null) {
+                    sum = (sum == null ? 0 : sum) + tokens;
+                }
+            }
+            return new TaskRecord.Runs(count, sum);
+        }
+
         /** A kind's tokens, 0 where it has no count. */
         private long counted(final UsageCount kind, final String name) {
             count(kind.missing(), "totals." + name + ".missing");
@@ -561,7 +585,8 @@ public final class PoreloTaskRecords implements TaskRecords {
                                 ? subAgent
                                 : null,
                         start,
-                        end);
+                        end,
+                        call.run() == null ? null : small(call.run(), path + ".run"));
             } catch (final IllegalArgumentException ex) {
                 throw refused(path, "cannot be a call: " + ex.getMessage());
             }

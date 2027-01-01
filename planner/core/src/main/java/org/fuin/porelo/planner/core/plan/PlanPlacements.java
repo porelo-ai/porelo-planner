@@ -68,15 +68,12 @@ public interface PlanPlacements {
      * @param placements the placements, ordered from 1
      * @param ends each story's ends, by the story's id
      * @param estimatedMinutes whole estimates at joining, where complete
-     * @param velocityRead whether the velocity was read, so an absent 80th percentile end is one
-     *     not measured; while not, a reader keeps the 80th percentile ends it holds
      * @param estimates the estimate each issue was placed with, before calibration, by the issue's
      *     id; without figures for an issue that has none
      */
     record Schedule(
             List<Placement> placements,
             Map<String, Ends> ends,
-            boolean velocityRead,
             Map<String, Double> estimatedMinutes,
             Map<String, Inputs.Estimate> estimates) {
 
@@ -85,13 +82,9 @@ public interface PlanPlacements {
          *
          * @param placements the placements, ordered from 1
          * @param ends each story's ends, by the story's id
-         * @param velocityRead whether the velocity was read
          */
-        public Schedule(
-                final List<Placement> placements,
-                final Map<String, Ends> ends,
-                final boolean velocityRead) {
-            this(placements, ends, velocityRead, Map.of(), Map.of());
+        public Schedule(final List<Placement> placements, final Map<String, Ends> ends) {
+            this(placements, ends, Map.of(), Map.of());
         }
 
         /** Keeps the list and the map in their order. */
@@ -100,15 +93,6 @@ public interface PlanPlacements {
             placements = List.copyOf(placements);
             ends = Collections.unmodifiableMap(new LinkedHashMap<>(ends));
             estimates = Collections.unmodifiableMap(new LinkedHashMap<>(estimates));
-        }
-
-        /**
-         * This schedule as computed while no velocity was read.
-         *
-         * @return the schedule
-         */
-        public Schedule withVelocityUnread() {
-            return new Schedule(placements, ends, false, estimatedMinutes, estimates);
         }
     }
 }

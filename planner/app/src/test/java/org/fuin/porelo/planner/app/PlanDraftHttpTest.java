@@ -216,7 +216,6 @@ class PlanDraftHttpTest {
                 Openers.ruled(() -> store, () -> rules),
                 record,
                 new RunnerQueues(),
-                PlanVelocities.NONE,
                 new Installation() {
                     @Override
                     public Fact read() {

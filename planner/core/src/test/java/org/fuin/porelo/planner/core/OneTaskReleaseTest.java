@@ -58,7 +58,7 @@ class OneTaskReleaseTest {
                     f.queue,
                     new PlanSetup(
                             codec,
-                            new PlanSchedule(f.store::board, Map::of),
+                            new PlanSchedule(f.store::board),
                             work -> Maker.PERSON,
                             () -> PlanRules.DEFAULT,
                             () -> PLAN,

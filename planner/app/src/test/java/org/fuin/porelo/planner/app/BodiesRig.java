@@ -124,7 +124,6 @@ final class BodiesRig {
                         tracker,
                         (project, given) -> () -> rules(worlds.get(project)),
                         records,
-                        PlanVelocities.NONE,
                         Installation.READY,
                         UUID.randomUUID().toString(),
                         FeatureHolder.none(),

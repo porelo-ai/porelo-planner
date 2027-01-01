@@ -29,9 +29,8 @@ class IssueItemsNativeTest {
                         30,
                         2,
                         Map.of("claude_input_tokens", 100L));
-        final StageComment.Base base = new StageComment.Base(10, 0.5, 300, 2);
 
-        final String comment = StageComment.write(entry, base);
+        final String comment = StageComment.write(entry);
         final StageComment.Read read =
                 StageComment.read(new CommentView("IC_1", comment, end)).orElseThrow();
 
@@ -40,7 +39,7 @@ class IssueItemsNativeTest {
                 .startsWith(StageComment.MARKER)
                 .contains("\"key\" : \"task-1:3\"");
         assertThat(read)
-                .as("the stage context and the base, ignoring the stage's figures")
+                .as("the stage context, ignoring the stage's figures")
                 .isEqualTo(
                         new StageComment.Stage(
                                 new StageEntry(
@@ -53,7 +52,21 @@ class IssueItemsNativeTest {
                                         0,
                                         0,
                                         Map.of()),
-                                end,
-                                base));
+                                end));
+    }
+
+    // Prevents a native planner from refusing every run's figures, since it cannot read the entry
+    // it kept of the run before.
+    @Test
+    void aFiguresCommentIsReadBackAsTheEntryThatWasWritten() {
+        final FiguresEntry entry =
+                new FiguresEntry("task", 1, 12.5, 100L, 100L, new FiguresEntry.Base(1.5, 2, 3));
+
+        assertThat(
+                        FiguresComment.read(
+                                new CommentView(
+                                        "IC_1", FiguresComment.write(entry), Instant.EPOCH)))
+                .as("the entry read back")
+                .contains(new FiguresComment.Kept(entry));
     }
 }

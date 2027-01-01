@@ -89,7 +89,6 @@ class BlockedPlanTest {
                         Openers.ruled(() -> store, () -> RULES),
                         records,
                         new RunnerQueues(),
-                        PlanVelocities.NONE,
                         Installation.READY,
                         HOST);
         projects.put(PROJECT, "https://example.org/store.git", null);

@@ -117,7 +117,6 @@ class WorkBesideTrackerTest {
                         tracker,
                         rules,
                         records,
-                        PlanVelocities.NONE,
                         Installation.READY,
                         UUID.randomUUID().toString(),
                         FeatureHolder.none(),

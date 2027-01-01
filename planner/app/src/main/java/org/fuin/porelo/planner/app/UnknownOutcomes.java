@@ -946,6 +946,8 @@ final class UnknownOutcomes {
                                             .filter(each -> since == null || !older(each, since))
                                             .toList(),
                                     since);
+            // The issue keeps what was added of a run: sent again, only the rest is written.
+            case "figures" -> Look.of(Found.NONE);
             default -> Look.of(Found.UNSURE);
         };
     }

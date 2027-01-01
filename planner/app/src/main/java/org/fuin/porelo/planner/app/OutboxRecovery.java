@@ -140,7 +140,8 @@ final class OutboxRecovery {
      * stands at the version judged and the board could show it, held otherwise. A stage's result,
      * of which a board shows a part only, waits again on the version read now while its issue can
      * take it, until the tracker must show what its try wrote: sent then, it writes what of it does
-     * not stand yet, and sent before, it would write twice what is not shown yet.
+     * not stand yet, and sent before, it would write twice what is not shown yet. So does a run's
+     * figures, which no version is judged for.
      *
      * @param shown from when a read is trusted to show what was begun before the stop
      */
@@ -153,6 +154,10 @@ final class OutboxRecovery {
                     .to(State.QUEUED, Why.NONE)
                     .until(shown)
                     .resumed(true);
+        }
+        if (command instanceof Command.AddFigures) {
+            // The issue keeps what was added, so a try sent again once that shows adds the rest.
+            return entry.to(State.QUEUED, Why.NONE).until(shown).resumed(true);
         }
         if (shows(command, board)) {
             return entry.to(State.DONE, Why.NONE);

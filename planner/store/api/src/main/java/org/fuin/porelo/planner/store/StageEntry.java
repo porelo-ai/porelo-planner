@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.store;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -35,14 +34,8 @@ public record StageEntry(
     public static final double MOST_MINUTES = 100_000;
 
     /**
-     * The stages whose agent's minutes and tokens make up an issue's sums; others are shown only.
-     */
-    public static final Set<String> MEASURED =
-            Set.of("plan", "implement", "test", "review", "rework", "handover");
-
-    /**
-     * Refuses a blank key or kind, and a negative, non-finite or overlong number, which would spoil
-     * the sums.
+     * Refuses a blank key or kind, and a negative, non-finite or overlong number, which no stage
+     * can take.
      */
     public StageEntry {
         for (final String value : new String[] {key, stage, result, actor}) {

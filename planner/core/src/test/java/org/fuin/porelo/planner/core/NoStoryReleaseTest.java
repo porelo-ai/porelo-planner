@@ -57,8 +57,7 @@ class NoStoryReleaseTest {
                     f.queue,
                     new PlanSetup(
                             codec,
-                            new org.fuin.porelo.planner.core.plan.PlanSchedule(
-                                    f.store::board, Map::of),
+                            new org.fuin.porelo.planner.core.plan.PlanSchedule(f.store::board),
                             work -> Maker.PERSON,
                             () -> PlanRules.DEFAULT,
                             new Supplier<>() {

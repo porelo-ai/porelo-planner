@@ -254,7 +254,7 @@ class BatchesRefusalsTest {
                 .hasSize(1);
     }
 
-    // Harm: a stage measured on one readiness verdict loses its comment and its figures.
+    // Harm: a stage measured on one readiness verdict loses its comment.
     @Test
     void aStageOnASingleVerdictKeepsItsCommentGuardedOnTheWholeIssue() {
         final IssueRef x = rig.tracker.seed("X", "Doing");
@@ -1002,30 +1002,19 @@ class BatchesRefusalsTest {
                 .isInstanceOf(AddComment.class);
     }
 
-    // Harm: a readiness verdict or a stage resent after its comment stands posts it twice and adds
-    // its figures twice.
+    // Harm: a readiness verdict or a stage resent after its comment stands posts it twice.
     @Test
     void aReadinessOrStageCommentThatStandsIsNotWrittenAgain() {
         final IssueRef x = rig.tracker.seed("X", "Backlog");
         final StageEntry entry =
                 new StageEntry("k1", "plan", "ok", "agent", null, null, 12.5, 0, Map.of());
-        final org.fuin.porelo.planner.store.issues.StageComment.Base base =
-                new org.fuin.porelo.planner.store.issues.StageComment.Base(0, 0, 0, 0);
         rig.tracker.asPerson(
                 x,
                 each -> {
                     each.comments.add(
                             ReadinessComment.write(new Writes.Reason("Backlog", "No plan")));
                     each.comments.add(
-                            org.fuin.porelo.planner.store.issues.StageComment.write(entry, base));
-                    each.fields.put(
-                            new org.fuin.porelo.issues.api.model.FieldName("Minutes"),
-                            new org.fuin.porelo.issues.api.model.FieldValue.Number(
-                                    java.math.BigDecimal.valueOf(12.5)));
-                    each.fields.put(
-                            new org.fuin.porelo.issues.api.model.FieldName("Stages"),
-                            new org.fuin.porelo.issues.api.model.FieldValue.Number(
-                                    java.math.BigDecimal.valueOf(1.0)));
+                            org.fuin.porelo.planner.store.issues.StageComment.write(entry));
                 });
         final StageResult result =
                 new StageResult(

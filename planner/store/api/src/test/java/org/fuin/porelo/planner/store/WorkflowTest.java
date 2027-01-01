@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.store;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -122,5 +123,32 @@ class WorkflowTest {
         assertThat(plain.marked(List.of("Review", "Building"), null).working())
                 .as("in the workflow's order")
                 .containsExactly("Building", "Review");
+    }
+
+    // Harm: marking a workflow's states drops what the project expects of each size, a seed read in
+    // another order makes every planner read its board anew, and a wrong one is taken as it is.
+    @Test
+    void aSeedIsKeptThroughMarksInTheSizesOrderAndAWrongOneIsRefused() {
+        final Workflow plain =
+                new Workflow(List.of("Open", "Review", "Done"), List.of(), List.of("Done"));
+        final java.util.Map<String, Double> given = new java.util.LinkedHashMap<>();
+        given.put("M", 70.0);
+        given.put("XS", 10.0);
+
+        final Workflow seeded = plain.withSeed(given).marked(List.of("Open"), "Review");
+
+        assertThat(plain.seed()).as("a workflow given none").isEmpty();
+        assertThat(seeded.seed())
+                .as("the seed after the marks")
+                .containsExactly(java.util.Map.entry("XS", 10.0), java.util.Map.entry("M", 70.0));
+        for (final java.util.Map<String, Double> wrong :
+                List.of(
+                        java.util.Map.of("XXL", 10.0),
+                        java.util.Map.of("S", 0.0),
+                        java.util.Map.of("S", Double.NaN))) {
+            assertThatThrownBy(() -> plain.withSeed(wrong))
+                    .as("the seed %s", wrong)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 }

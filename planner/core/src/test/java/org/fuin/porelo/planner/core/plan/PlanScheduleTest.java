@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** A plan's groups are placed by list scheduling over its inputs, each with its reason. */
 class PlanScheduleTest {
@@ -1448,9 +1450,13 @@ class PlanScheduleTest {
                                         .doesNotContainKey("movedBy"));
     }
 
-    @Test
-    void whileTheVelocityIsNotReadARecomputeKeepsEachStoredEightiethPercentileEnd() {
-        // Harm: after a restart, or while porelod is down, a story's p80 end is dropped, then back.
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aStorysEightiethPercentileEndIsWrittenAsSoonAsItAppearsOrGoesThoughNoGroupMoved(
+            final boolean appears) {
+        // Harm: a fifth issue of the size is measured, or one is reopened, and the plan goes on
+        // without the end it can now tell, or shows one nothing measures any more.
+        final PlanSchedule.Item plain = open("AA1", "ST1", "alpha", 120.0);
         final PlanSchedule.Item measured =
                 new PlanSchedule.Item(
                         "AA1",
@@ -1460,68 +1466,22 @@ class PlanScheduleTest {
                         false,
                         160.0,
                         List.of(),
-                        PlanSchedule.State.RUNNING,
-                        T0,
+                        PlanSchedule.State.OPEN,
+                        null,
                         false);
-        final PlanSchedule.Item unread =
-                withState(open("AA1", "ST1", "alpha", 120.0), PlanSchedule.State.RUNNING, T0);
-        final PlanSchedule.Item c1 =
-                withState(open("CC1", "ST3", "beta", 60.0), PlanSchedule.State.RUNNING, T0);
-        final Plan plan =
-                placedAt(
-                        plan(order("ST1", "ST3"), scope(measured, c1)),
-                        facts(Map.of(), measured, c1),
-                        T0);
+        final PlanSchedule.Item before = appears ? plain : measured;
+        final PlanSchedule.Item after = appears ? measured : plain;
+        final Plan plan = placedAt(plan(order("ST1"), scope(before)), facts(Map.of(), before), T0);
 
-        final List<PlanEvent> late =
+        final List<PlanEvent> events =
                 PlanWrites.placements(
-                        plan,
-                        PlanSchedule.schedule(plan, facts(Map.of(), unread, c1), at(75))
-                                .withVelocityUnread(),
-                        0,
-                        at(75));
+                        plan, PlanSchedule.schedule(plan, facts(Map.of(), after), T0), 0, T0);
 
-        assertThat(late.stream().map(PlanEvent::subject).toList())
-                .as("the late group and its story move, the measured story's ends stay")
-                .contains("ST3:CC1", "ST3")
-                .doesNotContain("ST1");
-    }
-
-    @Test
-    void anEndsMoveWrittenBeforeTheVelocityIsReadCarriesTheStoredEightiethPercentileEnd() {
-        // Harm: a move of a story's end by its estimates drops its p80 end until the next read.
-        final PlanSchedule.Item measured =
-                new PlanSchedule.Item(
-                        "CC1",
-                        "ST3",
-                        "beta",
-                        60.0,
-                        false,
-                        80.0,
-                        List.of(),
-                        PlanSchedule.State.RUNNING,
-                        T0,
-                        false);
-        final PlanSchedule.Item unread =
-                withState(open("CC1", "ST3", "beta", 60.0), PlanSchedule.State.RUNNING, T0);
-        final Plan plan =
-                placedAt(plan(order("ST3"), scope(measured)), facts(Map.of(), measured), T0);
-
-        final List<PlanEvent> late =
-                PlanWrites.placements(
-                        plan,
-                        PlanSchedule.schedule(plan, facts(Map.of(), unread), at(75))
-                                .withVelocityUnread(),
-                        0,
-                        at(75));
-
-        assertThat(
-                        late.stream()
-                                .filter(event -> event.subject().equals("ST3"))
-                                .map(event -> event.change().get(PlanFold.END_AT_P80))
-                                .toList())
-                .as("the story's move keeps its stored p80 end")
-                .containsExactly(at(80).toString());
+        assertThat(events).as("the story's ends alone").singleElement();
+        assertThat(events.getFirst().subject()).as("the story").isEqualTo("ST1");
+        assertThat(events.getFirst().change().get(PlanFold.END_AT_P80))
+                .as("its end at the 80th percentile")
+                .isEqualTo(appears ? at(160).toString() : null);
     }
 
     @Test

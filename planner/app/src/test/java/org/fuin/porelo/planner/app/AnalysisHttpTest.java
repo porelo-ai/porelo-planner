@@ -155,7 +155,6 @@ class AnalysisHttpTest {
                         Openers.ruled(() -> store, () -> rules),
                         new WorkRecord(Map.of(), true),
                         new RunnerQueues(),
-                        PlanVelocities.NONE,
                         installation::get);
         projects.put("project", "https://example.org/p/project.git", null);
         changes =

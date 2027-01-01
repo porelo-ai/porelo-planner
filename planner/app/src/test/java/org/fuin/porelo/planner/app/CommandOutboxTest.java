@@ -2581,6 +2581,59 @@ class CommandOutboxTest {
                                 .toList());
     }
 
+    @Test
+    void aRunsFiguresAreReadBackAfterAStopAsTheyWereQueued() {
+        // Harm: figures sent after a stop add another part or count than the run took, for good.
+        final List<Command> figures =
+                List.of(
+                        new Command.AddFigures(
+                                "f/0",
+                                "AA1",
+                                new org.fuin.porelo.planner.store.RunFigures(
+                                        "task:1", 2, 12.5, 0.25, 2 / 3.0, 1_500_000_000L)),
+                        new Command.AddFigures(
+                                "f/1",
+                                "AB2",
+                                new org.fuin.porelo.planner.store.RunFigures(
+                                        "task:1", 2, null, 2 / 3.0, 1, null)));
+        final CommandOutbox first = outbox();
+        first.open(ids -> BEFORE);
+        first.enqueue(new CommandGroup("f", figures, true));
+        first.close();
+
+        final CommandOutbox again = outbox();
+        again.open(ids -> BEFORE);
+
+        assertThat(again.left("f", false)).as("the figures").isEqualTo(figures);
+    }
+
+    @Test
+    void aRunsFiguresAStopCutOffAreSentAgainAndAskNobody() {
+        // Harm: a stop between the comment and the fields leaves the sums short for good, or asks
+        // the person to settle a save they never made.
+        final CommandOutbox first = timed(Clock.fixed(START, ZoneOffset.UTC));
+        first.open(ids -> BEFORE);
+        first.enqueue(
+                new CommandGroup(
+                        "f",
+                        List.of(
+                                new Command.AddFigures(
+                                        "f/0",
+                                        "AA1",
+                                        new org.fuin.porelo.planner.store.RunFigures(
+                                                "task:1", 1, 12.5, 0, 1, 900L))),
+                        true));
+        first.begin(List.of("f/0"));
+        first.close();
+
+        final CommandOutbox again = timed(Clock.fixed(START, ZoneOffset.UTC));
+
+        assertThat(again.open(ids -> BEFORE)).as("waits again").containsEntry("f/0", State.QUEUED);
+        assertThat(again.waitsUntil("f").orElseThrow())
+                .as("not before the tracker must show what the try wrote")
+                .isAfter(START);
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void aResultTheTrackerLimitedIsNotTakenForOneAStopCutOff(final boolean limited) {

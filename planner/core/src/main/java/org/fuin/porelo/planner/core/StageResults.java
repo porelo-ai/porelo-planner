@@ -44,19 +44,16 @@ final class StageResults {
     private final Record record;
     private final java.util.function.Consumer<String> told;
     private final RunSaves saves;
-    private final StageMetrics metrics;
 
     StageResults(
             final PlanningStore store,
             final Record record,
             final java.util.function.Consumer<String> told,
-            final RunSaves saves,
-            final StageMetrics metrics) {
+            final RunSaves saves) {
         this.store = store;
         this.record = record;
         this.told = told;
         this.saves = saves;
-        this.metrics = metrics;
     }
 
     /**
@@ -437,8 +434,7 @@ final class StageResults {
             }
         }
         session.preflight(HandedResults.pending(snapshot, offer, task, asked, save, stood));
-        final CommandQueue.Placed place =
-                saves.place(group(save, result, stood, asked, board, false));
+        final CommandQueue.Placed place = saves.place(group(save, result, stood, asked, board));
         final Mark mark =
                 RunSaves.markedIn(
                         place,
@@ -474,7 +470,7 @@ final class StageResults {
         for (int again = 0; ; again++) {
             final CommandGroup group;
             try {
-                group = group(flight.save(), flight.result(), flight.stood(), left, board, true);
+                group = group(flight.save(), flight.result(), flight.stood(), left, board);
             } catch (final RuntimeException | Error notBuilt) {
                 // Nothing of it was sent, so it is refused; only an earlier try may still stand.
                 throw ended(flight, notBuilt, left, unsure(flight.before()));
@@ -532,17 +528,13 @@ final class StageResults {
     /**
      * The commands of a result's issues, each on the version the board shows of its issue and none
      * needing another, so one that is held keeps none of the others from its save.
-     *
-     * @param figures whether the stage's figures are asked for: not for the result's place, which
-     *     is taken under the record's lock and names the issues alone
      */
     private CommandGroup group(
             final String save,
             final StageResult result,
             final Map<String, Map<String, String>> stood,
             final List<String> issues,
-            final Board board,
-            final boolean figures) {
+            final Board board) {
         final Basis all = Basis.of(board);
         final List<Command> commands = new java.util.ArrayList<>();
         for (final String id : issues) {
@@ -552,9 +544,7 @@ final class StageResults {
                             save + "/" + commands.size(),
                             id,
                             result.only(id),
-                            figures && result.ids().size() == 1
-                                    ? metrics.stage(id, result).orElse(null)
-                                    : null,
+                            null,
                             version == null ? Basis.none() : new Basis(Map.of(id, version)),
                             Recheck.none(),
                             stood.getOrDefault(id, Map.of())));

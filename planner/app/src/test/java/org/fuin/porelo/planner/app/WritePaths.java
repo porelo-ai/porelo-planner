@@ -60,6 +60,60 @@ final class WritePaths {
 
     private WritePaths() {}
 
+    /** A task's ended run, which worked n issues of the board. */
+    private static WritePathRig.Call endedRun(final WritePathRig rig, final int items) {
+        final java.time.Instant ended = java.time.Instant.parse("2026-11-10T12:00:00Z");
+        final var record =
+                new org.fuin.porelo.planner.core.TaskRecord(
+                                "box-1",
+                                "box-1",
+                                WritePathRig.PROJECT,
+                                null,
+                                mentions(rig, frees(items)),
+                                ended.minusSeconds(3600),
+                                ended,
+                                org.fuin.porelo.planner.core.TaskRecord.End.DONE,
+                                List.of())
+                        .withRuns(new org.fuin.porelo.planner.core.TaskRecord.Runs(1, 120_000L));
+        final var saves = new ProjectAccounts(rig.projects);
+        final List<String> queued = new ArrayList<>();
+        final RunAccounts accounts =
+                new RunAccounts(
+                        (project, since) -> List.of(record),
+                        new RunAccounts.Target() {
+                            @Override
+                            public org.fuin.porelo.planner.store.Board board(final String project) {
+                                return saves.board(project);
+                            }
+
+                            @Override
+                            public void save(
+                                    final String project,
+                                    final org.fuin.porelo.planner.store.CommandGroup group) {
+                                saves.save(project, group);
+                                queued.add(group.id());
+                            }
+                        },
+                        new AccountedInMemory(),
+                        java.time.Clock.fixed(ended, java.time.ZoneOffset.UTC));
+        // Its save is queued: the worker's write is counted with the pass.
+        return () -> {
+            accounts.pass(WritePathRig.PROJECT);
+            for (final String save : queued) {
+                rig.ended(WritePathRig.JSON.createObjectNode().put("save", save));
+            }
+        };
+    }
+
+    /** The names a task is started with for the issues given. */
+    private static List<String> mentions(final WritePathRig rig, final List<String> ids) {
+        final var board = rig.projects.store(WritePathRig.PROJECT).board();
+        return ids.stream()
+                .map(id -> board.issue(id).orElseThrow())
+                .map(issue -> issue.mention() == null ? issue.id() : issue.mention())
+                .toList();
+    }
+
     private static List<Entry> all() {
         final List<Entry> all = new ArrayList<>();
         all.add(
@@ -702,6 +756,9 @@ final class WritePaths {
                         "",
                         "StageResults.result",
                         (rig, n) -> stageResult(rig, "build", n)));
+        // No operation and no user of the lock: the follow of Porelo's tasks adds what an ended run
+        // took to each issue it worked.
+        all.add(path("RunAccounts, a run that ended", "", "", (rig, n) -> endedRun(rig, n)));
         all.add(
                 path(
                         "orderStoryWork",

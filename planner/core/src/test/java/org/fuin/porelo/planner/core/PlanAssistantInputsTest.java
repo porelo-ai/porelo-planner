@@ -509,7 +509,7 @@ class PlanAssistantInputsTest {
                         p.f.queue,
                         new PlanSetup(
                                 p.codec,
-                                new PlanSchedule(p.f.store::board, Map::of),
+                                new PlanSchedule(p.f.store::board),
                                 work -> Maker.PERSON,
                                 p.rules::get,
                                 () -> "plan-9",
@@ -779,7 +779,7 @@ class PlanAssistantInputsTest {
                 record,
                 new PlanSetup(
                         p.codec,
-                        new PlanSchedule(p.f.store::board, Map::of),
+                        new PlanSchedule(p.f.store::board),
                         work -> Maker.PERSON,
                         p.rules::get,
                         () -> "plan-9",

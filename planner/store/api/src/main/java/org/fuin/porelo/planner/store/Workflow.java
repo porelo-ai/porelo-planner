@@ -22,6 +22,8 @@ import org.jspecify.annotations.Nullable;
  * @param working the states marked as working, which work is done in, in the workflow's order
  * @param review the one state marked as waiting for the person's review, or null for a workflow
  *     made without marks, which no project's file gives
+ * @param seed the minutes an issue of each size is expected to take until enough are measured, by
+ *     size, in the sizes' order; empty for a project that gives none
  */
 public record Workflow(
         List<String> states,
@@ -30,10 +32,33 @@ public record Workflow(
         List<String> measured,
         Map<String, String> boxes,
         List<String> working,
-        @Nullable String review) {
+        @Nullable String review,
+        Map<String, Double> seed) {
 
     /** The most code points a box's label holds. */
     public static final int MOST_BOX = 40;
+
+    /**
+     * A workflow of a project that gives no minutes per size.
+     *
+     * @param states every state, in the workflow's order
+     * @param phases the phases, each naming states of {@code states}
+     * @param closed the states that close a story or an issue, in the workflow's order
+     * @param measured the states moving into which needs a stage record, in the workflow's order
+     * @param boxes the label of each state the board takes a story's drop on, by state
+     * @param working the states marked as working
+     * @param review the state marked as waiting for the person's review, or null
+     */
+    public Workflow(
+            final List<String> states,
+            final List<Phase> phases,
+            final List<String> closed,
+            final List<String> measured,
+            final Map<String, String> boxes,
+            final List<String> working,
+            final @Nullable String review) {
+        this(states, phases, closed, measured, boxes, working, review, Map.of());
+    }
 
     /**
      * A workflow that marks no state as working or as waiting for review.
@@ -83,8 +108,8 @@ public record Workflow(
 
     /**
      * Copies the lists and refuses a state named twice, a phase naming an unknown state, an unknown
-     * closed state, a box on an unknown state, and a working or review state that is unknown,
-     * closed or marked as both.
+     * closed state, a box on an unknown state, a working or review state that is unknown, closed or
+     * marked as both, and a seed for no known size or of no minutes above 0.
      */
     public Workflow {
         states = List.copyOf(states);
@@ -137,6 +162,7 @@ public record Workflow(
             throw new IllegalArgumentException(
                     "A workflow marks a closed state as working or as review: " + closed);
         }
+        seed = ordered(seed);
         if (states.isEmpty()) {
             throw new IllegalArgumentException("A workflow must name at least one state");
         }
@@ -153,6 +179,38 @@ public record Workflow(
         }
     }
 
+    /** The seed in the sizes' order, so equal seeds also read the same as text. */
+    private static Map<String, Double> ordered(final @Nullable Map<String, Double> seed) {
+        // A workflow stored before seeds were kept names none.
+        final Map<String, Double> given = seed == null ? Map.of() : seed;
+        final Map<String, Double> ordered = new LinkedHashMap<>();
+        for (final String size : Fields.SIZES) {
+            final Double minutes = given.get(size);
+            if (minutes != null) {
+                if (!(minutes > 0 && Double.isFinite(minutes))) {
+                    throw new IllegalArgumentException(
+                            "A workflow's seed for " + size + " is no number above 0: " + minutes);
+                }
+                ordered.put(size, minutes);
+            }
+        }
+        if (ordered.size() != given.size()) {
+            throw new IllegalArgumentException(
+                    "A workflow's seed names a size that is none of " + Fields.SIZES);
+        }
+        return java.util.Collections.unmodifiableMap(ordered);
+    }
+
+    /**
+     * This workflow with the minutes given per size.
+     *
+     * @param minutes the minutes an issue of each size is expected to take, by size
+     * @return the workflow with them
+     */
+    public Workflow withSeed(final Map<String, Double> minutes) {
+        return new Workflow(states, phases, closed, measured, boxes, working, review, minutes);
+    }
+
     /**
      * This workflow with its states marked.
      *
@@ -161,7 +219,8 @@ public record Workflow(
      * @return the marked workflow
      */
     public Workflow marked(final List<String> workingStates, final @Nullable String reviewState) {
-        return new Workflow(states, phases, closed, measured, boxes, workingStates, reviewState);
+        return new Workflow(
+                states, phases, closed, measured, boxes, workingStates, reviewState, seed);
     }
 
     /**

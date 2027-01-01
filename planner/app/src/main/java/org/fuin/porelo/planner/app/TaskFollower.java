@@ -78,6 +78,9 @@ final class TaskFollower implements AutoCloseable {
 
     private boolean closed;
 
+    /** Takes what each ended run took, whoever started it. */
+    private volatile java.util.function.Consumer<String> accounts = project -> {};
+
     /**
      * A follower of the planner's own tasks.
      *
@@ -159,6 +162,15 @@ final class TaskFollower implements AutoCloseable {
     }
 
     /**
+     * Has each pass over a project also add what its ended runs took.
+     *
+     * @param each takes the project's name; what it throws is said and tried again
+     */
+    void accounting(final java.util.function.Consumer<String> each) {
+        accounts = each;
+    }
+
+    /**
      * Takes a change of a project's tasks, or a first look at it on a new connection.
      *
      * @param project the project's name
@@ -189,7 +201,16 @@ final class TaskFollower implements AutoCloseable {
                     inPass.add(project);
                 }
                 try {
-                    waiting = Traces.pass("planner.tasks", () -> pass(project));
+                    waiting =
+                            Traces.pass(
+                                    "planner.tasks",
+                                    () -> {
+                                        final boolean owed = pass(project);
+                                        if (projects.known(project)) {
+                                            accounts.accept(project);
+                                        }
+                                        return owed;
+                                    });
                 } catch (final RuntimeException failed) {
                     LOG.warn(
                             "The tasks of project {} were not followed: {}",

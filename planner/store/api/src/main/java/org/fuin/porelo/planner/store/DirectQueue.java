@@ -301,6 +301,8 @@ public final class DirectQueue implements CommandQueue {
                 store.comment(comment.issue(), comment.text());
                 yield new Written.Done(null, null);
             }
+            case Command.AddFigures add ->
+                    new Written.Done(store.addFigures(add.issue(), add.figures()), null);
             case Command.CreateIssue create -> {
                 final NewIssue.Added added =
                         store.createIssue(create.basis(), create.issue(), create.recheck());

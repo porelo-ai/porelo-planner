@@ -78,6 +78,9 @@ final class CallerRecord {
             case Command.Comment _ -> {
                 // The task's comment opens with its name already.
             }
+            case Command.AddFigures _ -> {
+                // The figures are kept in a comment that names their task.
+            }
             case Command.CorrectLabels _ -> {
                 // A repository's labels belong to no item.
             }

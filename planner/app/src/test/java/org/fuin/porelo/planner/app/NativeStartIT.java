@@ -454,7 +454,6 @@ class NativeStartIT {
         Files.createDirectory(
                 runtime.resolve("porelo"),
                 PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-        final java.util.concurrent.CountDownLatch read = new java.util.concurrent.CountDownLatch(1);
         final java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
         try (FixtureProject project = FixtureProject.serve(dir);
                 HttpStandIn porelod = HttpStandIn.at(runtime.resolve("porelo/porelod.sock"))) {
@@ -483,12 +482,6 @@ class NativeStartIT {
                         }
                         answering.last(none);
                     });
-            porelod.on(
-                    org.fuin.porelo.contracts.daemon.taskhistory.Operation.RECORDS,
-                    (asked, answering) -> {
-                        read.countDown();
-                        answering.document(Map.of("records", List.of()));
-                    });
             final ProcessBuilder builder =
                     new ProcessBuilder(executable.toString())
                             .redirectErrorStream(true)
@@ -513,9 +506,8 @@ class NativeStartIT {
                                         "POST",
                                         "/projects/alpha/query/plans",
                                         "{\"text\": \"SELECT size FROM durations\"}"))
-                        .as("a query over Porelo's records")
+                        .as("a query over what the finished issues took")
                         .startsWith("200 ");
-                assertThat(read.getCount()).as("the records were read of porelod").isZero();
                 assertThat(
                                 Path.of(project.environment().get("XDG_STATE_HOME"))
                                         .resolve("porelo-planner/limits"))

@@ -5,18 +5,14 @@ import static org.fuin.porelo.planner.core.views.Rows.column;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.Velocity;
 import org.fuin.porelo.planner.core.query.Column;
-import org.fuin.porelo.planner.core.query.QueryRefusal;
 import org.fuin.porelo.planner.core.query.Type;
 import org.fuin.porelo.planner.core.query.View;
 import org.fuin.porelo.planner.store.Fields;
 import org.jspecify.annotations.Nullable;
 
-/**
- * What a repository's finished issues of each size took, read from Porelo's records of its tasks.
- */
+/** What a repository's finished issues of each size took, read from the minutes the issues hold. */
 final class DurationRows {
 
     private static final List<Column> COLUMNS =
@@ -31,13 +27,13 @@ final class DurationRows {
                             "samples",
                             Type.INTEGER,
                             false,
-                            "How many of the repository's finished issues of the size have a record;"
+                            "How many of the repository's finished issues of the size have minutes;"
                                     + " the project's on its own row."),
                     column(
                             "projectSamples",
                             Type.INTEGER,
                             false,
-                            "How many of the project's finished issues of the size have a record."),
+                            "How many of the project's finished issues of the size have minutes."),
                     column(
                             "median",
                             Type.DECIMAL,
@@ -59,22 +55,16 @@ final class DurationRows {
 
     private DurationRows() {}
 
-    static View view(final RunLookup lookup, final Records records) {
+    static View view(final RunLookup lookup) {
         return new View(
                 "durations",
-                "The minutes a repository's finished issues of each size took, from Porelo's task records.",
+                "The minutes a repository's finished issues of each size took, from the minutes they hold.",
                 COLUMNS,
-                () -> rows(lookup, records));
+                () -> rows(lookup));
     }
 
-    private static List<@Nullable Object[]> rows(final RunLookup lookup, final Records records) {
-        final Map<String, Map<String, List<Double>>> samples;
-        try {
-            samples = Velocity.samples(records.read(), lookup.board());
-        } catch (final TaskRecords.Unanswered unanswered) {
-            throw QueryRefusal.viewUnavailable(
-                    "durations", String.valueOf(unanswered.getMessage()));
-        }
+    private static List<@Nullable Object[]> rows(final RunLookup lookup) {
+        final Map<String, Map<String, List<Double>>> samples = Velocity.samples(lookup.board());
         final List<@Nullable Object[]> rows = Rows.list();
         final Comparator<String> bySize = Comparator.comparingInt(Fields.SIZES::indexOf);
         // Every size the project measured, so a repository with none of a size shows the fallback.

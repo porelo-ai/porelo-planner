@@ -3,10 +3,8 @@ package org.fuin.porelo.planner.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -132,15 +130,7 @@ class PlanVariantsTest {
     void aVariantHoldsWhatThePreviewOfItsInputsGivesWithTheFiguresThatWereUsed() {
         // Harm: the person compares ends that setting the inputs would not give, or that no
         // estimate beside them explains.
-        final VelocitySamples samples =
-                new VelocitySamples(
-                        PlanTest::measured,
-                        PlanTest::measuredBoard,
-                        Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC),
-                        Runnable::run,
-                        Duration.ofMinutes(5),
-                        why -> {});
-        final PlanTest.Planned p = new PlanTest.Planned(samples);
+        final PlanTest.Planned p = new PlanTest.Planned();
         p.f.store.current = PlanTest.measuredBoard();
         p.order("ST1");
         final Plan seen = p.plan();
@@ -372,37 +362,6 @@ class PlanVariantsTest {
         assertThat(taken(p, "old"))
                 .as("the event's members")
                 .containsExactly(Map.entry("variant", "old"));
-    }
-
-    @Test
-    void aVariantKeptWhileTheVelocityIsNotReadHasNoMeasuredEnd() {
-        // Harm: after a restart a variant shows the running plan's 80th percentile end as its own.
-        final java.util.concurrent.atomic.AtomicReference<
-                        java.util.@org.jspecify.annotations.Nullable Map<
-                                String, Map<String, List<Double>>>>
-                read = new java.util.concurrent.atomic.AtomicReference<>();
-        read.set(
-                new VelocitySamples(
-                                PlanTest::measured,
-                                PlanTest::measuredBoard,
-                                Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC),
-                                Runnable::run,
-                                Duration.ofMinutes(5),
-                                why -> {})
-                        .get());
-        final PlanTest.Planned p = new PlanTest.Planned(read::get);
-        p.f.store.current = PlanTest.measuredBoard();
-        p.order("ST1");
-        assertThat(Objects.requireNonNull(p.plan().forecasts().get("ST1")).endWithEveryIssueAtP80())
-                .as("the running plan's measured end")
-                .isNotNull();
-        read.set(null);
-
-        final PlanVariant variant = keep(p, "after a restart", wip(2));
-
-        assertThat(Objects.requireNonNull(variant.ends().get("ST1")).withEveryIssueAtP80())
-                .as("the variant's measured end")
-                .isNull();
     }
 
     @Test

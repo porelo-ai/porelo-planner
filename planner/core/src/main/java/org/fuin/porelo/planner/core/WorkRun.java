@@ -170,20 +170,6 @@ public final class WorkRun implements RefusedEventResave {
             final CommandQueue queue,
             final org.fuin.porelo.planner.core.plan.@Nullable PlanSetup plan,
             final org.fuin.porelo.planner.core.features.FeatureHolder.Place features) {
-        this(store, rules, given, clock, told, queue, plan, features, StageMetrics.NONE);
-    }
-
-    /** Supplies everything above and the source of a stage's numbers. */
-    WorkRun(
-            final PlanningStore store,
-            final ProjectRules rules,
-            final Record given,
-            final Clock clock,
-            final java.util.function.Consumer<String> told,
-            final CommandQueue queue,
-            final org.fuin.porelo.planner.core.plan.@Nullable PlanSetup plan,
-            final org.fuin.porelo.planner.core.features.FeatureHolder.Place features,
-            final StageMetrics metrics) {
         this.rules = rules;
         this.told = told;
         final PlanRecording recording =
@@ -273,7 +259,7 @@ public final class WorkRun implements RefusedEventResave {
         }
         this.deputyReports =
                 new DeputyReports(rules, record, parts.saves, clock, recording, this::report);
-        this.results = new StageResults(store, record, told, parts.saves, metrics);
+        this.results = new StageResults(store, record, told, parts.saves);
         this.choices = new ReadingChoices(store, rules, parts.saves);
         this.deputy = new DeputyAnswers(store, rules, parts.saves, clock, recording);
         this.itemSaves = new ItemSaves(store, queue);

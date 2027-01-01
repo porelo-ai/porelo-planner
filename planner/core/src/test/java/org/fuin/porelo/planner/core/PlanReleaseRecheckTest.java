@@ -8,7 +8,6 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -52,8 +51,7 @@ class PlanReleaseRecheckTest {
                     f.queue,
                     new PlanSetup(
                             codec,
-                            new org.fuin.porelo.planner.core.plan.PlanSchedule(
-                                    f.store::board, Map::of),
+                            new org.fuin.porelo.planner.core.plan.PlanSchedule(f.store::board),
                             work -> Maker.PERSON,
                             () -> PlanRules.DEFAULT,
                             new Supplier<>() {

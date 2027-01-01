@@ -88,6 +88,8 @@ final class HeldSaveLines {
                     Map.entry("storyIssues", HeldCommand.KindWords.SET_STORY_ISSUES),
                     // A stage's result moves its issue, as a write does.
                     Map.entry(CommandOutbox.RESULT_KIND, HeldCommand.KindWords.WRITE),
+                    // A run's figures are added to fields of its issue.
+                    Map.entry("figures", HeldCommand.KindWords.SET_FIELDS),
                     Map.entry("labels", HeldCommand.KindWords.CORRECT_LABELS),
                     Map.entry("comment", HeldCommand.KindWords.COMMENT),
                     Map.entry("createIssue", HeldCommand.KindWords.CREATE_ISSUE),

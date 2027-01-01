@@ -118,6 +118,40 @@ class PoreloTaskRecordsTest {
                 .hasSize(200);
     }
 
+    // Harm: an issue is charged for cache reads, which run to many times the work, or a second
+    // run's
+    // start is taken from before it, so the pause between two runs counts as work.
+    @Test
+    void theRunsOfARecordAreReadWithTheirNewTokensAndEachCallsRun() throws Exception {
+        final ObjectNode twice = record();
+        twice.put("runs", 2);
+        final ObjectNode totals = (ObjectNode) twice.get("totals");
+        totals.putObject("cacheRead").put("tokens", 4_000_000).put("missing", 0);
+        totals.putObject("cacheWrite").put("tokens", 50).put("missing", 0);
+        totals.putObject("reasoning").put("tokens", 20).put("missing", 0);
+        ((ObjectNode) twice.get("toolCalls").get(1)).put("run", 2);
+        final ObjectNode uncounted = record();
+        uncounted.put("task", "t-2");
+        uncounted.put("name", "t-2");
+        uncounted.put("runs", 1);
+        for (final String kind : List.of("input", "cacheWrite", "output")) {
+            ((ObjectNode) uncounted.get("totals")).putObject(kind).putNull("tokens");
+            ((ObjectNode) uncounted.get("totals").get(kind)).put("missing", 12);
+        }
+        answer(JSON.createArrayNode().add(twice).add(uncounted));
+
+        final List<TaskRecord> records = records().since("porelo-planner", SINCE);
+
+        assertThat(records)
+                .extracting(TaskRecord::runs)
+                .as("input, cache writes and output; no count at all is not 0")
+                .containsExactly(new TaskRecord.Runs(2, 1350L), new TaskRecord.Runs(1, null));
+        assertThat(records.getFirst().calls())
+                .extracting(TaskRecord.Call::run)
+                .as("the run of each call")
+                .containsExactly(null, 2);
+    }
+
     // Harm: a plan's usage is shown short, as a request Porelo counted in part or not at all reads
     // as one counted whole.
     @Test

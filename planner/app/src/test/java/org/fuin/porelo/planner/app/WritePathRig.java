@@ -312,10 +312,7 @@ final class WritePathRig implements AutoCloseable {
                                 new AgentReadsController(projects.tracker()),
                                 new TrackerQueryController(new BoardReads(projects.tracker())),
                                 new PlanQueryController(
-                                        new PlanQueries(
-                                                projects::work,
-                                                new TaskHelds(),
-                                                QueryRecords.none())),
+                                        new PlanQueries(projects::work, new TaskHelds())),
                                 new PlanController(new PlanService(projects, changes)),
                                 new PlanAnswersController(
                                         new PlanService(projects, changes),

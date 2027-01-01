@@ -87,8 +87,7 @@ class OfferRowsTest {
                                 placed(base.runs().get("own#200")))),
                 caller,
                 run -> run.id().equals(Fakes.RUN_ME) ? "me" : "you",
-                task -> 1,
-                List::of);
+                task -> 1);
     }
 
     private static List<List<Object>> rows(final Caller caller, final String text) {
@@ -228,8 +227,7 @@ class OfferRowsTest {
                                 base.generation(), Map.of("own#100", discussing, "own#200", empty)),
                         new Caller("me", true),
                         r -> "me",
-                        t -> 1,
-                        List::of);
+                        t -> 1);
 
         assertThat(Query.answer("SELECT run, role FROM offers", catalog).rows())
                 .containsExactly(java.util.Arrays.asList(Fakes.RUN_ME, null));
@@ -309,8 +307,7 @@ class OfferRowsTest {
                         new Snapshot(base.generation(), Map.of("own#100", ended)),
                         new Caller("me", true),
                         r -> "me",
-                        t -> 1,
-                        List::of);
+                        t -> 1);
 
         assertThat(Query.answer("SELECT status, machine FROM offers", catalog).rows())
                 .containsExactly(java.util.Arrays.asList("ENDED", "m"));

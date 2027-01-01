@@ -36,6 +36,7 @@ import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.RunFigures;
 import org.fuin.porelo.planner.store.StageEntry;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
@@ -56,11 +57,12 @@ import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.files.ProjectLock;
 import org.fuin.porelo.planner.store.issues.BodySections;
 import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.FiguresChange;
+import org.fuin.porelo.planner.store.issues.FiguresEntry;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.fuin.porelo.planner.store.issues.ItemView;
 import org.fuin.porelo.planner.store.issues.NewItemTexts;
 import org.fuin.porelo.planner.store.issues.PriorityOptions;
-import org.fuin.porelo.planner.store.issues.StageComment;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -666,7 +668,7 @@ public final class LocalDirectoryStore implements PlanningStore {
 
     /**
      * Saves a stage's result into its issues, and, for a result of one issue, its stage: added to
-     * the issue's stages and figures once, a stage of the same key kept already counting as saved.
+     * the issue's stages once, a stage of the same key kept already counting as saved.
      */
     @Override
     public Board saveResult(
@@ -758,10 +760,7 @@ public final class LocalDirectoryStore implements PlanningStore {
         }
     }
 
-    /**
-     * Adds a stage and its figures, unless a stage of its key is kept already; a figure the board
-     * reads as none, or a sum past its bound, refuses the save.
-     */
+    /** Adds a stage, unless one of its key is kept already. */
     private void staged(final LocalItem item, final String id, final StageEntry entry) {
         if (item.hasStage(entry.key())) {
             return;
@@ -769,12 +768,6 @@ public final class LocalDirectoryStore implements PlanningStore {
         if (!item.stagesWhole()) {
             throw new StoreException.NotSavable(
                     id, "its stages cannot be read, so no stage is saved over them");
-        }
-        if (StageComment.summed(entry)) {
-            add(item, id, FieldNames.MINUTES, entry.minutes());
-            add(item, id, FieldNames.VM_MINUTES, entry.vmMinutes());
-            add(item, id, FieldNames.TOKENS, StageComment.newTokens(entry));
-            add(item, id, FieldNames.STAGES, 1);
         }
         final LocalStage.Entry stage = new LocalStage.Entry(entry, clock.instant());
         try {
@@ -786,21 +779,34 @@ public final class LocalDirectoryStore implements PlanningStore {
         item.append(stage);
     }
 
-    private static void add(
-            final LocalItem item, final String id, final String field, final double figure) {
-        final String given = item.fields().getOrDefault(field, "").strip();
-        final Double base =
-                given.isEmpty() ? Double.valueOf(0) : IssueMapping.bounded(field, given);
-        // A value the board reads as none is never added to nor written over.
-        if (base == null) {
-            throw new StoreException.NotSavable(
-                    id, "its field " + field + " holds no number in range");
-        }
-        if (!IssueMapping.inBounds(field, base + figure)) {
-            throw new StoreException.NotSavable(
-                    id, "its field " + field + " would pass its bound with this stage");
-        }
-        item.number(field, base + figure);
+    /**
+     * Adds a run's figures to an issue and keeps them among its stages, in one write of its file;
+     * nothing is written when nothing is left to add.
+     */
+    @Override
+    public Board addFigures(final Revision revision, final String id, final RunFigures figures) {
+        return write(
+                        revision,
+                        plan -> {
+                            final LocalItem item = issue(plan.now, id);
+                            if (!item.stagesWhole()) {
+                                throw new StoreException.NotSavable(
+                                        id,
+                                        "its stages cannot be read, so no figures are added beside"
+                                                + " them");
+                            }
+                            final FiguresChange change =
+                                    FiguresChange.of(id, item.figures(), item.fields(), figures);
+                            final Map<String, Double> sums = new LinkedHashMap<>(change.settled());
+                            sums.putAll(change.sums());
+                            final FiguresEntry entry = change.entry();
+                            if (entry != null) {
+                                plan.edit(item).append(entry);
+                            }
+                            sums.forEach((field, sum) -> plan.edit(item).number(field, sum));
+                            return "";
+                        })
+                .board();
     }
 
     @Override

@@ -1,0 +1,2 @@
+title: Each task adds the minutes and new tokens it took to the issues it worked, and the velocity is computed from these issues alone; until five issues of a size are measured, the project's `stats/seed.csv` gives the minutes expected of one.
+type: changed

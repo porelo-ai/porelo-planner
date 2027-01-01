@@ -32,6 +32,7 @@ public final class Rebasing {
             case Command.SaveResult save -> save.issue();
             case Command.CorrectLabels labels -> labels.repository();
             case Command.Comment comment -> comment.issue();
+            case Command.AddFigures add -> add.issue();
             // A new issue changes the story it goes under, so a later write of that story in the
             // group is judged on the version the create left of it; one made under no story
             // writes no item that is a target.

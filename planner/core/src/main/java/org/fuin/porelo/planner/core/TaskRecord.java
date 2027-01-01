@@ -36,6 +36,8 @@ import org.jspecify.annotations.Nullable;
  * @param tokens the tokens it used, with how many of its requests went without a count, or null
  *     where they are not known
  * @param model the model it was started with, or null where its agent chose its own
+ * @param runs which run of it the record stands at and what all its runs spent, or null where
+ *     Porelo recorded no count of runs
  */
 public record TaskRecord(
         String task,
@@ -55,7 +57,26 @@ public record TaskRecord(
         @Nullable AfterRestart afterRestart,
         @Nullable String afterRestartWhy,
         @Nullable TaskTokens tokens,
-        @Nullable String model) {
+        @Nullable String model,
+        @Nullable Runs runs) {
+
+    /**
+     * How often a task ran, which one record sums.
+     *
+     * @param count the runs up to the one the record's end is of, 1 or more
+     * @param newTokens the input without the cache, cache writes and output of all its runs, or
+     *     null while a request went without its count
+     */
+    public record Runs(int count, @Nullable Long newTokens) {
+
+        /** Refuses less than one run and fewer than no tokens. */
+        public Runs {
+            if (count < 1 || newTokens != null && newTokens < 0) {
+                throw new IllegalArgumentException(
+                        "A task ran once or more and spent no less than nothing");
+            }
+        }
+    }
 
     /** What became of a task after a restart of the host took it down, as Porelo names it. */
     public enum AfterRestart {
@@ -143,6 +164,7 @@ public record TaskRecord(
                 afterRestart,
                 afterRestartWhy,
                 null,
+                null,
                 null);
     }
 
@@ -194,6 +216,7 @@ public record TaskRecord(
                 held,
                 callerKey,
                 closing,
+                null,
                 null,
                 null,
                 null,
@@ -329,7 +352,8 @@ public record TaskRecord(
                 afterRestart,
                 afterRestartWhy,
                 tokens,
-                model);
+                model,
+                runs);
     }
 
     /**
@@ -358,7 +382,8 @@ public record TaskRecord(
                 state,
                 why,
                 tokens,
-                model);
+                model,
+                runs);
     }
 
     /**
@@ -386,7 +411,8 @@ public record TaskRecord(
                 afterRestart,
                 afterRestartWhy,
                 used,
-                model);
+                model,
+                runs);
     }
 
     /**
@@ -414,7 +440,37 @@ public record TaskRecord(
                 afterRestart,
                 afterRestartWhy,
                 tokens,
-                startedWith);
+                startedWith,
+                runs);
+    }
+
+    /**
+     * The same record with its runs counted.
+     *
+     * @param counted the count and what they spent, or null where Porelo recorded none
+     * @return the record carrying them
+     */
+    public TaskRecord withRuns(final @Nullable Runs counted) {
+        return new TaskRecord(
+                task,
+                name,
+                project,
+                repository,
+                issues,
+                startedAt,
+                endedAt,
+                end,
+                calls,
+                workspace,
+                place,
+                held,
+                callerKey,
+                closing,
+                afterRestart,
+                afterRestartWhy,
+                tokens,
+                model,
+                counted);
     }
 
     /**
@@ -442,7 +498,8 @@ public record TaskRecord(
                 afterRestart,
                 afterRestartWhy,
                 tokens,
-                model);
+                model,
+                runs);
     }
 
     /** How a task ended, as Porelo records it. */
@@ -595,8 +652,22 @@ public record TaskRecord(
      *     id no board holds simply names no issue
      * @param start when it started
      * @param end when it ended, or null when Porelo saw no end
+     * @param run which run of the task made it, or null where Porelo does not say
      */
-    public record Call(@Nullable String issue, Instant start, @Nullable Instant end) {
+    public record Call(
+            @Nullable String issue, Instant start, @Nullable Instant end, @Nullable Integer run) {
+
+        /**
+         * A call of a run Porelo does not name.
+         *
+         * @param issue the issue whose sub-agent made it, or null
+         * @param start when it started
+         * @param end when it ended, or null
+         */
+        public Call(
+                final @Nullable String issue, final Instant start, final @Nullable Instant end) {
+            this(issue, start, end, null);
+        }
 
         /** Refuses a blank issue and an end before the start. */
         public Call {

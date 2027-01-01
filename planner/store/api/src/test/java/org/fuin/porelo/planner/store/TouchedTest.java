@@ -65,6 +65,11 @@ class TouchedTest {
                                         Recheck.none())))
                 .containsExactly("AA1");
         assertThat(touched(new Command.Comment("comment", "AA1", "Seen."))).containsExactly("AA1");
+        assertThat(
+                        touched(
+                                new Command.AddFigures(
+                                        "figures", "AA1", new RunFigures("t", 1, 5.0, 0, 1, 10L))))
+                .containsExactly("AA1");
         assertThat(touched(new Command.AddUnlisted("add", "XX9", Basis.none(), Recheck.none())))
                 .containsExactly("XX9");
     }

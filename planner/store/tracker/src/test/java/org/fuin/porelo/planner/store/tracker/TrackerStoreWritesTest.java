@@ -1023,9 +1023,9 @@ class TrackerStoreWritesTest {
     }
 
     @Test
-    void aResultSentAgainWritesItsCommentAndItsSumsOnce() {
-        // Harm: a result sent again after its answer was lost counts the stage's minutes twice
-        // and says why the issue is not ready twice.
+    void aResultSentAgainWritesItsCommentsOnce() {
+        // Harm: a result sent again after its answer was lost posts its stage twice and says
+        // twice why the issue is not ready.
         store.board();
         final Command result =
                 result(
@@ -1065,7 +1065,7 @@ class TrackerStoreWritesTest {
                                 .issue(boards.issue)
                                 .orElseThrow()
                                 .fields())
-                .as("the sums, counted once")
+                .as("the fields, as the first try left them")
                 .isEqualTo(fields);
     }
 

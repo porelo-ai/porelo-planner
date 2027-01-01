@@ -448,7 +448,8 @@ class PlanDeputyServiceTest {
                                             porelo,
                                             projects,
                                             beans.work(),
-                                            beans.factory().getBeanProvider(LimitFactors.class));
+                                            beans.factory().getBeanProvider(LimitFactors.class),
+                                            new AccountedInMemory());
                             TaskWatch watch =
                                     wiring.taskWatch(
                                             porelo,

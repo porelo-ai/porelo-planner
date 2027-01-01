@@ -28,7 +28,6 @@ public final class ScaleProjects {
                         TrackerTells.atOnce()),
                 (project, given) -> ProjectRules.NONE,
                 records,
-                PlanVelocities.NONE,
                 Installation.READY,
                 UUID.randomUUID().toString(),
                 FeatureHolder.none(),

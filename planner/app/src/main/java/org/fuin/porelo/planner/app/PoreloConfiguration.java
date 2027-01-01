@@ -458,12 +458,26 @@ public class PoreloConfiguration {
     }
 
     /**
+     * Keeps how far each project's ended runs are added to their issues.
+     *
+     * @param base a state directory given instead of the account's; empty for none
+     * @param files the start's files
+     * @return the times, in a file of the state directory
+     */
+    @Bean
+    RunAccounts.Since accounted(
+            @Value("${planner.state.base:}") final String base, final PrivateFiles files) {
+        return new KeptSince(files, System.getenv(), base);
+    }
+
+    /**
      * The follow of the planner's own tasks.
      *
      * @param calls the calls to porelod
      * @param projects the projects the planner plans
      * @param work takes each event of a task as a report
      * @param limits the factors
+     * @param accounted keeps how far each project's ended runs are added to their issues
      * @return the follower
      */
     @Bean(destroyMethod = "close")
@@ -471,7 +485,8 @@ public class PoreloConfiguration {
             final PoreloCalls calls,
             final Projects projects,
             final WorkService work,
-            final ObjectProvider<LimitFactors> limits) {
+            final ObjectProvider<LimitFactors> limits,
+            final RunAccounts.Since accounted) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         final TaskFollower follower =
                 new TaskFollower(
@@ -484,6 +499,13 @@ public class PoreloConfiguration {
                                 work::takeStageResult),
                         factors);
         work.owingStops(follower::changed);
+        follower.accounting(
+                new RunAccounts(
+                                new PoreloTaskRecords(calls, factors),
+                                new ProjectAccounts(projects),
+                                accounted,
+                                Clock.systemUTC())
+                        ::pass);
         return follower;
     }
 

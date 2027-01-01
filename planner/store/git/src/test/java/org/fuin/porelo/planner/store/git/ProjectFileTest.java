@@ -840,4 +840,52 @@ class ProjectFileTest {
                         Map.entry("Finished", "Prepare finished"),
                         Map.entry("Rejected", "Prepare rejection"));
     }
+
+    @Test
+    void theSeedOfTheOwnRepositoryStandsOnTheWorkflowAtTheSameCommitAndNoneWhereTheFileIsMissing()
+            throws Exception {
+        // Harm: a new project has no expectation for its issues although its repository gives one.
+        final Files remote = tracked(TRACKED);
+        assertThat(seed(remote)).as("no file, no seed").isEmpty();
+
+        remote.files.put("porelo-project@c1:stats/seed.csv", "size,minutes\nM,70\nXS,10\nS,27.5\n");
+
+        assertThat(seed(remote))
+                .as("the minutes by size, in the sizes' order")
+                .containsExactly(Map.entry("XS", 10.0), Map.entry("S", 27.5), Map.entry("M", 70.0));
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "''|stats/seed.csv:1: expected the header size,minutes",
+                "size;minutes/XS;10|stats/seed.csv:1: expected the header size,minutes",
+                "size,minutes/XS,10/XXL,10|stats/seed.csv:3: the size is none of [XS, S, M, L, XL]",
+                "size,minutes/XS,10/XS,20|stats/seed.csv:3: duplicate size XS",
+                "size,minutes/XS,0|stats/seed.csv:2: the minutes of XS are no number above 0",
+                "size,minutes/XS,-5|stats/seed.csv:2: expected a size and its minutes",
+                "size,minutes/XS,ten|stats/seed.csv:2: expected a size and its minutes",
+                "size,minutes/XS,10,S|stats/seed.csv:2: expected a size and its minutes",
+                "size,minutes//XS,10|stats/seed.csv:2: expected a size and its minutes",
+            })
+    void aSeedThatCannotBeReadRefusesTheProjectNamingTheFileAndTheLine(
+            final String lines, final String said) throws Exception {
+        // Harm: a mistyped figure passed over, so every estimate of the size rests on nothing and
+        // nobody is told.
+        final Files remote = tracked(TRACKED);
+        remote.files.put("porelo-project@c1:stats/seed.csv", lines.replace('/', '\n'));
+
+        assertThatThrownBy(() -> ProjectFile.read(remote, HTTPS_OWN, null, 10))
+                .as("refused, never a silent default")
+                .isInstanceOf(StoreException.Unreadable.class)
+                .hasMessageContaining(said);
+    }
+
+    private static Map<String, Double> seed(final Files remote) {
+        return java.util.Objects.requireNonNull(
+                        ProjectFile.read(remote, HTTPS_OWN, null, 10).tracked())
+                .workflow()
+                .seed();
+    }
 }

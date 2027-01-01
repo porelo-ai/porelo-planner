@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -51,7 +50,7 @@ class MissingHomeserverTest {
                     f.queue,
                     new PlanSetup(
                             codec,
-                            new PlanSchedule(f.store::board, Map::of),
+                            new PlanSchedule(f.store::board),
                             work -> Maker.PERSON,
                             () -> PlanRules.DEFAULT,
                             () -> "plan-full",
@@ -271,7 +270,7 @@ class MissingHomeserverTest {
                 g.queue,
                 new PlanSetup(
                         codec,
-                        new PlanSchedule(g.store::board, Map::of),
+                        new PlanSchedule(g.store::board),
                         work -> Maker.PERSON,
                         () -> PlanRules.DEFAULT,
                         () -> "plan-1",

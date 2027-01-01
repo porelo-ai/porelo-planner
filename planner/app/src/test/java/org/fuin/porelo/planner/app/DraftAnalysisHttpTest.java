@@ -220,7 +220,6 @@ class DraftAnalysisHttpTest {
                         Openers.ruled(() -> store, () -> rules),
                         new WorkRecord(Map.of(), true),
                         new RunnerQueues(),
-                        PlanVelocities.NONE,
                         () -> Installation.Fact.ready());
         projects.put("project", "https://example.org/p/project.git", null);
         changes =

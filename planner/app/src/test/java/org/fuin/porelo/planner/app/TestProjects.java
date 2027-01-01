@@ -125,16 +125,7 @@ final class TestProjects {
 
     /** Projects whose saves go through the queues given. */
     static Projects of(final Opener opener, final WorkRecord records, final ProjectQueues queues) {
-        return of(opener, records, queues, PlanVelocities.NONE);
-    }
-
-    /** Projects whose plans read the velocity samples given. */
-    static Projects of(
-            final Opener opener,
-            final WorkRecord records,
-            final ProjectQueues queues,
-            final PlanVelocities velocities) {
-        return of(opener, records, queues, velocities, Installation.READY);
+        return of(opener, records, queues, Installation.READY);
     }
 
     /** Projects whose work reads the installation given, under a host id of their own. */
@@ -142,9 +133,8 @@ final class TestProjects {
             final Opener opener,
             final WorkRecord records,
             final ProjectQueues queues,
-            final PlanVelocities velocities,
             final Installation installation) {
-        return of(opener, records, queues, velocities, installation, UUID.randomUUID().toString());
+        return of(opener, records, queues, installation, UUID.randomUUID().toString());
     }
 
     /** Projects whose plans mark their issues with the host id given. */
@@ -152,10 +142,9 @@ final class TestProjects {
             final Opener opener,
             final WorkRecord records,
             final ProjectQueues queues,
-            final PlanVelocities velocities,
             final Installation installation,
             final String host) {
-        return of(opener, records, queues, velocities, installation, host, FeatureHolder.none());
+        return of(opener, records, queues, installation, host, FeatureHolder.none());
     }
 
     /** Projects whose plans hold the features given. */
@@ -163,7 +152,6 @@ final class TestProjects {
             final Opener opener,
             final WorkRecord records,
             final ProjectQueues queues,
-            final PlanVelocities velocities,
             final Installation installation,
             final String host,
             final FeatureHolder features) {
@@ -188,7 +176,6 @@ final class TestProjects {
                         TrackerTells.atOnce()),
                 (project, given) -> rules.getOrDefault(project, ProjectRules.NONE),
                 records,
-                velocities,
                 installation,
                 host,
                 features,
@@ -206,7 +193,6 @@ final class TestProjects {
                         TrackerTells.atOnce()),
                 StoreConfiguration::rules,
                 new WorkRecord(Map.of(), true),
-                PlanVelocities.NONE,
                 Installation.READY,
                 UUID.randomUUID().toString(),
                 FeatureHolder.none(),

@@ -1293,43 +1293,6 @@ class HandedResultsTest {
     }
 
     @Test
-    void aResultIsSavedWithTheFiguresThePlannerHasOfItsStage() {
-        // Harm: the tracker is asked what a task took, which only the planner knows; or the
-        // figures are lost.
-        final Stage f = new Stage();
-        final Offered offer = f.started();
-        f.store.entry =
-                new org.fuin.porelo.planner.store.StageEntry(
-                        "task/1:1", "plan", "done", "agent", "model", "high", 7, 2, Map.of());
-
-        f.handIn(offer, valid());
-
-        assertThat(f.store.savedWith).isEqualTo(f.store.entry);
-    }
-
-    @Test
-    void aResultWhoseCommandsCannotBeBuiltIsRefusedWithItsReasonAndSentNowhere() {
-        // Harm: a save that never left the planner is told as one that may stand, so it is handed
-        // in again without end and the reason is lost.
-        final Stage f = new Stage();
-        final Offered offer = f.started();
-        f.store.figures = new IllegalStateException("The stage's figures are unreadable.");
-        final int sent = f.queue.groups.size();
-
-        final WorkRefusal refused =
-                catchThrowableOfType(WorkRefusal.class, () -> f.handIn(offer, valid()));
-
-        assertThat(refused).as("told as refused").isNotNull();
-        assertThat(faults(refused).toString())
-                .as("with its reason")
-                .contains("The stage's figures are unreadable.");
-        assertThat(f.queue.groups).as("nothing was sent").hasSize(sent);
-        assertThat(f.record.value.results().get(offer.offer()).status())
-                .as("recorded as refused, not as one that may stand")
-                .isEqualTo(HandedResults.REFUSED);
-    }
-
-    @Test
     void atOpenAResultLeftPendingOfATaskThatEndedAsksThePerson() {
         // Harm: the end asked nothing since the save was still running, the planner stopped, and
         // after the start nobody hands the result in and nobody is asked.
@@ -1640,8 +1603,8 @@ class HandedResultsTest {
                         told::add,
                         queue,
                         null,
-                        org.fuin.porelo.planner.core.features.FeatureHolder.none().place("", false),
-                        (issue, result) -> store.stage());
+                        org.fuin.porelo.planner.core.features.FeatureHolder.none()
+                                .place("", false));
 
         /** A second issue of the story in a repository of its own, so the story has two offers. */
         void twoRepositories() {
@@ -1867,25 +1830,6 @@ class HandedResultsTest {
          */
         @Nullable Runnable during;
 
-        /** Thrown once as the figures of a stage are asked for, before anything is sent. */
-        @Nullable RuntimeException figures;
-
-        /** What the stage took, if it is known. */
-        org.fuin.porelo.planner.store.@Nullable StageEntry entry;
-
-        /** The figures the last result was saved with. */
-        org.fuin.porelo.planner.store.@Nullable StageEntry savedWith;
-
-        /** The planner's source of a stage's figures. */
-        java.util.Optional<org.fuin.porelo.planner.store.StageEntry> stage() {
-            final RuntimeException unread = figures;
-            if (unread != null) {
-                figures = null;
-                throw unread;
-            }
-            return java.util.Optional.ofNullable(entry);
-        }
-
         ResultStore() {
             final WorkRule analysis =
                     new WorkRule(
@@ -2004,7 +1948,6 @@ class HandedResultsTest {
                 final org.fuin.porelo.planner.store.@org.jspecify.annotations.Nullable StageEntry
                         stage) {
             attempts++;
-            savedWith = stage;
             sentOnAnOldBoard |= held != null;
             final Runnable meanwhile = during;
             if (meanwhile != null) {

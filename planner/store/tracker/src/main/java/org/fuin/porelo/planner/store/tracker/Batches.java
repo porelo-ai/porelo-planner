@@ -64,6 +64,9 @@ import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.issues.BodySections;
 import org.fuin.porelo.planner.store.issues.CommentView;
 import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.issues.FiguresChange;
+import org.fuin.porelo.planner.store.issues.FiguresComment;
+import org.fuin.porelo.planner.store.issues.FiguresEntry;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.fuin.porelo.planner.store.issues.NewItemTexts;
 import org.fuin.porelo.planner.store.issues.PriorityOptions;
@@ -246,8 +249,8 @@ final class Batches {
     /**
      * Names the issues whose comments the commands need read before they are planned: each issue a
      * reason is written for, so a reason a comment keeps already is never posted again, and one a
-     * try before left out is posted now, and each issue a measured stage comments on, so the sums
-     * its comment was written with are resumed.
+     * try before left out is posted now, each issue a stage comments on, and each a run's figures
+     * are added to, whose comments are the memory of what was added.
      *
      * @param commands the planner's commands
      * @return the issues, each read with {@code View.Comments}
@@ -266,17 +269,25 @@ final class Batches {
                                     .anyMatch(verdict -> verdict.reason() != null))) {
                 needed.add(seen.ref(save.issue()));
             }
+            if (command instanceof Command.AddFigures add) {
+                needed.add(seen.ref(add.issue()));
+            }
         }
         return needed;
     }
 
     /** The bodies of an issue's comments as read for this plan. */
     private List<String> bodies(final Issue held) {
+        return commentsOf(held).stream().map(Comment::text).toList();
+    }
+
+    /** An issue's comments as read for this plan, oldest first. */
+    private List<Comment> commentsOf(final Issue held) {
         final List<Comment> read = comments.get(held.ref());
         if (read == null) {
             throw new IllegalArgumentException("The comments of " + held.ref() + " were not read");
         }
-        return read.stream().map(Comment::text).toList();
+        return read;
     }
 
     /**
@@ -326,7 +337,13 @@ final class Batches {
         final Set<String> staleAsks = new LinkedHashSet<>();
         final Map<String, List<String>> taken = new LinkedHashMap<>();
         final Map<String, List<IssueId>> named = new LinkedHashMap<>();
+        final Set<String> figured = new HashSet<>();
         for (final Command command : commands) {
+            if (command instanceof Command.AddFigures add && !figured.add(add.issue())) {
+                // Worked out on the same fields, it would take back what the first one adds.
+                stale.add(command.id());
+                continue;
+            }
             final List<String> theirs = taken(command, board);
             if (!theirs.isEmpty()) {
                 taken.put(command.id(), theirs);
@@ -459,6 +476,7 @@ final class Batches {
                     case Command.SetBlockers set -> set.issue();
                     case Command.SetText set -> set.item();
                     case Command.SaveResult save -> save.issue();
+                    case Command.AddFigures add -> add.issue();
                     default -> null;
                 };
         final Set<String> stories = new LinkedHashSet<>();
@@ -478,8 +496,7 @@ final class Batches {
 
     /**
      * Turns a stage's result for an issue into its move, its size and estimate, the sections of its
-     * body the result fills or a verdict's reason, and, for a measured stage, the stage's comment
-     * and the sums of its figures.
+     * body the result fills or a verdict's reason, and the stage's comment.
      */
     private Translated result(final Command.SaveResult command, final Board board) {
         final String id = command.issue();
@@ -517,7 +534,7 @@ final class Batches {
         }
         final StageEntry stage = command.stage();
         if (stage != null) {
-            sums(out, command.id(), held, stage);
+            stage(out, command.id(), held, stage);
             Guards.add(extra, held.ref(), Guards.WHOLE);
         }
         return new Translated(command.id(), id, out, extra, command.recheck());
@@ -567,46 +584,92 @@ final class Batches {
         }
     }
 
-    /** The comment of a measured stage and the sums of its figures with those the issue holds. */
-    private void sums(
+    /** The comment of a stage, unless one of its key stands. */
+    private void stage(
             final List<org.fuin.porelo.issues.api.command.Command> out,
             final String command,
             final Issue held,
             final StageEntry entry) {
-        final String id = Objects.requireNonNull(seen.idOf(held.ref()));
-        final StageComment.Stage standing = stageWritten(held, entry);
-        StageComment.@Nullable Base base = standing == null ? null : standing.base();
-        if (standing == null) {
-            if (StageComment.summed(entry)) {
-                base =
-                        new StageComment.Base(
-                                base(id, held, FieldNames.MINUTES),
-                                base(id, held, FieldNames.VM_MINUTES),
-                                base(id, held, FieldNames.TOKENS),
-                                base(id, held, FieldNames.STAGES));
-            }
-            final StageComment.Base shown = base;
-            // The comment first: the sums are never written without the base they were added to.
+        if (!stageWritten(held, entry)) {
+            final String id = Objects.requireNonNull(seen.idOf(held.ref()));
             out.add(
                     new AddComment(
                             id(command, "stage"),
                             held.ref(),
-                            comment(id, () -> StageComment.write(entry, shown))));
+                            comment(id, () -> StageComment.write(entry))));
         }
-        if (base != null && StageComment.summed(entry)) {
-            // Each sum is the base the comment keeps with the stage's figure, so a try before
-            // that wrote some of them leaves those as they are.
-            summed(out, command, held, FieldNames.MINUTES, base.minutes(), entry.minutes());
-            summed(out, command, held, FieldNames.VM_MINUTES, base.vmMinutes(), entry.vmMinutes());
-            summed(
-                    out,
-                    command,
-                    held,
-                    FieldNames.TOKENS,
-                    base.tokens(),
-                    StageComment.newTokens(entry));
-            summed(out, command, held, FieldNames.STAGES, base.stages(), 1);
+    }
+
+    /**
+     * Turns a run's figures into the comment that keeps them and the sums of the issue's fields. A
+     * field an earlier run's write left out is set first, so the new comment's base is what stands
+     * and a try that stops anywhere is finished by the next.
+     */
+    private Translated figures(final Command.AddFigures command) {
+        final String id = command.issue();
+        final Issue held = seen.issue(id);
+        final List<FiguresEntry> earlier = new ArrayList<>();
+        for (final Comment comment : commentsOf(held)) {
+            switch (FiguresComment.read(
+                            new CommentView(
+                                    comment.ref().value(), comment.text(), comment.written()))
+                    .orElse(null)) {
+                case null -> {
+                    // A person's comment, or one of another kind.
+                }
+                case FiguresComment.Kept kept -> earlier.add(kept.entry());
+                case FiguresComment.Broken broken ->
+                        throw new StoreException.NotSavable(
+                                id, broken.fault() + "; no figures are added beside it");
+            }
         }
+        final Map<String, String> fields = new LinkedHashMap<>();
+        for (final String field :
+                List.of(FieldNames.MINUTES, FieldNames.TOKENS, FieldNames.STAGES)) {
+            final FieldValue value = held.fields().get(new FieldName(field));
+            if (value != null) {
+                fields.put(
+                        field,
+                        value instanceof FieldValue.Number number
+                                ? number.value().toPlainString()
+                                : Objects.requireNonNullElse(FieldValues.words(value), "?"));
+            }
+        }
+        final FiguresChange change = FiguresChange.of(id, earlier, fields, command.figures());
+        final List<org.fuin.porelo.issues.api.command.Command> out = new ArrayList<>();
+        sums(out, command.id() + "/left", held, change.settled());
+        final FiguresEntry entry = change.entry();
+        if (entry != null) {
+            out.add(
+                    new AddComment(
+                            id(command.id(), "figures"),
+                            held.ref(),
+                            comment(id, () -> FiguresComment.write(entry))));
+        }
+        sums(out, command.id(), held, change.sums());
+        // The whole issue is guarded, so sums another save wrote meanwhile are never lost. No
+        // version tells a comment, so a save cut off right after its comment meanwhile is not seen.
+        return new Translated(
+                command.id(),
+                id,
+                out,
+                out.isEmpty() ? Map.of() : Map.of(held.ref(), Set.of(Guards.WHOLE)),
+                command.recheck());
+    }
+
+    private static void sums(
+            final List<org.fuin.porelo.issues.api.command.Command> out,
+            final String command,
+            final Issue held,
+            final Map<String, Double> sums) {
+        sums.forEach(
+                (name, sum) ->
+                        out.add(
+                                new SetField(
+                                        id(command, "field-" + name),
+                                        held.ref(),
+                                        new FieldName(name),
+                                        new FieldValue.Number(BigDecimal.valueOf(sum)))));
     }
 
     /** Whether a comment keeping a closing reason stands on the issue already. */
@@ -619,59 +682,14 @@ final class Batches {
         return bodies(held).stream().anyMatch(b -> ReadinessComment.keeps(b, reason));
     }
 
-    /** The comment of the same stage, found by its key among the issue's comments, or null. */
-    private StageComment.@Nullable Stage stageWritten(final Issue held, final StageEntry entry) {
-        for (final String body : bodies(held)) {
-            if (StageComment.read(new CommentView("comment", body, Instant.EPOCH)).orElse(null)
-                            instanceof final StageComment.Stage stage
-                    && stage.entry().key().equals(entry.key())) {
-                return stage;
-            }
-        }
-        return null;
-    }
-
-    /** Writes a field's sum with a stage's figure; a stage that spent none leaves it as it is. */
-    private void summed(
-            final List<org.fuin.porelo.issues.api.command.Command> out,
-            final String command,
-            final Issue held,
-            final String field,
-            final double base,
-            final double figure) {
-        if (figure == 0) {
-            return;
-        }
-        final double sum = base + figure;
-        if (!IssueMapping.inBounds(field, sum)) {
-            throw new StoreException.NotSavable(
-                    Objects.requireNonNull(seen.idOf(held.ref())),
-                    "its field " + field + " would pass its bound with this stage");
-        }
-        field(out, command, held, field, new FieldValue.Number(BigDecimal.valueOf(sum)));
-    }
-
-    private static double base(final String id, final Issue held, final String field) {
-        final FieldValue value = held.fields().get(new FieldName(field));
-        if (value == null) {
-            return 0;
-        }
-        final String given =
-                switch (value) {
-                    case FieldValue.Number number -> number.value().toPlainString();
-                    case FieldValue.Text text -> text.value().strip();
-                    default -> "";
-                };
-        if (given.isEmpty()) {
-            return 0;
-        }
-        // A value the board reads as none is never added to nor written over: fail closed.
-        final Double bounded = IssueMapping.bounded(field, given);
-        if (bounded == null) {
-            throw new StoreException.NotSavable(
-                    id, "its field " + field + " holds no number in range");
-        }
-        return bounded;
+    /** Whether the comment of the same stage, found by its key, stands on the issue already. */
+    private boolean stageWritten(final Issue held, final StageEntry entry) {
+        return bodies(held).stream()
+                .map(body -> StageComment.read(new CommentView("comment", body, Instant.EPOCH)))
+                .anyMatch(
+                        read ->
+                                read.orElse(null) instanceof final StageComment.Stage stage
+                                        && stage.entry().key().equals(entry.key()));
     }
 
     // ------------------------------------------------------------------ one command
@@ -684,6 +702,7 @@ final class Batches {
             case Command.SetBlockers set -> blockers(set);
             case Command.SetStoryIssues set -> storyIssues(set, board);
             case Command.SaveResult save -> result(save, board);
+            case Command.AddFigures add -> figures(add);
             case Command.CorrectLabels correct -> labels(correct);
             case Command.Comment comment ->
                     one(

@@ -894,6 +894,29 @@ class UnknownOutcomesTest {
     }
 
     @Test
+    void aRunsFiguresWhoseAnswerWasLostAreSentAgain() {
+        // Harm: a lost answer leaves an issue's sums short for good and asks the person to settle a
+        // save they never made, though the issue itself keeps what was added.
+        final CommandOutbox.Told figures =
+                new CommandOutbox.Told(
+                        SAVE + "/0",
+                        "figures",
+                        "porelo-store#1",
+                        CommandOutbox.State.HELD,
+                        new SaveFailure(PARTLY, REPOSITORY, List.of()),
+                        List.of(),
+                        setting(
+                                Map.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of("task", "t:1", "run", "1", "from", "0.0", "to", "1.0")),
+                        Map.of());
+
+        assertThat(looked(List.of(figures), Map.of()).verdict())
+                .isEqualTo(UnknownOutcomes.Verdict.NOT_WRITTEN);
+    }
+
+    @Test
     void aMissingChangeOfAnItemTheSaveItselfMovedIsHeldForThePerson() {
         // Harm: the save's own move hides that a person changed the title since, and the planner's
         // resend writes over it.

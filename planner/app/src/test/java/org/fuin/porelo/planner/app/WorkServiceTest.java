@@ -326,9 +326,6 @@ class WorkServiceTest {
                                         org.fuin.porelo.planner.app.mock.MockStore.class),
                                 workRecords,
                                 absent.getBeanProvider(org.fuin.porelo.wire.LimitFactors.class),
-                                new QueryRecords(
-                                        new PoreloTaskRecords(
-                                                porelo, org.fuin.porelo.wire.LimitFactors.DEFAULT)),
                                 org.fuin.porelo.planner.core.porelo.Installation.READY,
                                 org.fuin.porelo.planner.store.files.PrivateFiles.ofSystem(),
                                 state.toString(),

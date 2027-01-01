@@ -207,6 +207,7 @@ public final class Touched {
             case Command.SetText set -> names.add(set.item());
             case Command.Comment comment -> names.add(comment.issue());
             case Command.SaveResult save -> names.add(save.issue());
+            case Command.AddFigures add -> names.add(add.issue());
             case Command.SetBlockers set -> {
                 names.add(set.issue());
                 final List<String> before =

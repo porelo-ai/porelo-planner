@@ -585,18 +585,20 @@ public final class PlanWrites {
             if (forecast == null) {
                 continue;
             }
-            // Before the velocity was read, an absent p80 end says nothing: the stored one stays.
-            final @Nullable Instant p80 =
-                    schedule.velocityRead()
-                            ? computed.withEveryIssueAtP80()
-                            : forecast.endWithEveryIssueAtP80();
+            final @Nullable Instant p80 = computed.withEveryIssueAtP80();
             final @Nullable Baseline first = plan.baselines().get(story);
             // The first end after joining is the promise a result measures, however close it is.
             final boolean needsFirst = first != null && first.planned() == null;
+            // A size measured or no longer measured moves no group, and a stale end would stay.
+            final boolean measuredAnew =
+                    (forecast.endWithEveryIssueAtP80() == null) != (p80 == null);
             final boolean moved =
-                    groupsMoved
-                            && !(sameMinute(forecast.endByEstimates(), computed.byEstimates())
-                                    && sameMinute(forecast.endWithEveryIssueAtP80(), p80));
+                    measuredAnew
+                            || groupsMoved
+                                    && !(sameMinute(
+                                                    forecast.endByEstimates(),
+                                                    computed.byEstimates())
+                                            && sameMinute(forecast.endWithEveryIssueAtP80(), p80));
             if (!needsFirst && !moved) {
                 continue;
             }

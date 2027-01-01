@@ -314,8 +314,7 @@ class OrderingTest {
                                 new Snapshot(1, Map.of()),
                                 new Caller("me", true),
                                 run -> "me",
-                                task -> null,
-                                List::of)
+                                task -> null)
                         .views());
         return Catalog.of(views);
     }

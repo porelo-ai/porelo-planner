@@ -16,7 +16,6 @@ import org.fuin.porelo.issues.api.IssueTrackers;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.mock.MockStore;
 import org.fuin.porelo.planner.core.ProjectRules;
-import org.fuin.porelo.planner.core.VelocitySamples;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.store.CallPhases;
@@ -563,38 +562,15 @@ public class StoreConfiguration {
     }
 
     /**
-     * Porelo's records of a project's tasks for the durations view; in the mock mode none, so the
-     * view answers no rows.
-     *
-     * @param mode present only in the mock mode
-     * @param calls the calls to porelod
-     * @param limits the factors from the command line
-     * @return the records source
-     */
-    @Bean
-    QueryRecords queryRecords(
-            final ObjectProvider<MockMode> mode,
-            final PoreloCalls calls,
-            final ObjectProvider<LimitFactors> limits) {
-        return mode.getIfAvailable() != null
-                ? QueryRecords.none()
-                : new QueryRecords(
-                        new PoreloTaskRecords(
-                                calls, limits.getIfAvailable(() -> LimitFactors.DEFAULT)));
-    }
-
-    /**
      * The questions over the plans and runs.
      *
      * @param projects the projects the planner plans
      * @param helds the held items of the tasks, as the place watch read them
-     * @param records Porelo's records of the project's tasks
      * @return the reads
      */
     @Bean
-    PlanQueries planQueries(
-            final Projects projects, final TaskHelds helds, final QueryRecords records) {
-        return new PlanQueries(projects::work, helds, records);
+    PlanQueries planQueries(final Projects projects, final TaskHelds helds) {
+        return new PlanQueries(projects::work, helds);
     }
 
     /**
@@ -833,9 +809,7 @@ public class StoreConfiguration {
      * @param mode present only in the mock mode
      * @param mocks the mock store, made only in the mock mode
      * @param records the project's durable or mock work records
-     * @param limits the factors every time limit follows; the velocity samples' age follows {@code
-     *     polling}
-     * @param taskRecords Porelo's records of the projects' tasks, which the plans' velocity reads
+     * @param limits the factors every time limit follows
      * @param installation the Porelo installation the plans start tasks with
      * @param files the planner's private files
      * @param base a state directory given instead of the account's, or blank
@@ -852,7 +826,6 @@ public class StoreConfiguration {
             final ObjectProvider<MockStore> mocks,
             final WorkRecord records,
             final ObjectProvider<LimitFactors> limits,
-            final QueryRecords taskRecords,
             final Installation installation,
             final PrivateFiles files,
             @Value("${planner.state.base:}") final String base,
@@ -864,7 +837,6 @@ public class StoreConfiguration {
                     tracker,
                     (project, given) -> mock::work,
                     records,
-                    PlanVelocities.NONE,
                     Installation.READY,
                     java.util.UUID.randomUUID().toString(),
                     FeatureHolder.none(),
@@ -877,7 +849,6 @@ public class StoreConfiguration {
                         tracker,
                         StoreConfiguration::rules,
                         records,
-                        taskRecords.velocities(factors.polling(VelocitySamples.EVERY)),
                         installation,
                         // The kept id alone: a plan's issues name it, so it never changes between
                         // starts.

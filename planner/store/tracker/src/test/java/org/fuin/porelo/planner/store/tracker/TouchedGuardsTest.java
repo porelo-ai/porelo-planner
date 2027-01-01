@@ -67,7 +67,7 @@ class TouchedGuardsTest {
         // An empty draw would prove nothing: each kind that can guard an issue did so.
         assertThat(guarded)
                 .as("how often each kind guarded an issue, seed %d", seed)
-                .hasSize(10)
+                .hasSize(11)
                 .allSatisfy(
                         (kind, times) -> {
                             if (!UNGUARDED.contains(kind)) {
@@ -157,6 +157,11 @@ class TouchedGuardsTest {
         commands.add(new Command.SetBlockers("blockers", issue, some, none, free));
         commands.add(new Command.SetStoryIssues("list", story, taken, none, free));
         commands.add(new Command.Comment("comment", issue, "Seen."));
+        commands.add(
+                new Command.AddFigures(
+                        "figures",
+                        issue,
+                        new org.fuin.porelo.planner.store.RunFigures("t", 1, 5.0, 0, 1, 10L)));
         commands.add(new Command.CreateIssue("new", newIssue("New", story), none, free));
         commands.add(
                 new Command.CreateIdea(

@@ -64,9 +64,10 @@ public final class ProjectFile {
     /**
      * Fetches the project's own repository and reads its {@code project.yml}, and at the same
      * commit the planner's own {@code planner.yml}. Without a tracker the opener refuses the
-     * project. For a project a tracker keeps, also its workflow, after checking that every
-     * repository and the tracker's project stand on the own repository's host under its owner. A
-     * {@code planner.yml} that cannot be read refuses the project, naming what is wrong.
+     * project. For a project a tracker keeps, also its workflow and the minutes it expects per
+     * size, after checking that every repository and the tracker's project stand on the own
+     * repository's host under its owner. A {@code planner.yml} that cannot be read refuses the
+     * project, naming what is wrong.
      *
      * @param remote reaches the repositories
      * @param own the own repository's clone URL, as the window names it
@@ -251,11 +252,13 @@ public final class ProjectFile {
             owner = home.getPath().substring(1);
         }
         final Workflow workflow;
+        final Map<String, Double> seed;
         try {
             workflow =
                     Workflow.read(
                             remote.read(name, commit, "stories/workflow.yml")
                                     .orElse(TRACKED_WORKFLOW));
+            seed = remote.read(name, commit, SeedFile.FILE).map(SeedFile::read).orElse(Map.of());
         } catch (final GitFailure | IllegalArgumentException e) {
             throw refusal(name, e);
         }
@@ -269,7 +272,7 @@ public final class ProjectFile {
                                         new org.fuin.porelo.planner.store.ProjectRepository(
                                                 repository.name(), repository.folder()))
                         .toList(),
-                workflow.board(),
+                workflow.board().withSeed(seed),
                 commit,
                 new TrackedProject.StoryStates() {
                     @Override

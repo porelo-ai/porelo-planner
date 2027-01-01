@@ -1031,10 +1031,10 @@ class BatchesTest {
         assertThat(batch.expectations()).as("no issue is read").isEmpty();
     }
 
-    // Harm: a stage result that misses its figures, its body or its comment leaves the issue
-    // looking unworked.
+    // Harm: a stage result that misses its body or its comment leaves the issue looking unworked,
+    // and one that adds its own figures counts the work its run adds a second time.
     @Test
-    void aStageResultMovesTheIssueAndWritesItsFiguresBodyAndComment() {
+    void aStageResultMovesTheIssueAndWritesItsBodyAndCommentButAddsNoFigures() {
         final IssueRef ref = rig.tracker.seed("Plan", "Backlog");
         final StageResult.ForIssue given =
                 new StageResult.ForIssue(
@@ -1059,14 +1059,14 @@ class BatchesTest {
                 .as("named for its command")
                 .containsExactly("result");
         assertThat(batch.commands())
-                .as("the move, the figures, the body and the stage's comment")
+                .as("the move, the body and the stage's comment")
                 .extracting(c -> c.getClass().getSimpleName())
                 .contains("MoveTo", "SetBody", "AddComment");
         assertThat(batch.commands())
                 .filteredOn(c -> c instanceof SetField)
                 .extracting(c -> ((SetField) c).field().value())
-                .as("size, estimate, then the sums of minutes and stages")
-                .containsExactly("Size", "Estimate", "Minutes", "Stages");
+                .as("size and estimate alone")
+                .containsExactly("Size", "Estimate");
         assertThat(BatchesRig.expected(batch).get(ref))
                 .as("the whole issue, since the stage's comment is never posted twice")
                 .isEmpty();

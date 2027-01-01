@@ -7,15 +7,12 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.core.Blockers;
 import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReviewOpen;
 import org.fuin.porelo.planner.core.RunPlace;
-import org.fuin.porelo.planner.core.TaskRecord;
-import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.query.Catalog;
 import org.fuin.porelo.planner.core.query.Column;
 import org.fuin.porelo.planner.core.query.Query;
@@ -35,18 +32,17 @@ class ViewsTest {
 
     private static final Caller ME = new Caller("me", true);
 
-    private static Catalog plans(final Held held, final Records records) {
+    private static Catalog plans(final Held held) {
         return PlanViews.of(
                 Fakes.board(),
                 Fakes.snapshot(),
                 ME,
                 run -> run.id().equals(Fakes.RUN_ME) ? "me" : "you",
-                held,
-                records);
+                held);
     }
 
     private static Catalog plans() {
-        return plans(task -> 2, List::of);
+        return plans(task -> 2);
     }
 
     private static Catalog tracker() {
@@ -151,31 +147,6 @@ class ViewsTest {
                 .containsExactly(List.of("own#100", 3L, true));
     }
 
-    // The records are Porelo's: without any, nothing is claimed; when Porelo is silent, say so.
-    @Test
-    void durationsAreEmptyWithoutRecordsAndUnavailableOnlyWhenReadAndUnanswered() {
-        assertThat(Query.answer("SELECT size FROM durations", plans()).rows()).isEmpty();
-        final AtomicInteger read = new AtomicInteger();
-        final Catalog silent =
-                plans(
-                        task -> 0,
-                        () -> {
-                            read.incrementAndGet();
-                            throw new TaskRecords.Unanswered("Porelo gave no answer");
-                        });
-
-        assertThat(Query.answer("SELECT id FROM runs", silent).rows()).hasSize(2);
-        assertThat(read).hasValue(0);
-        final QueryRefusal refusal =
-                catchThrowableOfType(
-                        QueryRefusal.class,
-                        () -> Query.answer("SELECT size FROM durations", silent));
-        assertThat(refusal.name()).isEqualTo("ViewUnavailable");
-        assertThat(refusal.getMessage())
-                .isEqualTo("The view durations cannot be built: Porelo gave no answer.");
-        assertThat(refusal.parameters()).containsEntry("view", "durations");
-    }
-
     private static Snapshot noRuns() {
         return new Snapshot(1, Map.of());
     }
@@ -257,33 +228,14 @@ class ViewsTest {
     // project's own row of each size; a size with fewer than five in the project has no figure.
     @Test
     void durationsListEachRepositoryAndSizeWithItsSamplesMedianAndEightiethPercentile() {
-        final Instant t0 = Instant.parse("2026-11-10T08:00:00Z");
         final List<Issue> issues = new ArrayList<>();
-        final List<TaskRecord> records = new ArrayList<>();
         final String[] sizes = {"S", "S", "S", "S", "S", "XS", "M"};
         for (int i = 0; i < sizes.length; i++) {
-            final String id = "own#" + (i + 1);
-            issues.add(Fakes.issue(id, "Finished", sizes[i], null, null));
-            records.add(
-                    new TaskRecord(
-                            "t" + i,
-                            "t" + i,
-                            "example",
-                            "own",
-                            List.of(id),
-                            t0,
-                            t0.plusSeconds(60L * 10 * (i + 1)),
-                            TaskRecord.End.DONE,
-                            List.of()));
+            issues.add(finished("own#" + (i + 1), sizes[i], 10.0 * (i + 1)));
         }
         final Catalog catalog =
                 PlanViews.of(
-                        Fakes.boardOf(issues, List.of()),
-                        noRuns(),
-                        ME,
-                        run -> "me",
-                        task -> null,
-                        () -> records);
+                        Fakes.boardOf(issues, List.of()), noRuns(), ME, run -> "me", task -> null);
 
         final var rows =
                 Query.answer(
@@ -300,6 +252,23 @@ class ViewsTest {
                         java.util.Arrays.asList(null, "XS", 1L, 1L, null, null, "none"),
                         java.util.Arrays.asList(null, "S", 5L, 5L, 30.0, 40.0, "project"),
                         java.util.Arrays.asList(null, "M", 1L, 1L, null, null, "none"));
+    }
+
+    private static Issue finished(final String id, final String size, final double minutes) {
+        return new Issue(
+                id,
+                "own",
+                "Issue " + id,
+                "Finished",
+                size,
+                List.of(),
+                null,
+                null,
+                "",
+                Worker.AGENT,
+                Risk.ORDINARY,
+                null,
+                minutes);
     }
 
     // All three kept places show their kind, and the owner sees the place in words.
@@ -368,13 +337,7 @@ class ViewsTest {
                 Query.answer(
                                 "SELECT issue, placeKind, place, decision, openPoints, reviewFindings,"
                                         + " reviewHeld, again FROM runIssues ORDER BY issue",
-                                PlanViews.of(
-                                        Fakes.board(),
-                                        snapshot,
-                                        ME,
-                                        r -> "me",
-                                        task -> null,
-                                        List::of))
+                                PlanViews.of(Fakes.board(), snapshot, ME, r -> "me", task -> null))
                         .rows();
 
         assertThat(rows)
@@ -423,13 +386,7 @@ class ViewsTest {
         final var rows =
                 Query.answer(
                                 "SELECT id FROM runs",
-                                PlanViews.of(
-                                        Fakes.board(),
-                                        snapshot,
-                                        ME,
-                                        r -> "me",
-                                        t -> null,
-                                        List::of))
+                                PlanViews.of(Fakes.board(), snapshot, ME, r -> "me", t -> null))
                         .rows();
 
         assertThat(rows).containsExactly(List.of(Fakes.RUN_ME), List.of(Fakes.RUN_YOU));

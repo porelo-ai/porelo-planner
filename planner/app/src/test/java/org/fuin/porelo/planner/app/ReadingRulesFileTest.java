@@ -87,7 +87,6 @@ class ReadingRulesFileTest {
                             TrackerTells.atOnce()),
                     StoreConfiguration::rules,
                     new WorkRecord(Map.of(), true),
-                    PlanVelocities.NONE,
                     Installation.READY,
                     UUID.randomUUID().toString(),
                     FeatureHolder.none(),

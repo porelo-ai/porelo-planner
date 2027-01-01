@@ -532,8 +532,9 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
-    void aStageSavedTwiceCountsOnce() throws Exception {
-        // Harm: a stage handed in again counts its minutes, tokens and stage twice.
+    void aStageSavedTwiceIsKeptOnceAndAddsNoFigures() throws Exception {
+        // Harm: a stage handed in again is kept twice, or counts the work its run adds a second
+        // time.
         final StageEntry stage =
                 new StageEntry(
                         "task/1:2",
@@ -569,11 +570,12 @@ class LocalDirectoryStoreTest {
 
         final String text = Files.readString(items.resolve("engine-1.md"));
         assertThat(store().issue(added.id()).minutes())
-                .as("the minutes are added once")
-                .isEqualTo(7.0);
+                .as("the minutes, which the run alone adds")
+                .isNull();
         assertThat(text)
-                .as("the figures and one entry of the stage, with the end the store wrote")
-                .contains("\"Stages\" : 1", "\"Tokens\" : 100", "1970-01-01T00:00:00Z");
+                .as("the stage, with the end the store wrote, and no figure of it")
+                .contains("1970-01-01T00:00:00Z")
+                .doesNotContain("\"Stages\"", "\"Tokens\"");
         assertThat(text.split("task/1:2", -1)).as("the stage is kept once").hasSize(2);
     }
 

@@ -92,10 +92,7 @@ public final class PlanVariants {
                             ? new PlanVariant.Ends(bounds.end(), null, alone)
                             : new PlanVariant.Ends(
                                     forecast.endByEstimates(),
-                                    // Without the velocity it is the running plan's, not theirs.
-                                    schedule.velocityRead()
-                                            ? forecast.endWithEveryIssueAtP80()
-                                            : null,
+                                    forecast.endWithEveryIssueAtP80(),
                                     alone));
         }
         // Each member as it stands, an empty one too: left out it would later stand for whatever

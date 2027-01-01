@@ -1,12 +1,6 @@
 package org.fuin.porelo.planner.store.issues;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.util.DefaultIndenter;
-import com.fasterxml.jackson.core.util.DefaultPrettyPrinter;
-import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Instant;
 import java.util.HashSet;
@@ -20,9 +14,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The comment that holds one stage of an issue: the marker line, one line of words for a person,
- * and its context as a JSON block, with the number fields as they stood before the stage was added
- * to them. The comments are the course of the work a person reads; the board never reads them, and
- * its number fields are what the tracker holds.
+ * and its context as a JSON block. The comments are the course of the work a person reads; neither
+ * the board nor any sum reads them.
  */
 public final class StageComment {
 
@@ -30,34 +23,14 @@ public final class StageComment {
     public static final String MARKER = "<!-- porelo:stage -->";
 
     /** The longest stage comment read; a longer one was not written by the planner. */
-    public static final int LONGEST = 16_384;
-
-    /** The token kinds that count as new tokens: input, output and cache write. */
-    public static final Set<String> NEW_TOKENS =
-            Set.of(
-                    "claude_input_tokens",
-                    "claude_output_tokens",
-                    "claude_cache_write_tokens",
-                    "codex_input_tokens",
-                    "codex_output_tokens",
-                    "agy_input_tokens",
-                    "agy_output_tokens");
-
-    /** The one actor whose stages add to an issue's number fields. */
-    private static final String AGENT = "agent";
+    public static final int LONGEST = CommentBlock.LONGEST;
 
     /** The stage context fields, in the order they are written. */
     private static final List<String> FIELDS =
             List.of("key", "stage", "result", "actor", "model", "effort");
 
-    private static final Set<String> FIGURES = Set.of("wall_min", "vm_min", "tokens");
-
-    /** The JSON field that holds the number fields a summed stage was added to. */
-    private static final String BASE = "base";
-
-    /** The number fields a base names, in the order they are written. */
-    private static final List<String> BASE_FIELDS =
-            List.of("wall_min", "vm_min", "tokens", "stages");
+    /** What an older comment may hold beside its context; it is left alone and not read. */
+    private static final Set<String> IGNORED = Set.of("wall_min", "vm_min", "tokens", "base");
 
     private static final int MOST_TOKEN_KINDS = 32;
 
@@ -72,53 +45,18 @@ public final class StageComment {
 
     private static final Pattern TOKEN_KIND = Pattern.compile("[a-z][a-z0-9_]{0,63}");
 
-    /** A node id as the tracker gives it; anything else is not named in a fault. */
-    private static final Pattern NODE_ID = Pattern.compile("[A-Za-z0-9_=-]{1,128}");
-
-    private static final String OPENING = "```json";
-
-    private static final String CLOSING = "```";
-
-    private static final ObjectMapper JSON =
-            new ObjectMapper()
-                    .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-                    .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-
     private StageComment() {}
 
     /** What a comment holds, once it is known to be a stage comment. */
     public sealed interface Read {}
 
     /**
-     * The issue's number fields as they stood right before a stage was added to them.
-     *
-     * @param minutes the field Minutes
-     * @param vmMinutes the field VM minutes
-     * @param tokens the field Tokens
-     * @param stages the field Stages
-     */
-    public record Base(double minutes, double vmMinutes, double tokens, double stages) {
-
-        /** Requires finite figures. */
-        public Base {
-            if (!Double.isFinite(minutes)
-                    || !Double.isFinite(vmMinutes)
-                    || !Double.isFinite(tokens)
-                    || !Double.isFinite(stages)) {
-                throw new IllegalArgumentException("A stage's base is a finite number each");
-            }
-        }
-    }
-
-    /**
      * A stage comment read whole.
      *
      * @param entry the stage context, with its figures ignored
      * @param end when it ended: the comment's {@code createdAt}
-     * @param base the number fields the stage was added to, or null when the comment names none, as
-     *     one written after its figures does
      */
-    public record Stage(StageEntry entry, Instant end, @Nullable Base base) implements Read {}
+    public record Stage(StageEntry entry, Instant end) implements Read {}
 
     /**
      * A comment that starts as a stage comment but cannot be read as one, such as one edited by
@@ -132,55 +70,19 @@ public final class StageComment {
      * Writes a stage as its comment.
      *
      * @param entry the stage
-     * @param base the number fields the stage is added to, or null for a stage not summed
      * @return the comment's text
-     * @throws IllegalArgumentException when a value cannot be carried by a comment or number field
+     * @throws IllegalArgumentException when a value cannot be carried by a comment
      */
-    public static String write(final StageEntry entry, final @Nullable Base base) {
+    public static String write(final StageEntry entry) {
         checked(entry);
-        final ObjectNode node = JSON.createObjectNode();
+        final ObjectNode node = CommentBlock.object();
         node.put("key", entry.key());
         node.put("stage", entry.stage());
         node.put("result", entry.result());
         node.put("actor", entry.actor());
         node.put("model", entry.model());
         node.put("effort", entry.effort());
-        if (base != null) {
-            final ObjectNode written = node.putObject(BASE);
-            written.put("wall_min", base.minutes());
-            written.put("vm_min", base.vmMinutes());
-            written.put("tokens", base.tokens());
-            written.put("stages", base.stages());
-        }
-        final String json;
-        try {
-            // A fixed line feed, so the comment is the same on every system.
-            json =
-                    JSON.writer(
-                                    new DefaultPrettyPrinter()
-                                            .withObjectIndenter(new DefaultIndenter("  ", "\n")))
-                            .writeValueAsString(node);
-        } catch (final JsonProcessingException e) {
-            throw new IllegalStateException("A tree of plain values is always written", e);
-        }
-        final String comment =
-                MARKER
-                        + "\n"
-                        + entry.stage()
-                        + ": "
-                        + entry.result()
-                        + "\n"
-                        + OPENING
-                        + "\n"
-                        + json
-                        + "\n"
-                        + CLOSING
-                        + "\n";
-        if (comment.length() > LONGEST) {
-            throw new IllegalArgumentException(
-                    "The stage comment would be longer than " + LONGEST + " characters");
-        }
-        return comment;
+        return CommentBlock.write(MARKER, entry.stage() + ": " + entry.result(), node);
     }
 
     /**
@@ -190,76 +92,23 @@ public final class StageComment {
      * @return the stage, or what is broken in it, or empty when it is no stage comment
      */
     public static Optional<Read> read(final CommentView comment) {
-        final String body = comment.body();
-        if (!body.startsWith(MARKER + "\n") && !body.startsWith(MARKER + "\r\n")) {
-            return Optional.empty();
+        return CommentBlock.read(comment.body(), MARKER).map(block -> read(comment, block));
+    }
+
+    private static Read read(final CommentView comment, final CommentBlock block) {
+        final JsonNode node = block.node();
+        if (node == null) {
+            return broken(comment, block.fault());
         }
-        if (body.length() > LONGEST) {
-            return Optional.of(broken(comment, "is longer than " + LONGEST + " characters"));
-        }
-        final List<String> lines = List.of(body.replace("\r\n", "\n").split("\n", -1));
-        int close = -1;
-        for (int at = 3; at < lines.size(); at++) {
-            if (lines.get(at).equals(CLOSING)) {
-                close = at;
-                break;
-            }
-        }
-        if (lines.size() < 4
-                || !lines.get(2).equals(OPENING)
-                || close < 0
-                || lines.subList(close + 1, lines.size()).stream().anyMatch(l -> !l.isBlank())) {
-            return Optional.of(broken(comment, "does not hold one JSON block after its words"));
-        }
-        final JsonNode node;
-        try {
-            node = JSON.readTree(String.join("\n", lines.subList(3, close)));
-        } catch (final JsonProcessingException e) {
-            return Optional.of(broken(comment, "holds JSON that cannot be read"));
-        }
-        final JsonNode written = node.isObject() ? ((ObjectNode) node).remove(BASE) : null;
         final StageEntry entry = entry(node);
-        final Base base = written == null ? null : base(written);
-        if (entry == null || written != null && base == null) {
-            return Optional.of(broken(comment, "holds a field or a value a stage cannot have"));
-        }
-        return Optional.of(new Stage(entry, comment.createdAt(), base));
-    }
-
-    /**
-     * Whether a stage adds to an issue's number fields: an agent's, of a measured kind; every stage
-     * comment is closed.
-     *
-     * @param entry the stage
-     * @return true when its figures are added
-     */
-    public static boolean summed(final StageEntry entry) {
-        return AGENT.equals(entry.actor()) && StageEntry.MEASURED.contains(entry.stage());
-    }
-
-    /**
-     * The new tokens a stage spent: input, output and cache write.
-     *
-     * @param entry the stage
-     * @return their sum
-     */
-    public static long newTokens(final StageEntry entry) {
-        long sum = 0;
-        for (final Map.Entry<String, Long> kind : entry.tokens().entrySet()) {
-            if (NEW_TOKENS.contains(kind.getKey())) {
-                sum = Math.addExact(sum, kind.getValue());
-            }
-        }
-        return sum;
+        return entry == null
+                ? broken(comment, "holds a field or a value a stage cannot have")
+                : new Stage(entry, comment.createdAt());
     }
 
     private static Broken broken(final CommentView comment, final String what) {
-        final String id = comment.id();
         return new Broken(
-                (NODE_ID.matcher(id).matches() ? "The stage comment " + id : "A stage comment")
-                        + " "
-                        + what
-                        + "; it is not read as a stage");
+                CommentBlock.name(comment, "stage") + " " + what + "; it is not read as a stage");
     }
 
     /** The stage a JSON block holds, or null when a field or a value is not one a stage has. */
@@ -269,7 +118,7 @@ public final class StageComment {
         }
         final Set<String> names = new HashSet<>();
         node.properties().forEach(field -> names.add(field.getKey()));
-        names.removeAll(FIGURES);
+        names.removeAll(IGNORED);
         if (!names.equals(new HashSet<>(FIELDS))) {
             return null;
         }
@@ -307,27 +156,11 @@ public final class StageComment {
         return entry;
     }
 
-    /** The base a JSON block holds, or null when it holds other fields or values. */
-    private static @Nullable Base base(final JsonNode node) {
-        if (!node.isObject() || node.size() != BASE_FIELDS.size()) {
-            return null;
-        }
-        final double[] figures = new double[BASE_FIELDS.size()];
-        for (int at = 0; at < figures.length; at++) {
-            final JsonNode figure = node.get(BASE_FIELDS.get(at));
-            if (figure == null || !figure.isNumber() || !Double.isFinite(figure.asDouble())) {
-                return null;
-            }
-            figures[at] = figure.asDouble();
-        }
-        return new Base(figures[0], figures[1], figures[2], figures[3]);
-    }
-
     private static @Nullable String text(final @Nullable JsonNode node) {
         return node != null && node.isTextual() ? node.asText() : null;
     }
 
-    /** Refuses a value the comment's shape or the number fields cannot carry. */
+    /** Refuses a value the comment's shape cannot carry. */
     private static void checked(final StageEntry entry) {
         final @Nullable String model = entry.model();
         final @Nullable String effort = entry.effort();

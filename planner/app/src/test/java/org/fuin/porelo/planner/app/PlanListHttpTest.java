@@ -160,7 +160,6 @@ class PlanListHttpTest {
                         Openers.ruled(() -> store, () -> RULES),
                         records,
                         new RunnerQueues(),
-                        PlanVelocities.NONE,
                         () -> {
                             installationReads.incrementAndGet();
                             return installation.get();

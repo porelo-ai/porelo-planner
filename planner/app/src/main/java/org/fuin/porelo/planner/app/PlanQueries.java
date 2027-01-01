@@ -14,19 +14,16 @@ public final class PlanQueries {
 
     private final Works works;
     private final TaskHelds helds;
-    private final QueryRecords records;
 
     /**
      * Makes the reads.
      *
      * @param works finds a project's running work
      * @param helds the held items of the tasks, as the place watch read them
-     * @param records Porelo's records of the project's tasks
      */
-    PlanQueries(final Works works, final TaskHelds helds, final QueryRecords records) {
+    PlanQueries(final Works works, final TaskHelds helds) {
         this.works = works;
         this.helds = helds;
-        this.records = records;
     }
 
     /** Finds a project's running work. */
@@ -74,7 +71,6 @@ public final class PlanQueries {
                                                 CALLER,
                                                 run -> CALLER.person(),
                                                 helds.in(project)::of,
-                                                records.of(project),
                                                 plan))));
     }
 }

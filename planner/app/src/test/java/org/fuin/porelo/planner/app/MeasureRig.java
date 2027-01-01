@@ -142,10 +142,7 @@ final class MeasureRig implements AutoCloseable {
                                 new AgentReadsController(projects.tracker()),
                                 new TrackerQueryController(new BoardReads(projects.tracker())),
                                 new PlanQueryController(
-                                        new PlanQueries(
-                                                projects::work,
-                                                new TaskHelds(),
-                                                QueryRecords.none())))
+                                        new PlanQueries(projects::work, new TaskHelds())))
                         .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()));
         final jakarta.servlet.Filter log = tree.callLog(clock);

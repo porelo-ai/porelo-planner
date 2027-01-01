@@ -97,7 +97,6 @@ class PlanViewsTest {
                 caller,
                 run -> run.id().equals(Fakes.RUN_ME) ? "me" : "you",
                 task -> 0,
-                List::of,
                 reads);
     }
 

@@ -272,7 +272,8 @@ class ReworkAtItsPullRequestTest {
                         porelo,
                         projects,
                         service,
-                        beans.getBeanProvider(org.fuin.porelo.wire.LimitFactors.class));
+                        beans.getBeanProvider(org.fuin.porelo.wire.LimitFactors.class),
+                        new AccountedInMemory());
         try {
             order(service, projects, store);
             eventually(() -> porelo.starts.size() == 1);

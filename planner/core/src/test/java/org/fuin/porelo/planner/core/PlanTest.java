@@ -69,15 +69,6 @@ class PlanTest {
         private int drawn;
 
         Planned() {
-            this(Map::of);
-        }
-
-        /** A run whose plan reads the velocity samples given. */
-        Planned(
-                final Supplier<
-                                java.util.@org.jspecify.annotations.Nullable Map<
-                                        String, Map<String, List<Double>>>>
-                        samples) {
             run =
                     new WorkRun(
                             f.store,
@@ -89,7 +80,7 @@ class PlanTest {
                             new PlanSetup(
                                     codec,
                                     new org.fuin.porelo.planner.core.plan.PlanSchedule(
-                                            f.store::board, samples),
+                                            f.store::board),
                                     work -> maker.get(),
                                     rules::get,
                                     new Supplier<>() {
@@ -206,17 +197,9 @@ class PlanTest {
     }
 
     @Test
-    void aStorysForecastCarriesItsEightiethPercentileEndOnceTheRecordsMeasuredItsSize() {
+    void aStorysForecastCarriesItsEightiethPercentileEndOnceItsSizeIsMeasured() {
         // Harm: the plan never shows how late a story may end, though its size was measured.
-        final VelocitySamples samples =
-                new VelocitySamples(
-                        PlanTest::measured,
-                        PlanTest::measuredBoard,
-                        Clock.fixed(T0, ZoneOffset.UTC),
-                        Runnable::run,
-                        Duration.ofMinutes(5),
-                        why -> {});
-        final Planned p = new Planned(samples);
+        final Planned p = new Planned();
         p.f.store.current = measuredBoard();
 
         p.order("ST1");
@@ -232,7 +215,10 @@ class PlanTest {
                 .containsExactly(T0.plus(Duration.ofMinutes(60)), T0.plus(Duration.ofMinutes(80)));
     }
 
-    /** The fixture's board with AA1 of size M estimated at an hour, beside five finished of M. */
+    /**
+     * The fixture's board with AA1 of size M estimated at an hour, beside five finished of M with
+     * 10 to 50 minutes.
+     */
     static org.fuin.porelo.planner.store.Board measuredBoard() {
         final org.fuin.porelo.planner.store.Board source =
                 NextStepTest.board("Backlog", "Finished");
@@ -264,7 +250,11 @@ class PlanTest {
                             List.of(),
                             null,
                             null,
-                            ""));
+                            "",
+                            org.fuin.porelo.planner.store.Worker.AGENT,
+                            org.fuin.porelo.planner.store.Risk.ORDINARY,
+                            null,
+                            10.0 * (i + 1)));
         }
         return new org.fuin.porelo.planner.store.Board(
                 source.revision(),
@@ -272,25 +262,6 @@ class PlanTest {
                 source.stories(),
                 issues,
                 source.repositories());
-    }
-
-    /** One ended task per finished issue of M, of 10, 20, 30, 40 and 50 minutes. */
-    static List<TaskRecord> measured() {
-        final List<TaskRecord> records = new java.util.ArrayList<>();
-        for (int i = 0; i < 5; i++) {
-            records.add(
-                    new TaskRecord(
-                            "t" + i,
-                            "t" + i,
-                            "example",
-                            "alpha",
-                            List.of("EX" + i),
-                            T0.minus(Duration.ofDays(1)),
-                            T0.minus(Duration.ofDays(1)).plus(Duration.ofMinutes(10L * (i + 1))),
-                            TaskRecord.End.DONE,
-                            List.of()));
-        }
-        return records;
     }
 
     @Test
