@@ -525,8 +525,9 @@ public final class StartsOverCalls implements PoreloStarts {
                 request.noGate(true);
             }
         }
-        // A task that stands keeps its model, effort, files, values and the work it reads, and
-        // Porelo refuses others. Its rights are named still: changed in the rules, they are
+        // A task that stands keeps its model, effort, sub-agents, files, values and the work it
+        // reads, and Porelo refuses others. Its rights are named still: changed in the rules, they
+        // are
         // refused.
         if (offer.rerun() == null) {
             if (takesModel && !task.model().isBlank()) {
@@ -534,6 +535,10 @@ public final class StartsOverCalls implements PoreloStarts {
             }
             if (task.effort() != null && !task.effort().isBlank()) {
                 request.effort(task.effort());
+            }
+            if (task.subAgents() != null) {
+                // 0 is sent too: left out, the project file's number would hold.
+                request.subagents(task.subAgents().longValue());
             }
             request.readLanded(task.readLanded());
             if (!task.given().isEmpty()) {

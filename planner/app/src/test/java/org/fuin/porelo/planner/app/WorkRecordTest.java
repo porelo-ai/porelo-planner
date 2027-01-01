@@ -1047,6 +1047,38 @@ class WorkRecordTest {
     }
 
     @Test
+    void aTasksSubAgentsAreReadBackAndARecordWithoutThemOpensWithNoneGiven() throws Exception {
+        // Harm: an upgrade makes a running story's record unreadable, or reads a task ordered
+        // without a number as one of 0; or a start sent again after a restart sends another.
+        writeTaskRecord("box");
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final var document = json.readTree(Files.readString(file));
+        final ObjectNode arguments =
+                (ObjectNode)
+                        document.path("runs")
+                                .iterator()
+                                .next()
+                                .path("offers")
+                                .get(0)
+                                .get("arguments");
+        assertThat(arguments.remove("subAgents")).as("the member is written").isNotNull();
+        Files.writeString(file, json.writeValueAsString(document));
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            assertThat(arguments(records).subAgents()).as("an older record's task").isNull();
+        }
+        for (final int most : List.of(0, 2)) {
+            arguments.put("subAgents", most);
+            Files.writeString(file, json.writeValueAsString(document));
+            try (WorkRecord records =
+                    new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+                assertThat(arguments(records).subAgents()).as("as recorded").isEqualTo(most);
+            }
+        }
+    }
+
+    @Test
     void aTasksPlaceIsReadBackAndARecordWithoutItOpens() throws Exception {
         // Harm: an upgrade makes a running story's record unreadable because its tasks were
         // recorded before runs named a place; or a kept place comes back other than written, so

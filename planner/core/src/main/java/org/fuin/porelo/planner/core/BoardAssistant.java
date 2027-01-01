@@ -92,6 +92,7 @@ public record BoardAssistant(
                 Map.of(),
                 false,
                 false,
+                null,
                 null);
     }
 

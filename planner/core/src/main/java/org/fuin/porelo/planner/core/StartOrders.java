@@ -929,7 +929,7 @@ final class StartOrders {
                                         .filter(carried -> !offers.contains(carried))
                                         .ifPresent(offers::add);
                                 offers.add(
-                                        RunSaves.offer(
+                                        this.parts.saves.offer(
                                                 handReader(
                                                         board,
                                                         storyId,
@@ -946,7 +946,8 @@ final class StartOrders {
                                                                 ? ""
                                                                 : decision.comment(),
                                                         conversation),
-                                                storyId));
+                                                storyId,
+                                                plan));
                             }
                         }
                     }
@@ -1034,9 +1035,10 @@ final class StartOrders {
                                                             task.again(),
                                                             task.place()));
                             offers.add(
-                                    RunSaves.offer(
+                                    this.parts.saves.offer(
                                             new NextStep.Planned(scoped, to, rule, task.basis()),
-                                            storyId));
+                                            storyId,
+                                            plan));
                         }
                     }
                     final List<String> covered =

@@ -64,6 +64,9 @@ public record WorkOrder(
      * @param again whether the planner offers it by itself after the run's start: an author sent
      *     back to its work, or the building work of an issue the start held back
      * @param place where the run works, or null for the task's own gate push, Start's default
+     * @param subAgents the most sub-agents the agent may run at once, which its lane had in the
+     *     plan when the task was ordered, 0 for none, or null where none was given: the project
+     *     file's number then holds
      */
     public record Task(
             String repository,
@@ -82,7 +85,8 @@ public record WorkOrder(
             Map<String, List<String>> parameters,
             boolean lead,
             boolean again,
-            @Nullable RunPlace place) {
+            @Nullable RunPlace place,
+            @Nullable Integer subAgents) {
         /**
          * Copies issue identities to preserve the accepted scope, and refuses parameters Start
          * would not take or naming an issue the task does not work.
@@ -134,7 +138,8 @@ public record WorkOrder(
                     named,
                     lead,
                     again,
-                    place);
+                    place,
+                    subAgents);
         }
 
         /**
@@ -160,7 +165,8 @@ public record WorkOrder(
                     parameters,
                     true,
                     again,
-                    place);
+                    place,
+                    subAgents);
         }
 
         /**
@@ -201,7 +207,8 @@ public record WorkOrder(
                             parameters,
                             lead,
                             again,
-                            place);
+                            place,
+                            subAgents);
         }
 
         /**
@@ -231,7 +238,36 @@ public record WorkOrder(
                     parameters,
                     leads,
                     offeredAgain,
-                    at);
+                    at,
+                    subAgents);
+        }
+
+        /**
+         * Answers the task with the most sub-agents its agent may run at once.
+         *
+         * @param most the most, 0 for none, or null where no lane of a plan gives a number
+         * @return the task
+         */
+        public Task withSubAgents(final @Nullable Integer most) {
+            return new Task(
+                    repository,
+                    issues,
+                    role,
+                    agent,
+                    model,
+                    effort,
+                    mode,
+                    prompt,
+                    readLanded,
+                    basis,
+                    used,
+                    result,
+                    given,
+                    parameters,
+                    lead,
+                    again,
+                    place,
+                    most);
         }
 
         /**
@@ -285,7 +321,8 @@ public record WorkOrder(
                     parameters,
                     lead,
                     again,
-                    at);
+                    at,
+                    subAgents);
         }
 
         /**
@@ -339,6 +376,7 @@ public record WorkOrder(
                     parameters,
                     false,
                     false,
+                    null,
                     null);
         }
 

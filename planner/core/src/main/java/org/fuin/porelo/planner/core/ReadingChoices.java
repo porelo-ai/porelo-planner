@@ -175,7 +175,7 @@ final class ReadingChoices {
                             final List<String> following = new ArrayList<>();
                             Writes writes =
                                     follow(
-                                            board, work, draft, run, reading, issue, counted,
+                                            saves, board, work, draft, run, reading, issue, counted,
                                             choice, comment, settings, following);
                             writes = saves.reconcile(board, draft, writes, following);
                             final Set<String> targets = new java.util.TreeSet<>(writes.targets());
@@ -204,6 +204,7 @@ final class ReadingChoices {
      * @return the writes of the issue moved on, or none
      */
     private static Writes follow(
+            final RunSaves saves,
             final Board board,
             final Work work,
             final Draft draft,
@@ -296,7 +297,7 @@ final class ReadingChoices {
                         throw WorkRefusal.invalidSettings();
                     }
                     final Offer next =
-                            RunSaves.offer(
+                            saves.offer(
                                     NextStep.task(
                                             board,
                                             story,
@@ -310,7 +311,8 @@ final class ReadingChoices {
                                             RunSaves.lastBuild(run, issueId),
                                             PlanChat.of(run.plan(), null),
                                             run.plan() != null),
-                                    story);
+                                    story,
+                                    run.plan());
                     draft.offers.add(next);
                     following.add(next.id());
                 }
@@ -337,6 +339,7 @@ final class ReadingChoices {
      * another story goes on with.
      *
      * @param snapshot the record as read
+     * @param saves makes the new offer
      * @param board the board
      * @param work the project's work rules
      * @param draft the run with the reading's end taken
@@ -345,6 +348,7 @@ final class ReadingChoices {
      * @param following takes the id of the rework offered
      */
     static void rework(
+            final RunSaves saves,
             final Snapshot snapshot,
             final Board board,
             final Work work,
@@ -369,7 +373,9 @@ final class ReadingChoices {
                         "",
                         stopped.findings(),
                         stopped.unreadable());
-        follow(board, work, draft, run, reading, issue, counted, choice, "", null, following);
+        follow(
+                saves, board, work, draft, run, reading, issue, counted, choice, "", null,
+                following);
     }
 
     /**

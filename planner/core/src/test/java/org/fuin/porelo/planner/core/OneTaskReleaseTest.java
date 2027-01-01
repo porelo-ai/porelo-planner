@@ -348,6 +348,134 @@ class OneTaskReleaseTest {
                 .isZero();
     }
 
+    @Test
+    void eachTaskTakesTheSubAgentsItsLaneHasWhenItIsOrdered() {
+        // Harm: a task runs with another number of sub-agents than the plan shows for its lane, or
+        // one offered after the release, as a builder put off or started again, with none at all.
+        board(issue("AA1"), issue("AA2"));
+        released("AA1", "AA2");
+        assertThat(subAgents()).as("a lane given none has 0").containsExactly(0);
+
+        subAgents(2);
+
+        assertThat(subAgents()).as("a task ordered before keeps its number").containsExactly(0);
+        f.store.current =
+                WorkRunSupport.changed(
+                        f.store.current,
+                        "AA2",
+                        i -> linked(i, List.of("AA1")).withVersion(new Version("edited")));
+        assertThat(run.take(standing().offers().getFirst().id())).isInstanceOf(Take.Lost.class);
+        run.freed();
+        final Offer freed = last();
+        assertThat(freed.binding().issues()).containsExactly("AA1");
+        assertThat(freed.arguments().subAgents()).as("the builder offered anew").isEqualTo(2);
+
+        run.report("task", new Report(freed.id(), Event.STARTED, "box", "workstation", null));
+        run.report(
+                "task",
+                new Report(
+                        freed.id(),
+                        Event.ENDED,
+                        "box",
+                        "workstation",
+                        new Ended("2026-01-01T00:00:00Z", false, "Out of time", "", 0)));
+        subAgents(1);
+        order(again("AA1"), "AA1");
+
+        assertThat(last().arguments().subAgents()).as("ordered in a lane with 1").isEqualTo(1);
+    }
+
+    @Test
+    void aTaskOfNoLaneTakesNoNumberOfSubAgents() {
+        // Harm: a task over the whole project gets no sub-agents by a plan that shows no lane for
+        // it.
+        final Role reader = Roles.READER;
+        final Role whole =
+                new Role(
+                        "whole",
+                        Role.End.REPORTS_FINDINGS,
+                        Role.Workspace.ALL_REPOSITORIES,
+                        false,
+                        false,
+                        List.of());
+        board(issue("AA1"));
+
+        assertThat(given("alpha", reader, java.util.Map.of())).as("a lane given none").isZero();
+        assertThat(given("alpha", whole, java.util.Map.of())).as("every repository").isNull();
+        assertThat(given("project", reader, java.util.Map.of()))
+                .as("the project's own repository")
+                .isNull();
+        assertThat(given("project", reader, java.util.Map.of("project", "Coordinator")))
+                .as("held by the lane of its agent")
+                .isZero();
+    }
+
+    /** The number a new task of a plan takes whose rules name the agents of the repositories. */
+    private @Nullable Integer given(
+            final String repository, final Role role, final java.util.Map<String, String> owners) {
+        final org.fuin.porelo.planner.core.plan.Plan plan =
+                org.fuin.porelo.planner.core.plan.PlanFold.apply(
+                        null,
+                        org.fuin.porelo.planner.core.plan.PlanDrafts.drafted(
+                                        PLAN,
+                                        new org.fuin.porelo.planner.core.plan.Scope(
+                                                List.of(
+                                                        new org.fuin.porelo.planner.core.plan.Scope
+                                                                .Entry("AA1", "ST1"))),
+                                        new PlanRules(
+                                                PlanRules.DEFAULT.hours(),
+                                                PlanRules.DEFAULT.tokens(),
+                                                owners),
+                                        Maker.PERSON,
+                                        null,
+                                        clock.instant())
+                                .withRevision(1));
+        final WorkRule rule = f.store.work.rules().get("Building");
+        return new RunSaves(
+                        null, f.store, f.store.rules, f.record, f.told::add, f.queue, id -> plan)
+                .offer(
+                        new NextStep.Planned(
+                                new WorkOrder.Task(
+                                        repository,
+                                        List.of("AA1"),
+                                        role,
+                                        "agent",
+                                        "model",
+                                        null,
+                                        "AGENT",
+                                        "Work"),
+                                "Building",
+                                rule,
+                                ""),
+                        "ST1",
+                        PLAN)
+                .arguments()
+                .subAgents();
+    }
+
+    /** Gives the plan's lane alpha the number of sub-agents, as the person does. */
+    private void subAgents(final int count) {
+        final Plans plans = Objects.requireNonNull(run.plans(PLAN), "the plan");
+        plans.setInputs(
+                Objects.requireNonNull(plans.plan(), "the plan").revision(),
+                new org.fuin.porelo.planner.core.plan.InputsChange(
+                        null, java.util.Map.of("alpha", count), null, null, null, null, null),
+                "project");
+    }
+
+    /** The number each offer that waits to start was ordered with. */
+    private List<@Nullable Integer> subAgents() {
+        final List<@Nullable Integer> numbers = new java.util.ArrayList<>();
+        standing().offers().stream()
+                .filter(offer -> offer.status().equals("OFFERED"))
+                .forEach(offer -> numbers.add(offer.arguments().subAgents()));
+        return numbers;
+    }
+
+    private Offer last() {
+        return standing().offers().getLast();
+    }
+
     private int keys(final Board board) {
         return WorkRun.waitingToStart(standing(), board, f.store.work).size();
     }

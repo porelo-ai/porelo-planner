@@ -297,6 +297,11 @@ final class RecordCodec {
                         && !arguments.has("effort")) {
                     arguments.putNull("effort");
                 }
+                // A task recorded before the sub-agents was given no number, which is not 0.
+                if (offer.path("arguments") instanceof ObjectNode arguments
+                        && !arguments.has("subAgents")) {
+                    arguments.putNull("subAgents");
+                }
                 // A record written before the effort was offered names no basis and no effort
                 // used.
                 if (offer.path("arguments") instanceof ObjectNode arguments) {

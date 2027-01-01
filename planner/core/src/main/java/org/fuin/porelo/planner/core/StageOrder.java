@@ -184,7 +184,8 @@ public final class StageOrder {
                 working.parameters(),
                 task.lead(),
                 task.again(),
-                task.place());
+                task.place(),
+                task.subAgents());
     }
 
     /**

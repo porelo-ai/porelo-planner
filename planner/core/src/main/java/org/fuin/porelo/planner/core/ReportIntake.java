@@ -912,7 +912,7 @@ final class ReportIntake {
                                 .forEach(draft.places::remove);
                     }
                     for (final NextStep.Planned planned : next.tasks()) {
-                        final Offer offer = RunSaves.offer(planned, run.story());
+                        final Offer offer = parts.saves.offer(planned, run.story(), run.plan());
                         draft.offers.add(offer);
                         following.add(offer.id());
                     }
@@ -938,7 +938,7 @@ final class ReportIntake {
         draft.set(accepted);
         if (reworksByItself(run, draft, accepted)) {
             ReadingChoices.rework(
-                    snapshot, board, rules.current(), draft, run, accepted, following);
+                    parts.saves, snapshot, board, rules.current(), draft, run, accepted, following);
         }
         writes = parts.saves.reconcile(board, draft, writes, following);
         draft.setFollowing(accepted.id(), following);

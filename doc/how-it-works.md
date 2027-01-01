@@ -45,6 +45,13 @@ for, and how to install it, are on the [overview](index.md).
   works, and its repository, such as "Implementing · #12 · planner"; an analysis's agent says *Analysis*, the board's
   assistant *Assistant*, a plan's deputy "Deputy · " and the plan's name. A longer name than Porelo takes is cut, and
   nothing reads it back: every call still takes the name Porelo gave the task.
+- **A plan's task runs at most the sub-agents its lane has**: each task takes the lane's number when it is offered, 0
+  where none is set, and keeps it, so a start sent again sends the same and a number the person changes holds for the
+  tasks offered after that. Porelo holds the agent to it, over the project file's `limits.subagents`. A task in no plan
+  names no number and keeps the project file's, and so do an analysis's agents, a task over every repository, and one in
+  the project's own repository beside others where no agent is named for it; a task the work record holds from before it
+  kept the number names none either. An agent that can hold no number is refused by Porelo at its start, and the issue
+  shows Porelo's words.
 - **The certificate of an analysis's agent is meant to end** with the released time, and its start says so, so nobody is
   asked to certify it for another week. No other start says so, since such a task may still be at work then.
 - **The assistant's tools are named one by one in Porelo's project file**: a role's tools ask for names, which a
@@ -67,7 +74,7 @@ for, and how to install it, are on the [overview](index.md).
     issues to working keeps it as their last build in the same write, so the same task goes on with those commits. A
     failed task that left none is followed by a new one from the default branch.
   - A task that starts again, at a push that waits at the gate too, keeps its first key, its one record, its agent,
-    model and effort, its values, its given files and the work it reads. Its Start names none of them but the agent.
+    model and effort, the sub-agents it was made with, its values, its given files and the work it reads. Its Start names none of them but the agent.
     The planner takes a run of it as the rework's once the Start was sent and the run goes on or ended after the end
     of the run before.
   - Where the person picked for the rework what its task cannot change to - another agent, model or effort, or to

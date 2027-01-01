@@ -1,0 +1,2 @@
+title: A task the planner starts for a plan runs at most as many sub-agents at once as the plan shows for its lane, also where the project file allows more or none, and the built-in orders for building and reworking give each issue a sub-agent only where the task allows one.
+type: changed

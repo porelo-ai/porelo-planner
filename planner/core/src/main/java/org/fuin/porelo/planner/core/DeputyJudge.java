@@ -34,6 +34,7 @@ final class DeputyJudge {
     private final Run run;
     private final String plan;
     private final boolean deputy;
+    private final RunSaves saves;
 
     /**
      * Judges the issues of one run as it stands.
@@ -44,6 +45,7 @@ final class DeputyJudge {
      * @param run the run
      * @param plan the run's plan
      * @param deputy whether the plan's deputy answers; the person is bound by no count
+     * @param saves makes the run's new offers
      */
     DeputyJudge(
             final Snapshot work,
@@ -51,13 +53,15 @@ final class DeputyJudge {
             final Work rules,
             final Run run,
             final String plan,
-            final boolean deputy) {
+            final boolean deputy,
+            final RunSaves saves) {
         this.work = work;
         this.board = board;
         this.rules = rules;
         this.run = run;
         this.plan = plan;
         this.deputy = deputy;
+        this.saves = saves;
     }
 
     /**
@@ -182,7 +186,8 @@ final class DeputyJudge {
         final Offer reading = last(issue, DeputyAnswer.OFFER_REWORK);
         try {
             if (reading.binding().reading()) {
-                ReadingChoices.rework(work, board, rules, draft, run, reading, new ArrayList<>());
+                ReadingChoices.rework(
+                        saves, work, board, rules, draft, run, reading, new ArrayList<>());
             }
         } catch (final ReadingCycle.Refused notStopped) {
             throw persons(issue, DeputyAnswer.OFFER_REWORK);
@@ -217,7 +222,7 @@ final class DeputyJudge {
         }
         try {
             final Offer again =
-                    RunSaves.offer(
+                    saves.offer(
                             NextStep.task(
                                     board,
                                     run.story(),
@@ -241,7 +246,8 @@ final class DeputyJudge {
                                     null,
                                     PlanChat.of(plan, null),
                                     true),
-                            run.story());
+                            run.story(),
+                            run.plan());
             if (!rule.from().contains(state)
                     && !Takes.anothers(board, run.offers(), again).isEmpty()) {
                 throw persons(issue, DeputyAnswer.RETURN_TO_WORKING);

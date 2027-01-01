@@ -562,7 +562,7 @@ final class ReadingPlaces {
     }
 
     /** The building work of a freed issue, in the run's mode where the rule allows it. */
-    private static Offer freedTask(
+    private Offer freedTask(
             final Board board, final Run run, final Issue issue, final WorkRule rule) {
         final String story = run.story();
         final String id = issue.id();
@@ -596,13 +596,14 @@ final class ReadingPlaces {
                             PlanChat.of(run.plan(), null),
                             run.plan() != null);
         }
-        return RunSaves.offer(
+        return parts.saves.offer(
                 new NextStep.Planned(
                         planned.task().again(null),
                         planned.state(),
                         planned.rule(),
                         planned.basis()),
-                story);
+                story,
+                run.plan());
     }
 
     /**
@@ -1342,7 +1343,7 @@ final class ReadingPlaces {
                                     run.plan() != null);
                 }
                 final Offer next =
-                        RunSaves.offer(
+                        parts.saves.offer(
                                 new NextStep.Planned(
                                         planned.task().again(at),
                                         planned.state(),
@@ -1352,7 +1353,8 @@ final class ReadingPlaces {
                                                 ? planned.rule()
                                                 : planned.rule().takingFrom(issue.state()),
                                         planned.basis()),
-                                run.story());
+                                run.story(),
+                                run.plan());
                 draft.offers.add(next);
                 draft.placeOffers.add(next.id());
             } catch (final WorkRefusal | Moves.Refused | IllegalArgumentException cannotBuild) {
@@ -1492,7 +1494,7 @@ final class ReadingPlaces {
         if (why == null) {
             try {
                 final Offer next =
-                        RunSaves.offer(
+                        parts.saves.offer(
                                 NextStep.reviewer(
                                         board,
                                         run.story(),
@@ -1504,7 +1506,8 @@ final class ReadingPlaces {
                                         place.task(),
                                         ReportIntake.said(place.place()),
                                         run.plan() != null),
-                                run.story());
+                                run.story(),
+                                run.plan());
                 draft.offers.add(next);
                 draft.placeOffers.add(next.id());
             } catch (final WorkRefusal | IllegalArgumentException cannotBuild) {
@@ -1993,7 +1996,7 @@ final class ReadingPlaces {
                                                                     .orElse("no state"))));
                     final List<String> readers = new ArrayList<>();
                     for (final NextStep.Planned planned : next.tasks()) {
-                        final Offer offer = RunSaves.offer(planned, run.story());
+                        final Offer offer = parts.saves.offer(planned, run.story(), run.plan());
                         draft.offers.add(offer);
                         readers.add(offer.id());
                     }

@@ -244,7 +244,18 @@ public final class WorkRun implements RefusedEventResave {
                                         waiting,
                                         id -> endedPlans(Set.of(id)).contains(id)),
                         p -> new ReadingPlaces(p, store, rules, record, told, this::endedPlans),
-                        p -> new RunSaves(p, store, rules, record, told, queue));
+                        p ->
+                                new RunSaves(
+                                        p,
+                                        store,
+                                        rules,
+                                        record,
+                                        told,
+                                        queue,
+                                        id ->
+                                                recording == null
+                                                        ? null
+                                                        : recording.plans(id).recorded()));
         this.joins =
                 plan == null || drafted == null || marks == null
                         ? null

@@ -80,7 +80,8 @@ window draws its answer. An ended plan is shown, not changed.
   whole story; an issue of no story offers the issue alone. With Story details checked, each row has the same
   button. When an issue left in the plan waits for what goes, the window names it and asks first.
 - **Sub-agents**: the minus and plus beside a lane set its sub-agents; plus stops at the most the lane's agent named
-  at the plan's last analysis, and at 4 before one.
+  at the plan's last analysis, and at 4 before one. A task offered from then on runs at most that many at once; one
+  offered before keeps its number.
 - **WIP limit, end and usage**: WIP, end, usage asks for the most tasks at work at once, when the plan ends at the
   latest, and the most tokens in total; a field left as it is is not sent.
 - **Undo the last change**: sends back what stood before it, as a change of its own. A removal is not undone.

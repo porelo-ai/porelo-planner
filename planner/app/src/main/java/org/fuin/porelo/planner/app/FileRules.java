@@ -137,8 +137,8 @@ final class FileRules implements ProjectRules {
                 role: author
                 modes: [UNATTENDED, AGENT]
                 order: >-
-                  Build {issues} of {story}, each issue in a sub-agent of its own named by its id, as the issue's plan says: each
-                  test red first, then green; review each, commit, and end with your outcome.
+                  Build {issues} of {story}, each issue in a sub-agent of its own where the task allows one, named by its id,
+                  as the issue's plan says: each test red first, then green; review each, commit, and end with your outcome.
                 models: {codex: gpt-6.1-sol, claude: claude-opus-5-5}
               Reading:
                 from: [Implementing, Reworking, Review]
@@ -160,7 +160,8 @@ final class FileRules implements ProjectRules {
                 modes: [UNATTENDED, AGENT]
                 order: >-
                   Fix the blocking findings the reading or the person's review of {issues} of {story} gave, each issue's in a
-                  sub-agent of its own named by its id, each with a test seen to fail first; commit, and end with your outcome.
+                  sub-agent of its own where the task allows one, named by its id, each with a test seen to fail first;
+                  commit, and end with your outcome.
                 models: {codex: gpt-6.1-sol, claude: claude-opus-5-5}
             """;
 }

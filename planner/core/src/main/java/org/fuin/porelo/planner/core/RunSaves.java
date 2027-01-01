@@ -15,6 +15,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRun.Mark;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.WorkRun.Session;
+import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.porelo.PlanChat;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Claim;
@@ -54,6 +55,7 @@ final class RunSaves {
     private final java.util.function.Consumer<String> told;
     private final CommandQueue queue;
     private final RunParts parts;
+    private final java.util.function.Function<String, @Nullable Plan> plans;
 
     RunSaves(
             final RunParts parts,
@@ -61,8 +63,10 @@ final class RunSaves {
             final ProjectRules rules,
             final Record record,
             final java.util.function.Consumer<String> told,
-            final CommandQueue queue) {
+            final CommandQueue queue,
+            final java.util.function.Function<String, @Nullable Plan> plans) {
         this.parts = parts;
+        this.plans = plans;
         this.store = store;
         this.rules = rules;
         this.record = record;
@@ -1441,7 +1445,7 @@ final class RunSaves {
             targets.putAll(next.writes().issues());
             final List<String> ids = new ArrayList<>(old.following());
             for (final NextStep.Planned planned : next.tasks()) {
-                final Offer offer = offer(planned, draft.story);
+                final Offer offer = offer(planned, draft.story, draft.original.plan());
                 draft.offers.add(offer);
                 following.add(offer.id());
             }
@@ -1599,7 +1603,8 @@ final class RunSaves {
                                     arguments.parameters(),
                                     arguments.lead(),
                                     arguments.again(),
-                                    arguments.place())));
+                                    arguments.place(),
+                                    arguments.subAgents())));
         }
         return changed ? draft.freeze() : run;
     }
@@ -1807,8 +1812,17 @@ final class RunSaves {
                                 run));
     }
 
-    static Offer offer(final NextStep.Planned planned, final String story) {
-        final WorkOrder.Task task = planned.task();
+    /**
+     * A new offer of a task of a run. Every new offer is made here, so each task of a plan's run is
+     * given the sub-agents its lane has now.
+     *
+     * @param planned the task
+     * @param story the run's story
+     * @param plan the id of the run's plan, or null for a run in no plan
+     * @return the offer
+     */
+    Offer offer(final NextStep.Planned planned, final String story, final @Nullable String plan) {
+        final WorkOrder.Task task = planned.task().withSubAgents(subAgents(planned.task(), plan));
         if (task.agent().length() > 128
                 || task.model().length() > 128
                 || task.mode().length() > 128) {
@@ -1835,6 +1849,32 @@ final class RunSaves {
                 List.of(),
                 List.of(),
                 null);
+    }
+
+    /**
+     * The sub-agents a task's lane has in its plan, 0 where none are set, or null for a task of no
+     * lane: one of no plan, one over every repository, and one in the project's own repository
+     * beside others where no agent is named for it.
+     */
+    private @Nullable Integer subAgents(final WorkOrder.Task task, final @Nullable String plan) {
+        final String repository = task.repository();
+        final Role role = task.role();
+        if (plan == null
+                || repository.isBlank()
+                || role != null && role.workspace() == Role.Workspace.ALL_REPOSITORIES) {
+            return null;
+        }
+        // A plan this very write begins is not kept yet, and has no sub-agents set.
+        final @Nullable Plan now = plans.apply(plan);
+        final boolean owned = now != null && now.bounds().owners().containsKey(repository);
+        final List<org.fuin.porelo.planner.store.ProjectRepository> all =
+                store.board().repositories();
+        if (!owned && all.size() > 1 && all.getFirst().name().equals(repository)) {
+            return null;
+        }
+        return now == null
+                ? 0
+                : now.inputs().subAgents().getOrDefault(now.bounds().laneOf(repository), 0);
     }
 
     Answer answer(final Run run, final List<String> identities) {

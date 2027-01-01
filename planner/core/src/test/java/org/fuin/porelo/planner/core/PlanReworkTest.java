@@ -84,6 +84,56 @@ class PlanReworkTest {
     }
 
     @Test
+    void theReadingAndTheReworkAPlansRunOffersTakeTheSubAgentsTheirLaneHasThen() {
+        // Harm: only the first task of a plan is held to the number the plan shows for its lane,
+        // and what follows it runs with the project file's.
+        final Plans plans = Objects.requireNonNull(run.plans(releases()), "the plan");
+        assertThat(offered().arguments().subAgents()).as("the build, none set").isZero();
+        plans.setInputs(
+                Objects.requireNonNull(plans.plan(), "the plan").revision(),
+                new org.fuin.porelo.planner.core.plan.InputsChange(
+                        null, Map.of("alpha", 2), null, null, null, null, null),
+                "project");
+
+        works("build", "Built");
+        assertThat(offered().arguments().subAgents()).as("the reading").isEqualTo(2);
+        reads("1", BLOCKING);
+        final Offer rework = offered();
+        final WorkRun restarted = opened();
+        restarted.opened();
+
+        assertThat(rework.binding().state()).isEqualTo("Reworking");
+        assertThat(rework.arguments().subAgents()).as("the rework").isEqualTo(2);
+        assertThat(Objects.requireNonNull(restarted.work("ST1")).offers())
+                .as("sent again after a restart as it was ordered")
+                .filteredOn(offer -> offer.id().equals(rework.id()))
+                .extracting(offer -> offer.arguments().subAgents())
+                .containsExactly(2);
+        works("rework", "Reworked");
+        assertThat(offered().arguments().subAgents()).as("the next reading").isEqualTo(2);
+    }
+
+    @Test
+    void aTaskOfNoPlanTakesNoNumberOfSubAgents() {
+        // Harm: a start from the board loses the sub-agents the project file allows.
+        run.order(
+                "ST1",
+                "Building",
+                new WorkOrder.Decision(
+                        "AGENT",
+                        org.fuin.porelo.planner.store.Basis.of(f.store.board()),
+                        null,
+                        "",
+                        2,
+                        null));
+        assertThat(offered().arguments().subAgents()).as("the build").isNull();
+
+        works("build", "Built");
+
+        assertThat(offered().arguments().subAgents()).as("its reading").isNull();
+    }
+
+    @Test
     void aPlansReadingAndItsReworkTakeTheUnattendedModeTheirRulesOffer() {
         // Harm: a plan released for the night waits at its first reading for a press nobody makes.
         unattended("Reading");
@@ -216,6 +266,13 @@ class PlanReworkTest {
 
     /** Releases a plan of AA1 and builds it; answers the plan's id. */
     private String released() {
+        final String plan = releases();
+        works("build", "Built");
+        return plan;
+    }
+
+    /** Releases a plan of AA1; answers the plan's id. */
+    private String releases() {
         final PlanReleases.Draft draft =
                 run.releases().create(new Scope(List.of(new Scope.Entry("AA1", "ST1"))), "project");
         final String plan = draft.plan().id();
@@ -226,7 +283,6 @@ class PlanReworkTest {
                         new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
                                 draft.plan().bounds().end(), draft.plan().bounds().tokens()),
                         "project");
-        works("build", "Built");
         return plan;
     }
 

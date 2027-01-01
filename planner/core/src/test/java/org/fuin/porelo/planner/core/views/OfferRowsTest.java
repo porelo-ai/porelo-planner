@@ -200,7 +200,8 @@ class OfferRowsTest {
                         task.parameters(),
                         task.lead(),
                         task.again(),
-                        task.place());
+                        task.place(),
+                        null);
         final Run discussing =
                 withOffers(
                         run,

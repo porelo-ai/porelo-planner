@@ -152,6 +152,7 @@ class StartsOverCallsTest {
                                 Map.of(),
                                 false,
                                 false,
+                                null,
                                 null)),
                 null,
                 240,
@@ -264,6 +265,7 @@ class StartsOverCallsTest {
                                                 Map.of(),
                                                 false,
                                                 false,
+                                                null,
                                                 null)),
                                 null,
                                 240,
@@ -373,6 +375,47 @@ class StartsOverCallsTest {
                         "sources",
                         "checkout");
         assertThat(outcome).as("started").isEqualTo(new PoreloStarts.Outcome.Started("repo-1"));
+    }
+
+    @Test
+    void aNewTaskNamesTheSubAgentsItWasOrderedWithAndOneBroughtBackNamesNone() {
+        // Harm: the number the plan shows for a lane holds no task; or a 0 is left out, so the
+        // project file's number holds; or Porelo refuses a task brought back for another number.
+        for (final int most : List.of(0, 2)) {
+            assertThat(asked(null, null, most)).as("new").containsEntry("subagents", (long) most);
+            assertThat(asked(null, "https://forge.example/shop/pulls/7", most))
+                    .as("new, going on in a pull request")
+                    .containsEntry("subagents", (long) most);
+            assertThat(asked("repo-1", null, most))
+                    .as("brought back")
+                    .doesNotContainKey("subagents");
+        }
+        assertThat(asked(null, null, null)).as("given none").doesNotContainKey("subagents");
+    }
+
+    /** What Start is asked for a task ordered with the sub-agents given. */
+    private static Map<String, Object> asked(
+            final @Nullable String rerun,
+            final @Nullable String goesOnIn,
+            final @Nullable Integer subAgents) {
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("container", "repo-1"));
+        final PoreloStarts.Offer plain = offer(null);
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                .start(
+                        new PoreloStarts.Offer(
+                                plain.project(),
+                                new Offered(
+                                        plain.offered().offer(),
+                                        plain.order().withSubAgents(subAgents)),
+                                rerun,
+                                240,
+                                true,
+                                null,
+                                null,
+                                goesOnIn,
+                                null));
+        return calls.asked.getFirst();
     }
 
     /** Sends every declared mode as its enum's string value. */
@@ -1036,7 +1079,7 @@ class StartsOverCallsTest {
                                         new WorkOrder.Task(
                                                 "", List.of(), assisting, "claude", "opus", null,
                                                 "AGENT", "talk", List.of(), "", null, null,
-                                                List.of(), Map.of(), false, false, null)),
+                                                List.of(), Map.of(), false, false, null, null)),
                                 null,
                                 240,
                                 true,
@@ -1267,6 +1310,7 @@ class StartsOverCallsTest {
                                         List.of("Rework")),
                                 false,
                                 false,
+                                null,
                                 null)),
                 rerun,
                 plain.runMinutes(),

@@ -162,6 +162,7 @@ final class Fakes {
                         Map.of(),
                         true,
                         false,
+                        null,
                         null);
         final Offer offer =
                 new Offer(

@@ -373,7 +373,7 @@ public final class DeputyAnswers {
             final DeputyAnswer answer,
             final boolean deputy) {
         RunGuards.refuseInFlight(work, Set.of(issue), Set.of(run.story()));
-        return new DeputyJudge(work, board, rules.current(), run, plan, deputy)
+        return new DeputyJudge(work, board, rules.current(), run, plan, deputy, saves)
                 .judged(draft, issue, answer);
     }
 
