@@ -703,7 +703,7 @@ void main() {
       final ways = find.byWidgetPredicate((widget) => '${widget.key}'.contains('plan-draft-settle'));
       expect(ways, findsNothing, reason: 'no way in the draft settles it');
       expect(_releasable(tester), isFalse, reason: 'no release while it is open');
-      expect(find.byKey(const Key('plan-draft-not-ready')), findsOneWidget);
+      expect(find.byKey(const Key('plan-draft-not-ready')), findsNothing, reason: 'the draft cannot settle it');
     });
 
     // Harm: a draft opened before the board answers takes a blocker in without its story, which the release then

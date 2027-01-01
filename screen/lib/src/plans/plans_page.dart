@@ -128,7 +128,7 @@ class _PlansPageState extends State<_PlansView> {
   final _filter = TextEditingController();
   final _unfolded = <String>{};
 
-  /// The checks a refused release named, by the draft, shown in its fold where the list read named none.
+  /// The checks a refused release named, by the draft, shown in its row where the list read named none.
   final _refused = <String, List<String>>{};
 
   /// What the last action of the page answered, or null.
@@ -872,6 +872,13 @@ class _PlanRow extends StatelessWidget {
     ),
   );
 
+  /// The draft's open checks in words: the list's, or where it names none those its refused release named. Null where
+  /// neither says anything.
+  List<String>? get _checks => switch (plan.checks) {
+    final checks? when checks.isNotEmpty => [for (final check in checks) check.text],
+    final none => page._refused[plan.id] ?? (none == null ? null : const []),
+  };
+
   String _line() {
     // The plan's stories alone: an issue of no story stands among them in the answer, but is no story.
     final stories = _count(plan.stories.where((each) => each.story != null).length, 'story', 'stories');
@@ -880,14 +887,14 @@ class _PlanRow extends StatelessWidget {
     if (plan.isDraft) {
       parts.add(issues);
       // Checks the planner could not read for want of a board are not said at all, never as none open.
-      if (plan.checks case final checks?) {
+      if (_checks case final checks?) {
         // A draft of no issue is never ready: the planner refuses to release it.
         parts.add(switch (checks) {
           _ when plan.issues == 0 => 'no issue yet',
           [] => 'ready to release',
           _ =>
             '${_count(checks.length, 'check')} open: '
-                '${checks.map((check) => planningShown(check.text, multiline: false)).toSet().join(' ')}',
+                '${checks.map((check) => planningShown(check, multiline: false)).toSet().join(' ')}',
         });
       }
     } else {
@@ -1030,10 +1037,8 @@ class _PlanRow extends StatelessWidget {
         if (plan.lanes.isEmpty) 'no lane yet',
       ]),
       _column('Bounds', 'bounds', _bounds()),
-      if (plan.checks case final checks? when plan.isDraft && checks.isNotEmpty)
-        _column('Checks', 'checks', [for (final check in checks) planningShown(check.text, multiline: false)])
-      else if (page._refused[plan.id] case final refused? when plan.isDraft)
-        _column('Checks', 'checks', [for (final words in refused) planningShown(words, multiline: false)]),
+      if (_checks case final checks? when plan.isDraft && checks.isNotEmpty)
+        _column('Checks', 'checks', [for (final words in checks) planningShown(words, multiline: false)]),
     ];
     if (narrow) {
       return Column(
