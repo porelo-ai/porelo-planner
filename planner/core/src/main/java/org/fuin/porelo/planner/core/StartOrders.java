@@ -908,7 +908,12 @@ final class StartOrders {
                         session.preflight(next);
                         begun.add(
                                 new AnalysisMoves.Begun(
-                                        run, old, read, issues, decision.analysis()));
+                                        run,
+                                        old,
+                                        read,
+                                        issues,
+                                        decision.analysis(),
+                                        rule.result() == WorkRule.Result.ESTIMATE));
                         moves.starts(analysis);
                         session.write(next);
                         return Optional.of(

@@ -26,6 +26,8 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * A working state whose rule asks for the story's analysis or estimate makes an analysis of that
@@ -42,24 +44,27 @@ class StoryAnalysisTest {
     private final Work readiness = s.store.work;
 
     StoryAnalysisTest() {
-        s.store.work =
-                new Work(
-                        Map.of(
-                                HandedResultsTest.WORKING,
-                                new WorkRule(
-                                        List.of("Backlog"),
-                                        HandedResultsTest.DONE,
-                                        null,
-                                        null,
-                                        WorkRule.Per.REPOSITORY,
-                                        List.of("AGENT"),
-                                        "Analyze {story}: {issues}; {tasks}",
-                                        Map.of("codex", "model"),
-                                        Map.of(),
-                                        WorkRule.Result.ANALYSIS,
-                                        Roles.forRule(null, WorkRule.Result.ANALYSIS))),
-                        List.of());
+        s.store.work = asking(WorkRule.Result.ANALYSIS);
         s.run.analyses(analyses);
+    }
+
+    private static Work asking(final WorkRule.Result result) {
+        return new Work(
+                Map.of(
+                        HandedResultsTest.WORKING,
+                        new WorkRule(
+                                List.of("Backlog"),
+                                HandedResultsTest.DONE,
+                                null,
+                                null,
+                                WorkRule.Per.REPOSITORY,
+                                List.of("AGENT"),
+                                "Analyze {story}: {issues}; {tasks}",
+                                Map.of("codex", "model"),
+                                Map.of(),
+                                result,
+                                Roles.forRule(null, result))),
+                List.of());
     }
 
     @Test
@@ -121,6 +126,17 @@ class StoryAnalysisTest {
 
         assertThat(analyses.choices).containsExactly(choices);
         assertThat(analyses.comments).containsExactly("Mind the old pages.");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ANALYSIS, false", "ESTIMATE, true"})
+    void onlyAnEstimationIsAskedForSizes(final WorkRule.Result result, final boolean sized) {
+        // Harm: an analysis estimates what nobody accepted yet, or the estimation gives nothing.
+        s.store.work = asking(result);
+
+        s.order();
+
+        assertThat(analyses.sizes).as("whether sizes are asked for").containsExactly(sized);
     }
 
     @Test
@@ -859,6 +875,7 @@ class StoryAnalysisTest {
         final List<String> proposed = new ArrayList<>();
         final List<@Nullable AnalysisChoices> choices = new ArrayList<>();
         final List<String> comments = new ArrayList<>();
+        final List<Boolean> sizes = new ArrayList<>();
         final List<String> ended = new ArrayList<>();
         final Set<String> kept = new HashSet<>();
         final Map<String, State> states = new LinkedHashMap<>();
@@ -914,7 +931,8 @@ class StoryAnalysisTest {
                 final String story,
                 final List<String> issues,
                 final @Nullable AnalysisChoices given,
-                final String comment) {
+                final String comment,
+                final boolean sized) {
             final RuntimeException refused = refusal;
             if (refused != null) {
                 refusal = null;
@@ -923,6 +941,7 @@ class StoryAnalysisTest {
             made.add(story + ":" + issues);
             choices.add(given);
             comments.add(comment);
+            sizes.add(sized);
             final Runnable hook = onMake;
             onMake = null;
             if (hook != null) {

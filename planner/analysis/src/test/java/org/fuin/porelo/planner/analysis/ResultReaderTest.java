@@ -15,7 +15,8 @@ class ResultReaderTest {
                     Set.of("o/p#1"),
                     Set.of("o/porelo#11", "o/porelo#13"),
                     2,
-                    Set.of());
+                    Set.of(),
+                    true);
 
     private static ResultReader.Reading read(final String... members) {
         return ResultReader.read(Fakes.result(2, "RUNNING", members), CONTEXT);
@@ -285,5 +286,75 @@ class ResultReaderTest {
                 .last()
                 .isEqualTo(
                         "agentQuestions[0].to: A question to the person belongs into questions.");
+    }
+
+    // Harm: an analysis's size reaches the board before anybody accepted what is to be estimated,
+    // or its whole result is refused for one.
+    @Test
+    void anAnalysisGivesNoSizesAndOneItNamesIsDropped() {
+        final ResultReader.Context unsized =
+                new ResultReader.Context(
+                        "porelo",
+                        CONTEXT.agents(),
+                        CONTEXT.stories(),
+                        CONTEXT.issues(),
+                        2,
+                        Set.of(),
+                        false);
+        final String bare = "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",\"plan\":\"P\"}]";
+
+        final ResultReader.Reading without =
+                ResultReader.read(Fakes.result(2, "RUNNING", bare), unsized);
+        final ResultReader.Reading named =
+                ResultReader.read(
+                        Fakes.result(
+                                2,
+                                "RUNNING",
+                                Fakes.analysisOf("p1", "o/porelo#11"),
+                                "\"proposals\":["
+                                        + "{\"id\":\"n1\",\"kind\":\"NEW_ISSUE\",\"story\":\"o/p#1\","
+                                        + "\"repository\":\"porelo\",\"title\":\"T\",\"text\":\"X\","
+                                        + "\"size\":\"S\",\"estimate\":30},"
+                                        + "{\"id\":\"p1\",\"kind\":\"SIZE\",\"issue\":\"o/porelo#11\","
+                                        + "\"size\":\"L\",\"text\":\"X\"},"
+                                        + "{\"id\":\"e1\",\"kind\":\"ESTIMATE\",\"issue\":\"o/porelo#11\","
+                                        + "\"estimate\":5,\"text\":\"X\"}]"),
+                        unsized);
+
+        assertThat(without.faults()).as("an analysis without sizes").isEmpty();
+        assertThat(named.faults()).as("an analysis that names them").isEmpty();
+        final Result result = java.util.Objects.requireNonNull(named.result());
+        assertThat(result.issues())
+                .as("the plan stays, its size does not")
+                .singleElement()
+                .satisfies(
+                        each -> {
+                            assertThat(each.plan()).isEqualTo("Do it.");
+                            assertThat(each.size()).isNull();
+                            assertThat(each.estimate()).isNull();
+                        });
+        assertThat(result.proposals())
+                .as("the new issue alone, without a size")
+                .singleElement()
+                .satisfies(
+                        each -> {
+                            assertThat(each.id()).isEqualTo("n1");
+                            assertThat(each.size()).isNull();
+                            assertThat(each.estimate()).isNull();
+                        });
+        assertThat(read(bare).faults()).as("an estimation without them").hasSize(2);
+    }
+
+    // Harm: an agent is told of a member that is dropped, or not of one that is needed.
+    @Test
+    void theGuideNamesSizesForAnEstimationAlone() {
+        assertThat(Prompts.formatGuide(false))
+                .doesNotContain("\"size\"", "\"estimate\"", "SIZE with", "ESTIMATE with", "@")
+                .contains(
+                        "no size and no minutes",
+                        "NEW_ISSUE with story, repository, title and text");
+        assertThat(Prompts.formatGuide(true))
+                .contains("\"size\", \"estimate\"", "SIZE with issue", "ESTIMATE with issue")
+                .doesNotContain("@");
     }
 }

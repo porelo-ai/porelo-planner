@@ -1,6 +1,6 @@
 {
   "call": "POST /projects/{project}/analyses/{analysis}/accept",
-  "body": {"undecided":["example-app/i1~0729711672ee","example-app/i2~4fec76786fd4","example-app/i3~9b4c9ba5b2c4"]},
+  "body": {"undecided":["example-app/i1~d844a3cc45a3","example-app/i2~ab3b16fabc3b","example-app/i3~8dba25c0ab0b"]},
   "answers": {
     "the good body": {"status":200,"type":"application/json"},
     "an unknown member": {"name":"InvalidSettings","parameters":{"detail":"An acceptance names the undecided points and the changed parts alone."},"status":400,"type":"application/problem+json","words":"An acceptance names the undecided points and the changed parts alone."},

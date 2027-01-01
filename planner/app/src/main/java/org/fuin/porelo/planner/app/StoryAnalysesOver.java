@@ -74,8 +74,9 @@ final class StoryAnalysesOver implements StoryAnalyses {
             final String story,
             final List<String> issues,
             final @Nullable AnalysisChoices choices,
-            final String comment) {
-        analyses.makeOfRun(project, id, story, issues, chosen(choices), comment);
+            final String comment,
+            final boolean sized) {
+        analyses.makeOfRun(project, id, story, issues, chosen(choices), comment, sized);
     }
 
     private static org.fuin.porelo.planner.analysis.@Nullable Choices chosen(

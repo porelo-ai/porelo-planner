@@ -17,7 +17,7 @@ class AnalysisNativeTest {
     void readsAResultAndAnswersItsPoint() {
         final Fakes fakes = new Fakes();
         final Analyses analyses = fakes.analyses();
-        final Made made = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of()));
+        final Made made = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of()), true);
         analyses.start(made.id());
 
         analyses.resultGiven(

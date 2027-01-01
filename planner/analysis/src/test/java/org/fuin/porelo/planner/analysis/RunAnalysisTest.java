@@ -47,7 +47,7 @@ class RunAnalysisTest {
 
     private String made(final @Nullable Choices choices, final String comment) {
         final String id = analyses.checked(STORY, TWO, choices);
-        return analyses.makeOfRun(id, STORY, TWO, choices, comment).id();
+        return analyses.makeOfRun(id, STORY, TWO, choices, comment, true).id();
     }
 
     private void isRefused(
@@ -236,7 +236,7 @@ class RunAnalysisTest {
     @Test
     void theAnalysisReadsTheIssuesOfItsRunAlone() {
         final String id = analyses.checked(STORY, List.of("o/porelo-frontend#12"), null);
-        analyses.makeOfRun(id, STORY, List.of("o/porelo-frontend#12"), null, "");
+        analyses.makeOfRun(id, STORY, List.of("o/porelo-frontend#12"), null, "", true);
         analyses.start(id);
 
         assertThat(analyses.proposed(STORY, List.of("o/porelo-frontend#12")).agents())

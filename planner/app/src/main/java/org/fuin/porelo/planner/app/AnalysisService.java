@@ -746,6 +746,7 @@ public class AnalysisService implements OpenAnalysesOf {
      * @param issues the issues the run's order names
      * @param choices the choices, or null for the proposal
      * @param comment the person's words to every agent, empty for none
+     * @param sized whether its agents give each issue's size and estimate, as an estimation's do
      */
     void makeOfRun(
             final String project,
@@ -753,12 +754,13 @@ public class AnalysisService implements OpenAnalysesOf {
             final String story,
             final List<String> issues,
             final @Nullable Choices choices,
-            final String comment) {
+            final String comment,
+            final boolean sized) {
         requireChat(project);
         refused(
                 project,
                 id,
-                () -> analyses(project).makeOfRun(id, story, issues, choices, comment));
+                () -> analyses(project).makeOfRun(id, story, issues, choices, comment, sized));
     }
 
     /**
@@ -1381,8 +1383,12 @@ public class AnalysisService implements OpenAnalysesOf {
             if (analysis != null) {
                 try {
                     judged(now, issue, analysis, List.of(), List.of());
-                    Edits.fields(
-                            now, issue, AnalysisSaves.fields(analysis.size(), analysis.estimate()));
+                    if (analysis.size() != null || analysis.estimate() != null) {
+                        Edits.fields(
+                                now,
+                                issue,
+                                AnalysisSaves.fields(analysis.size(), analysis.estimate()));
+                    }
                 } catch (final Moves.Refused | Refusal cannot) {
                     return "its analysis cannot be written into it. "
                             + sentence(cannot)

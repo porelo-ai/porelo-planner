@@ -31,7 +31,8 @@ class AnalysesTest {
     @Test
     void anExtensionsMemberIsReadByItsReaderAndItsProposalFormsARevisionOutsideTheChangeList() {
         final Fakes.Order order = new Fakes.Order();
-        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        final Made made =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true);
         analyses.start(made.id());
 
         analyses.resultGiven(
@@ -58,7 +59,8 @@ class AnalysesTest {
     @Test
     void aRevisionNoticeOfAPlanNamesThePlan() {
         final Fakes.Order order = new Fakes.Order();
-        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        final Made made =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true);
         analyses.start(made.id());
 
         analyses.resultGiven(
@@ -84,7 +86,8 @@ class AnalysesTest {
     void aStopAfterATakenResultBeforeItsDraftChangeAppliesItAtTheRestart() {
         final Fakes.Order order = new Fakes.Order();
         fakes.extensions.put(order.key(), order);
-        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        final Made made =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true);
         analyses.start(made.id());
         order.failing = true;
         org.assertj.core.api.Assertions.catchThrowable(
@@ -108,7 +111,8 @@ class AnalysesTest {
     void aResumeWhoseApplicationThrewTriesItAgain() {
         final Fakes.Order order = new Fakes.Order();
         fakes.extensions.put(order.key(), order);
-        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        final Made made =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true);
         analyses.start(made.id());
         order.failing = true;
         org.assertj.core.api.Assertions.catchThrowable(
@@ -133,7 +137,8 @@ class AnalysesTest {
     void aStopAfterTheDraftChangeBeforeItsRevisionFormsItOnceAtTheRestart() {
         final Fakes.Order order = new Fakes.Order();
         fakes.extensions.put(order.key(), order);
-        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        final Made made =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true);
         analyses.start(made.id());
         fakes.journal.failingKind = Event.Revised.class;
         org.assertj.core.api.Assertions.catchThrowable(
@@ -160,7 +165,8 @@ class AnalysesTest {
     void anEndedAnalysisStopsItsAgentsAndTakesNoMoreAnswersAlsoAfterARestart() {
         final Fakes.Order order = new Fakes.Order();
         fakes.extensions.put(order.key(), order);
-        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        final Made made =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true);
         analyses.start(made.id());
 
         analyses.end(made.id());
@@ -183,9 +189,11 @@ class AnalysesTest {
     @Test
     void theAnalysisOfAnExtensionsKeyIsTheOneNotEnded() {
         final Fakes.Order order = new Fakes.Order();
-        final Made first = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        final Made first =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true);
         analyses.end(first.id());
-        final Made second = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        final Made second =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true);
 
         assertThat(analyses.ofExtension(order.key())).isEqualTo(second.id());
         assertThat(analyses.ofExtension("plan/other")).isNull();
@@ -195,7 +203,8 @@ class AnalysesTest {
     @Test
     void anExtensionIsHandedJsonNullAsItsOwnValue() {
         final Fakes.Order order = new Fakes.Order();
-        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        final Made made =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true);
         analyses.start(made.id());
 
         analyses.resultGiven(made.id(), "porelo", Fakes.result(1, "RUNNING", "\"order\":null"));
@@ -212,7 +221,8 @@ class AnalysesTest {
     @Test
     void anExtensionsMemberOfAResultToAnOlderRevisionIsNotApplied() {
         final Fakes.Order order = new Fakes.Order();
-        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        final Made made =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true);
         analyses.start(made.id());
         analyses.resultGiven(made.id(), "porelo", Fakes.result(1, "RUNNING", "\"order\":[\"a\"]"));
 
@@ -230,7 +240,8 @@ class AnalysesTest {
     @Test
     void aRestartRefusesAJournalWhoseExtensionNobodyFinds() {
         final Made made =
-                analyses.make(new Scope(List.of("o/p#1"), new Fakes.Order()), new Seen(Map.of()));
+                analyses.make(
+                        new Scope(List.of("o/p#1"), new Fakes.Order()), new Seen(Map.of()), true);
 
         assertThatThrownBy(fakes::analyses)
                 .as("the restart names the missing extension")
@@ -284,6 +295,29 @@ class AnalysesTest {
         assertThat(view.agents().get(0).found())
                 .as("what the planner found at the agent's file")
                 .isEqualTo("too-large");
+    }
+
+    // Harm: the acceptance of an analysis writes over the board's size and minutes, or names
+    // them as changed and holds the acceptance.
+    @Test
+    void anAcceptedAnalysisWritesItsPlanAndNoSize() {
+        final String id = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of())).id();
+        analyses.start(id);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(1, "DONE", Fakes.analysesOf("porelo"), Fakes.newIssue("n1")));
+        Fakes.acceptWhole(analyses, id);
+
+        assertThat(analyses.accepted(id)).as("the analysis is accepted").isTrue();
+        assertThat(fakes.writes.done)
+                .as("the plans and the new issue, no size and no estimate")
+                .isNotEmpty()
+                .noneMatch(each -> each.startsWith("size") || each.startsWith("estimate"));
+        assertThat(fakes.agents.starts.getFirst().given().get("format.md"))
+                .as("the format its agents are given")
+                .isEqualTo(Prompts.formatGuide(false));
     }
 
     // Harm: an issue is filed twice, or one the person rejected is filed.
@@ -1048,7 +1082,7 @@ class AnalysesTest {
     // Harm: tokens already spent count against no bound.
     @Test
     void aStartThatFailsAfterItsFirstAgentCountsThatAgentsTask() {
-        final String id = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of())).id();
+        final String id = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of()), true).id();
         fakes.agents.failStart = 2;
         assertThatThrownBy(() -> analyses.start(id)).isInstanceOf(IllegalStateException.class);
         final Task first = task(id, 1);
@@ -1071,7 +1105,7 @@ class AnalysesTest {
     // next start takes, or that start's own agents are stopped as they come up.
     @Test
     void aStopOwedFromABrokenStartIsTriedAgainWhileTheNextStartGoesOn() throws Exception {
-        final String id = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of())).id();
+        final String id = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of()), true).id();
         final Task first = task(id, 1);
         fakes.agents.failStart = 2;
         fakes.agents.failing.add(first.name());
@@ -1966,7 +2000,8 @@ class AnalysesTest {
                         () ->
                                 analyses.make(
                                         new Scope(List.of("o/p#1")),
-                                        new Seen(Map.of("o/porelo#11", "v0"))))
+                                        new Seen(Map.of("o/porelo#11", "v0")),
+                                        true))
                 .as("a version the board no longer has")
                 .isInstanceOfSatisfying(
                         AnalysisRefusal.class,
@@ -1980,7 +2015,8 @@ class AnalysesTest {
                         });
 
         final Made made =
-                analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of("o/porelo#11", "v1")));
+                analyses.make(
+                        new Scope(List.of("o/p#1")), new Seen(Map.of("o/porelo#11", "v1")), true);
 
         assertThat(fakes.agents.starts).as("making starts nothing").isEmpty();
         assertThat(made.agents())
@@ -2011,7 +2047,10 @@ class AnalysesTest {
     }
 
     private List<org.assertj.core.groups.Tuple> agentsMade() {
-        return analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of())).agents().stream()
+        return analyses
+                .make(new Scope(List.of("o/p#1")), new Seen(Map.of()), true)
+                .agents()
+                .stream()
                 .map(agent -> tuple(agent.name(), agent.repositories(), agent.wholeProject()))
                 .toList();
     }
@@ -2064,7 +2103,8 @@ class AnalysesTest {
     void anAnalysisTheJournalCannotHoldIsNotMade() {
         fakes.journal.failing = true;
 
-        assertThatThrownBy(() -> analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of())))
+        assertThatThrownBy(
+                        () -> analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of()), true))
                 .as("the journal's failure is thrown")
                 .isInstanceOf(IllegalStateException.class);
 
@@ -2614,7 +2654,7 @@ class AnalysesTest {
     // Harm: agents run on without a journaled start, so nothing ever stops them or counts them.
     @Test
     void aStartTheJournalCannotHoldStopsTheTasksItStarted() {
-        final Made made = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of()));
+        final Made made = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of()), true);
         fakes.journal.failingKind = Event.Started.class;
 
         assertThatThrownBy(() -> analyses.start(made.id()))
@@ -2885,7 +2925,7 @@ class AnalysesTest {
         final Fakes.Order order = new Fakes.Order();
         fakes.extensions.put(order.key(), order);
         final String id =
-                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of())).id();
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true).id();
         analyses.start(id);
         oneIssueOpen(id);
         analyses.resultGiven(
@@ -3021,7 +3061,7 @@ class AnalysesTest {
 
     /** An analysis of two stories that belongs to neither a run nor a draft. */
     private String ofTwoStories() {
-        return analyses.make(new Scope(List.of("o/p#1", "o/p#2")), new Seen(Map.of())).id();
+        return analyses.make(new Scope(List.of("o/p#1", "o/p#2")), new Seen(Map.of()), true).id();
     }
 
     private void assertNotEndable(final String id, final String why) {
@@ -3060,9 +3100,9 @@ class AnalysesTest {
         final Fakes.Order order = new Fakes.Order();
         fakes.extensions.put(order.key(), order);
         final String draft =
-                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of())).id();
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true).id();
         analyses.start(draft);
-        analyses.makeOfRun("r1", "o/p#1", List.of("o/porelo#11"), null, "");
+        analyses.makeOfRun("r1", "o/p#1", List.of("o/porelo#11"), null, "", true);
         analyses.start("r1");
 
         assertNotEndable(draft, "a draft's");
@@ -3451,7 +3491,7 @@ class AnalysesTest {
     @Test
     void anOpenIssueOfTheOwnRepositoryNobodyAnalyzesIsNamedUntilTheAnalysisIsClosed() {
         ownRules("porelo", fakes.rules.owners(), fakes.rules.reviewers());
-        final String id = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of())).id();
+        final String id = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of()), true).id();
 
         assertThat(notAnalyzed(id))
                 .as("before the start")
@@ -3495,7 +3535,7 @@ class AnalysesTest {
         final Fakes.Order order = new Fakes.Order();
         fakes.extensions.put(order.key(), order);
         final String id =
-                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of())).id();
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true).id();
         analyses.start(id);
         analyses.resultGiven(id, "Frontend", Fakes.result(1, "DONE", Fakes.analysesOf("Frontend")));
         // An answered SCOPE question of #11 writes a decision into it, which is no plan.
@@ -3548,7 +3588,7 @@ class AnalysesTest {
     void analyzeAgainAsksNoAgentForAnIssueAddedAfterTheStart() {
         added("o/p#2", "o/porelo#21", "porelo");
         final String id =
-                analyses.make(new Scope(List.of("o/p#1", "o/p#2")), new Seen(Map.of())).id();
+                analyses.make(new Scope(List.of("o/p#1", "o/p#2")), new Seen(Map.of()), true).id();
         analyses.start(id);
         added("o/p#2", "o/porelo#22", "porelo");
         fakes.agents.starts.clear();
@@ -3979,7 +4019,7 @@ class AnalysesTest {
         final Fakes.Order order = new Fakes.Order();
         order.blockers.put("o/porelo#11", List.of("o/porelo#13"));
         final String id =
-                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of())).id();
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true).id();
         analyses.start(id);
         fakes.allGive(analyses, id, 1);
         analyses.resultGiven(id, "Architect", Fakes.result(1, "DONE", BLOCKERS));

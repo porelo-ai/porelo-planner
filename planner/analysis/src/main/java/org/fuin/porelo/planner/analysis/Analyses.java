@@ -150,6 +150,11 @@ public final class Analyses {
      * @throws AnalysisRefusal where a story changed since it was seen
      */
     public synchronized Made make(final Scope scope, final Seen seen) {
+        return make(scope, seen, false);
+    }
+
+    /** Makes one that gives sizes and estimates, or none. */
+    synchronized Made make(final Scope scope, final Seen seen, final boolean sized) {
         final List<Story> stories = board.stories(scope.stories());
         final Map<String, String> shown = new HashMap<>();
         for (final Story story : stories) {
@@ -185,7 +190,9 @@ public final class Analyses {
                         seen.versions(),
                         made,
                         chat,
-                        extension == null ? null : extension.key()));
+                        extension == null ? null : extension.key(),
+                        null,
+                        sized));
         analyses.put(id, state);
         return new Made(id, chat, made);
     }
@@ -235,6 +242,7 @@ public final class Analyses {
      * @param issues the issues of the run's order, the only ones it analyzes
      * @param choices the person's choices, or null for the proposal as it is
      * @param comment the person's words to every agent, empty for none
+     * @param sized whether its agents give each issue's size and estimate, as an estimation's do
      * @return the analysis made
      * @throws AnalysisRefusal where the choices do not fit the proposal
      */
@@ -243,7 +251,8 @@ public final class Analyses {
             final String story,
             final List<String> issues,
             final @Nullable Choices choices,
-            final String comment) {
+            final String comment,
+            final boolean sized) {
         final List<Story> stories = ordered(board.stories(List.of(story)), issues);
         final List<Agent> made = chosen(proposed(story, issues), choices, issues.size());
         final String chat = "analysis-" + id;
@@ -262,7 +271,8 @@ public final class Analyses {
                             new Event.Order(
                                     choices == null ? null : choices.hours(),
                                     choices == null ? null : choices.tokensPerIssue(),
-                                    comment.strip())));
+                                    comment.strip()),
+                            sized));
             analyses.put(id, state);
         }
         return new Made(id, chat, made);
@@ -1573,8 +1583,8 @@ public final class Analyses {
         final Result.IssueAnalysis first = (Result.IssueAnalysis) one.point();
         final Result.IssueAnalysis second = (Result.IssueAnalysis) other.point();
         return first.plan().equals(second.plan())
-                && first.size().equals(second.size())
-                && first.estimate() == second.estimate()
+                && Objects.equals(first.size(), second.size())
+                && Objects.equals(first.estimate(), second.estimate())
                 && first.toCheck().equals(second.toCheck())
                 && Objects.equals(first.acceptance(), second.acceptance());
     }
@@ -1610,7 +1620,7 @@ public final class Analyses {
         final boolean size = kind == Result.ProposalKind.SIZE;
         return switch (point.point()) {
             case Result.IssueAnalysis analysis ->
-                    size ? analysis.size() : analysis.estimate() + " min";
+                    size ? String.valueOf(analysis.size()) : analysis.estimate() + " min";
             case Result.Proposal proposal ->
                     size ? String.valueOf(proposal.size()) : proposal.estimate() + " min";
             case Result.Finding finding -> "";
@@ -2261,7 +2271,7 @@ public final class Analyses {
                 "stories.md",
                 Prompts.stories(ordered(read, state.issueIds()), measured.taken(), state.revision));
         given.put("answers.md", Prompts.answers(state));
-        given.put("format.md", Prompts.FORMAT_GUIDE);
+        given.put("format.md", Prompts.formatGuide(state.sized));
         if (state.extension != null) {
             given.putAll(state.extension.given());
         }
@@ -2483,11 +2493,7 @@ public final class Analyses {
                             + proposal.title()
                             + "\" in "
                             + proposal.story()
-                            + ", "
-                            + proposal.size()
-                            + ", "
-                            + proposal.estimate()
-                            + " min";
+                            + sizes(", ", proposal.size(), proposal.estimate(), "");
             case SIZE ->
                     issue
                             + ": size "
@@ -2687,16 +2693,24 @@ public final class Analyses {
         };
     }
 
+    /** A size and an estimate in words, or nothing where an analysis gave none. */
+    private static String sizes(
+            final String before,
+            final @Nullable String size,
+            final @Nullable Integer estimate,
+            final String after) {
+        return size == null || estimate == null
+                ? ""
+                : before + size + ", " + estimate + " min" + after;
+    }
+
     private static String words(final Result.Point point) {
         return switch (point) {
             case Result.IssueAnalysis analysis ->
                     "Your analysis of "
                             + analysis.issue()
-                            + " ("
-                            + analysis.size()
-                            + ", "
-                            + analysis.estimate()
-                            + " min), point "
+                            + sizes(" (", analysis.size(), analysis.estimate(), ")")
+                            + ", point "
                             + analysis.id()
                             + ".";
             case Result.Finding finding ->
@@ -2805,6 +2819,7 @@ public final class Analyses {
         List<Story> stories = List.of();
         List<Agent> agents = List.of();
         String chat = "";
+        boolean sized;
         @Nullable String extensionKey;
         @Nullable Extension extension;
         int revision = 1;
@@ -2981,6 +2996,7 @@ public final class Analyses {
                     agents = made.agents();
                     chat = made.chat();
                     order = made.order();
+                    sized = made.sized();
                     extensionKey = made.extension();
                     if (extension == null && extensionKey != null) {
                         extension = extensions.apply(extensionKey);
@@ -3310,7 +3326,8 @@ public final class Analyses {
                             storyIds,
                             issueIds,
                             revision,
-                            extension == null ? Set.of() : extension.members()));
+                            extension == null ? Set.of() : extension.members(),
+                            sized));
         }
 
         /**

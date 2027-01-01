@@ -76,8 +76,8 @@ public record Result(
      * @param id the point's id
      * @param issue the issue
      * @param plan the plan
-     * @param size the size, XS to XL
-     * @param estimate the estimate in minutes
+     * @param size the size, XS to XL, or null from an analysis, which gives none
+     * @param estimate the estimate in minutes, or null from an analysis, which gives none
      * @param toCheck what is still to be checked
      * @param acceptance the issue's Acceptance, apart from its plan, written into the issue's
      *     Acceptance section; null where the result gives none, which is missing, not empty
@@ -86,8 +86,8 @@ public record Result(
             String id,
             String issue,
             String plan,
-            String size,
-            int estimate,
+            @Nullable String size,
+            @Nullable Integer estimate,
             List<String> toCheck,
             @Nullable String acceptance)
             implements Point {
@@ -158,8 +158,9 @@ public record Result(
      * @param repository the repository of a new issue, null for any other kind
      * @param title the title of a new issue, null for any other kind
      * @param text the text of a new issue, or why for any other kind
-     * @param size the size of a new issue or the new size, else null
-     * @param estimate the estimate of a new issue or the new estimate in minutes, else null
+     * @param size the size an estimation gives a new issue, or the new size, else null
+     * @param estimate the estimate in minutes an estimation gives a new issue, or the new one, else
+     *     null
      * @param blocker the issue a blocker change names, else null
      */
     public record Proposal(

@@ -72,13 +72,15 @@ final class AnalysisMoves {
      * @param judged the board the Start was judged on
      * @param issues the issues of its order
      * @param choices the person's choices for the analysis, or null for the proposal
+     * @param sized whether its agents give each issue's size and estimate, as an estimation's do
      */
     record Begun(
             Run run,
             @Nullable Run old,
             Board judged,
             List<String> issues,
-            @Nullable AnalysisChoices choices) {}
+            @Nullable AnalysisChoices choices,
+            boolean sized) {}
 
     /** The take a Start writes into its run before it moves anything. */
     static Claim before(final Board board, final List<String> issues) {
@@ -131,7 +133,8 @@ final class AnalysisMoves {
                                 run.story(),
                                 begun.issues(),
                                 begun.choices(),
-                                run.comment());
+                                run.comment(),
+                                begun.sized());
                 final Run now = standing(run);
                 if (now == null || now.stopped()) {
                     throw WorkRefusal.runChanged(

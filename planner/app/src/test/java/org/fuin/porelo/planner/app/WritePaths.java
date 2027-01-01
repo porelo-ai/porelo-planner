@@ -1767,7 +1767,7 @@ final class WritePaths {
                                 + " one write of one issue, whose rows count it, and a new issue as"
                                 + " createIssue writes, whose rows count it."));
         // Judged on the board as last read. All it writes is one save with no analysis held,
-        // whatever its points: here each issue's sections, and its size and estimate. The moves of
+        // whatever its points: here each issue's sections. The moves of
         // a story's or a draft's accepted analysis come after it, in entries of their own; this
         // analysis was made for no run and no draft.
         all.add(
@@ -1784,7 +1784,8 @@ final class WritePaths {
                                             List.of(id),
                                             "{\"undecided\":[]}");
                         }));
-        // One save for all the proposals; here the size of each issue.
+        // One save for all the proposals; here the size of each issue, as an estimation proposes
+        // it.
         all.add(
                 path(
                         "acceptAllAnalysisPoints",
@@ -1848,7 +1849,8 @@ final class WritePaths {
                 final String story,
                 final List<String> issues,
                 final @Nullable AnalysisChoices choices,
-                final String comment) {
+                final String comment,
+                final boolean sized) {
             state = State.OPEN;
         }
 

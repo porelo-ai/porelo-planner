@@ -33,7 +33,8 @@ public interface StoryAnalyses {
                         final String story,
                         final List<String> issues,
                         final @Nullable AnalysisChoices choices,
-                        final String comment) {
+                        final String comment,
+                        final boolean sized) {
                     throw none();
                 }
 
@@ -111,13 +112,15 @@ public interface StoryAnalyses {
      * @param issues the issues of the story its order names
      * @param choices the person's choices, or null for the proposal as it is
      * @param comment the person's words to every agent, empty for none
+     * @param sized whether its agents give each issue's size and estimate, as an estimation's do
      */
     void make(
             String id,
             String story,
             List<String> issues,
             @Nullable AnalysisChoices choices,
-            String comment);
+            String comment,
+            boolean sized);
 
     /**
      * Where an analysis stands. One the person accepted stays accepted.

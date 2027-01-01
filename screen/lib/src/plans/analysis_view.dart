@@ -1347,7 +1347,8 @@ class _AnalysisViewState extends State<AnalysisView> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (narrow) chip,
-        Text(_pointHead(point), style: const TextStyle(fontWeight: FontWeight.w600)),
+        if (_pointHead(point) case final head when head.isNotEmpty)
+          Text(head, style: const TextStyle(fontWeight: FontWeight.w600)),
         Text('by ${point.agent}', style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
         if ((point.blocks ?? false) && !read.settled(point))
           const _Chip('blocks', back: AnalysisColors.blockingSoft, fore: AnalysisColors.blocking),

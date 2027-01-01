@@ -68,35 +68,33 @@ class AnalysisHttpTest {
 
     private static final String ANALYSES = "/projects/project/analyses";
 
-    private static final Work RULES =
-            new Work(
-                    Map.of(
-                            "In analysis",
-                            new org.fuin.porelo.planner.core.WorkRule(
-                                    List.of("Backlog"),
-                                    "Done",
-                                    null,
-                                    null,
-                                    org.fuin.porelo.planner.core.WorkRule.Per.REPOSITORY,
-                                    List.of("AGENT"),
-                                    "Analyze {story}: {issues}; {tasks}",
-                                    Map.of("claude", "opus"),
-                                    Map.of(),
-                                    org.fuin.porelo.planner.core.WorkRule.Result.ANALYSIS,
-                                    Roles.forRule(
-                                            null,
-                                            org.fuin.porelo.planner.core.WorkRule.Result
-                                                    .ANALYSIS))),
-                    List.of(),
-                    Map.of("analyst", Roles.ANALYST),
-                    null,
-                    new Work.AnalysisRules(
-                            null,
-                            null,
-                            new Work.Lane(Roles.ANALYST, "claude", "opus"),
-                            List.of(
-                                    new Work.Reviewer(
-                                            "Architect", Roles.ANALYST, "codex", "large"))));
+    private static final Work RULES = asking(org.fuin.porelo.planner.core.WorkRule.Result.ANALYSIS);
+
+    private static Work asking(final org.fuin.porelo.planner.core.WorkRule.Result result) {
+        return new Work(
+                Map.of(
+                        "In analysis",
+                        new org.fuin.porelo.planner.core.WorkRule(
+                                List.of("Backlog"),
+                                "Done",
+                                null,
+                                null,
+                                org.fuin.porelo.planner.core.WorkRule.Per.REPOSITORY,
+                                List.of("AGENT"),
+                                "Analyze {story}: {issues}; {tasks}",
+                                Map.of("claude", "opus"),
+                                Map.of(),
+                                result,
+                                Roles.forRule(null, result))),
+                List.of(),
+                Map.of("analyst", Roles.ANALYST),
+                null,
+                new Work.AnalysisRules(
+                        null,
+                        null,
+                        new Work.Lane(Roles.ANALYST, "claude", "opus"),
+                        List.of(new Work.Reviewer("Architect", Roles.ANALYST, "codex", "large"))));
+    }
 
     /** The project's work rules as the planner reads them now. */
     private volatile Work rules = RULES;
@@ -513,7 +511,7 @@ class AnalysisHttpTest {
     @Test
     void anAcceptedProposalTellsEveryRunningAgentTheRevisionLine() throws Exception {
         // Harm: an agent goes on from a revision the person changed.
-        final String id = started();
+        final String id = estimation();
         giveAll(id, newIssue("p1"));
 
         final JsonNode answered =
@@ -592,7 +590,7 @@ class AnalysisHttpTest {
     void acceptWritesTheSectionsAndFieldsAndEndsTheStock() throws Exception {
         // Harm: an accepted analysis leaves its issues without their plan, or its keys usable.
         store.place(List.of("AA1"), Map.of());
-        final String id = started();
+        final String id = estimation();
         giveAll(id, analysisOf("i1", "AA1"));
         json(
                 post(
@@ -638,6 +636,7 @@ class AnalysisHttpTest {
         assertThat(store.texts.getFirst().written().get(TextEdit.Part.ACCEPTANCE))
                 .as("the issue's Acceptance")
                 .isEqualTo("The export opens.");
+        assertThat(store.fields).as("no size or estimate of an analysis").isEmpty();
     }
 
     @Test
@@ -873,7 +872,7 @@ class AnalysisHttpTest {
     @Test
     void aRefusalAfterAWriteNamesTheIssueItsCodeAndTheIssuesWritten() throws Exception {
         // Harm: the person is not told that part of the analysis stands on the board already.
-        final String id = started();
+        final String id = estimation();
         giveAll(id, analysesOf("Do it.", "Do this.", "Do that."));
         json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
         store.refusedText = "AA2";
@@ -1022,7 +1021,7 @@ class AnalysisHttpTest {
     void aChangeBetweenTheTwoWritesOfAnIssueIsNotWrittenOver() throws Exception {
         // Harm: a size or an estimate somebody set between the two writes is lost unseen.
         store.place(List.of("AA1"), Map.of());
-        final String id = started();
+        final String id = estimation();
         giveAll(id, analysisOf("i1", "AA1"));
         json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
         store.afterText = () -> store.text("AA1", "Changed meanwhile.");
@@ -2357,6 +2356,14 @@ class AnalysisHttpTest {
 
     private String started() throws Exception {
         final String id = madeId();
+        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+        return id;
+    }
+
+    /** The estimation the story's work makes, whose agents give sizes, started. */
+    private String estimation() throws Exception {
+        rules = asking(org.fuin.porelo.planner.core.WorkRule.Result.ESTIMATE);
+        final String id = ordered(order());
         json(post(ANALYSES + "/" + id + "/start", ""), 200);
         return id;
     }

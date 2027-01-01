@@ -8,8 +8,8 @@ import org.jspecify.annotations.Nullable;
 /** The words an analysis gives its agents: the first turn and the given files. */
 final class Prompts {
 
-    /** How the result format is written, given to every agent as format.md. */
-    static final String FORMAT_GUIDE =
+    /** How the result format is written, with a mark where an estimation's part may stand. */
+    private static final String FORMAT_GUIDE =
             """
             # The result format porelo-analysis-result-1
 
@@ -24,20 +24,19 @@ final class Prompts {
               open, "ANSWERING" while you answer another agent, "DONE" once every issue is analyzed and
               no question of yours to the person or to another agent is open. Only a "DONE" to the
               current revision, given after the person's last answer to you, finishes your part.
-            - `issues`: per issue you analyzed, `{"id", "issue", "plan", "size", "estimate", "toCheck",
+            - `issues`: per issue you analyzed, `{"id", "issue", "plan", @members@"toCheck",
               "acceptance"}`; `id` is a name you give the point: 1 to 64 letters, digits, '.', '_' or
               '-', so no '#', such as "plan-979" for the issue porelo-planner#979. Every open issue of
               your repositories needs one: where you find nothing to build, its plan says that, and
               where you cannot analyze it, you ask. It holds
-              your plan, the size (XS, S, M, L or XL), the estimate in minutes and what is still to be
+              your plan, @values@what is still to be
               checked (a list of lines); and `acceptance`, the issue's Acceptance apart from its plan,
               which is written into the issue's Acceptance section. Leave it out only where you give
               none: the issue's Acceptance then stays as it is.
             - `findings`: across issues, `{"id", "kind", "issues", "text", "blocks"}`, kind one of
               CONTRACT, OVERLAP, SCOPE, TIME; `blocks` true where the analysis cannot be accepted while
               it stands.
-            - `proposals`: `{"id", "kind", ...}`: NEW_ISSUE with story, repository, title, text, size and
-              estimate; SIZE with issue, size and text; ESTIMATE with issue, estimate and text;
+            - `proposals`: `{"id", "kind", ...}`: @proposals@
               BLOCKER_ADDED or BLOCKER_REMOVED with issue, blocker and text. The text of a NEW_ISSUE is
               the new issue's own text: it opens with the line `## What must be true`, and its other
               sections, such as `## What is there now`, `## Plan` and `## Acceptance`, each stand once
@@ -84,6 +83,29 @@ final class Prompts {
             """;
 
     private Prompts() {}
+
+    /**
+     * How the result format is written, given to every agent as format.md.
+     *
+     * @param sized whether the agents give sizes and estimates
+     * @return the words
+     */
+    static String formatGuide(final boolean sized) {
+        return FORMAT_GUIDE
+                .replace("@members@", sized ? "\"size\", \"estimate\", " : "")
+                .replace(
+                        "@values@",
+                        sized
+                                ? "the size (XS, S, M, L or XL), the estimate in minutes and "
+                                : "no size and no minutes, which the estimation gives later, and ")
+                .replace(
+                        "@proposals@",
+                        sized
+                                ? "NEW_ISSUE with story, repository, title, text, size and\n"
+                                        + "  estimate; SIZE with issue, size and text; ESTIMATE with"
+                                        + " issue, estimate and text;"
+                                : "NEW_ISSUE with story, repository, title and text;");
+    }
 
     /**
      * An agent's first turn.

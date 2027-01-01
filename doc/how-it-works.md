@@ -298,6 +298,10 @@ and effort and of the bounds, and its comment reaches every agent. Each agent is
 every other the project's `stories/work.yml`, or the built-in rules where it has none, names: the analysis's lane and
 reviewers, then the `models` of the rules; any other program is refused, while any model may be named. An agent keeps
 its role, repositories and rights whatever program it runs with, and the choices hold for *Analyze again* too.
+An analysis gives each issue's plan, acceptance, points to be checked and questions, but no size and no minutes, for a new
+issue it proposes neither; the agents are not asked for them, and one they name all the same is dropped. Only the
+estimation, a rule whose `result` is `ESTIMATE`, gives both, so what is estimated is what the person accepted. An
+analysis started from the page, for one story or several, or for a plan's draft gives none either.
 The Start checks everything first, then writes the run with the state each issue came from, moves the issues to the
 working state and makes the analysis, and answers its id; its agents start once the person releases the analysis's own
 keys and starts it, so the run offers nothing and draws no key of its own or of its plan. A Start that fails on the way
@@ -1387,7 +1391,7 @@ the person answers each point before the analysis is accepted and written to the
   holds, that is not part of the analysis, as one added to a story since, or that lies in a repository no lane works, as
   the project's own where a reviewer reads it, and got no analysis from any agent. It holds no acceptance, gets no plan
   and keeps its state. An issue an accepted proposal of the analysis filed is never named, since the proposal carried its
-  text, size and estimate. *Analyze again* gives the new agents the issues of the analysis alone. The page names these
+  text. *Analyze again* gives the new agents the issues of the analysis alone. The page names these
   issues in a box as long as the analysis is open, and *Start work* into an analysis says in its step *Who* which issues
   a person works and which stay behind, with the reason.
 - **The acceptance.** The request names in `undecided` each point the person has not decided, and the acceptance takes
@@ -1401,8 +1405,8 @@ the person answers each point before the analysis is accepted and written to the
   answer whose decision would be written into an issue is refused as `TextDated`, naming the question and the line, when
   it is given.
 - **One save.** All the acceptance writes is one save, whatever the number of points and issues: the new issues, the
-  blockers, and for each issue its sections Plan and To be checked with the decisions as one write and its size and
-  estimate as another, which needs the first. Every other write stands on its own, so one the tracker refuses leaves
+  blockers, and for each issue its sections Plan and To be checked with the decisions as one write and, of an
+  estimation, its size and estimate as another, which needs the first. Every other write stands on its own, so one the tracker refuses leaves
   the others standing; the refusal then names the issue, what of it is not saved and why, and what is written already,
   the analysis stays open, no issue moves and the agents run on. `acceptAllAnalysisPoints` writes its proposals as one
   save too and forms one revision of those that stand; the acceptance forms none. The issue analyses among its points

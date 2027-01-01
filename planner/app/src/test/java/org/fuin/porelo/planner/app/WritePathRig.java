@@ -1140,7 +1140,7 @@ final class WritePathRig implements AutoCloseable {
         return result;
     }
 
-    /** An analysis of a story whose agents propose another size of each of its issues. */
+    /** The estimation of a story whose agents propose another size of each of its issues. */
     String proposedAnalysis(final int story) throws Exception {
         final ObjectNode result = result();
         for (final String issue : issuesOf(story)) {
@@ -1152,7 +1152,10 @@ final class WritePathRig implements AutoCloseable {
                     .put("size", "XL")
                     .put("text", "It is bigger.");
         }
-        return analyzed(story, result);
+        final String id =
+                analyses.checkedOfRun(PROJECT, story(story), List.copyOf(issuesOf(story)), null);
+        analyses.makeOfRun(PROJECT, id, story(story), List.copyOf(issuesOf(story)), null, "", true);
+        return handedIn(id, result);
     }
 
     private static ObjectNode result() {
@@ -1168,6 +1171,11 @@ final class WritePathRig implements AutoCloseable {
         asked.putObject("seen");
         final String id =
                 call("POST", "/analyses", List.of(), asked.toString()).path("analysis").asString();
+        return handedIn(id, result);
+    }
+
+    /** Starts an analysis and hands in the result of every agent of it; answers its id. */
+    private String handedIn(final String id, final ObjectNode result) throws Exception {
         call("POST", "/analyses/{id}/start", List.of(id), "");
         final org.fuin.porelo.planner.analysis.Analyses opened =
                 Objects.requireNonNull(analyses.opened(PROJECT));

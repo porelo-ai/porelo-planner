@@ -41,6 +41,7 @@ public sealed interface Event
      * @param extension the key of its extension, or null for loose stories
      * @param order what the order of the run it was made for says, or null for an analysis no run
      *     has
+     * @param sized whether its agents give each issue's size and estimate, as an estimation's do
      */
     record Made(
             Instant at,
@@ -49,7 +50,8 @@ public sealed interface Event
             List<Agent> agents,
             String chat,
             @Nullable String extension,
-            @Nullable Order order)
+            @Nullable Order order,
+            boolean sized)
             implements Event {
 
         /** Keeps its lists and map as they are. */
@@ -60,7 +62,7 @@ public sealed interface Event
         }
 
         /**
-         * One made for no run.
+         * One made for no run, which gives no sizes.
          *
          * @param at when
          * @param stories the stories as the board showed them
@@ -76,7 +78,7 @@ public sealed interface Event
                 final List<Agent> agents,
                 final String chat,
                 final @Nullable String extension) {
-            this(at, stories, seen, agents, chat, extension, null);
+            this(at, stories, seen, agents, chat, extension, null, false);
         }
     }
 

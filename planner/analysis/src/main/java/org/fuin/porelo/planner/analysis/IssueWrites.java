@@ -89,12 +89,12 @@ public interface IssueWrites {
      * What an analysis writes into its issue, by part; a section it does not write is left out.
      *
      * @param analysis the analysis
-     * @return the texts of its sections, its size, and its estimate in digits
+     * @return the texts of its sections, and its size and its estimate in digits where it gives
+     *     them
      */
     static Map<Part, String> parts(final Result.IssueAnalysis analysis) {
         final Map<Part, String> parts = new EnumMap<>(sections(analysis));
-        parts.put(Part.SIZE, analysis.size());
-        parts.put(Part.ESTIMATE, String.valueOf(analysis.estimate()));
+        parts.putAll(sizes(analysis.size(), analysis.estimate()));
         return parts;
     }
 

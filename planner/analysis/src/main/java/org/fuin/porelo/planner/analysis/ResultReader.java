@@ -48,6 +48,8 @@ final class ResultReader {
      * @param issues the issues of the analysis
      * @param revision the analysis's current revision
      * @param members the top-level members an extension reads
+     * @param sized whether a size and an estimate are read; an analysis gives none, so one it names
+     *     all the same is dropped
      */
     record Context(
             String agent,
@@ -55,7 +57,8 @@ final class ResultReader {
             Set<String> stories,
             Set<String> issues,
             int revision,
-            Set<String> members) {}
+            Set<String> members,
+            boolean sized) {}
 
     /**
      * What a reading gave: a result, or its faults.
@@ -174,18 +177,34 @@ final class ResultReader {
         final String id = pointId(entry, at);
         final String issue = known(entry, at, "issue", context.issues());
         final String plan = text(entry.get("plan"), at + ".plan", 20_000, true);
-        final String size = size(entry.get("size"), at + ".size");
-        final Integer estimate = whole(entry.get("estimate"), at + ".estimate", 1, MOST_MINUTES);
+        final String size = givenSize(entry, at);
+        final Integer estimate = givenEstimate(entry, at);
         final List<String> toCheck = texts(entry.get("toCheck"), at + ".toCheck", 2_000);
         // An Acceptance left out is missing, which the planner tells apart from an empty one.
         final String acceptance =
                 entry.containsKey("acceptance")
                         ? text(entry.get("acceptance"), at + ".acceptance", 20_000, true)
                         : null;
-        if (id != null && issue != null && plan != null && size != null && estimate != null) {
+        if (id != null && issue != null && plan != null && sizesRead(size, estimate)) {
             issues.add(
                     new Result.IssueAnalysis(id, issue, plan, size, estimate, toCheck, acceptance));
         }
+    }
+
+    /** The size an entry gives, or null where none is read. */
+    private @Nullable String givenSize(final Map<String, Object> entry, final String at) {
+        return context.sized() ? size(entry.get("size"), at + ".size") : null;
+    }
+
+    /** The estimate an entry gives, or null where none is read. */
+    private @Nullable Integer givenEstimate(final Map<String, Object> entry, final String at) {
+        return context.sized()
+                ? whole(entry.get("estimate"), at + ".estimate", 1, MOST_MINUTES)
+                : null;
+    }
+
+    private boolean sizesRead(final @Nullable String size, final @Nullable Integer estimate) {
+        return !context.sized() || size != null && estimate != null;
     }
 
     private void finding(
@@ -212,6 +231,10 @@ final class ResultReader {
             final Map<String, Object> entry,
             final String at,
             final List<Result.Proposal> proposals) {
+        if (!context.sized()
+                && ("SIZE".equals(entry.get("kind")) || "ESTIMATE".equals(entry.get("kind")))) {
+            return;
+        }
         final String id = pointId(entry, at);
         final Result.ProposalKind kind =
                 kind(entry.get("kind"), at + ".kind", Result.ProposalKind.values());
@@ -236,16 +259,14 @@ final class ResultReader {
                 final String repository =
                         text(entry.get("repository"), at + ".repository", 200, false);
                 final String title = text(entry.get("title"), at + ".title", 200, false);
-                final String size = size(entry.get("size"), at + ".size");
-                final Integer estimate =
-                        whole(entry.get("estimate"), at + ".estimate", 1, MOST_MINUTES);
+                final String size = givenSize(entry, at);
+                final Integer estimate = givenEstimate(entry, at);
                 if (id != null
                         && story != null
                         && repository != null
                         && title != null
                         && text != null
-                        && size != null
-                        && estimate != null) {
+                        && sizesRead(size, estimate)) {
                     proposals.add(
                             new Result.Proposal(
                                     id,

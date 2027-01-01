@@ -181,7 +181,7 @@ final class AnalysisAnswers {
                             null,
                             analysis.plan(),
                             analysis.size(),
-                            (long) analysis.estimate(),
+                            AnswerValues.whole(analysis.estimate()),
                             analysis.toCheck(),
                             analysis.acceptance(),
                             null,

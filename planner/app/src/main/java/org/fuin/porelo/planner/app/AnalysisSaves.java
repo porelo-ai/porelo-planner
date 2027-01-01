@@ -766,7 +766,8 @@ final class AnalysisSaves {
     /** The issues of the proposal's story that could be the one it proposes, by all it proposes. */
     private static List<String> made(
             final Board board, final Result.Proposal proposal, final Set<String> others) {
-        final double estimate = Objects.requireNonNull(proposal.estimate()).doubleValue();
+        final Integer proposed = proposal.estimate();
+        final Double estimate = proposed == null ? null : Double.valueOf(proposed);
         final String title = Objects.requireNonNull(proposal.title()).strip();
         return board
                 .story(Objects.requireNonNull(proposal.story()))
@@ -778,7 +779,7 @@ final class AnalysisSaves {
                 .flatMap(Optional::stream)
                 .filter(issue -> issue.repository().equals(proposal.repository()))
                 .filter(issue -> issue.title().equals(title))
-                .filter(issue -> Double.valueOf(estimate).equals(issue.estimate()))
+                .filter(issue -> Objects.equals(estimate, issue.estimate()))
                 .map(Issue::id)
                 .toList();
     }

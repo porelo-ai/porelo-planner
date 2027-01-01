@@ -81,7 +81,8 @@ class AnalysisCodecTest {
                         List.of(),
                         "analysis-a2",
                         null,
-                        new Event.Order(5, 7L, "Mind the old pages.")),
+                        new Event.Order(5, 7L, "Mind the old pages."),
+                        true),
                 new Event.Made(
                         AT,
                         List.of(),
@@ -89,7 +90,8 @@ class AnalysisCodecTest {
                         List.of(),
                         "analysis-a3",
                         null,
-                        new Event.Order(null, null, "")),
+                        new Event.Order(null, null, ""),
+                        false),
                 new Event.Starting(AT, "porelo", "planner/analysis/a1/k1"),
                 new Event.AgentStarted(AT, "planner/analysis/a1/k1", TASK),
                 new Event.AgentStarted(AT, "planner/analysis/a1/k2", null),
@@ -117,6 +119,15 @@ class AnalysisCodecTest {
                                 90,
                                 List.of("x", "y"),
                                 "It opens.")),
+                new Event.Answered(
+                        AT,
+                        "porelo/p2",
+                        Event.Kind.ACCEPTED,
+                        null,
+                        null,
+                        null,
+                        new Result.IssueAnalysis(
+                                "p2", "o/porelo#12", "Do it.", null, null, List.of(), null)),
                 new Event.Answered(
                         AT,
                         "porelo/f1",
@@ -232,5 +243,18 @@ class AnalysisCodecTest {
         assertThatThrownBy(() -> AnalysisCodec.read("{\"at\":"))
                 .as("no JSON")
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // Harm: an analysis recorded before loses the sizes its agents gave, or is refused for them.
+    @Test
+    void anAnalysisRecordedBeforeGivesSizes() {
+        final Event read =
+                AnalysisCodec.read(
+                        "{\"at\":\"2026-01-01T00:00:00Z\",\"kind\":\"made\",\"stories\":[],"
+                                + "\"seen\":{},\"agents\":[],\"chat\":\"analysis-a1\"}");
+
+        assertThat(read)
+                .isInstanceOfSatisfying(
+                        Event.Made.class, made -> assertThat(made.sized()).isTrue());
     }
 }

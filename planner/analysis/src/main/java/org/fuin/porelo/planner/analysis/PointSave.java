@@ -100,9 +100,7 @@ final class PointSave {
                     text(issue, accepted);
                     final String size = analysis == null ? sizes.get(issue) : analysis.size();
                     final Integer estimate =
-                            analysis == null
-                                    ? estimates.get(issue)
-                                    : Integer.valueOf(analysis.estimate());
+                            analysis == null ? estimates.get(issue) : analysis.estimate();
                     if (size != null || estimate != null) {
                         sizes(issue, size, estimate);
                     }
@@ -202,9 +200,11 @@ final class PointSave {
             case Result.IssueAnalysis analysis ->
                     forming
                             ? List.of()
-                            : List.of(
-                                    new Place(Event.Part.TEXT, analysis.issue()),
-                                    new Place(Event.Part.SIZES, analysis.issue()));
+                            : analysis.size() == null && analysis.estimate() == null
+                                    ? List.of(new Place(Event.Part.TEXT, analysis.issue()))
+                                    : List.of(
+                                            new Place(Event.Part.TEXT, analysis.issue()),
+                                            new Place(Event.Part.SIZES, analysis.issue()));
             case Result.Proposal proposal ->
                     switch (proposal.kind()) {
                         case NEW_ISSUE -> List.of(new Place(Event.Part.NEW_ISSUE, taken.key()));

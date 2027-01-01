@@ -105,8 +105,9 @@ final class FileRules implements ProjectRules {
                 result: ANALYSIS
                 role: analyst
                 order: >-
-                  Analyze the issue of {story} given below: read the code it names and give its plan, its size and what only the
-                  operator can decide; then end with your outcome.
+                  Analyze the issue of {story} given below: read the code it names and give its plan, its acceptance, what is
+                  still to be checked and what only the operator can decide, but no size and no minutes; then end with your
+                  outcome.
                 models: {claude: claude-opus-5-5, codex: gpt-6.1-sol}
               Under estimation:
                 from: [Analyzed]

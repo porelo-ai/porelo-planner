@@ -103,7 +103,7 @@ final class Fakes {
 
     /** Makes and starts an analysis of story one. */
     String started(final Analyses analyses) {
-        final Made made = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of()));
+        final Made made = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of()), true);
         analyses.start(made.id());
         return made.id();
     }
