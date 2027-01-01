@@ -1,5 +1,7 @@
 package org.fuin.porelo.planner.store.issues;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +21,9 @@ import org.jspecify.annotations.Nullable;
  */
 public record FiguresChange(
         Map<String, Double> settled, @Nullable FiguresEntry entry, Map<String, Double> sums) {
+
+    /** The most decimals GitHub takes in a number field. */
+    private static final int DECIMALS = 8;
 
     private static final FiguresChange NOTHING = new FiguresChange(Map.of(), null, Map.of());
 
@@ -59,11 +64,12 @@ public record FiguresChange(
         final Map<String, Double> settled = newest == null ? Map.of() : left(issue, newest, fields);
         standing.putAll(settled);
         final Long taskTokens = figures.taskTokens();
+        final Double minutes = figures.minutes();
         final FiguresEntry entry =
                 new FiguresEntry(
                         figures.task(),
                         figures.run(),
-                        figures.minutes(),
+                        minutes == null ? null : rounded(minutes, 2),
                         taskTokens == null ? null : tokens(earlier, figures, taskTokens),
                         taskTokens,
                         new FiguresEntry.Base(
@@ -111,12 +117,16 @@ public record FiguresChange(
     }
 
     private static double sum(final String issue, final FiguresEntry entry, final String field) {
-        final double sum = entry.base().of(field) + entry.figure(field);
+        final double sum = rounded(entry.base().of(field) + entry.figure(field), DECIMALS);
         if (!IssueMapping.inBounds(field, sum)) {
             throw new StoreException.NotSavable(
                     issue, "its field " + field + " would pass its bound with this run");
         }
         return sum;
+    }
+
+    private static double rounded(final double value, final int decimals) {
+        return BigDecimal.valueOf(value).setScale(decimals, RoundingMode.HALF_UP).doubleValue();
     }
 
     /** A field's number, 0 for one without a value, or null for one the board reads as none. */

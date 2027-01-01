@@ -123,6 +123,24 @@ class RunFiguresWriteTest {
     }
 
     @Test
+    void noFieldIsGivenMoreDecimalsThanGitHubTakes() {
+        // Harm: GitHub refuses a number of more than eight decimals, so no run's minutes ever
+        // reach their issue.
+        write(run("a", 1, 5.299 / 60, null));
+        write(run("b", 1, 0.1, null));
+        write(run("c", 1, 0.2, null));
+
+        assertThat(
+                        ((FieldValue.Number)
+                                        BatchesRig.issue(rig.tracker, issue)
+                                                .fields()
+                                                .get(new FieldName("Minutes")))
+                                .value())
+                .as("the three runs, each to a hundredth of a minute")
+                .isEqualByComparingTo("0.39");
+    }
+
+    @Test
     void theCommentIsWrittenBeforeAnyField() {
         // Harm: a field written first and a stop before the comment leaves figures nobody knows
         // of, which the next try adds again.

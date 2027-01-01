@@ -353,6 +353,7 @@ class WriteBlockingTest {
             all(
                     PATHS,
                     CALL,
+                    "RunAccounts, a run that ended",
                     "acceptAllAnalysisPoints",
                     "acceptAnalysis",
                     "addUnlistedIssue (four: 4 calls)",
