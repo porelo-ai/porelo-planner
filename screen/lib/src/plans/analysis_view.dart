@@ -337,17 +337,30 @@ class _AnalysisViewState extends State<AnalysisView> {
   /// What [error] of a step says; a start Porelo refused is said as on every other page.
   String _problemWords(Object error) => switch (error) {
     PlanningRefusal(name: 'AnalysisStartRefused', parameters: {'refusal': final TaskRefusal refusal}) =>
-      widget.board.refusedStartWords(refusal),
+      widget.board.refusedStartWords(_ended(refusal)),
     _ => '$error',
   };
 
-  /// What [error] names beside its description: the reasons of a refused analysis, or the question and the line of a
-  /// block of answers refused for a date.
+  /// [refusal] with the last line of its words alone, where the reason that ended a start stands.
+  static TaskRefusal _ended(TaskRefusal refusal) =>
+      TaskRefusal(name: refusal.name, parameters: refusal.parameters, detail: _linesOf(refusal).lastOrNull ?? '');
+
+  static List<String> _linesOf(TaskRefusal refusal) => [
+    for (final line in refusal.detail.split(RegExp(r'\r\n|\r|\n')))
+      if (line.trim().isNotEmpty) line.trimRight(),
+  ];
+
+  /// What [error] names beside its description: the reasons of a refused analysis, the whole output of a start that
+  /// said more than one line, or the question and the line of a block of answers refused for a date.
   List<String> _reasonsOf(Object error) {
     if (error is! PlanningRefusal) return const [];
     final named = error.parameters;
     if (error.name == 'AnalysisRefused') {
       return [for (final reason in readStrings(named['reasons'])) planningShown(reason, multiline: false)];
+    }
+    if (named['refusal'] case final TaskRefusal refusal) {
+      final lines = _linesOf(refusal);
+      return lines.length < 2 ? const [] : [planningShown(lines.join('\n'))];
     }
     final question = _shown?.questions.where((each) => each.key == named['item']).firstOrNull;
     if (error.name != 'TextDated' || question == null) return _itemOf(error);

@@ -155,7 +155,13 @@ class _Board implements AnalysisBoard {
   bool inAnalysis(String issue) => false;
 
   @override
-  String refusedStartWords(TaskRefusal refusal) => 'The words of ${refusal.name}.';
+  String refusedStartWords(TaskRefusal refusal) {
+    refused = refusal;
+    return 'The words of ${refusal.name}.';
+  }
+
+  /// The start refused last.
+  late TaskRefusal refused;
 }
 
 /// A window that shows consoles and opens chats, recording each.
@@ -310,6 +316,7 @@ Future<void> _show(
   String? title,
   double width = 1280,
   String machine = 'here',
+  _Board? board,
 }) async {
   tester.view.physicalSize = Size(width, 1600);
   tester.view.devicePixelRatio = 1;
@@ -322,7 +329,7 @@ Future<void> _show(
             source: source,
             project: 'porelo',
             analysis: '7f3a',
-            board: title == null ? _Board() : _Board(title),
+            board: board ?? (title == null ? _Board() : _Board(title)),
             machine: machine,
             provider: 'planner',
             window: window,
@@ -903,6 +910,23 @@ void main() {
     await _tap(tester, 'analysis-accept');
     expect(find.text('The words of SignInNeeded.'), findsOneWidget);
     expect(find.textContaining('SignInNeeded: refused'), findsNothing);
+  });
+
+  testWidgets('a start that ended with an output says its last line and shows the whole output below', (tester) async {
+    // Harm: the person gets every line in one, with the line ends as two characters, and finds no reason in it.
+    const refusal = TaskRefusal(
+      name: 'StartFailed',
+      parameters: {'exitCode': '1'},
+      detail: 'Making the task\r\n\r\nPulling the image\nThe image was not found.\n',
+    );
+    final source = _Source(_analysis(points: [_accepted('p1')]))
+      ..acceptFail = const PlanningRefusal('AnalysisStartRefused', {'refusal': refusal}, 'StartFailed');
+    final board = _Board();
+    await _show(tester, source, board: board);
+    await _tap(tester, 'analysis-accept');
+    expect(board.refused.detail, 'The image was not found.');
+    expect(find.text('The words of StartFailed.'), findsOneWidget);
+    expect(find.text('Making the task\nPulling the image\nThe image was not found.'), findsOneWidget);
   });
 
   testWidgets('an accepted issue analysis can still be rejected, and no other accepted point', (tester) async {
