@@ -145,6 +145,9 @@ class SideHost implements BlockHost {
   };
 
   @override
+  Future<void> certifyTask(BlockTask task, DateTime until) => _window.certifyTask(task, until);
+
+  @override
   ValueListenable<List<BlockMachine>> get machines => _window.machines;
 
   @override

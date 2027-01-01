@@ -17,6 +17,12 @@ class FakeKeyCertifier implements KeyCertifier {
   /// Every call, in the order it was made.
   final calls = <CertifyCall>[];
 
+  /// Every standing task asked to be certified, in order, with the end asked for.
+  final tasks = <({String machine, String project, String task, DateTime until})>[];
+
+  /// What the certify of a standing task fails with, by the task's name; one not named succeeds.
+  final Map<String, Object> refusesTasks = {};
+
   /// Called at each certify, while the person is asked; null for nothing.
   void Function()? asked;
 
@@ -43,6 +49,18 @@ class FakeKeyCertifier implements KeyCertifier {
       progress?.call(done, count);
     }
     return KeysCertified(made: count, count: count, validBefore: until);
+  }
+
+  @override
+  Future<void> certifyTask({
+    required String machine,
+    required String project,
+    required String task,
+    required DateTime until,
+  }) async {
+    tasks.add((machine: machine, project: project, task: task, until: until));
+    asked?.call();
+    if (refusesTasks[task] case final error?) throw error;
   }
 
   @override

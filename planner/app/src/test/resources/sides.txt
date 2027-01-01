@@ -201,6 +201,7 @@ app.RefusedAnswer tracker
 app.RefusedStartReporter wiring
 app.ReleaseNotes tracker
 app.ResultValues tracker
+app.ReworkTasks planner
 app.RoleReader planner
 app.RoleTools planner
 app.RuleNodes planner

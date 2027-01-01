@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.app;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
@@ -556,18 +557,21 @@ public class PoreloConfiguration {
         final Duration keyWait =
                 factors.polling(StoreConfiguration.positive("planner.poll-interval", pollInterval));
         // The mock mode reaches no Porelo, so its offers start as they stand.
+        final Function<String, ReworkPlaces> reworks =
+                project ->
+                        new ReworkPlaces(
+                                project,
+                                () -> projects.work(project),
+                                new PoreloReviewOpen(calls),
+                                new PoreloLiveTasks(calls),
+                                Clock.systemUTC(),
+                                keyWait);
         final Function<String, StartPlaces> places =
                 project ->
                         mode.getIfAvailable() != null
                                 ? StartPlaces.NONE
                                 : new ToldPlaces(
-                                        new ReworkPlaces(
-                                                project,
-                                                () -> projects.work(project),
-                                                new PoreloReviewOpen(calls),
-                                                new PoreloLiveTasks(calls),
-                                                Clock.systemUTC(),
-                                                keyWait),
+                                        reworks.apply(project),
                                         () -> projects.work(project).snapshot().generation(),
                                         () -> changes.saved(project));
         final OfferStarter starter =
@@ -592,6 +596,14 @@ public class PoreloConfiguration {
         work.handingOver(starter);
         starter.assistantsMoved(changes::changedAside);
         work.takingNoModel(new PoreloAgents(calls)::takingNoModelOrNone);
+        work.goingOnIn(
+                new ReworkTasks(
+                        (project, story, repository, issues) ->
+                                mode.getIfAvailable() != null
+                                        ? List.of()
+                                        : reworks.apply(project)
+                                                .goesOnIn(story, repository, issues),
+                        factors.services(ReworkTasks.LIMIT)));
         return starter;
     }
 

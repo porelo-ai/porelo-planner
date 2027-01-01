@@ -47,6 +47,15 @@ abstract interface class KeyCertifier {
     void Function(int done, int count)? progress,
   });
 
+  /// Has the standing [task] of [project] on [machine] certified anew until [until] where its certificate has ended; one
+  /// that holds is left as it is, and nobody is asked.
+  Future<void> certifyTask({
+    required String machine,
+    required String project,
+    required String task,
+    required DateTime until,
+  });
+
   /// The latest end a release may have, or null while the window does not know it.
   DateTime? latestReleaseEnd();
 }
@@ -524,6 +533,31 @@ class PlanKeys extends ChangeNotifier {
       );
     } on Object catch (error) {
       throw PlanningRefusal('NotCertified', const {}, _words(error));
+    }
+  }
+
+  /// Has each of the standing [tasks] a rework goes on in certified until [until], one after the other; the first one
+  /// that is not ends it, with the task and the window's words in a [PlanningRefusal] named `NotCertified`. Nobody is
+  /// asked for a further task once the start is no longer [wanted].
+  Future<void> certifyTasks({
+    required PlannerSource source,
+    required String project,
+    required List<String> tasks,
+    required DateTime until,
+    required bool Function() wanted,
+  }) async {
+    for (final task in tasks) {
+      if (!wanted()) return;
+      try {
+        await certifier.certifyTask(
+          machine: machineOf(source, project) ?? (throw PlanningRefusal('NoMachine', const {}, _noMachine(project))),
+          project: project,
+          task: task,
+          until: until,
+        );
+      } on Object catch (error) {
+        throw PlanningRefusal('NotCertified', const {}, 'Task $task was not certified: ${_words(error)}');
+      }
     }
   }
 

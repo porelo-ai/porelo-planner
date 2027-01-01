@@ -34,6 +34,7 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
@@ -191,6 +192,9 @@ class ReworkAtItsPullRequestTest {
             end(porelo, service, projects);
 
             store.backTo("Backlog");
+            assertThat(goesOnIn(service))
+                    .as("the proposal names the task before the order")
+                    .containsExactly("build");
             order(service, projects, store);
             eventually(() -> porelo.starts.size() == 2);
             assertThat(porelo.starts.get(1))
@@ -201,6 +205,7 @@ class ReworkAtItsPullRequestTest {
 
             porelo.gone = true;
             store.backTo("Backlog");
+            assertThat(goesOnIn(service)).as("no task, since it is gone").isNull();
             order(service, projects, store);
             eventually(() -> porelo.starts.size() == 3);
             assertThat(porelo.starts.get(2))
@@ -394,6 +399,17 @@ class ReworkAtItsPullRequestTest {
             watch.close();
             changes.close();
         }
+    }
+
+    private static @Nullable List<String> goesOnIn(final WorkService service) {
+        return service.proposeStoryWork(
+                        "project",
+                        "ST1",
+                        new org.fuin.porelo.contracts.planner.StoryWorkProposalRequest(
+                                "Building", null))
+                .repositories()
+                .getFirst()
+                .goesOnIn();
     }
 
     private static boolean refused(final Projects projects) {

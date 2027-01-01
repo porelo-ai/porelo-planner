@@ -2129,6 +2129,71 @@ class WorkServiceTest {
         assertThat(store.saves).as("the start writes no planning state").isEqualTo(1);
     }
 
+    /** The standing tasks named for the work on ST1's repository, or null for none. */
+    private @Nullable List<String> named(final ReworkTasks.Judge judge, final Duration limit) {
+        service.goingOnIn(new ReworkTasks(judge, limit));
+        return service.proposeStoryWork(
+                        "project", "ST1", new StoryWorkProposalRequest("Building", null))
+                .repositories()
+                .getFirst()
+                .goesOnIn();
+    }
+
+    @Test
+    void aProposalNamesTheStandingTasksItsWorkGoesOnInJudgedOutsideTheRecordsLock() {
+        // Harm: the window cannot have the task certified before the order, or every save of the
+        // project waits while Porelo is asked.
+        final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+        assertThat(
+                        named(
+                                (project, story, repository, issues) -> {
+                                    // A proposal takes the record's lock, so this waits under it.
+                                    projects.work(project).proposed(story, "Building", null);
+                                    asked.add(project + " " + story + " " + issues.getFirst());
+                                    return List.of("build");
+                                },
+                                Duration.ofSeconds(10)))
+                .as("the task named")
+                .containsExactly("build");
+        assertThat(asked).as("asked once").containsExactly("project ST1 AA1");
+    }
+
+    @Test
+    void aProposalStandsWithoutThemWherePoreloFailsOrIsSlowOrNamesNone() {
+        // Harm: nobody can start work while Porelo does not answer for a pull request.
+        final List<@Nullable List<String>> failed = new ArrayList<>();
+        assertThat(
+                        catchThrowable(
+                                () ->
+                                        failed.add(
+                                                named(
+                                                        (project, story, repository, issues) -> {
+                                                            throw new IllegalStateException(
+                                                                    "echo marker");
+                                                        },
+                                                        Duration.ofSeconds(10)))))
+                .as("a failed judgment")
+                .isNull();
+        assertThat(failed).as("no task after a failed judgment").containsOnlyNulls();
+        final CountDownLatch never = new CountDownLatch(1);
+        assertThat(
+                        named(
+                                (project, story, repository, issues) -> {
+                                    try {
+                                        never.await(5, TimeUnit.SECONDS);
+                                    } catch (final InterruptedException stopped) {
+                                        Thread.currentThread().interrupt();
+                                    }
+                                    return List.of("late");
+                                },
+                                Duration.ofMillis(50)))
+                .as("a slow one")
+                .isNull();
+        assertThat(named((project, story, repository, issues) -> List.of(), Duration.ofSeconds(10)))
+                .as("no task is left out, not an empty list")
+                .isNull();
+    }
+
     @Test
     void aProposalUsesTheCoreRulesAndRecordsNothing() {
         // Harm: merely inspecting work must never cause tasks to be offered.

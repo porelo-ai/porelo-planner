@@ -159,7 +159,12 @@ extension StoryWorkOrderView on StoryWorkOrder {
       if (!offers.add(task.offer)) _invalid('The order repeats an offer.');
       final index = expected.indexWhere((each) => each.matches(task));
       if (index < 0) _invalid('The order changes a requested task.');
-      expected.removeAt(index);
+      final asked = expected.removeAt(index);
+      final left = [
+        for (final issue in asked.issues)
+          if (!task.issues.contains(issue)) issue,
+      ];
+      if (left.isNotEmpty) expected.add(asked.over(left));
     }
     if (expected.isNotEmpty) _invalid('The order omits a requested task.');
     if (tasks.where((task) => task.opensTerminal == true).length > 1) {
@@ -525,10 +530,16 @@ class _Expected {
   final String agent, model, mode;
   final String? effort;
 
+  /// The same task over the [issues] no task of the order works yet.
+  _Expected over(List<String> issues) => _Expected(repository, issues, role, agent, model, mode, effort);
+
+  /// Whether [order] works these issues, or a part of them where its role builds: the planner orders the issues of one
+  /// repository apart by the standing task that built each.
   bool matches(PlanningStartTask order) =>
       !order.assistant &&
       repository == order.repository &&
-      listEquals(issues, order.issues) &&
+      (listEquals(issues, order.issues) ||
+          role.pushesWork && order.issues.isNotEmpty && order.issues.every(issues.contains)) &&
       role.same(order.role) &&
       agent == order.agent &&
       model == order.model &&

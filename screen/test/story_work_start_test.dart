@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
@@ -49,9 +50,26 @@ class _Source extends MockPlanningSource {
   /// Whether the plan holds back every group of the order, so it answers no task.
   bool allWait = false;
 
+  /// The standing tasks the work of each repository goes on in, as the planner names them with its proposal.
+  Map<String, List<String>> goesOnIn = const {};
+
+  /// The proposal, with an issue of its own for each standing task of `tools`.
+  StoryWorkProposal _proposal() {
+    final proposal = servedProposal();
+    for (final repo in (proposal['repositories'] as List).cast<Map<String, dynamic>>()) {
+      if (goesOnIn[repo['repository']] case final tasks?) repo['goesOnIn'] = tasks;
+      if (repo['repository'] == 'tools') repo['issues'] = _toolsIssues;
+    }
+    return readProposal(proposal);
+  }
+
+  List<String> get _toolsIssues => [
+    for (var task = 1; task <= max(1, goesOnIn['tools']?.length ?? 0); task++) 'TO$task',
+  ];
+
   @override
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) async =>
-      readProposal(servedProposal());
+      _proposal();
 
   @override
   Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request) async {
@@ -59,7 +77,18 @@ class _Source extends MockPlanningSource {
     if (orderGate case final gate?) await gate.future;
     if (refusal case final refusal?) throw refusal;
     final order = servedOrder()..remove('starts');
-    final tasks = (order['tasks'] as List).cast<Map<String, dynamic>>();
+    // The planner orders the issues of one repository apart by the standing task that built each.
+    final tools = (order['tasks'] as List).removeLast() as Map<String, dynamic>;
+    final tasks = [
+      ...(order['tasks'] as List).cast<Map<String, dynamic>>(),
+      for (final (index, issue) in _toolsIssues.indexed)
+        {
+          ...tools,
+          'offer': servedOffer(2 + index),
+          'issues': [issue],
+        },
+    ];
+    order['tasks'] = tasks;
     for (final task in tasks) {
       task['mode'] = orderMode;
     }
@@ -80,7 +109,7 @@ class _Source extends MockPlanningSource {
             },
         ],
       };
-      return readOrder(held, request: request, proposal: readProposal(servedProposal()));
+      return readOrder(held, request: request, proposal: _proposal());
     }
     final served = answers.isEmpty
         ? servedStarts(order, states: states)
@@ -91,7 +120,7 @@ class _Source extends MockPlanningSource {
                 {'offer': task['offer'], 'key': task['offer'], ...answers[index]},
             ],
           };
-    return readOrder(served, request: request, proposal: readProposal(servedProposal()));
+    return readOrder(served, request: request, proposal: _proposal());
   }
 }
 
@@ -443,6 +472,150 @@ void main() {
       },
     );
   }
+
+  group('a start that goes on in standing tasks', () {
+    late FakeKeyCertifier certifier;
+    Future<StoryWork> rework({String mode = 'UNATTENDED'}) {
+      source
+        ..orderMode = mode
+        ..goesOnIn = const {
+          'repo': ['repo-build'],
+          'tools': ['tools-build', 'tools-build-2'],
+        };
+      certifier = FakeKeyCertifier();
+      return form(
+        mode: mode,
+        keys: PlanKeys(certifier, machineOf: (_, _) => 'laptop', now: () => _now),
+      );
+    }
+
+    List<String> certified() => [for (final each in certifier.tasks) each.task];
+
+    // Harm: the order goes out while a task's certificate has ended, so Porelo refuses its start and the person has to
+    // certify by hand, stop the work and start it again.
+    test('has each certified until the end chosen, one after the other, and then orders', () async {
+      final work = await rework();
+      final ordersAtCertify = <int>[];
+      certifier.asked = () => ordersAtCertify.add(source.orders);
+
+      expect(await work.start(), isTrue, reason: 'the planner took the order');
+
+      expect(certifier.tasks, [
+        for (final task in ['repo-build', 'tools-build', 'tools-build-2'])
+          (machine: 'laptop', project: 'demo', task: task, until: DateTime(2030, 1, 15, 18, 30)),
+      ], reason: 'every task, on its machine, until the end chosen');
+      expect(ordersAtCertify, [0, 0, 0], reason: 'no order before the last certificate');
+      expect(source.orders, 1, reason: 'one order after them');
+      expect(
+        [for (final task in work.tasks) (task.order.repository, task.order.issues.join(' '))],
+        [('repo', 'PR1 PR1.1'), ('tools', 'TO1'), ('tools', 'TO2')],
+        reason: 'the order is shown as taken, with a task for each standing one',
+      );
+    });
+
+    // Harm: part of a rework starts without the rest, or an order goes out though its task may not push.
+    test('orders nothing where one is not certified, and says which and why', () async {
+      final work = await rework();
+      certifier.refusesTasks['tools-build'] = const BlockRefusal('Cancelled', 'You closed the vault.');
+
+      expect(await work.start(), isFalse, reason: 'nothing was ordered');
+
+      expect(source.orders, 0, reason: 'no order went out');
+      expect(certified(), ['repo-build', 'tools-build'], reason: 'nothing is asked after the refusal');
+      expect(
+        work.problem,
+        'Nothing was started. Task tools-build was not certified: You closed the vault.',
+        reason: 'the page says which task and why',
+      );
+      expect((work.starting, work.busy), (false, false), reason: 'the form is the person\'s again');
+    });
+
+    // Harm: after a refusal the person cannot start again, or is asked for a task they certified already as if it were new.
+    test('can be started again once it was refused', () async {
+      final work = await rework();
+      certifier.refusesTasks['repo-build'] = const BlockRefusal('Cancelled', 'You closed the vault.');
+      expect(await work.start(), isFalse, reason: 'refused first');
+      certifier.refusesTasks.clear();
+      await work.load();
+      work.chooseMode('UNATTENDED');
+
+      expect(await work.start(), isTrue, reason: 'the planner took the order');
+      expect(source.orders, 1, reason: 'one order');
+    });
+
+    // Harm: a task the rework does not go on in gets a certificate nobody needs.
+    for (final (what, agent, model, effort) in [
+      ('agent', 'other-agent', 'm', null),
+      ('model', null, 'another-model', null),
+      ('effort', null, null, 'high'),
+    ]) {
+      test('certifies no task for a repository whose $what the person changed', () async {
+        final work = await rework();
+        work.chooseMain('tools', agent: agent, model: model, effort: effort);
+
+        await work.start();
+
+        expect(source.orders, 1, reason: 'the order goes out with the choice');
+        expect(certified(), ['repo-build'], reason: 'the repository left as proposed alone');
+      });
+    }
+
+    // Harm: a task is certified though the person attends the work, for which a new task starts.
+    test('certifies none for work the person attends', () async {
+      final work = await rework(mode: 'AGENT');
+
+      expect(await work.start(), isTrue, reason: 'the order goes out');
+      expect(certified(), isEmpty, reason: 'no standing task takes an attended order');
+    });
+
+    // Harm: the person closes the form while they are asked, and the order goes out all the same, or the tasks left are
+    // certified for a start nobody wants any more.
+    test('orders nothing once the form closed while the person was asked', () async {
+      final work = await rework();
+      certifier.asked = () {
+        certifier.asked = null;
+        forms.remove(work);
+        work.dispose();
+      };
+
+      expect(await work.start(), isFalse, reason: 'nothing was ordered');
+      expect(source.orders, 0, reason: 'no order went out');
+      expect(certified(), ['repo-build'], reason: 'nobody is asked for the tasks left');
+    });
+
+    // Harm: the person certified every task and nothing starts, and the page does not say why.
+    test('says why the order was refused though the board changed while the person was asked', () async {
+      final work = await rework();
+      certifier.asked = () => source.push('demo', {...source.boards['demo']!, 'revision': 'r2'});
+      source.refusal = mockRefusal('ItemChanged', {'item': 'ST1', 'detail': 'Changed meanwhile.'});
+
+      expect(await work.start(), isFalse, reason: 'the planner refused the order');
+      expect(source.orders, 1, reason: 'the order went out');
+      expect(work.problem, planningFailureWords(source.refusal!), reason: 'the planner\'s reason is said');
+    });
+
+    // Harm: a changed line elsewhere on the board drops the order though every key stands.
+    test('orders though the board changed while the person was asked', () async {
+      final work = await rework();
+      certifier.asked = () => source.push('demo', {...source.boards['demo']!, 'revision': 'r2'});
+
+      expect(await work.start(), isTrue, reason: 'the planner judges the order');
+      expect(source.orders, 1, reason: 'one order');
+    });
+  });
+
+  // Harm: a first start, or a rework that begins in a new task, asks the person for a certificate nobody needs.
+  test('a start the planner names no standing task for certifies none', () async {
+    source.orderMode = 'UNATTENDED';
+    final certifier = FakeKeyCertifier();
+    final work = await form(
+      mode: 'UNATTENDED',
+      keys: PlanKeys(certifier, machineOf: (_, _) => 'laptop', now: () => _now),
+    );
+
+    expect(await work.start(), isTrue, reason: 'the planner took the order');
+    expect(certifier.tasks, isEmpty, reason: 'nobody is asked');
+  });
 
   // Harm: a start the person works with is pressed on a board they left, so its key is certified for another project.
   test('a board that moved on after the first press has no later start pressed', () async {

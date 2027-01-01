@@ -134,13 +134,18 @@ public final class WorkAnswers {
     }
 
     static StoryWorkProposal proposal(
-            final WorkRun.Proposed proposed, final Set<String> noModel, final RepositoryKeys keys) {
+            final WorkRun.Proposed proposed,
+            final Map<String, List<String>> goesOnIn,
+            final Set<String> noModel,
+            final RepositoryKeys keys) {
         final WorkProposal proposal = proposed.proposal();
         return new StoryWorkProposal(
                 proposal.modes(),
                 // An analysis has agents of its own, so its story's repositories get no main.
                 proposed.analysis() == null
-                        ? proposal.repositories().stream().map(WorkAnswers::repository).toList()
+                        ? proposal.repositories().stream()
+                                .map(each -> repository(each, goesOnIn.get(each.repository())))
+                                .toList()
                         : List.of(),
                 proposal.coordinator(),
                 proposal.comment(),
@@ -645,7 +650,7 @@ public final class WorkAnswers {
                         .orElse(null),
                 run.since(),
                 tasks.stream().anyMatch(PlanWorkTask::atWork),
-                run.repositories().stream().map(WorkAnswers::repository).toList(),
+                run.repositories().stream().map(each -> repository(each, null)).toList(),
                 run.comment(),
                 run.readingRounds(),
                 run.issueReadingRounds().stream()
@@ -818,7 +823,8 @@ public final class WorkAnswers {
                 ended.neverLands());
     }
 
-    private static PlanRepositoryWork repository(final WorkProposal.Repository repository) {
+    private static PlanRepositoryWork repository(
+            final WorkProposal.Repository repository, final @Nullable List<String> goesOnIn) {
         final WorkProposal.Main main = repository.main();
         return new PlanRepositoryWork(
                 repository.repository(),
@@ -837,7 +843,7 @@ public final class WorkAnswers {
                                 : main.offered().stream()
                                         .map(o -> new PlanOffer(o.agent(), o.model()))
                                         .toList()),
-                null);
+                goesOnIn);
     }
 
     /** Where a choice came from, or null when the rule said nothing. */

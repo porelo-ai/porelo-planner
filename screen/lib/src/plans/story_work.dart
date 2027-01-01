@@ -1062,6 +1062,7 @@ class StoryWork extends ChangeNotifier {
       passOver: passOver,
       findings: needsFindings ? findings.trim() : null,
     );
+    final standing = _standingTasks(mains);
     Object? token;
     final run = origin.runs.runOf(id);
     final epoch = run.epoch;
@@ -1097,6 +1098,15 @@ class StoryWork extends ChangeNotifier {
         identical(board, origin) &&
         story.id == id;
     try {
+      if (standing.isNotEmpty && pressed != null) {
+        if (await _certifyStanding(source, name, standing, pressed.until, owned) case final why?) {
+          // Whatever the board showed meanwhile, the person is told in the form they see.
+          if (!_disposed && generation == _generation && identical(board, origin)) problem = why;
+          return false;
+        }
+        // The person may have been asked meanwhile: a form that left its board or a run that was stopped orders nothing.
+        if (!owned()) return false;
+      }
       final order = await source.startStoryWork(request);
       // An order for a board that moved on is not shown, so the form stays open to choose again.
       if (!taken()) return false;
@@ -1130,8 +1140,11 @@ class StoryWork extends ChangeNotifier {
       await _pressWaiting(origin, source, name, id, run, epoch, started);
       return true;
     } catch (error) {
-      // The start of an analysis moves the story's issues, so the board may have moved on though it was refused.
-      if (valid() || request.analysis != null && owned()) {
+      // The start of an analysis moves the story's issues, so the board may have moved on though it was refused, as it
+      // may have while the person was asked to certify the standing tasks.
+      if (valid() ||
+          request.analysis != null && owned() ||
+          standing.isNotEmpty && !_disposed && generation == _generation && taken()) {
         problem = planningFailureWords(error);
         if (planningRefused(error, 'NotYetBuilt') || planningRefused(error, 'NotOffered')) {
           origin.unavailableActions['StartStoryWork'] = problem!;
@@ -1149,6 +1162,36 @@ class StoryWork extends ChangeNotifier {
         busy = false;
         _changed();
       }
+    }
+  }
+
+  /// The standing tasks this start goes on in, as the proposal names them. A task takes no other agent, model or effort
+  /// and nobody attends it, so a repository whose choice among [mains] is not the proposed one names none.
+  List<String> _standingTasks(List<StoryWorkMainAgent> mains) => [
+    if (keys != null && !analyzes && mode == 'UNATTENDED')
+      for (final repo in proposal!.repositories)
+        if (mains.where((each) => each.repository == repo.repository).firstOrNull case final chosen?
+            when chosen.agent == repo.main.agent &&
+                chosen.model == repo.main.model.trim() &&
+                // No effort is no choice: the task keeps its own.
+                (chosen.effort == null || chosen.effort == repo.main.effort))
+          ...?repo.goesOnIn,
+  ];
+
+  /// Has the [standing] tasks of [project] certified until [until] while the start is [wanted], and answers why nothing
+  /// is ordered, or null where none was refused.
+  Future<String?> _certifyStanding(
+    PlannerSource source,
+    String project,
+    List<String> standing,
+    DateTime until,
+    bool Function() wanted,
+  ) async {
+    try {
+      await keys!.certifyTasks(source: source, project: project, tasks: standing, until: until, wanted: wanted);
+      return null;
+    } catch (error) {
+      return 'Nothing was started. ${planningFailureWords(error)}';
     }
   }
 

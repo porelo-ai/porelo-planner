@@ -508,6 +508,74 @@ void main() {
     }
   });
 
+  // Harm: a rework over the standing tasks of one repository reads as failed though the planner took it, or an issue
+  // that no task works, or that two work, passes unseen.
+  test('the build of one repository is ordered as one task or as several that share its issues', () {
+    final proposal = readProposal(servedProposal());
+    final served = (servedOrder()['tasks'] as List).cast<Map<String, dynamic>>();
+    StoryWorkOrder order(List<List<String>> repo) {
+      final tasks = [
+        for (final (index, issues) in repo.indexed)
+          {
+            ...served.first,
+            'offer': servedOffer(3 + index),
+            'opensTerminal': index == 0 ? true : null,
+            'issues': issues,
+          }..removeWhere((_, value) => value == null),
+        served.last,
+      ];
+      return readOrder(
+        {
+          'revision': 'r1',
+          'tasks': tasks,
+          'starts': [for (final task in tasks) servedStarted(task['offer'] as String)],
+        },
+        request: servedRequest(),
+        proposal: proposal,
+      );
+    }
+
+    expect(
+      order([
+        ['PR1'],
+        ['PR1.1'],
+      ]).tasks,
+      hasLength(3),
+      reason: 'a task for each issue',
+    );
+    for (final (name, issues) in [
+      (
+        'an issue no task works',
+        [
+          ['PR1'],
+        ],
+      ),
+      (
+        'an issue two tasks work',
+        [
+          ['PR1', 'PR1.1'],
+          ['PR1.1'],
+        ],
+      ),
+      (
+        'an issue nobody asked for',
+        [
+          ['PR1', 'PR2'],
+          ['PR1.1'],
+        ],
+      ),
+      (
+        'a task over no issue',
+        [
+          ['PR1', 'PR1.1'],
+          <String>[],
+        ],
+      ),
+    ]) {
+      expect(() => order(issues), throwsNoAnswer, reason: name);
+    }
+  });
+
   // Harm: a request sends back the offered role's name over other parts, so the person confirmed one role and the
   // planner starts another.
   test('a request that sends back the offered role by its name with other parts is refused', () {

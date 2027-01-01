@@ -879,6 +879,68 @@ void main() {
       expect(keys.planOf(_src, 'demo', 'r2')?.refusal, contains('knows no machine that carries demo'), reason: 'said');
     });
 
+    Future<void> standing(PlanKeys keys) => keys.certifyTasks(
+      source: _src,
+      project: 'demo',
+      tasks: const ['build', 'build-2'],
+      until: _end,
+      wanted: () => true,
+    );
+
+    // Harm: the window is asked for a task of another machine or project, or for a shorter time than the person chose.
+    test('asks for each standing task by its machine, its project and its container', () async {
+      final host = FakeBlockHost()..certifyingTask = (_, _) async {};
+      await standing(_keys(BlockKeyCertifier(host, silence: _silence), machine: 'm1'));
+      expect(host.certifiedTasks, [
+        for (final name in ['build', 'build-2']) (BlockTask(machine: 'm1', project: 'demo', name: name), _end),
+      ], reason: 'both tasks, in their order, until the end chosen');
+    });
+
+    // Harm: the person is told that nothing started and not why, or the form waits for the window for good.
+    test('says which standing task was not certified and why', () async {
+      Future<String> refusal(
+        FakeBlockHost host, {
+        String? machine = 'm1',
+        Duration Function() silence = _silence,
+      }) async {
+        try {
+          await standing(_keys(BlockKeyCertifier(host, silence: silence), machine: machine));
+        } on PlanningRefusal catch (refused) {
+          return planningFailureWords(refused);
+        }
+        return 'certified';
+      }
+
+      expect(
+        await refusal(
+          FakeBlockHost()
+            ..certifyingTask = (task, _) async {
+              if (task.name == 'build-2') throw const BlockRefusal('TooLong', 'The end is too late.');
+            },
+        ),
+        'Task build-2 was not certified: The end is too late.',
+        reason: 'the window\'s words',
+      );
+      expect(
+        await refusal(FakeBlockHost()),
+        startsWith('Task build was not certified: This window does not offer'),
+        reason: 'a window that certifies no standing task',
+      );
+      expect(
+        await refusal(FakeBlockHost(), machine: null),
+        contains('knows no machine that carries demo'),
+        reason: 'no machine',
+      );
+      expect(
+        await refusal(
+          FakeBlockHost()..certifyingTask = (_, _) => Completer<void>().future,
+          silence: () => const Duration(milliseconds: 20),
+        ),
+        contains('did not answer'),
+        reason: 'no answer in time',
+      );
+    });
+
     // Harm: a window that never ends its certify leaves Certify more off for good.
     test('counts a window that sends no step in time as not having answered, and lets the person try again', () async {
       final host = FakeBlockHost();

@@ -19,18 +19,18 @@ dependencies:
     porelo_contracts_planner:
         git:
             url: https://github.com/porelo-ai/porelo-contracts.git
-            ref: 4c2bca6b6a15addee90df94a3ba75aefc66bd89f
+            ref: bcd2c92c73783315fffbcacaea93304c3c94d027
             path: generated/dart/porelo_contracts_planner
     porelo_contracts_wire:
         git:
             url: https://github.com/porelo-ai/porelo-contracts.git
-            ref: 4c2bca6b6a15addee90df94a3ba75aefc66bd89f
+            ref: bcd2c92c73783315fffbcacaea93304c3c94d027
             path: generated/dart/porelo_contracts_wire
     # What the window offers a building block and a block offers the window.
     porelo_block:
         git:
             url: https://github.com/porelo-ai/porelo-frontend.git
-            ref: 5d297eca158e6a38f0f2f5cc1c43cbb4d0a7ec20
+            ref: 1367bb7da7c70a5d6f8c66a8314e7fa4c1a532fc
             path: packages/porelo_block
 
 dev_dependencies:

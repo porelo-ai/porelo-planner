@@ -503,6 +503,141 @@ class ReworkPlacesTest extends WorkRunSupport {
         return p;
     }
 
+    /** AA1 built by task, read and moved back from Review, before the person starts it again. */
+    private static Planner back() {
+        final Planner p = new Planner(new Fixture());
+        p.order();
+        final Offer build = p.offered();
+        p.started("task", build);
+        p.ended("task", build, "porelo/task", "Built");
+        final Offer reader = p.offered();
+        p.started("reader", reader);
+        p.ended("reader", reader, "porelo/task", "Findings:\n");
+        p.f.store.current = moved(p.f.store.current, "AA1", "Backlog");
+        return p;
+    }
+
+    /** What Porelo says of the pull request of task, and whether the rework goes on in task. */
+    enum Said {
+        OPEN(true, p -> p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN, COMMIT, ADDRESS))),
+        NONE_KNOWN(true, p -> {}),
+        OPEN_BUT_THE_TASK_GONE(
+                false,
+                p -> {
+                    p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN, COMMIT, ADDRESS));
+                    p.porelo.live.clear();
+                }),
+        ANOTHERS_COMMIT(
+                false,
+                p -> {
+                    p.address("AA1");
+                    p.porelo.own.put("task", refusal("HeadNotInGate", null));
+                }),
+        MERGED(false, p -> p.porelo.own.put("task", says(ReviewOpen.Decision.MERGED))),
+        CLOSED(false, p -> p.porelo.own.put("task", says(ReviewOpen.Decision.CLOSED))),
+        UNREADABLE(false, p -> p.porelo.own.put("task", refusal("PlaceUnreadable", "ForgeSilent"))),
+        NO_LIST_OF_TASKS(false, p -> p.porelo.unlisted = true);
+
+        final boolean goesOn;
+        final java.util.function.Consumer<Planner> at;
+
+        Said(final boolean goesOn, final java.util.function.Consumer<Planner> at) {
+            this.goesOn = goesOn;
+            this.at = at;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Said.class)
+    void beforeTheOrderItNamesTheTaskTheStartThenGoesOnIn(final Said said) {
+        // Harm: the person certifies a task the rework does not go on in, or the one it goes on in
+        // is not named and its start is refused since its certificate ended.
+        final Planner p = back();
+        said.at.accept(p);
+        final Snapshot before = p.snapshot();
+
+        assertThat(p.places.goesOnIn("ST1", "alpha", List.of("AA1")))
+                .as("the task named before the order")
+                .isEqualTo(said.goesOn ? List.of("task") : List.of());
+        assertThat(p.snapshot()).as("nothing is written").isSameAs(before);
+
+        p.order();
+        p.pass();
+        assertThat(p.calls.stream().map(PoreloStarts.Offer::rerun).filter("task"::equals).toList())
+                .as("the task its start then goes on in")
+                .isEqualTo(said.goesOn ? List.of("task") : List.of());
+    }
+
+    @Test
+    void noTaskIsNamedForAStartThatLeavesTheWorkBehind() {
+        // Harm: the person was told their next start begins from main, and certifies the old task.
+        final Planner p = picked(new NextStep.Settings("UNATTENDED", "claude", "opus"), true);
+        p.later();
+        asksAboutItsPullRequest(p, "OTHER_CHOICE");
+
+        assertThat(p.places.goesOnIn("ST1", "alpha", List.of("AA1")))
+                .as("a start anew goes on in no task")
+                .isEmpty();
+    }
+
+    /** AA1 and AA2, each built last by a task of its own in the repository. */
+    private static Planner twoBuilds(final String repository) {
+        final Fixture f = new Fixture();
+        f.store.current = withSiblingIssue(f.store.current);
+        final Planner p = new Planner(f);
+        final Map<String, IssueBuild> builds = new LinkedHashMap<>();
+        for (final String issue : List.of("AA1", "AA2")) {
+            p.porelo.live.add("task-" + issue);
+            builds.put(
+                    issue,
+                    new IssueBuild(
+                            java.util.UUID.randomUUID().toString(),
+                            "task-" + issue,
+                            repository,
+                            List.of(landing("feature/" + issue)),
+                            null,
+                            false));
+        }
+        f.record.value = f.record.value.withBuilds(builds);
+        return p;
+    }
+
+    @Test
+    void eachTaskThatBuiltOneOfTheIssuesIsNamed() {
+        // Harm: one of two reworks of a press is refused since nobody certified its task.
+        final Planner p = twoBuilds("alpha");
+
+        assertThat(p.places.goesOnIn("ST1", "alpha", List.of("AA1", "AA2")))
+                .as("the task of each issue")
+                .containsExactly("task-AA1", "task-AA2");
+    }
+
+    @Test
+    void whereOneAnswerIsMissingNoTaskIsNamed() {
+        // Harm: a part of an answer is taken for the whole of it.
+        final Planner p = twoBuilds("alpha");
+        p.porelo.own.put("task-AA2", refusal("PlaceUnreadable", "ForgeSilent"));
+
+        assertThat(p.places.goesOnIn("ST1", "alpha", List.of("AA1", "AA2")))
+                .as("no task while one is not known")
+                .isEmpty();
+    }
+
+    @Test
+    void poreloIsNotAskedForIssuesNoTaskBuiltThere() {
+        // Harm: every proposal of a first build waits for Porelo, or a task of another repository
+        // is certified for it.
+        final Planner p = twoBuilds("elsewhere");
+
+        assertThat(p.places.goesOnIn("ST1", "alpha", List.of("AA1", "AA2")))
+                .as("no task of this repository")
+                .isEmpty();
+        assertThat(new Planner(new Fixture()).places.goesOnIn("ST1", "alpha", List.of("AA1")))
+                .as("no task of an issue never built")
+                .isEmpty();
+        assertThat(p.porelo.asked).as("what Porelo was asked").isEmpty();
+    }
+
     private static void chooses(final Planner p, final String issue) {
         p.run.choose(
                 "ST1", issue, 1, ReadingCycle.Choice.REWORK, "", Basis.of(p.f.store.board()), null);

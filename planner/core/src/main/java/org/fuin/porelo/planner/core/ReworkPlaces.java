@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -17,7 +18,9 @@ import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.Start;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -151,6 +154,45 @@ public final class ReworkPlaces implements StartPlaces {
         return decide(candidate, subject);
     }
 
+    /**
+     * The tasks that stand and that a start of a story's issues would go on in, judged now as right
+     * before its Start, before any offer of it exists. Nothing is written or kept.
+     *
+     * @param story the story the start is for
+     * @param repository the repository it works in
+     * @param issues its issues there
+     * @return the tasks' names, none where each starts in a new task, where nothing would start, or
+     *     where an answer of Porelo is missing or not whole
+     */
+    public List<String> goesOnIn(
+            final String story, final String repository, final List<String> issues) {
+        final Snapshot kept = work.get().snapshot();
+        final Run old = kept.runs().get(StartOrders.key(kept, story, Start.NONE));
+        final Snapshot snapshot = kept.withBuilds(BuildStarts.leftBehind(kept, old, issues));
+        final List<String> tasks = new ArrayList<>();
+        for (final List<String> together : BuildStarts.apart(snapshot, repository, issues)) {
+            final List<IssueBuild> builds = new ArrayList<>();
+            for (final String issue : together) {
+                final IssueBuild build = IssueBuilds.of(snapshot, issue, repository);
+                if (build != null) {
+                    builds.add(build);
+                }
+            }
+            if (builds.stream().allMatch(IssueBuild::anew)) {
+                continue;
+            }
+            final String task = builds.getFirst().task();
+            final Found found = found(null, task, builds);
+            if (found instanceof Found.Waits) {
+                return List.of();
+            }
+            if (found instanceof Found.Open || found instanceof Found.Standing) {
+                tasks.add(task);
+            }
+        }
+        return List.copyOf(tasks);
+    }
+
     private At decide(final OfferStarts.Candidate candidate, final BuildStarts.Subject subject) {
         final String offer = candidate.offered().offer();
         final List<Found> all = new ArrayList<>();
@@ -159,7 +201,7 @@ public final class ReworkPlaces implements StartPlaces {
                     subject.builds().values().stream()
                             .filter(build -> build.task().equals(task))
                             .toList();
-            all.add(judged(offer, found(offer, task, builds), builds));
+            all.add(judged(offer, found(refused.get(offer), task, builds), builds));
         }
         for (final Found found : all) {
             if (found instanceof Found.Waits waits) {
@@ -287,8 +329,14 @@ public final class ReworkPlaces implements StartPlaces {
                                 candidate.display()));
     }
 
-    /** Asks Porelo for the pull request of a build: by its task, then by the address kept. */
-    private Found found(final String offer, final String task, final List<IssueBuild> builds) {
+    /**
+     * Asks Porelo for the pull request of a build: by its task, then by the address kept. It writes
+     * nothing.
+     *
+     * @param anothers the head a start was refused at for a commit of somebody else, or null
+     */
+    private Found found(
+            final @Nullable String anothers, final String task, final List<IssueBuild> builds) {
         final String said = "the pull request of task " + task;
         final ReviewOpen own;
         try {
@@ -321,7 +369,7 @@ public final class ReworkPlaces implements StartPlaces {
             return new Found.Waits(WorkRun.PLACE_UNREADABLE, said + " names no head");
         }
         final String address = own.pullRequest() == null ? address(builds) : own.pullRequest();
-        if (head.equals(refused.get(offer))) {
+        if (head.equals(anothers)) {
             return elsewhere(address, said + " holds a commit of somebody else");
         }
         try {
@@ -360,7 +408,7 @@ public final class ReworkPlaces implements StartPlaces {
     private static @Nullable String address(final List<IssueBuild> builds) {
         return builds.stream()
                 .map(IssueBuild::pullRequest)
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .findFirst()
                 .orElse(null);
     }

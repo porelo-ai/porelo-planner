@@ -87,6 +87,9 @@ public class WorkService {
     /** The agents of this machine that take no model, as Porelo lists them. */
     private volatile java.util.function.Supplier<java.util.Set<String>> noModel = java.util.Set::of;
 
+    /** The standing tasks a proposed start goes on in. */
+    private volatile ReworkTasks reworkTasks = ReworkTasks.NONE;
+
     private volatile java.util.function.Consumer<String> owing = project -> {};
 
     /** Why each offer whose result waits waits, so a line is logged when it changes. */
@@ -226,6 +229,15 @@ public class WorkService {
      */
     void takingNoModel(final java.util.function.Supplier<java.util.Set<String>> agents) {
         this.noModel = agents;
+    }
+
+    /**
+     * Gives the proposal the standing tasks its work goes on in.
+     *
+     * @param tasks names them
+     */
+    void goingOnIn(final ReworkTasks tasks) {
+        this.reworkTasks = tasks;
     }
 
     /** A checked start body whose repository role names still need the project's definitions. */
@@ -722,8 +734,15 @@ public class WorkService {
     /** Proposes work without recording or starting it. */
     public StoryWorkProposal proposeStoryWork(
             final String project, final String checked, final StoryWorkProposalRequest body) {
+        final WorkRun.Proposed proposed =
+                projects.work(project).proposed(checked, body.to(), body.issues());
         return WorkAnswers.proposal(
-                projects.work(project).proposed(checked, body.to(), body.issues()),
+                proposed,
+                // Asked once the proposal stands, so Porelo is never waited for under the record's
+                // lock.
+                proposed.analysis() == null
+                        ? reworkTasks.of(project, checked, proposed.proposal())
+                        : Map.of(),
                 noModel.get(),
                 RepositoryKeys.of(projects.store(project).board()));
     }

@@ -1325,6 +1325,7 @@ class WorkAnswersTest {
                                                         org.fuin.porelo.planner.core.porelo
                                                                 .ReleaseRepositories.NONE,
                                                         null),
+                                                Map.of(),
                                                 java.util.Set.of(),
                                                 RepositoryKeys.SAME)
                                         .repositories()
@@ -1574,6 +1575,7 @@ class WorkAnswersTest {
                                                 org.fuin.porelo.planner.core.porelo
                                                         .ReleaseRepositories.NONE,
                                                 null),
+                                        Map.of(),
                                         java.util.Set.of("stub", "codex"),
                                         RepositoryKeys.SAME)
                                 .noModel())
@@ -1586,6 +1588,7 @@ class WorkAnswersTest {
                                                 org.fuin.porelo.planner.core.porelo
                                                         .ReleaseRepositories.NONE,
                                                 null),
+                                        Map.of(),
                                         java.util.Set.of(),
                                         RepositoryKeys.SAME)
                                 .noModel())
