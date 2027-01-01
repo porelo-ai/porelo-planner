@@ -1216,8 +1216,8 @@ class _AnalysisViewState extends State<AnalysisView> {
 
   Widget _group(Analysis read, String name, List<AnalysisPoint> points, bool narrow, bool answering) {
     final open = _open.contains(name);
-    final decide = points.where((point) => point.toDecide).length;
-    final blocking = points.where((point) => point.blocking).length;
+    final decide = points.where(read.undecidedYet).length;
+    final blocking = points.where(read.blocking).length;
     final summary = Text.rich(
       key: Key('analysis-group-summary $name'),
       TextSpan(
@@ -1297,7 +1297,7 @@ class _AnalysisViewState extends State<AnalysisView> {
               padding: EdgeInsets.only(left: narrow ? 20 : 26, bottom: 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [for (final point in points) _point(point, narrow, answering)],
+                children: [for (final point in points) _point(read, point, narrow, answering)],
               ),
             ),
         ],
@@ -1341,7 +1341,7 @@ class _AnalysisViewState extends State<AnalysisView> {
     _ => 'Accepted',
   };
 
-  Widget _point(AnalysisPoint point, bool narrow, bool answering) {
+  Widget _point(Analysis read, AnalysisPoint point, bool narrow, bool answering) {
     final (label, back, fore) = _pointChip(point);
     final chip = _Chip(label, back: back, fore: fore);
     final head = Wrap(
@@ -1352,11 +1352,13 @@ class _AnalysisViewState extends State<AnalysisView> {
         if (narrow) chip,
         Text(_pointHead(point), style: const TextStyle(fontWeight: FontWeight.w600)),
         Text('by ${point.agent}', style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
-        if (point.blocks ?? false)
+        if ((point.blocks ?? false) && !read.settled(point))
           const _Chip('blocks', back: AnalysisColors.blockingSoft, fore: AnalysisColors.blocking),
       ],
     );
-    final rejecting = _rejecting == point.key && !(_shown?.over ?? false);
+    // Nothing is left to decide on a finding its answers settled.
+    final settled = read.settled(point);
+    final rejecting = _rejecting == point.key && !settled && !(_shown?.over ?? false);
     final console = _console;
     final reject = _action(
       'Reject',
@@ -1375,7 +1377,7 @@ class _AnalysisViewState extends State<AnalysisView> {
         head,
         const SizedBox(height: 2),
         Text(_pointText(point)),
-        if (point.toDecide && point.answerable && answering && !rejecting) ...[
+        if (read.undecidedYet(point) && point.answerable && answering && !rejecting) ...[
           const SizedBox(height: 4),
           Wrap(
             spacing: 4,
@@ -1400,7 +1402,7 @@ class _AnalysisViewState extends State<AnalysisView> {
             ],
           ),
         ],
-        if (point.standing == AnalysisPointStanding.inDiscussion)
+        if (point.standing == AnalysisPointStanding.inDiscussion && !settled)
           const Text(
             'In discussion · decide when ready',
             style: TextStyle(color: AnalysisColors.violet, fontWeight: FontWeight.w500),

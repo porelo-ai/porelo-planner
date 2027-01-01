@@ -119,7 +119,7 @@ class _NotTakenOver extends StatelessWidget {
   Widget build(BuildContext context) {
     final left = [
       for (final point in read.points)
-        // A blocking finding whose question was answered is settled by that answer.
+        // A blocking finding whose questions were all answered is settled by the answers.
         if (point.standing == AnalysisPointStanding.rejected || read.undecided.contains(point)) point,
     ];
     return Column(

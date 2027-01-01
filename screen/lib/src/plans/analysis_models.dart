@@ -10,11 +10,26 @@ extension AnalysisModelView on Analysis {
     _ => true,
   };
 
+  /// Whether [point] is a blocking finding that the person settled by answering every question that carries it, as the
+  /// planner judges it.
+  bool settled(AnalysisPoint point) {
+    if (point.kind != AnalysisPointKind.finding || !(point.blocks ?? false)) return false;
+    final carrying = questions.where((question) => question.agent == point.agent && question.finding == point.id);
+    return carrying.isNotEmpty && carrying.every((question) => !question.open);
+  }
+
+  /// Whether [point] is still to decide: neither the person's answer to it nor one to its questions settled it.
+  bool undecidedYet(AnalysisPoint point) => point.toDecide && !settled(point);
+
+  /// Whether [point] holds the acceptance now.
+  bool blocking(AnalysisPoint point) =>
+      point.kind == AnalysisPointKind.finding && (point.blocks ?? false) && undecidedYet(point);
+
   /// The points still to decide.
-  int get toDecide => points.where((point) => point.toDecide).length;
+  int get toDecide => points.where(undecidedYet).length;
 
   /// The points not decided yet that its acceptance takes along: never a blocking finding, which only its rejection or
-  /// the answer to its question lifts.
+  /// the answers to its questions lift.
   List<AnalysisPoint> get undecided => [
     for (final point in points)
       if (point.toDecide && !(point.kind == AnalysisPointKind.finding && (point.blocks ?? false))) point,
@@ -68,7 +83,7 @@ extension AnalysisReleaseView on AnalysisRelease {
 
 /// What the screen reads of a point beyond its members.
 extension AnalysisPointView on AnalysisPoint {
-  /// Whether the person still has to accept or reject it.
+  /// Whether the person neither accepted nor rejected it.
   bool get toDecide => standing == AnalysisPointStanding.open || standing == AnalysisPointStanding.inDiscussion;
 
   /// Whether this screen knows what it is, so the person can answer it here.
@@ -76,9 +91,6 @@ extension AnalysisPointView on AnalysisPoint {
     AnalysisPointKind.issue || AnalysisPointKind.finding || AnalysisPointKind.proposal => true,
     _ => false,
   };
-
-  /// Whether it holds the acceptance now.
-  bool get blocking => kind == AnalysisPointKind.finding && (blocks ?? false) && toDecide;
 
   /// The issues it names, each once: one for an issue's analysis or a proposal on one issue.
   List<String> get named => {?issue, ...?issues}.toList();

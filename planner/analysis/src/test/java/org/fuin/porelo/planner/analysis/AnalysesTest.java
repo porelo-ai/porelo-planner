@@ -591,6 +591,64 @@ class AnalysesTest {
                         "decision o/porelo#11 Keep the setting? Drop it: Build only the order.");
     }
 
+    // Harm: a finding of two questions is told as settled while the person still owes one answer.
+    @Test
+    void aScopeFindingOfTwoQuestionsBlocksUntilBothAreAnswered() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        final String two =
+                Fakes.scopeFinding("f1", "q1").replaceFirst("]$", "")
+                        + ","
+                        + Fakes.scopeQuestion("q2", "f1").substring("\"questions\":[".length());
+        analyses.resultGiven(
+                id, "porelo", Fakes.result(1, "ASKING", two, Fakes.analysesOf("porelo")));
+
+        analyses.answerQuestions(
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "a", null)),
+                Fakes.ANY_DECISION);
+        assertThat(analyses.view(id).waiting())
+                .as("one of two answered")
+                .contains("The finding porelo/f1 blocks.");
+
+        analyses.answerQuestions(
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q2"), "a", null)),
+                Fakes.ANY_DECISION);
+        assertThat(analyses.view(id).waiting())
+                .as("both answered")
+                .doesNotContain("The finding porelo/f1 blocks.");
+    }
+
+    // Harm: the screen shows a finding as settled by an answer that no longer carries it, while the
+    // acceptance is refused for it.
+    @Test
+    void anAnsweredQuestionItsAgentDroppedIsShownButNoLongerCarriesTheFinding() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        final String both = Fakes.scopeFinding("f1", "q1");
+        analyses.resultGiven(
+                id, "porelo", Fakes.result(1, "ASKING", both, Fakes.analysesOf("porelo")));
+        analyses.answerQuestions(
+                id,
+                List.of(new QuestionAnswer(Fakes.key(analyses, id, "porelo/q1"), "a", null)),
+                Fakes.ANY_DECISION);
+
+        final String alone = both.substring(0, both.indexOf(",\"questions\""));
+        analyses.resultGiven(
+                id, "porelo", Fakes.result(1, "DONE", alone, Fakes.analysesOf("porelo")));
+
+        final AnalysisView view = analyses.view(id);
+        assertThat(view.waiting()).contains("The finding porelo/f1 blocks.");
+        assertThat(view.questions())
+                .singleElement()
+                .satisfies(
+                        question -> {
+                            assertThat(question.answer()).as("the answer stays").isNotNull();
+                            assertThat(question.question().finding()).as("carries").isNull();
+                        });
+    }
+
     // Harm: an analysis is accepted while a question is still open.
     @Test
     void theAcceptanceIsRefusedWhileAQuestionToThePersonOrBetweenAgentsIsOpen() {

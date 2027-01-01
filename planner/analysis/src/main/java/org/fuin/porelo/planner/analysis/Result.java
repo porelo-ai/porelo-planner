@@ -209,6 +209,11 @@ public record Result(
             choices = List.copyOf(choices);
             open = List.copyOf(open);
         }
+
+        /** The question, carrying no finding. */
+        Question withoutFinding() {
+            return new Question(id, text, example, issues, choices, null, open);
+        }
     }
 
     /**

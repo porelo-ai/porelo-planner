@@ -344,9 +344,12 @@ AnalysisQuestion _question(
   List<String> issues = const ['o/p#1'],
   String standing = AnalysisQuestionStanding.open,
   AnalysisQuestionAnswer? answer,
+  String agent = 'Agent MCP',
+  String? finding,
 }) => AnalysisQuestion(
   key: key,
-  agent: 'Agent MCP',
+  agent: agent,
+  finding: finding,
   task: _taskMcp,
   text: 'Question $key?',
   example: 'Example of $key.',
@@ -524,6 +527,58 @@ void main() {
     source.live.value = _analysis(points: const []);
     await tester.pump();
     expect(_enabled(tester, 'analysis-accept'), isTrue);
+  });
+
+  // Harm: the person looks for what still blocks at a finding whose questions are all answered.
+  testWidgets('a blocking finding counts as settled once all its questions are answered', (tester) async {
+    AnalysisQuestion asked(String key, {required bool answered, String agent = 'Software architect'}) => _question(
+      key,
+      agent: agent,
+      finding: 'p3',
+      standing: answered ? AnalysisQuestionStanding.answered : AnalysisQuestionStanding.open,
+    );
+    final finding = AnalysisPoint.fromJson({..._blocking.toJson(), 'standing': AnalysisPointStanding.inDiscussion});
+    final summary = find.byKey(const Key('analysis-group-summary o/p#1'));
+    String line() => tester.widget<Text>(summary).textSpan!.toPlainText();
+
+    final source = _Source(_analysis(points: [finding]));
+    await _show(tester, source, window: Object());
+    await _tap(tester, 'analysis-group o/p#1');
+    void blocks(String why) {
+      expect(line(), '1 point · 1 to decide · 1 blocking', reason: why);
+      expect(find.text('1 to decide'), findsOneWidget, reason: why);
+      expect(find.text('blocks'), findsOneWidget, reason: why);
+      expect(find.text('In discussion · decide when ready'), findsOneWidget, reason: why);
+      expect(find.byKey(Key('analysis-point-accept ${finding.key}')), findsOneWidget, reason: why);
+      expect(find.byKey(Key('analysis-point-reject ${finding.key}')), findsOneWidget, reason: why);
+    }
+
+    blocks('no question carries it');
+    source.live.value = _analysis(
+      points: [finding],
+      questions: [asked('q1', answered: true), asked('q2', answered: false)],
+    );
+    await tester.pump();
+    blocks('one of its questions is open');
+    source.live.value = _analysis(
+      points: [finding],
+      questions: [asked('q1', answered: true, agent: 'Agent Planner')],
+    );
+    await tester.pump();
+    blocks("the question carries another agent's finding");
+
+    source.live.value = _analysis(
+      points: [finding],
+      questions: [asked('q1', answered: true), asked('q2', answered: true)],
+    );
+    await tester.pump();
+    expect(line(), '1 point · all decided');
+    expect(find.text('0 to decide'), findsOneWidget);
+    expect(find.text('blocks'), findsNothing);
+    expect(find.text('In discussion · decide when ready'), findsNothing);
+    for (final action in ['accept', 'reject', 'discuss']) {
+      expect(find.byKey(Key('analysis-point-$action ${finding.key}')), findsNothing, reason: action);
+    }
   });
 
   testWidgets('Extend sends the hours and tokens per issue entered, after certify', (tester) async {

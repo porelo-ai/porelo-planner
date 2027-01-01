@@ -1997,6 +1997,7 @@ public final class Analyses {
                             answer == null ? null : answer.filed()));
         }
         final List<AnalysisView.QuestionView> questions = new ArrayList<>();
+        final Set<QuestionRef> newest = new HashSet<>(state.questions());
         for (final QuestionRef question : state.shownQuestions()) {
             final QuestionAnswer answer = state.answerOf(question);
             final String key = marked(question);
@@ -2005,7 +2006,10 @@ public final class Analyses {
                             key,
                             question.agent(),
                             state.tasks.get(question.agent()),
-                            question.question(),
+                            // One its agent dropped settles no finding of the newest result.
+                            newest.contains(question)
+                                    ? question.question()
+                                    : question.question().withoutFinding(),
                             answer != null
                                     ? Standing.ANSWERED
                                     : question.equals(state.discussed.get(question.key()))
@@ -3499,7 +3503,7 @@ public final class Analyses {
 
         /**
          * The points an acceptance takes along: those the person has not decided. A blocking
-         * finding is never one, since only its rejection or its question's answer lifts it.
+         * finding is never one, since only its rejection or its questions' answers lift it.
          */
         List<PointRef> undecided() {
             return points().stream()
@@ -3796,14 +3800,15 @@ public final class Analyses {
                     : agent + " has no finished result since your answer.";
         }
 
-        /** Whether the person answered the question that carries the agent's finding. */
+        /** Whether the person answered every question that carries the agent's finding. */
         private boolean settled(final String agent, final Result.Finding finding) {
-            return questions().stream()
-                    .anyMatch(
-                            question ->
-                                    question.agent().equals(agent)
-                                            && finding.id().equals(question.question().finding())
-                                            && answerOf(question) != null);
+            final List<QuestionRef> carrying =
+                    questions().stream()
+                            .filter(question -> question.agent().equals(agent))
+                            .filter(question -> finding.id().equals(question.question().finding()))
+                            .toList();
+            return !carrying.isEmpty()
+                    && carrying.stream().allMatch(question -> answerOf(question) != null);
         }
 
         List<QuestionRef> questions() {
