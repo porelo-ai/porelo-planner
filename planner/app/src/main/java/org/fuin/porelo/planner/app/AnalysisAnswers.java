@@ -114,36 +114,30 @@ final class AnalysisAnswers {
     }
 
     private static AnalysisAgent agent(final AnalysisView.AgentView view) {
-        final AnalysisAgent made = agent(view.agent(), view.task());
-        return new AnalysisAgent(
-                made.name(),
-                made.kind(),
-                made.repositories(),
-                made.wholeProject(),
-                made.role(),
-                made.model(),
-                made.task(),
-                view.live().name(),
-                view.results(),
-                view.resultRevision(),
-                view.refused(),
-                view.found() == null ? null : view.found());
+        return agent(view.agent(), view.task()).toBuilder()
+                .live(view.live().name())
+                .results(view.results())
+                .resultRevision(view.resultRevision())
+                .refused(view.refused())
+                .found(view.found())
+                .build();
     }
 
     private static AnalysisAgent agent(final Agent agent, final @Nullable Task task) {
-        return new AnalysisAgent(
-                agent.name(),
-                agent.kind().name(),
-                agent.repositories(),
-                agent.wholeProject(),
-                agent.role(),
-                agent.model(),
-                task(task),
-                AnalysisAgent.LiveWords.WAITING,
-                0,
-                0,
-                List.of(),
-                null);
+        return AnalysisAgent.builder()
+                .name(agent.name())
+                .kind(agent.kind().name())
+                .repositories(agent.repositories())
+                .wholeProject(agent.wholeProject())
+                .role(agent.role())
+                .model(agent.model())
+                .task(task(task))
+                .live(AnalysisAgent.LiveWords.WAITING)
+                .results(0)
+                .resultRevision(0)
+                .refused(List.of())
+                .found(null)
+                .build();
     }
 
     /** An open analysis, as the list of projects names it. */

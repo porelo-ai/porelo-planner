@@ -480,19 +480,21 @@ final class ProjectWorks {
             }
             final Ended ended = offer.ended();
             tasks.add(
-                    new ProjectWorkTask(
-                            offer.id(),
-                            offer.task(),
-                            offer.binding().issues(),
-                            offer.binding().role().name(),
-                            offer.binding().state(),
-                            String.valueOf(offer.since()),
-                            atWork,
-                            ended == null ? null : ended.at(),
-                            offer.arguments().place() == null
-                                    ? null
-                                    : WorkAnswers.place(offer.arguments().place()),
-                            AnswerValues.whole(held.of(offer.task()))));
+                    ProjectWorkTask.builder()
+                            .key(offer.id())
+                            .task(offer.task())
+                            .issues(offer.binding().issues())
+                            .role(offer.binding().role().name())
+                            .state(offer.binding().state())
+                            .since(String.valueOf(offer.since()))
+                            .atWork(atWork)
+                            .lastReport(ended == null ? null : ended.at())
+                            .place(
+                                    offer.arguments().place() == null
+                                            ? null
+                                            : WorkAnswers.place(offer.arguments().place()))
+                            .threads(AnswerValues.whole(held.of(offer.task())))
+                            .build());
         }
         return tasks;
     }

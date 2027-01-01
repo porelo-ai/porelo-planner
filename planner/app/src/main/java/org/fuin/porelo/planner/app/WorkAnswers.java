@@ -604,35 +604,39 @@ public final class WorkAnswers {
                         .filter(o -> o.task() != null)
                         .map(
                                 o ->
-                                        new PlanWorkTask(
-                                                String.valueOf(o.task()),
-                                                String.valueOf(o.containerId()),
-                                                o.machine(),
-                                                o.arguments().repository(),
-                                                o.binding().issues(),
-                                                o.binding().state(),
-                                                o.binding().rule().done(),
-                                                o.arguments().mode(),
-                                                o.arguments().agent(),
-                                                o.arguments().model(),
+                                        PlanWorkTask.builder()
+                                                .task(String.valueOf(o.task()))
+                                                .containerId(String.valueOf(o.containerId()))
+                                                .machine(o.machine())
+                                                .repository(o.arguments().repository())
+                                                .issues(o.binding().issues())
+                                                .state(o.binding().state())
+                                                .done(o.binding().rule().done())
+                                                .mode(o.arguments().mode())
+                                                .agent(o.arguments().agent())
+                                                .model(o.arguments().model())
                                                 // The effort its order said it uses, never the
                                                 // offer's.
-                                                o.arguments().used(),
+                                                .effort(o.arguments().used())
                                                 // The role the task was started with, which
                                                 // its offer's rule bound.
-                                                role(
-                                                        Objects.requireNonNull(
-                                                                o.arguments().role(),
-                                                                "a run's task has a role")),
-                                                o.arguments().readLanded(),
-                                                String.valueOf(o.since()),
-                                                WorkRun.atWork(run, o, board),
-                                                ended(o.ended()),
-                                                o.arguments().place() == null
-                                                        ? null
-                                                        : place(o.arguments().place()),
-                                                AnswerValues.whole(
-                                                        held.of(String.valueOf(o.task())))))
+                                                .role(
+                                                        role(
+                                                                Objects.requireNonNull(
+                                                                        o.arguments().role(),
+                                                                        "a run's task has a role")))
+                                                .readLanded(o.arguments().readLanded())
+                                                .since(String.valueOf(o.since()))
+                                                .atWork(WorkRun.atWork(run, o, board))
+                                                .ended(ended(o.ended()))
+                                                .place(
+                                                        o.arguments().place() == null
+                                                                ? null
+                                                                : place(o.arguments().place()))
+                                                .held(
+                                                        AnswerValues.whole(
+                                                                held.of(String.valueOf(o.task()))))
+                                                .build())
                         .toList();
         return new PlanWork(
                 run.id(),

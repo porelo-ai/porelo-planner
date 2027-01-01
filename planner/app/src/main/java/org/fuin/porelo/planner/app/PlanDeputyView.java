@@ -31,11 +31,13 @@ final class PlanDeputyView {
                 deputy.ran().stream()
                         .map(
                                 ran ->
-                                        new PlanDeputyRun(
-                                                ran.since().toString(),
-                                                ran.until() == null
-                                                        ? null
-                                                        : ran.until().toString()))
+                                        PlanDeputyRun.builder()
+                                                .since(ran.since().toString())
+                                                .until(
+                                                        ran.until() == null
+                                                                ? null
+                                                                : ran.until().toString())
+                                                .build())
                         .toList(),
                 deputy.acts().stream()
                         .map(

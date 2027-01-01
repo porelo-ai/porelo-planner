@@ -1387,29 +1387,30 @@ public class PlanService {
         final @Nullable String priority = issue == null ? null : issue.priority();
         final @Nullable Instant start = placed.start();
         final @Nullable Instant end = placed.end();
-        return new PlanPlacement(
-                placed.group(),
-                placed.issue(),
-                issue == null ? null : issue.shortName(),
-                placed.lane(),
-                placed.subLane(),
-                placed.repository(),
-                placed.kind(),
+        return PlanPlacement.builder()
+                .group(placed.group())
+                .issue(placed.issue())
+                .shortName(issue == null ? null : issue.shortName())
+                .lane(placed.lane())
+                .subLane(placed.subLane())
+                .repository(placed.repository())
+                .kind(placed.kind())
                 // Absent where it says nothing, as the contract writes no null.
-                placed.needs().isEmpty() ? null : placed.needs(),
-                placed.critical() ? Boolean.TRUE : null,
-                placed.unestimated() ? Boolean.TRUE : null,
-                issue == null ? null : issue.title(),
-                size == null || !SIZES.contains(size) ? null : size,
-                priority == null || !PRIORITIES.contains(priority) ? null : priority,
-                issue == null ? null : AnswerValues.text(issue.link()),
-                placed.parent(),
-                placed.step(),
-                placed.order(),
-                reason(placed.reason()),
-                placed.startsNow(),
-                start == null ? null : start.toString(),
-                end == null ? null : end.toString());
+                .needs(placed.needs().isEmpty() ? null : placed.needs())
+                .critical(placed.critical() ? Boolean.TRUE : null)
+                .unestimated(placed.unestimated() ? Boolean.TRUE : null)
+                .title(issue == null ? null : issue.title())
+                .size(size == null || !SIZES.contains(size) ? null : size)
+                .priority(priority == null || !PRIORITIES.contains(priority) ? null : priority)
+                .link(issue == null ? null : AnswerValues.text(issue.link()))
+                .parent(placed.parent())
+                .step(placed.step())
+                .order(placed.order())
+                .reason(reason(placed.reason()))
+                .startsNow(placed.startsNow())
+                .start(start == null ? null : start.toString())
+                .end(end == null ? null : end.toString())
+                .build();
     }
 
     /** The sizes and priorities the description names; another the store holds is left out. */
