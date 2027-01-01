@@ -161,7 +161,7 @@ public final class Velocity {
     }
 
     /** Whether a state ended the work with a result. */
-    private static boolean finished(final Workflow workflow, final String state) {
+    static boolean finished(final Workflow workflow, final String state) {
         return workflow.closed().contains(state) && !REJECTED.equals(state);
     }
 }

@@ -62,6 +62,10 @@ class BoardWalksTest {
                             "finds the issues in work once per read of the project's work; a"
                                     + " frame takes them from its own walk"),
                     entry("app.mock.MockStore", "the mock store, which copies its board per save"),
+                    entry(
+                            "app.RunAccounts",
+                            "keys the issues by the name tasks give them, once per pass that finds"
+                                    + " a run to add"),
                     entry("core.AgentReads", "the outline walks the board once per answer"),
                     entry("core.BoardChanges", "keys every issue's blockers once for circles"),
                     entry("core.Edits", "keys every holder and every blocker once per edit"),
@@ -73,8 +77,7 @@ class BoardWalksTest {
                     entry("core.Moves", "plans a batch over all issues, once per batch"),
                     entry(
                             "core.NearestIssue",
-                            "compares an issue's words with every finished issue's, once per issue"
-                                    + " of an analysis that starts its agents"),
+                            "reads every finished issue's words once per start of an analysis"),
                     entry("core.NextStep", "a rule over all sub-issues, once per writes"),
                     entry("core.RunReads", "a run's reads over all issues, once per judgment"),
                     entry("core.RunSaves", "maps the board once per staged save"),

@@ -52,15 +52,33 @@ class NearestIssueTest {
     }
 
     @Test
-    void onlyAFinishedIssueWithMinutesIsNamed() {
+    void onlyAFinishedIssueWithFiguresIsNamed() {
         final String title = "Retry a lost upload";
         issue("own#1", "Rejected", "M", 40.0, title, "");
         issue("own#2", "Review", "M", 40.0, title, "");
         issue("own#3", "Finished", "M", null, title, "");
         issue("own#4", "Finished", "M", 0.0, title, "");
-        issue("own#5", "Finished", null, 40.0, title, "");
 
         assertThat(nearest()).as("none of them was measured to its end").isNull();
+    }
+
+    @Test
+    void anIssueWithTokensAloneOrWithoutASizeIsNamedToo() {
+        final String title = "Retry a lost upload";
+        issue("own#3", "Finished", null, 40.0, title, "");
+        assertThat(nearest()).as("without a size").isEqualTo("own#3");
+
+        issues.clear();
+        issues.add(issue("own#4", "Finished", "M", null, title, "").withTokens(900.0));
+        issues.removeFirst();
+        assertThat(nearest()).as("its tokens alone are known").isEqualTo("own#4");
+    }
+
+    @Test
+    void anIssueThatSharesNoWordIsNotNamed() {
+        issue("own#1", "Finished", "M", 40.0, "Show pictures", "");
+
+        assertThat(nearest()).as("nothing in common").isNull();
     }
 
     @Test
@@ -73,7 +91,7 @@ class NearestIssueTest {
     }
 
     private @Nullable String nearest() {
-        return NearestIssue.of(wanted, board()).map(Issue::id).orElse(null);
+        return new NearestIssue(board()).of(wanted).map(Issue::id).orElse(null);
     }
 
     private Board board() {

@@ -1119,6 +1119,7 @@ public class AnalysisService implements OpenAnalysesOf {
         final Map<String, Map<String, List<Double>>> tokens = Velocity.tokens(now);
         final Map<String, List<Taken.Size>> sizes = new LinkedHashMap<>();
         final Map<String, Taken.Nearest> nearest = new LinkedHashMap<>();
+        final NearestIssue like = new NearestIssue(now);
         for (final Story story : stories) {
             for (final Story.Issue issue : story.issues()) {
                 sizes.computeIfAbsent(
@@ -1133,17 +1134,17 @@ public class AnalysisService implements OpenAnalysesOf {
                                                                 figures(tokens, repository, size)))
                                         .toList());
                 now.issue(issue.id())
-                        .flatMap(held -> NearestIssue.of(held, now))
+                        .flatMap(like::of)
                         .ifPresent(
-                                like ->
+                                found ->
                                         nearest.put(
                                                 issue.id(),
                                                 new Taken.Nearest(
-                                                        like.id(),
-                                                        like.title(),
-                                                        like.size(),
-                                                        like.minutes(),
-                                                        like.tokens())));
+                                                        found.id(),
+                                                        found.title(),
+                                                        found.size(),
+                                                        found.minutes(),
+                                                        found.tokens())));
             }
         }
         return new Taken(sizes, nearest);

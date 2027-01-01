@@ -12,6 +12,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Finds the finished issue most like another one, so an estimate can be held against what that one
@@ -23,24 +24,37 @@ public final class NearestIssue {
 
     private static final Pattern NUMBER = Pattern.compile("([0-9]+)$");
 
-    private NearestIssue() {}
+    private final List<Measured> finished;
 
     /**
-     * Answers the finished issue of the same repository, with minutes taken and not rejected, that
+     * Reads the words of every finished, not rejected issue with figures once, for all issues asked
+     * about.
+     *
+     * @param board the board that holds the finished issues
+     */
+    public NearestIssue(final Board board) {
+        finished =
+                board.issues().stream()
+                        .filter(each -> Velocity.finished(board.workflow(), each.state()))
+                        .filter(each -> taken(each.minutes()) || taken(each.tokens()))
+                        .map(each -> new Measured(each, words(each)))
+                        .toList();
+    }
+
+    /**
+     * Answers the finished issue of the same repository, with minutes or new tokens taken, that
      * shares the most words with an issue; of several the one of the issue's own size, then the one
      * of the lowest number.
      *
      * @param issue the issue to estimate
-     * @param board the board that holds the finished issues
      * @return the nearest one; empty where none shares a word
      */
-    public static Optional<Issue> of(final Issue issue, final Board board) {
+    public Optional<Issue> of(final Issue issue) {
         final Set<String> wanted = words(issue);
-        return board.issues().stream()
-                .filter(each -> !each.id().equals(issue.id()))
-                .filter(each -> each.repository().equals(issue.repository()))
-                .filter(each -> Velocity.measured(board.workflow(), each))
-                .map(each -> new Likeness(each, shared(wanted, each)))
+        return finished.stream()
+                .filter(each -> !each.issue().id().equals(issue.id()))
+                .filter(each -> each.issue().repository().equals(issue.repository()))
+                .map(each -> new Likeness(each.issue(), shared(wanted, each.words())))
                 .filter(each -> each.words() > 0)
                 .min(
                         Comparator.comparingLong((Likeness each) -> -each.words())
@@ -51,10 +65,16 @@ public final class NearestIssue {
                 .map(Likeness::issue);
     }
 
+    private record Measured(Issue issue, Set<String> words) {}
+
     private record Likeness(Issue issue, long words) {}
 
-    private static long shared(final Set<String> wanted, final Issue other) {
-        return words(other).stream().filter(wanted::contains).count();
+    private static boolean taken(final @Nullable Double figure) {
+        return figure != null && figure > 0;
+    }
+
+    private static long shared(final Set<String> wanted, final Set<String> other) {
+        return wanted.stream().filter(other::contains).count();
     }
 
     private static Set<String> words(final Issue issue) {
