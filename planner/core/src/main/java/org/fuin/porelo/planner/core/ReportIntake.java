@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -79,7 +80,7 @@ final class ReportIntake {
         if (report.event() == Event.LANDED) {
             return parts.saves.landed(task, report);
         }
-        return taken(session -> reportStep(session, task, report));
+        return taken(report.offer(), session -> reportStep(session, task, report));
     }
 
     /**
@@ -88,14 +89,63 @@ final class ReportIntake {
      */
     Answer landedAfterAll(final String task, final Report report) {
         WorkInputs.checkedReport(task, report);
-        return taken(session -> landedStep(session, task, report));
+        return taken(report.offer(), session -> landedStep(session, task, report));
     }
 
-    /** Takes a step until it is answered, waiting for a save in flight and writing its own. */
-    private Answer taken(final Function<Session, Step> taking) {
+    /**
+     * Takes a step until it is answered, and gives up each refused save of the offer's event that a
+     * later judgment of it replaced, so it is not held for the person beside the one that stands.
+     */
+    private Answer taken(final String offer, final Function<Session, Step> taking) {
+        final Set<String> refused = new LinkedHashSet<>();
+        try {
+            return taken(offer, taking, refused);
+        } finally {
+            final List<Run> runs = List.copyOf(record.latest().runs().values());
+            // A run left pending holds a save whose end nobody recorded, so nothing of it goes.
+            if (runs.stream().noneMatch(run -> run.pending() != null && holds(run, offer))) {
+                parts.saves.forget(
+                        refused.stream()
+                                .filter(
+                                        group ->
+                                                runs.stream()
+                                                        .flatMap(run -> run.offers().stream())
+                                                        .noneMatch(each -> refusedIn(each, group)))
+                                .toList());
+            }
+        }
+    }
+
+    private static boolean holds(final Run run, final String offer) {
+        return run.offers().stream().anyMatch(each -> each.id().equals(offer));
+    }
+
+    /** The refused saves the offer keeps its event under, each refused before writing. */
+    private List<String> kept(final String offer) {
+        return record.latest().runs().values().stream()
+                .filter(run -> holds(run, offer))
+                .flatMap(run -> resavable(run).stream().filter(group -> names(run, offer, group)))
+                .toList();
+    }
+
+    private static boolean names(final Run run, final String offer, final String group) {
+        return run.offers().stream()
+                .anyMatch(each -> each.id().equals(offer) && refusedIn(each, group));
+    }
+
+    /**
+     * Takes a step until it is answered, waiting for a save in flight and writing its own.
+     *
+     * @param refused takes each save of the offer's event refused before writing: those kept before
+     *     a step, and this report's own, since another copy of the report may replace it before the
+     *     next step
+     */
+    private Answer taken(
+            final String offer, final Function<Session, Step> taking, final Set<String> refused) {
         boolean retried = false;
         @Nullable String waited = null;
         while (true) {
+            refused.addAll(kept(offer));
             final Step step = parts.saves.locked(taking::apply);
             switch (step) {
                 case Answered answered -> {
@@ -108,7 +158,8 @@ final class ReportIntake {
                 case Flying flying -> {
                     try {
                         return parts.saves.answer(
-                                parts.saves.land(flying.flight()), flying.following());
+                                parts.saves.land(flying.flight(), refused::add),
+                                flying.following());
                     } catch (final StoreException.Changed moved) {
                         // Nothing was written, and the event stands with the refusal; the store
                         // holds the items named read anew, so the event is judged once more on
@@ -502,6 +553,7 @@ final class ReportIntake {
                 .map(Offer::refusal)
                 .filter(Objects::nonNull)
                 .map(SaveFailure::group)
+                .filter(Objects::nonNull)
                 .filter(group -> kept(run, group) != null)
                 .distinct()
                 .toList();

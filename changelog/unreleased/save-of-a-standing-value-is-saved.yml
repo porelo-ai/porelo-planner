@@ -1,0 +1,2 @@
+title: A save whose values the tracker holds already ends as saved, and a refused save of a task goes once its next try stands, so neither waits under Needs you as changed elsewhere.
+type: fixed

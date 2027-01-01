@@ -68,6 +68,14 @@ final class HeldQueue implements CommandQueue {
         return known.getOrDefault(group, new Known.Untold());
     }
 
+    /** The refused groups given up, in order. */
+    final List<String> forgotten = new ArrayList<>();
+
+    @Override
+    public void forget(final String group) {
+        forgotten.add(group);
+    }
+
     /** Whether how a group ended is not known yet, as after a write the tracker did not answer. */
     boolean unsettled;
 

@@ -2284,6 +2284,7 @@ class ReportIntakeTest extends WorkRunSupport {
         assertThat(run.halted()).as("halted").isTrue();
         assertThat(run.pending()).as("no mark left").isNull();
         assertThat(f.queue.groups).as("not judged and sent once more").hasSize(1);
+        assertThat(f.queue.forgotten).as("the save written in part stays held").isEmpty();
         assertThatThrownBy(() -> f.start(offer))
                 .as("a resend is told the same refusal")
                 .isInstanceOf(StoreException.Changed.class);
@@ -3164,6 +3165,89 @@ class ReportIntakeTest extends WorkRunSupport {
         final Run run = java.util.Objects.requireNonNull(f.run.work("ST1"));
         assertThat(run.halted()).as("the run goes on").isFalse();
         assertThat(run.pending()).as("no save is left pending").isNull();
+    }
+
+    @Test
+    void aRefusedSaveIsGivenUpOnceItsEventIsSavedByTheNextJudgment() {
+        // Harm: the first try of a move that was saved right after it stays held as changed
+        // elsewhere, so the person is asked about a change nobody made.
+        final Fixture f = new Fixture();
+        itemsChecked(f);
+        final Offered offer = f.order().tasks().getFirst();
+        f.start(offer);
+        final int before = f.queue.groups.size();
+        f.store.moves.add(board -> edited(board, "AA1", "Renamed on the tracker", null));
+
+        f.run.report(
+                "task",
+                new Report(offer.offer(), Event.ENDED, "box", "workstation", ended("Built")));
+
+        assertThat(f.queue.groups).as("refused once, then saved").hasSize(before + 2);
+        assertThat(f.queue.forgotten)
+                .as("the refused saves given up")
+                .containsExactly(f.queue.groups.get(before).id());
+    }
+
+    @Test
+    void aRefusedSaveIsGivenUpOnceTheSameReportSentAgainIsSaved() {
+        // Harm: a save refused twice stays held for good though the task's next report saved it.
+        final Fixture f = new Fixture();
+        itemsChecked(f);
+        final Offered offer = f.order().tasks().getFirst();
+        f.store.moves.add(board -> edited(board, "AA1", "First edit", null));
+        f.store.moves.add(board -> edited(board, "AA1", "Second edit", null));
+        assertThatThrownBy(() -> f.start(offer)).isInstanceOf(StoreException.Changed.class);
+        final String first = f.queue.groups.get(0).id();
+        final String kept = f.queue.groups.get(1).id();
+        assertThat(f.queue.forgotten)
+                .as("given up while the run keeps its event under the second save")
+                .containsExactly(first);
+
+        f.start(offer);
+
+        assertThat(f.queue.forgotten)
+                .as("given up once the event is saved")
+                .containsExactly(first, kept);
+    }
+
+    @Test
+    void aRefusedSaveIsGivenUpThoughAnotherCopyOfItsReportSavedTheEventFirst() throws Exception {
+        // Harm: of two copies of one report the second saves the event right after the first was
+        // refused, and the refused save stays held for good though nobody can send it again.
+        final Fixture f = new Fixture();
+        itemsChecked(f);
+        final Offered offer = f.order().tasks().getFirst();
+        final java.util.concurrent.atomic.AtomicReference<CompletableFuture<Void>> second =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        f.store.moves.add(
+                board -> {
+                    final Thread first = Thread.currentThread();
+                    f.store.onHeld =
+                            () -> {
+                                if (Thread.currentThread() == first) {
+                                    // Refused and settled: the other copy saves before it goes on.
+                                    f.store.onHeld = null;
+                                    second.get().orTimeout(5, TimeUnit.SECONDS).join();
+                                }
+                            };
+                    return edited(board, "AA1", "Renamed on the tracker", null);
+                });
+        final CountDownLatch[] held = f.queue.holdNext();
+        final CompletableFuture<Void> starting = heldStart(f, offer, held);
+        try {
+            second.set(CompletableFuture.runAsync(() -> f.start(offer)));
+            assertThat(f.record.awaiting.await(5, TimeUnit.SECONDS))
+                    .as("the other copy waits for the save")
+                    .isTrue();
+        } finally {
+            held[1].countDown();
+        }
+        starting.get(10, TimeUnit.SECONDS);
+
+        assertThat(f.queue.groups).as("refused once, then saved by the other copy").hasSize(2);
+        assertThat(f.queue.forgotten)
+                .as("the saves given up")
+                .containsOnly(f.queue.groups.getFirst().id());
     }
 
     @Test

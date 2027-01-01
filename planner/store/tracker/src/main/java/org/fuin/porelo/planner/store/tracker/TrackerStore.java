@@ -1576,10 +1576,17 @@ public final class TrackerStore implements PlanningStore {
             // From here the batches may be sent: a fault of the planner's own in the run or after
             // it is no refusal before writing.
             final PlanRun.Ran ran =
-                    told(
-                            now,
-                            new PlanRun(reader.tracker(), parts.within(), now.options().field())
-                                    .run(plan));
+                    standing(
+                            reader,
+                            first,
+                            commands,
+                            told(
+                                    now,
+                                    new PlanRun(
+                                                    reader.tracker(),
+                                                    parts.within(),
+                                                    now.options().field())
+                                            .run(plan)));
             if (ran.limit() != null) {
                 reader.saveToldToWait(ran.limit());
             }
@@ -1671,6 +1678,90 @@ public final class TrackerStore implements PlanningStore {
                                 story,
                                 scrubbed(why)));
         return !left.isEmpty();
+    }
+
+    /**
+     * The run with its conflicts told unchanged when the whole save stands: every other command was
+     * written or stood, and the issues the tracker answered hold all that each refused one asks, so
+     * nothing is left to write and nobody's change is written over. A save any part of which
+     * differs keeps its conflicts, and so does one whose comments would have to be read to tell.
+     */
+    private PlanRun.Ran standing(
+            final TrackerBoardReader reader,
+            final Planned planned,
+            final List<Command> commands,
+            final PlanRun.Ran ran) {
+        final Set<String> refused = new LinkedHashSet<>();
+        for (final org.fuin.porelo.planner.store.CommandWritten each : ran.commands()) {
+            if (each instanceof org.fuin.porelo.planner.store.CommandWritten.Conflict) {
+                refused.add(each.command());
+            } else if (!each.stands()) {
+                return ran;
+            }
+        }
+        if (refused.isEmpty()) {
+            return ran;
+        }
+        final List<Command> asked =
+                commands.stream().filter(command -> refused.contains(command.id())).toList();
+        final Map<org.fuin.porelo.issues.api.model.IssueRef, org.fuin.porelo.issues.api.model.Issue>
+                fresh = new LinkedHashMap<>();
+        ran.issues().forEach(issue -> fresh.put(issue.ref(), issue));
+        try {
+            final Snapshot held = planned.held();
+            final ProjectConfig now = held.config();
+            final Seen seen = planned.seen().with(ran.issues());
+            for (final Command command : asked) {
+                final org.fuin.porelo.issues.api.model.@Nullable Issue seenNow =
+                        seen.find(org.fuin.porelo.planner.store.Rebasing.target(command));
+                if (command instanceof Command.SaveResult
+                        || seenNow == null
+                        || !fresh.containsKey(seenNow.ref())
+                        || seen.filledIn(seenNow)) {
+                    // Only what the tracker answered of the very item tells that it stands, and a
+                    // stage's result leaves out a part it cannot write.
+                    return ran;
+                }
+            }
+            final Board board = reader.laidOn(held, ran.issues()).board();
+            final Batches batches =
+                    batches(
+                            held,
+                            seen,
+                            new ReadDependencies(
+                                    board,
+                                    new org.fuin.porelo.issues.api.view.IssueSet(
+                                            Map.of(), List.of()),
+                                    seen,
+                                    now.workflow(),
+                                    parts.storyStates(),
+                                    now.options()));
+            if (!batches.commentsNeeded(asked).isEmpty()
+                    || !batches.plan(asked, board, Map.of()).unchanged().containsAll(refused)) {
+                return ran;
+            }
+        } catch (final RuntimeException unjudged) {
+            // It could not be written on what stands now, so nothing says that it stands.
+            LOG.debug(
+                    "A refused save could not be judged on what stands: {}",
+                    unjudged.getClass().getSimpleName());
+            return ran;
+        }
+        return new PlanRun.Ran(
+                ran.commands().stream()
+                        .map(
+                                each ->
+                                        refused.contains(each.command())
+                                                ? new org.fuin.porelo.planner.store.CommandWritten
+                                                        .Unchanged(each.command())
+                                                : each)
+                        .toList(),
+                ran.issues(),
+                ran.failures(),
+                ran.made(),
+                ran.moved(),
+                ran.limit(),
+                ran.stories());
     }
 
     /**

@@ -424,12 +424,12 @@ final class RunSaves {
     }
 
     /** Has the queue keep nothing of the saves the record tells, to be sent beside a new try. */
-    private void forget(final List<String> saves) {
+    void forget(final List<String> saves) {
         for (final String save : saves) {
             try {
                 queue.forget(save);
             } catch (final RuntimeException kept) {
-                told.accept("The result save " + save + " stays held: " + kept.getMessage());
+                told.accept("The save " + save + " stays held: " + kept.getMessage());
             }
         }
     }
@@ -1093,6 +1093,16 @@ final class RunSaves {
      * the store's refusal, which is thrown on as it is.
      */
     Run land(final Flight flight) {
+        return land(flight, group -> {});
+    }
+
+    /**
+     * As the other.
+     *
+     * @param unwritten told the save's group once the run keeps its event under it, refused before
+     *     anything was written; never one written in part or whose end is unknown
+     */
+    Run land(final Flight flight, final java.util.function.Consumer<String> unwritten) {
         final CommandOutcome outcome;
         try {
             outcome = queue.submit(flight.group());
@@ -1112,8 +1122,13 @@ final class RunSaves {
                 // written but may have written: it halts.
                 if (refused.done().isEmpty()
                         && !refused.mayHaveWritten()
-                        && cause instanceof StoreException unwritten) {
-                    throw settledAfter(unwritten, () -> settleUnwritten(flight, unwritten));
+                        && cause instanceof StoreException refusal) {
+                    throw settledAfter(
+                            refusal,
+                            () -> {
+                                settleUnwritten(flight, refusal);
+                                unwritten.accept(flight.group().id());
+                            });
                 }
                 throw settledAfter(cause, () -> settle(flight, haltedBy(flight, cause)));
             }

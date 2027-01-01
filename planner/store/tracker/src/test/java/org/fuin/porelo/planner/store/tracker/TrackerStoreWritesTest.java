@@ -29,6 +29,7 @@ import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Warning;
+import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.junit.jupiter.api.Test;
@@ -380,6 +381,65 @@ class TrackerStoreWritesTest {
                 .isInstanceOf(CommandWritten.Done.class);
         assertThat(column(changed)).as("the person's change at the tracker").isEqualTo("Finished");
         assertThat(column(other)).as("the other issue at the tracker").isEqualTo("Backlog");
+    }
+
+    @Test
+    void aMoveWhoseStateTheTrackerHoldsAlreadyIsSavedThoughTheBoardHeldLacksIt() {
+        // Harm: a save nothing is left to write of is held as changed elsewhere, and the person is
+        // asked about a state that stands.
+        final IssueRef moved = boards.memory.seed("Moved already", "Idea");
+        store.board();
+        boards.memory.asPerson(moved, entry -> entry.column = "Backlog");
+
+        final GroupWritten written = save(move(idOf(moved), "Backlog"));
+
+        assertThat(written.commands())
+                .as("what became of the move")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Unchanged.class);
+        assertThat(store.board().issue(idOf(moved)).map(Issue::state))
+                .as("the issue on the board held after")
+                .contains("Backlog");
+    }
+
+    @Test
+    void aSaveOnlyPartOfWhichStandsAtTheTrackerStaysRefused() {
+        // Harm: a save is told saved though a part of it does not stand, or that part is written
+        // over what a person set.
+        final IssueRef part = boards.memory.seed("Its state stands alone", "Idea");
+        final IssueRef stands = boards.memory.seed("Moved already", "Idea");
+        final IssueRef other = boards.memory.seed("Moved elsewhere", "Idea");
+        store.board();
+        boards.memory.asPerson(part, entry -> entry.column = "Backlog");
+
+        final GroupWritten one =
+                save(
+                        new Command.Write(
+                                "both",
+                                idOf(part),
+                                new Writes(
+                                        Map.of(idOf(part), "Backlog"),
+                                        Map.of(),
+                                        Map.of(idOf(part), Worker.MANUAL),
+                                        Map.of()),
+                                Basis.none(),
+                                Recheck.none()));
+
+        assertThat(one.commands())
+                .as("the save whose worker does not stand")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Conflict.class);
+
+        boards.memory.asPerson(stands, entry -> entry.column = "Backlog");
+        boards.memory.asPerson(other, entry -> entry.column = "Finished");
+
+        final GroupWritten two = save(move(idOf(stands), "Backlog"), move(idOf(other), "Backlog"));
+
+        assertThat(two.commands())
+                .as("the save one issue of which a person moved elsewhere")
+                .hasSize(2)
+                .allMatch(CommandWritten.Conflict.class::isInstance);
+        assertThat(column(other)).as("the person's change at the tracker").isEqualTo("Finished");
     }
 
     @Test

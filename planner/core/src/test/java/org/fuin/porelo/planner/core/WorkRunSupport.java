@@ -2275,8 +2275,15 @@ abstract class WorkRunSupport {
         /** Whether the board is dropped, so the next answer reads it whole. */
         boolean dropped;
 
+        /** Run each time the store is asked whether it holds a board. */
+        volatile @Nullable Runnable onHeld;
+
         @Override
         public java.util.Optional<Revision> held() {
+            final Runnable hook = onHeld;
+            if (hook != null) {
+                hook.run();
+            }
             return dropped || holdsNone
                     ? java.util.Optional.empty()
                     : java.util.Optional.of(current.revision());
