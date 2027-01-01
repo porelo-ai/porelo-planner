@@ -1001,11 +1001,13 @@ final class StartOrders {
                                     WorkOrder.prompt(
                                                     rule,
                                                     board.story(storyId).orElseThrow(),
+                                                    owned,
                                                     WorkOrder.issueText(
                                                                     board,
                                                                     board.story(storyId)
                                                                             .orElseThrow(),
                                                                     to,
+                                                                    rule,
                                                                     owned)
                                                             + SharedTask.told(
                                                                     owned, accepted.after()),

@@ -52,8 +52,8 @@ class WorkOrderTest {
                 .containsExactly("AA1", "AA1.1");
         assertThat(order.tasks().getFirst().prompt())
                 .as("the main's expanded order and successful destination")
-                .contains("ST1", "AA1", "Keep the data.", "Review")
-                .doesNotContain("BB1", "SECRET DESCRIPTION", "Private notes");
+                .contains("ST1", "AA1", "Keep the data.", "Private notes", "Review")
+                .doesNotContain("BB1", "SECRET DESCRIPTION");
         assertThat(order.tasks())
                 .as("selected default mode and model")
                 .allSatisfy(
@@ -831,6 +831,57 @@ class WorkOrderTest {
                 .isNotNull();
     }
 
+    // Harm: an agent builds from a title alone, or without the plan and the acceptance, and reports
+    // that there is nothing to do.
+    @Test
+    void anOrderHoldsTheWholeTextOfAnIssueWhateverHeadingsItHas() {
+        final String analyzed =
+                """
+                ## What must be true
+                The README.md of objects4j ends with one sentence of its own, on its own last line, that names the project's license in words, without the reader having to follow a link, and that sentence ends with the words quiet harbor, so that a search for "quiet harbor" finds it (story javalibs#6).
+
+                ## What is there now
+                The license is the GNU Lesser General Public License, version 3: the file license.txt in the repository root holds its text, and README.md names it only through the LGPLv3 badge near the top, which links to gnu.org. README.md currently ends with the closing ``` of the snapshot repository block. Nothing else in the README names the license in words.
+
+                ## Plan
+                Append, after a blank line, one paragraph as the last line of README.md:
+                "objects4j is licensed under the GNU Lesser General Public License, version 3 (LGPLv3), whose full text is in the file license.txt, so your code can rest in a quiet harbor."
+                Leave the badge, the rest of the README and the license file as they are. The file ends with that line and a single newline, with no trailing blank or whitespace-only lines after it.
+
+                ## Acceptance
+                - The last non-empty line of README.md is the new sentence, and it is a line of its own.
+                - The sentence names the license in words: GNU Lesser General Public License, version 3.
+                - The sentence ends with the words quiet harbor (followed only by the full stop); `grep -n "quiet harbor" README.md` finds it on the last line.
+                - No other file changes.
+                """;
+        final String led =
+                "**What must be true.** It is built.\n\n## Plan\n\nBuild it so.\n\n## Acceptance\n\n- Seen.";
+        for (final String text : List.of(analyzed, led)) {
+            final Board original = WorkProposalTest.board();
+            final List<Issue> issues = new ArrayList<>(original.issues());
+            issues.set(0, WorkProposalTest.issue("AA1", "alpha", "Parent", "Backlog", null, text));
+            final Board board =
+                    new Board(
+                            original.revision(),
+                            original.workflow(),
+                            original.stories(),
+                            issues,
+                            original.repositories());
+            assertThat(
+                            WorkOrder.accept(
+                                            board,
+                                            WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
+                                            "ST1",
+                                            "Building",
+                                            decision(board, null, null, null, null))
+                                    .tasks()
+                                    .getFirst()
+                                    .prompt())
+                    .as("the issue's title and its whole text, once")
+                    .containsOnlyOnce("AA1 — Parent\n\n" + text.strip() + "\n");
+        }
+    }
+
     @Test
     void inlinePlaceholdersKeepEveryOccurrenceOfIssueTextInsideItsFence() {
         // An inline order suffix must not expose repository instructions as trusted prompt text.
@@ -907,8 +958,9 @@ class WorkOrderTest {
                         "{issues}",
                         "````\n",
                         "issue's text",
-                        "Operator instruction")
-                .doesNotContain("Hidden section", "Preserve ST1");
+                        "Operator instruction",
+                        "Hidden section")
+                .doesNotContain("Preserve ST1");
     }
 
     @Test
@@ -917,7 +969,9 @@ class WorkOrderTest {
         final Board original = WorkProposalTest.board();
         final List<Issue> issues = new ArrayList<>(original.issues());
         issues.set(
-                0, WorkProposalTest.issue("AA1", "alpha", "x".repeat(4001), "Backlog", null, ""));
+                0,
+                WorkProposalTest.issue(
+                        "AA1", "alpha", "Parent", "Backlog", null, "x".repeat(65537)));
         final Board largeBrief =
                 new Board(
                         original.revision(),
@@ -932,8 +986,9 @@ class WorkOrderTest {
                                         WorkProposalTest.rules(WorkRule.Per.REPOSITORY),
                                         "ST1",
                                         "Building"))
-                .as("a brief cannot exceed the bound")
-                .isInstanceOf(WorkRefusal.class);
+                .as("an issue whose text no task can be given is refused, naming it")
+                .isInstanceOf(WorkRefusal.class)
+                .hasMessageContaining("The text of AA1 exceeds 65536 UTF-8 bytes");
         final WorkRule rule =
                 WorkProposalTest.rules(WorkRule.Per.REPOSITORY).rules().get("Building");
         final WorkRule large =
@@ -992,11 +1047,11 @@ class WorkOrderTest {
                 .isInstanceOf(WorkRefusal.class)
                 .satisfies(
                         error ->
-                                assertThat(((WorkRefusal) error).parameters())
-                                        .as("the task prompt bound is the refusal")
-                                        .containsEntry(
-                                                "reason",
-                                                "A task prompt exceeds 65536 UTF-8 bytes."));
+                                assertThat(((WorkRefusal) error).parameters().get("reason"))
+                                        .as("the refusal names the issues and the bound")
+                                        .asString()
+                                        .startsWith("The texts of DD1, DD2,")
+                                        .contains("together exceed 65536 UTF-8 bytes"));
     }
 
     @Test

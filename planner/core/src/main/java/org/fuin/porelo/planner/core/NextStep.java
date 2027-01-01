@@ -827,12 +827,14 @@ public final class NextStep {
                 WorkOrder.prompt(
                         rule,
                         story,
-                        WorkOrder.issueText(board, story, state, List.of(issue.id())),
+                        List.of(issue.id()),
+                        WorkOrder.issueText(board, story, state, rule, List.of(issue.id())),
                         "the work of Porelo task " + task + " at " + said,
                         fence(comment),
                         null);
         if (prompt.getBytes(StandardCharsets.UTF_8).length > WorkEnds.MOST_ANSWER) {
-            throw WorkRefusal.invalidSettings();
+            throw WorkRefusal.notAllowed(
+                    story.state(), state, "A task prompt exceeds 65536 UTF-8 bytes.");
         }
         return new Planned(
                 new WorkOrder.Task(
@@ -929,7 +931,8 @@ public final class NextStep {
                 WorkOrder.prompt(
                         rule,
                         story,
-                        WorkOrder.issueText(board, story, state, ids) + order,
+                        ids,
+                        WorkOrder.issueText(board, story, state, rule, ids) + order,
                         role.reads() ? builtBy(built) : "",
                         fence(comment),
                         conversation);
@@ -940,7 +943,8 @@ public final class NextStep {
             prompt += FINDINGS;
         }
         if (prompt.getBytes(StandardCharsets.UTF_8).length > WorkEnds.MOST_ANSWER) {
-            throw WorkRefusal.invalidSettings();
+            throw WorkRefusal.notAllowed(
+                    story.state(), state, "A task prompt exceeds 65536 UTF-8 bytes.");
         }
         return new Planned(
                 StageOrder.staged(

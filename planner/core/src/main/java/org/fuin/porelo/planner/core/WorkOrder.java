@@ -744,7 +744,7 @@ public record WorkOrder(
                                     source.main().brief(),
                                     mainEffort,
                                     source.main().basis())));
-            final String issues = issueText(board, story, to, source.issues());
+            final String issues = issueText(board, story, to, rule, source.issues());
             tasks.add(
                     task(
                                     story,
@@ -756,7 +756,7 @@ public record WorkOrder(
                                     choice.main().model(),
                                     mainEffort,
                                     decision.mode(),
-                                    prompt(rule, story, issues, "", comment, null),
+                                    prompt(rule, story, source.issues(), issues, "", comment, null),
                                     source.main().basis())
                             .standing(!rule.role().reads(), false, null));
         }
@@ -869,27 +869,34 @@ public record WorkOrder(
         }
     }
 
+    /**
+     * The issues as a task's prompt carries them, each fenced: its whole text, or its title alone
+     * where the stage gives the task the text as a file.
+     *
+     * @throws WorkRefusal if the texts together are more than one task is given
+     */
     static String issueText(
-            final Board board, final Story story, final String to, final List<String> ids) {
+            final Board board,
+            final Story story,
+            final String to,
+            final WorkRule rule,
+            final List<String> ids) {
+        final boolean files = StageOrder.givesFiles(rule) && !rule.role().reads();
+        final List<Issue> issues = ids.stream().map(id -> board.issue(id).orElseThrow()).toList();
+        if (!files) {
+            WorkProposal.given(issues, story, to);
+        }
         final List<String> pieces = new ArrayList<>();
-        for (final String id : ids) {
-            final String brief = WorkProposal.brief(board.issue(id).orElseThrow(), story, to);
-            int longest = 0;
-            int run = 0;
-            for (int index = 0; index < brief.length(); index++) {
-                run = brief.charAt(index) == '`' ? run + 1 : 0;
-                longest = Math.max(longest, run);
-            }
-            final String fence = "`".repeat(Math.max(3, longest + 1));
+        for (final Issue issue : issues) {
             pieces.add(
-                    "The following is the issue's text ("
-                            + id
+                    "The following is the issue's "
+                            + (files ? "title (" : "text (")
+                            + issue.id()
                             + "):\n"
-                            + fence
-                            + "\n"
-                            + brief
-                            + "\n"
-                            + fence);
+                            + NextStep.fence(
+                                    files
+                                            ? issue.id() + " — " + issue.title()
+                                            : WorkProposal.brief(issue)));
         }
         return String.join("\n\n", pieces);
     }
@@ -904,6 +911,7 @@ public record WorkOrder(
     static String prompt(
             final WorkRule rule,
             final Story story,
+            final List<String> ids,
             final String issues,
             final String tasks,
             final String comment,
@@ -914,7 +922,8 @@ public record WorkOrder(
             final String value =
                     switch (matcher.group(1)) {
                         case "story" -> story.id();
-                        case "issues" -> "\n" + issues + "\n";
+                        // The texts stand once, below: twice they would not fit one task.
+                        case "issues" -> String.join(", ", ids);
                         case "tasks" -> tasks;
                         default -> throw new IllegalStateException("Unknown order placeholder");
                     };

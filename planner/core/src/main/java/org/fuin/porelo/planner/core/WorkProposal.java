@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.core;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -299,8 +300,10 @@ public record WorkProposal(
         }
         final List<Repository> repositories = new ArrayList<>();
         for (final Map.Entry<String, List<Issue>> group : groups.entrySet()) {
-            // The bound of each brief is checked here, before the person chooses.
-            group.getValue().forEach(issue -> brief(issue, story, to));
+            // The bound of each issue's text is checked here, before the person chooses.
+            if (!StageOrder.givesFiles(rule)) {
+                group.getValue().forEach(issue -> given(List.of(issue), story, to));
+            }
             // A careful choice for one issue of the repository is never lost to a lighter beside
             // it.
             final Choice chosen = Choice.of(to, rule, board, group.getValue());
@@ -671,37 +674,34 @@ public record WorkProposal(
         return List.copyOf(open.values());
     }
 
-    static String brief(final Issue issue, final Story story, final String to) {
-        final StringBuilder brief = new StringBuilder(issue.id() + " — " + issue.title());
-        bounded(story, to, brief);
-        final String marker = "**What must be true.**";
-        boolean paragraph = false;
-        final var lines = issue.text().lines().iterator();
-        while (lines.hasNext()) {
-            String line = lines.next();
-            if (!paragraph) {
-                if (!line.startsWith(marker)) {
-                    continue;
-                }
-                paragraph = true;
-                line = line.substring(marker.length()).strip();
-                if (line.isEmpty()) {
-                    continue;
-                }
-            } else if (line.isBlank() || line.startsWith("#")) {
-                break;
-            }
-            line = line.stripTrailing();
-            if (Character.codePointCount(brief, 0, brief.length())
-                            + 1
-                            + line.codePointCount(0, line.length())
-                    > 4000) {
-                throw WorkRefusal.notAllowed(
-                        story.state(), to, "A work brief exceeds 4000 characters.");
-            }
-            brief.append('\n').append(line);
+    /**
+     * The issue as a task is given it: its id, its title and its whole text, since a part left out
+     * is work the task never learns of.
+     */
+    static String brief(final Issue issue) {
+        final String text = issue.text().strip();
+        return issue.id() + " — " + issue.title() + (text.isEmpty() ? "" : "\n\n" + text);
+    }
+
+    /** Refuses issues whose whole texts no single task can be given. */
+    static void given(final List<Issue> issues, final Story story, final String to) {
+        int bytes = 0;
+        for (final Issue issue : issues) {
+            bytes += brief(issue).getBytes(StandardCharsets.UTF_8).length;
         }
-        return brief.toString();
+        if (bytes > WorkEnds.MOST_ANSWER) {
+            throw WorkRefusal.notAllowed(
+                    story.state(),
+                    to,
+                    (issues.size() == 1
+                                    ? "The text of " + issues.getFirst().id() + " exceeds "
+                                    : "The texts of "
+                                            + String.join(
+                                                    ", ", issues.stream().map(Issue::id).toList())
+                                            + " together exceed ")
+                            + WorkEnds.MOST_ANSWER
+                            + " UTF-8 bytes, more than one task is given.");
+        }
     }
 
     private static void bounded(final Story story, final String to, final CharSequence brief) {

@@ -237,8 +237,7 @@ class StoryWorkHttpTest {
                         "projectServices");
         assertThat(order.get("tasks").get(0).get("prompt").asString())
                 .as("the operator's comment and the sub-issue's text reach the task")
-                .contains("Keep the proposal.", "Keep the data.")
-                .doesNotContain("Notes");
+                .contains("Keep the proposal.", "Keep the data.", "Notes");
         assertThat(order.get("revision").asString())
                 .as("no store revision changes")
                 .isEqualTo("board@1");

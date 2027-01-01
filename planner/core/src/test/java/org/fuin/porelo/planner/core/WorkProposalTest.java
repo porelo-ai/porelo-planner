@@ -135,7 +135,7 @@ class WorkProposalTest {
                                         "Parent",
                                         "Backlog",
                                         null,
-                                        "**What must be true.** Keep\n" + "a\n".repeat(20000)),
+                                        "**What must be true.** Keep\n" + "a\n".repeat(40000)),
                                 issue("AA1.1", "alpha", "Child", "Backlog", "AA1", ""),
                                 issue("BB1", "beta", "Other", "Backlog", null, ""),
                                 issue("CC1", "alpha", "Closed", "Finished", null, "")),

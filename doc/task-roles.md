@@ -91,6 +91,9 @@ work:
 | tester | findings | foreign | no | openThreads, report |
 | screener | points | foreign | no | reply, openThreads, reject |
 
+In an order, `{issues}` names the task's issues and `{story}` its story. Below the order the task is given each issue's
+title and whole text. Issues whose texts together exceed 64 KiB are not started as one task, and the refusal says so.
+
 ## The tools of a role
 
 The optional key `tools` names, for a service the project's file lists as signed or an outside MCP server it names,
