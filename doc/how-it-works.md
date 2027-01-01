@@ -70,6 +70,9 @@ for, and how to install it, are on the [overview](index.md).
   - Open: the same task starts again at its own pull request, on its own branch, whatever the branch is called.
   - None known while the task stands, as after an approval that only pushed its branch: the same task starts again with
     no place, which Porelo takes as its own work. With the task gone the person is asked.
+  - Where that task's certificate has ended, Porelo refuses the Start, since its gate would take no push. The person is
+    asked with Porelo's words, certifies the task anew, stops the work and starts it again; it goes on in its task. A
+    stopped task keeps its branch, so no other task could go on in its pull request.
   - A task that ended with commits it did not push, finished or failed, built nothing yet. The answer that returns its
     issues to working keeps it as their last build in the same write, so the same task goes on with those commits. A
     failed task that left none is followed by a new one from the default branch.

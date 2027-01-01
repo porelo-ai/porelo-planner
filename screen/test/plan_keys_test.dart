@@ -395,8 +395,8 @@ void main() {
     await tester.runAsync(work.load);
     expect(
       work.untilText,
-      '2030-01-15 10:00',
-      reason: 'now plus the 30 and 20 minutes left of the issue and its sub-issue, to the quarter hour',
+      '2030-01-15 17:15',
+      reason: '8 hours from now, as the 50 minutes left are too short for the readings and reworks after the building',
     );
     expect(work.canStart, isTrue, reason: 'the proposed end is a good one');
     work.setTasks('3');

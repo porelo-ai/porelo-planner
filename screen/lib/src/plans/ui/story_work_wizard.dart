@@ -967,11 +967,12 @@ class _StoryWorkSteps {
             name: 'story-work-until',
             text: work.untilText,
             enabled: _enabled,
-            helper: storyMinutesLeft(work.story) == null
-                ? work.endCut
-                      ? null
-                      : 'Proposed: ${StoryWork.endWithoutEstimate.inHours} hours from now, as the story has no estimate.'
-                : 'Proposed from the minutes left of the story.',
+            helper: switch (storyMinutesLeft(work.story)) {
+              final minutes? when minutes > StoryWork.leastEnd.inMinutes =>
+                'Proposed from the minutes left of the story.',
+              _ when work.endCut => null,
+              _ => 'Proposed: ${StoryWork.leastEnd.inHours} hours from now.',
+            },
             onChanged: work.setUntil,
           ),
           tasks: _TasksField(work: work, enabled: _enabled),

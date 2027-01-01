@@ -711,7 +711,8 @@ most how many tasks, until when and in which repositories; the window signs exac
 reads after the press. The number is the first tasks and, where the work rules let a reading follow the working state,
 one reading and, for each further round, a rework and a reading of each open issue an agent works, held back ones
 included; the person may change it from 1 to 1000. A number added after the order to what the planner wanted would be
-one the person never read. The end is proposed from the minutes left of the story, else 8 hours from now. The planner
+one the person never read. The end is proposed from the minutes left of the story, and at least 8 hours from now: those
+minutes are the building's alone, and the readings and reworks after it need keys that still hold. The planner
 keeps the end of the latest release it saw with each run, so a run whose released tasks all started is told from one
 never released, also after a restart.
 

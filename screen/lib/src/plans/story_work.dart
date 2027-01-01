@@ -6,6 +6,7 @@ import 'analysis_source.dart';
 import 'board_runs.dart';
 
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
@@ -119,11 +120,12 @@ class StoryWork extends ChangeNotifier {
   /// then the order asks for no end.
   final PlanKeys? keys;
 
-  /// How long after now the end proposed lies where the story has no minutes left to propose it from.
-  static const endWithoutEstimate = Duration(hours: 8);
+  /// The least time from now to the end proposed: the minutes left are the building's alone, and the readings and the
+  /// reworks after it need keys that still hold.
+  static const leastEnd = Duration(hours: 8);
 
   /// The latest end of the work as typed, in local time as `yyyy-MM-dd HH:mm`; proposed from the story's minutes left,
-  /// else [endWithoutEstimate] from now.
+  /// and at least [leastEnd] from now.
   String untilText = '';
 
   /// The most tasks the work may start, as typed; empty while the proposal stands.
@@ -131,7 +133,7 @@ class StoryWork extends ChangeNotifier {
 
   bool _untilTyped = false;
 
-  /// Whether the end proposed is earlier than [endWithoutEstimate] from now, as no release may hold longer.
+  /// Whether the end proposed is earlier than [leastEnd] from now, as no release may hold longer.
   bool endCut = false;
 
   /// Watched providers of this project, labeled by their machine identities.
@@ -769,7 +771,7 @@ class StoryWork extends ChangeNotifier {
       }
       // The person's own end stands over a proposal asked again.
       if (!_untilTyped) {
-        final minutes = storyMinutesLeft(story) ?? endWithoutEstimate.inMinutes.toDouble();
+        final minutes = max(storyMinutesLeft(story) ?? 0, leastEnd.inMinutes.toDouble());
         if (keys?.proposedEnd(minutes) case final end?) untilText = planEndWords(end);
         endCut = keys?.endCut(minutes) ?? false;
       }

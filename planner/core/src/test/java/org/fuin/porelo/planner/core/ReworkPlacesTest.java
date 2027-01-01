@@ -1310,6 +1310,54 @@ class ReworkPlacesTest extends WorkRunSupport {
         assertThat(p.calls.getFirst().rerun()).as("the task that built it").isEqualTo("task");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aReworkRefusedForItsTasksEndedCertificateGoesOnInItsTaskOnceThatIsCertified(
+            final boolean open) {
+        // Harm: the work of the task is left behind for a start from main or a second task.
+        final Planner p = reworking(Way.CHOICE, "feature/cart");
+        if (open) {
+            p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN, COMMIT, ADDRESS));
+        }
+        p.answer = refusedSaying("StartFailed", "certification_refused", "its certificate ended");
+
+        p.pass();
+
+        assertThat(p.calls.getLast().rerun())
+                .as("only its own task has the work")
+                .isEqualTo("task");
+        assertThat(p.issue("AA1").reason()).as("asked").isEqualTo(WorkRun.START_REFUSED);
+        assertThat(Objects.requireNonNull(p.work().offers().getLast().startRefusal()).detail())
+                .as("with Porelo's words")
+                .contains("its certificate ended");
+
+        p.answer = new PoreloStarts.Outcome.Started("box");
+        // The row of a refused start offers Stop, and the stopped row Start again.
+        final String state = p.work().offers().getLast().binding().state();
+        p.run.stop("ST1", p.work().id());
+        p.run.giveBack();
+        p.run.order(
+                "ST1",
+                state,
+                new WorkOrder.Decision(
+                        "UNATTENDED",
+                        Basis.of(p.f.store.board()),
+                        null,
+                        "",
+                        1,
+                        null,
+                        List.of("AA1"),
+                        null),
+                new org.fuin.porelo.planner.core.work.Start(
+                        null,
+                        new org.fuin.porelo.planner.core.work.PassOver(
+                                "AA1", "STOPPED", p.work().id())));
+        p.later();
+
+        assertThat(p.calls).as("the person's start is sent, %s", p.issue("AA1")).hasSize(2);
+        assertThat(p.calls.getLast().rerun()).as("it goes on in its task").isEqualTo("task");
+    }
+
     /** The person starts the issue again from its raised row. */
     private static void startsAgain(final Planner p, final String mode) {
         p.run.order(
