@@ -1122,6 +1122,30 @@ class AnalysisHttpTest {
     }
 
     @Test
+    void aStoryWithoutIssuesIsAnalyzedByAnAgentThatReadsEveryRepositoryAndFilesThemIntoIt()
+            throws Exception {
+        // Harm: a story whose issues only its analysis finds gets an analysis nobody works, or an
+        // agent that reads neither what the story is for nor where its issues may be filed.
+        rules = withoutReviewers();
+        store.place(List.of(), Map.of());
+        store.described("A person finds the film again.");
+        final String id = madeId();
+        keysRelease.set(Map.of("repositories", List.of(), "wholeProject", true));
+
+        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+
+        final List<Map<String, Object>> starts = asked("Start");
+        assertThat(starts).as("one agent for the story").hasSize(1);
+        assertThat(starts.getFirst().get("allRepositories"))
+                .as("it reads every repository")
+                .isEqualTo(true);
+        assertThat(String.valueOf(starts.getFirst().get("given")))
+                .as("the story's text and the repositories an issue may be filed in")
+                .contains("A person finds the film again.", "Repository alpha", "Repository beta")
+                .doesNotContain("Repository project");
+    }
+
+    @Test
     void anAcceptTakesTheUndecidedPointsAndLeavesTheIssueOfARejectedPlanWhereItStands()
             throws Exception {
         // Harm: what the person had not decided is dropped at the acceptance, or an issue whose
@@ -1261,24 +1285,28 @@ class AnalysisHttpTest {
     }
 
     @Test
-    void aNewIssueOfADatedTextRefusesTheAcceptWithNothingWritten() throws Exception {
-        // Harm: the accept writes the board halfway and fails at the new issue.
+    void aNewIssueOfADatedTextGoesBackToItsAgent() throws Exception {
+        // Harm: the person accepts the analysis and only then learns that the board refuses it.
         rules = withoutReviewers();
         final String id = started();
-        giveAll(
-                id,
-                analysesOf("Do it.", "Do this.", "Do that.")
+        results.put(
+                "task-1",
+                "{\"format\":\"porelo-analysis-result-1\",\"revision\":1,\"state\":\"DONE\","
+                        + analysesOf("Do it.", "Do this.", "Do that.")
                         + ",\"proposals\":[{\"id\":\"n1\",\"kind\":\"NEW_ISSUE\",\"story\":\"ST1\","
                         + "\"repository\":\"alpha\",\"title\":\"Split\","
-                        + "\"text\":\"Ship on 2026-12-24.\",\"size\":\"S\",\"estimate\":30}]");
+                        + "\"text\":\"Ship on 2026-12-24.\",\"size\":\"S\",\"estimate\":30}]}");
 
-        assertThat(reasons(json(accepting(id), 409)))
+        service.tick(List.of("project"));
+
+        assertThat(json(get(ANALYSES + "/" + id), 200).path("points")).as("points").isEmpty();
+        assertThat(asked("Tell"))
+                .as("what the agent is told")
                 .singleElement()
                 .satisfies(
-                        reason ->
-                                assertThat(reason)
-                                        .contains("New issue \"Split\" in ST1", "TextDated"));
-        assertThat(store.texts).as("nothing written").isEmpty();
+                        tell ->
+                                assertThat(String.valueOf(tell.get("text")))
+                                        .contains("proposals[0]: ", "Ship on 2026-12-24."));
     }
 
     @Test
@@ -2660,6 +2688,9 @@ class AnalysisHttpTest {
         private volatile Map<String, String> repositories = Map.of();
         private volatile Board current;
 
+        /** The story's text, shown from the next place on. */
+        private volatile String description = "";
+
         /** How many finished issues of size M the board holds beside, from the next place on. */
         private volatile int finished;
 
@@ -2692,6 +2723,12 @@ class AnalysisHttpTest {
         /** Shows so many finished issues of size M beside the story's. */
         void finish(final int count) {
             finished = count;
+            current = built();
+        }
+
+        /** Gives the story the text given. */
+        void described(final String text) {
+            description = text;
             current = built();
         }
 
@@ -2781,8 +2818,14 @@ class AnalysisHttpTest {
                             ? List.of()
                             : List.of(
                                     new Story(
-                                                    "ST1", "Story", "Backlog", "High", null, ids,
-                                                    "", null)
+                                                    "ST1",
+                                                    "Story",
+                                                    "Backlog",
+                                                    "High",
+                                                    null,
+                                                    ids,
+                                                    description,
+                                                    null)
                                             .withWarnings(
                                                     storyHeld
                                                             ? List.of(

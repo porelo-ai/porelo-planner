@@ -320,6 +320,14 @@ final class Fakes {
             return text.lines().anyMatch(("- " + words)::equals);
         }
 
+        /** What the board says of each proposed new issue, null where it takes it. */
+        @Nullable String refusal;
+
+        @Override
+        public @Nullable String refusal(final Result.Proposal proposal) {
+            return refusal;
+        }
+
         /** While true, the closed issues cannot be read. */
         boolean closedFails;
 

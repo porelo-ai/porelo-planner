@@ -384,6 +384,12 @@ public final class LocalDirectoryStore implements PlanningStore {
                                 }
                             }
                             final LocalItem story = plan.make(idea, "");
+                            if (idea.issues().isEmpty()) {
+                                // No issue gives the story its state.
+                                story.choice(
+                                        FieldNames.STATUS,
+                                        plan.now.board().workflow().states().getFirst());
+                            }
                             final List<String> ids = new ArrayList<>();
                             ids.add(story.id());
                             for (final NewIssue issue : idea.issues()) {

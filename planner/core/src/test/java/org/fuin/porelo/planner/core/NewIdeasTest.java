@@ -40,6 +40,16 @@ class NewIdeasTest {
     }
 
     @Test
+    void anIdeaThatNamesNoIssueIsTakenAsAStoryAlone() {
+        // Harm: a person cannot make a story whose issues only its analysis finds.
+        final NewIdea checked =
+                NewIdeas.check(BOARD, new NewIdeas.Idea(story(), List.of()), List.of());
+
+        assertThat(checked.title()).as("the story").isEqualTo("Tag stories");
+        assertThat(checked.issues()).as("no issue is made").isEmpty();
+    }
+
+    @Test
     void anIdeaWithinEveryBoundIsTakenWithItsLinesStrippedAndItsWorkersKept() {
         // Harm: a task's idea is refused although a forge accepts its titles and text.
         final String astral = "𝔸";
@@ -124,7 +134,6 @@ class NewIdeasTest {
         assertThat(fault(i -> story(new NewIdeas.Story("T", "G", "T", "high"))))
                 .isEqualTo("story.priority");
         assertThat(fault(i -> story(null))).isEqualTo("story");
-        assertThat(fault(i -> new NewIdeas.Idea(story(), List.of()))).isEqualTo("issues");
         assertThat(fault(i -> issues(null, issue("porelo-other")))).isEqualTo("issues[0]");
         assertThat(
                         fault(

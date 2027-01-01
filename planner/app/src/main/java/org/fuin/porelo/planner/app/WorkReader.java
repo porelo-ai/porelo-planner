@@ -127,7 +127,7 @@ final class WorkReader {
                 faults,
                 roles,
                 plan(root.get("plan"), repositories, faults),
-                analysis(root.get("analysis"), roles, refused, faults),
+                analysis(root.get("analysis"), rules, roles, refused, faults),
                 DeputyReader.read(root.get("deputy"), faults),
                 WatchReader.read(root.get("watch"), faults),
                 AssistantReader.read(root.get("assistant"), faults));
@@ -137,23 +137,26 @@ final class WorkReader {
      * What the rules give an analysis: {@code analysis: {hours, tokensPerIssue, lane: {role, agent,
      * model}, reviewers: [{name, role, agent, model}]}}, each part optional. A bound out of range
      * is a fault and the built-in one holds, the lane and reviewers kept; a lane that cannot be
-     * read is a fault and the carried lane holds, a reviewer that cannot be read a fault and left
-     * out. Without the key, the built-in bounds and the carried lane hold.
+     * read is a fault and the lane without the key holds, a reviewer that cannot be read a fault
+     * and left out. Without the key, the built-in bounds hold, and the lane of the project's own
+     * rule for an analysis, or the carried lane where no rule is one.
      */
     private static Work.AnalysisRules analysis(
             final @Nullable JsonNode node,
+            final Map<String, WorkRule> rules,
             final Map<String, Role> roles,
             final Set<String> refused,
             final List<String> faults) {
+        final Work.Lane own = lane(rules);
         if (node == null || node.isNull()) {
-            return new Work.AnalysisRules(null, null, Carried.LANE, List.of());
+            return new Work.AnalysisRules(null, null, own, List.of());
         }
         if (!node.isObject()) {
             faults.add(
                     FILE
                             + ": analysis is no mapping of hours, tokensPerIssue, lane and"
                             + " reviewers, so the built-in analysis holds");
-            return new Work.AnalysisRules(null, null, Carried.LANE, List.of());
+            return new Work.AnalysisRules(null, null, own, List.of());
         }
         for (final var names = node.fieldNames(); names.hasNext(); ) {
             final String key = names.next();
@@ -163,7 +166,7 @@ final class WorkReader {
                                 + ": analysis: unknown key '"
                                 + key
                                 + "', so the built-in analysis holds");
-                return new Work.AnalysisRules(null, null, Carried.LANE, List.of());
+                return new Work.AnalysisRules(null, null, own, List.of());
             }
         }
         final JsonNode hours = node.get("hours");
@@ -193,7 +196,7 @@ final class WorkReader {
                                 + " built-in 40,000,000 holds");
             }
         }
-        Work.Lane lane = Carried.LANE;
+        Work.Lane lane = own;
         final JsonNode laneNode = node.get("lane");
         if (laneNode != null && !laneNode.isNull()) {
             try {
@@ -204,7 +207,7 @@ final class WorkReader {
                         FILE
                                 + ": analysis: lane: "
                                 + e.getMessage()
-                                + ", so the carried lane holds");
+                                + ", so the lane without the key holds");
             }
         }
         final List<Work.Reviewer> reviewers = new ArrayList<>();
@@ -248,6 +251,25 @@ final class WorkReader {
         return new Work.AnalysisRules(hoursRead, tokensRead, lane, reviewers);
     }
 
+    /** The role, first agent and its model of the first rule whose work is a story's analysis. */
+    private static Work.Lane lane(final Map<String, WorkRule> rules) {
+        for (final WorkRule rule : rules.values()) {
+            final var models = rule.models().entrySet().iterator();
+            if (rule.result() == WorkRule.Result.ANALYSIS
+                    && readsMains(rule.role())
+                    && models.hasNext()) {
+                final var first = models.next();
+                return new Work.Lane(rule.role(), first.getKey(), first.getValue());
+            }
+        }
+        return Carried.LANE;
+    }
+
+    private static boolean readsMains(final Role role) {
+        return role.workspace() == Role.Workspace.READ_ONLY
+                || role.workspace() == Role.Workspace.ALL_REPOSITORIES;
+    }
+
     /**
      * What an analysis takes where no work rules were read: the built-in bounds and the carried
      * lane, no reviewer.
@@ -284,8 +306,7 @@ final class WorkReader {
         }
         known(node, keys);
         final Role role = offered(text(node, "role"), roles, refused);
-        if (role.workspace() != Role.Workspace.READ_ONLY
-                && role.workspace() != Role.Workspace.ALL_REPOSITORIES) {
+        if (!readsMains(role)) {
             throw new Fault(
                     "role '"
                             + role.name()

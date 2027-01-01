@@ -378,6 +378,7 @@ final class AnalysisCodec {
         node.put("id", story.id());
         node.put("title", story.title());
         node.put("version", story.version());
+        node.put("whole", story.whole());
         final ArrayNode issues = node.putArray("issues");
         for (final Story.Issue issue : story.issues()) {
             final ObjectNode each = issues.addObject();
@@ -415,7 +416,13 @@ final class AnalysisCodec {
                                                 issue.has("exact")
                                                         ? issue.get("exact").asDouble()
                                                         : null)));
-        return new Story(text(node, "id"), text(node, "title"), text(node, "version"), issues);
+        return new Story(
+                text(node, "id"),
+                text(node, "title"),
+                text(node, "version"),
+                issues,
+                "",
+                node.path("whole").asBoolean(false));
     }
 
     private static void agent(final ObjectNode node, final Agent agent) {

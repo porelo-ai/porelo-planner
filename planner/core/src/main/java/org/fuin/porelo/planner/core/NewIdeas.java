@@ -47,7 +47,7 @@ public final class NewIdeas {
      * An idea as the idea format holds it, each member null where it is missing or not a text.
      *
      * @param story the story, or null when it is missing or no object
-     * @param issues the issues, an item null where it is no object
+     * @param issues the issues, none for a story alone, an item null where it is no object
      */
     public record Idea(@Nullable Story story, List<@Nullable Issue> issues) {
 
@@ -100,9 +100,7 @@ public final class NewIdeas {
         final Faults faults = new Faults();
         shape.forEach(faults::add);
         final Head head = head(faults, board.takes(), idea.story(), "The idea");
-        if (idea.issues().isEmpty()) {
-            faults.add("issues: The idea must name one issue at least.");
-        } else if (idea.issues().size() > board.takes().mostChildren().most()) {
+        if (idea.issues().size() > board.takes().mostChildren().most()) {
             faults.add("issues: " + Edits.tooManyIssues(board.takes().mostChildren()));
         }
         final List<NewIssue> issues = new ArrayList<>();

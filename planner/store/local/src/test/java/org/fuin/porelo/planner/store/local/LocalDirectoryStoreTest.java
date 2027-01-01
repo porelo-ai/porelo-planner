@@ -740,6 +740,34 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
+    void aStoryMadeWithoutIssuesHoldsTheFirstStateAndOneWithThemFollowsThem() throws Exception {
+        // Harm: a story whose issues its analysis finds states none, or one made with its issues
+        // states one of its own.
+        final LocalDirectoryStore store = store();
+        final NewIdea.Added alone =
+                store.createIdea(
+                        store.board().revision(),
+                        new NewIdea("Alone", "A gain", "A test", "High", List.of()));
+        final NewIdea.Added with =
+                store.createIdea(
+                        alone.board().revision(),
+                        new NewIdea(
+                                "With",
+                                "A gain",
+                                "A test",
+                                "High",
+                                List.of(new NewIssue("engine", "First", "One.", "S"))));
+
+        final String first = alone.board().workflow().states().getFirst();
+        assertThat(Files.readString(items.resolve(alone.story().replace('#', '-') + ".md")))
+                .as("the story alone")
+                .contains("\"Status\" : \"" + first + "\"");
+        assertThat(Files.readString(items.resolve(with.story().replace('#', '-') + ".md")))
+                .as("the story with an issue")
+                .doesNotContain("\"Status\"");
+    }
+
+    @Test
     void theVersionsACreateAnswersAreTheOnesTheNextReadGives() {
         // Harm: the first change of a story just made from an idea is refused as changed, though
         // nobody touched it, since the board read next holds it at another version.

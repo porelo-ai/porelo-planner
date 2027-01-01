@@ -933,15 +933,18 @@ class BatchesRefusalsTest {
                                                 SINCE)));
 
         assertThat(batch.commands())
-                .as("the story left is taken and given its rank")
-                .singleElement()
-                .isEqualTo(
+                .as("the story left is taken and given its rank and the first state")
+                .containsExactly(
                         new org.fuin.porelo.issues.api.command.Command.SetField(
                                 batch.commands().getFirst().id(),
                                 left,
                                 RANK,
                                 new org.fuin.porelo.issues.api.model.FieldValue.Number(
-                                        java.math.BigDecimal.valueOf(BatchesRig.RANK))));
+                                        java.math.BigDecimal.valueOf(BatchesRig.RANK))),
+                        new org.fuin.porelo.issues.api.command.Command.MoveTo(
+                                batch.commands().getLast().id(),
+                                left,
+                                BatchesRig.WORKFLOW.states().getFirst()));
     }
 
     // Harm: a story an earlier try made over issues keeps no rank when the resend takes it.

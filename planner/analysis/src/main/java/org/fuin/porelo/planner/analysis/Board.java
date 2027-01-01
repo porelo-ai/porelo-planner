@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.analysis;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /** The port through which an analysis reads its stories, implemented outside the module. */
 public interface Board {
@@ -20,7 +21,8 @@ public interface Board {
      * Stories and what the project's finished issues took, all of one read of the board.
      *
      * @param stories the stories, in the order asked
-     * @param taken what finished issues took, for every issue of the stories and its repository
+     * @param taken what finished issues took, for every issue of the stories and every repository
+     *     an issue can be filed in
      */
     record Measured(List<Story> stories, Taken taken) {
 
@@ -56,4 +58,13 @@ public interface Board {
      * @return true where they do
      */
     boolean standsOpen(String text, String words);
+
+    /**
+     * Why the board would refuse a proposed new issue, asked when its agent gives it, so the agent
+     * mends it and not the person who accepts it.
+     *
+     * @param proposal the proposal of a new issue
+     * @return the board's words, or null where it takes the issue
+     */
+    @Nullable String refusal(Result.Proposal proposal);
 }

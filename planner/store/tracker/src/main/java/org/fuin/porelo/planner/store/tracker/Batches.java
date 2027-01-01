@@ -1575,6 +1575,16 @@ final class Batches {
                     List.of(story));
         }
         final IssueRef storyRef = story instanceof IssueRef ref ? ref : null;
+        // No issue gives the story its state, so it holds the first; one an earlier try left keeps
+        // what it holds.
+        if (idea.issues().isEmpty()
+                && (storyRef == null
+                        || seen.issue(Objects.requireNonNull(seen.idOf(storyRef))).column()
+                                == null)) {
+            out.add(
+                    new MoveTo(
+                            id(command.id(), "story-move"), story, workflow.states().getFirst()));
+        }
         final List<IssueId> children = new ArrayList<>();
         int index = 0;
         for (final NewIssue issue : idea.issues()) {

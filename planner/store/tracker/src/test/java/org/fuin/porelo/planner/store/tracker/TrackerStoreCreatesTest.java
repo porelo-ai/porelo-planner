@@ -107,6 +107,30 @@ class TrackerStoreCreatesTest {
     }
 
     @Test
+    void anIdeaWithoutIssuesMakesItsStoryAloneInTheFirstState() {
+        // Harm: a story whose issues its analysis finds is refused by the tracker's save, or
+        // stands where no analysis takes it.
+        store.board();
+        final Command.CreateIdea alone =
+                new Command.CreateIdea(
+                        "alone",
+                        new NewIdea("An idea", "A gain", "A test", "High", List.of()),
+                        Basis.none(),
+                        Recheck.none());
+
+        final CommandOutcome.Created created = made(save(alone));
+
+        assertThat(created.issues()).as("no issue made").isEmpty();
+        final Board board = store.refresh();
+        final Story story = board.story(created.item()).orElseThrow();
+        assertThat(story.issues()).as("the story alone").isEmpty();
+        assertThat(story.issuesWhole()).as("known to have none").isTrue();
+        assertThat(story.state())
+                .as("the first state")
+                .isEqualTo(board.workflow().states().getFirst());
+    }
+
+    @Test
     void anIdeaWhoseIssuesTheAnswerLeftOutIsOnTheBoardWithItsVersions() {
         // Harm: a story made answers 404 at once, and a write on it right after is refused as
         // missing its version, since the store laid only what the tracker's answer carried.

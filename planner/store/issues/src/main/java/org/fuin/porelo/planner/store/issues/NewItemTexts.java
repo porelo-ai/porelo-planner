@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.store.issues;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.regex.Pattern;
 import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
@@ -17,13 +18,18 @@ public final class NewItemTexts {
 
     private static final Pattern BREAKS = Pattern.compile("[\\p{Cntrl}\\u0085\\u2028\\u2029]");
 
+    /** The sections only a person's answer, a blocker or an attachment writes. */
+    private static final List<String> NOT_GIVEN =
+            List.of("Operator decisions", IssueMapping.ALSO_NEEDS, "Attachments");
+
     private NewItemTexts() {}
 
     /**
      * A new issue's body: what must be true as its lead's paragraph followed by the task that
      * proposed it, or, for a text the lead cannot hold, the task's paragraph followed by a section
-     * of its own; then its other parts. Refused in fixed words when even a section cannot hold the
-     * text, and naming the part that cannot be held.
+     * of its own; then its other parts. A text that opens with a section and holds What must be
+     * true as one is the issue's whole body, each of its sections kept as its own. Refused in fixed
+     * words when even a section cannot hold the text, and naming the part that cannot be held.
      *
      * @param issue what the person wrote
      * @return the body
@@ -34,7 +40,10 @@ public final class NewItemTexts {
         line(issue.title(), "the title of a new issue");
         final String what;
         try {
-            what = BodySections.read("").withWhatMustBeTrue(issue.mustBeTrue()).text();
+            what =
+                    whole(issue.mustBeTrue())
+                            ? wholeBody(issue.mustBeTrue())
+                            : BodySections.read("").withWhatMustBeTrue(issue.mustBeTrue()).text();
         } catch (final BodySections.TooLong e) {
             throw tooLong();
         } catch (final IllegalArgumentException e) {
@@ -74,6 +83,35 @@ public final class NewItemTexts {
             refused.initCause(e);
             throw refused;
         }
+    }
+
+    /** Whether a text opens with a section and holds What must be true as one. */
+    private static boolean whole(final String text) {
+        return text.strip().startsWith("## ")
+                && text.length() <= BodySections.LONGEST
+                && BodySections.read(text)
+                        .section(BodySections.WHAT_MUST_BE_TRUE_SECTION)
+                        .isPresent();
+    }
+
+    private static String wholeBody(final String text) {
+        final BodySections body = BodySections.read(text.strip() + "\n");
+        try {
+            body.checkWhole();
+        } catch (final IllegalArgumentException e) {
+            throw new StoreException.NotSavable(
+                    "", "the new issue's text cannot be kept in its sections: " + e.getMessage());
+        }
+        if (body.section(BodySections.WHAT_MUST_BE_TRUE_SECTION).orElse("").isBlank()) {
+            throw new StoreException.NotSavable("", "what must be true is blank");
+        }
+        for (final String section : NOT_GIVEN) {
+            if (body.section(section).isPresent()) {
+                throw new StoreException.NotSavable(
+                        "", "a new issue's text holds no section \"" + section + "\"");
+            }
+        }
+        return body.text();
     }
 
     /**

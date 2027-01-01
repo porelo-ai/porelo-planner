@@ -1019,6 +1019,20 @@ class WorkReaderTest {
     }
 
     @Test
+    void rulesWithoutAnAnalysisTakeTheLaneOfTheProjectsOwnRuleForAnAnalysis() {
+        // Harm: the analysis runs on a model the project's rules do not name, at its price.
+        final Work work =
+                WorkReader.read(
+                        FileRules.CARRIED.replaceFirst("claude-opus-5-5", "claude-haiku-5-5"));
+
+        assertThat(work.faults()).as("the faults").isEmpty();
+        assertThat(java.util.Objects.requireNonNull(work.analysis()).lane())
+                .as("the lane")
+                .isEqualTo(
+                        new Work.Lane(work.roles().get("analyst"), "claude", "claude-haiku-5-5"));
+    }
+
+    @Test
     void theAnalysisKeyIsReadWithItsBoundsLaneAndReviewers() {
         // Harm: the person's own bounds, lane or reviewers are dropped and the analysis runs on
         // agents nobody chose.

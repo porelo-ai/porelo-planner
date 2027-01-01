@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:porelo_contracts_planner/planner.dart' show Issue, PlanWorkIssue, Story;
+import 'package:porelo_contracts_planner/planner.dart' show Issue, PlanWorkIssue, Story, WorkRuleResult;
 import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
 import '../board/board_models.dart';
@@ -29,6 +29,7 @@ import 'run_attention.dart';
 import 'run_models.dart';
 import 'start_hooks.dart';
 import 'story_work.dart';
+import 'work_rule.dart';
 import 'ui/assistant_start_line.dart';
 import 'ui/assistant_wizard.dart';
 import 'ui/plan_keys_notice.dart';
@@ -346,6 +347,10 @@ class RunPlaces implements BoardPlaces {
         board.states.where((state) => state.kind == 'WORKING').firstOrNull;
     final hooks = this.hooks;
     if (target == null || hooks == null) return;
+    if (named && story.issuesWhole && story.issues.isEmpty) {
+      final analyzing = _runs.rules?.of(target.name)?.result == WorkRuleResult.analysis;
+      if (_entry case final entry? when analyzing) return _analyze(context, entry, story.id);
+    }
     await openPlanningStart(
       context,
       board,
@@ -361,6 +366,16 @@ class RunPlaces implements BoardPlaces {
       openAnalysis: (on, analysis) =>
           identical(on, board) ? _entry?.open(analysis) : _entry?.openOn(hooks.machines(board)[on], analysis),
     );
+  }
+
+  /// Opens the analysis of [story], which has no issue, and makes it first where none is open.
+  Future<void> _analyze(BuildContext context, AnalysisEntry entry, String story) async {
+    try {
+      if (entry.openOf(story) case final open?) return entry.open(open);
+      await entry.analyzeStory(context, story);
+    } catch (error) {
+      board.reportActionProblem(error);
+    }
   }
 
   Future<void> _stop(BuildContext context, Story story) async {

@@ -316,6 +316,131 @@ class AnalysesTest {
                 .containsExactly("New issue o/porelo#101 \"Split\" in o/p#1, S, 30 min");
     }
 
+    // Harm: the issues found for a story without any are filed nowhere, or an agent started anew
+    // no longer reads what the story is for once its first issue stands.
+    @Test
+    void theIssuesFoundForAStoryWithoutAnyAreFiledIntoItAndItsTextIsGivenAgain() {
+        fakes.board.put(new Story("o/p#2", "Story two", "v1", List.of(), "Why it counts.", true));
+        final String id = analyses.make(new Scope(List.of("o/p#2")), new Seen(Map.of())).id();
+        analyses.start(id);
+        analyses.resultGiven(
+                id,
+                "Story",
+                Fakes.result(1, "RUNNING", Fakes.newIssue("n1").replace("o/p#1", "o/p#2")));
+
+        analyses.answer(id, Fakes.key(analyses, id, "Story/n1"), new Answer.Accept());
+        added("o/p#2", "o/porelo#101", "porelo");
+        fakes.agents.starts.clear();
+        analyses.again(id);
+
+        assertThat(fakes.writes.done).as("filed").containsExactly("file o/porelo#101 Split");
+        assertThat(analyses.view(id).changes())
+                .extracting(AnalysisView.Change::line)
+                .as("into the story")
+                .containsExactly("New issue o/porelo#101 \"Split\" in o/p#2, S, 30 min");
+        assertThat(fakes.agents.starts)
+                .extracting(start -> start.given().get("stories.md"))
+                .as("the story's agent and the reviewer")
+                .hasSize(2)
+                .allSatisfy(stories -> assertThat(stories).contains("Why it counts."));
+    }
+
+    // Harm: a story whose issues cannot all be read is given the same issues a second time.
+    @Test
+    void aStoryWhoseIssuesAreNotAllKnownGetsNoAgentThatFindsNewOnes() {
+        fakes.board.put(new Story("o/p#2", "Story two", "v1", List.of(), "Why it counts.", false));
+
+        assertThat(analyses.make(new Scope(List.of("o/p#2")), new Seen(Map.of())).agents())
+                .extracting(Agent::name)
+                .containsExactly("Architect");
+    }
+
+    // Harm: beside a story that has no issue, one whose issues cannot be read now is handed over as
+    // one without any, and the issues it has are filed a second time.
+    @Test
+    void onlyTheTextOfAStoryKnownToHaveNoIssueIsGivenToFindThem() {
+        fakes.board.put(new Story("o/p#2", "Empty", "v1", List.of(), "Why it counts.", true));
+        fakes.board.put(new Story("o/p#3", "Unread", "v1", List.of(), "Not read.", false));
+        final String id =
+                analyses.make(new Scope(List.of("o/p#2", "o/p#3")), new Seen(Map.of())).id();
+        fakes.board.put(new Story("o/p#3", "Unread", "v1", List.of(), "Not read.", true));
+
+        analyses.start(id);
+
+        assertThat(fakes.agents.starts.getFirst().given().get("stories.md"))
+                .contains("Why it counts.")
+                .doesNotContain("Not read.");
+    }
+
+    // Harm: the agent of a story without issues can ask nothing: each of its results is refused
+    // for naming no issue, the person sees no question, and it goes on paying for new tries.
+    @Test
+    void theAgentOfAStoryWithoutIssuesAsksAndFindsAboutTheStory() throws Exception {
+        fakes.board.put(new Story("javalibs#7", "Empty", "v1", List.of(), "Why.", true));
+        final String id = analyses.make(new Scope(List.of("javalibs#7")), new Seen(Map.of())).id();
+        analyses.start(id);
+        final String given;
+        try (java.io.InputStream in =
+                java.util.Objects.requireNonNull(
+                        AnalysesTest.class.getResourceAsStream(
+                                "/result-of-a-story-without-issues.json"))) {
+            given = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+
+        analyses.resultGiven(id, "Story", given);
+
+        assertThat(analyses.view(id).agents().getFirst().refused())
+                .as("only the entries that stand in the proposals already")
+                .hasSize(3)
+                .allMatch(fault -> fault.startsWith("issues["))
+                .allMatch(fault -> fault.contains("leave this entry out"));
+
+        analyses.resultGiven(
+                id,
+                "Story",
+                given.substring(0, given.indexOf("\"issues\": ["))
+                        + given.substring(given.indexOf("\"findings\": [")));
+
+        final AnalysisView view = analyses.view(id);
+        assertThat(view.agents().getFirst().refused()).as("the corrected result").isEmpty();
+        assertThat(view.questions())
+                .as("the question, tied to the story")
+                .singleElement()
+                .satisfies(
+                        question ->
+                                assertThat(question.question().issues())
+                                        .containsExactly("javalibs#7"));
+        assertThat(view.points()).as("its finding and its proposals").hasSize(4);
+
+        analyses.answerQuestions(
+                id,
+                List.of(new QuestionAnswer(view.questions().getFirst().key(), "effective", null)),
+                (question, said) -> {});
+        assertThat(analyses.view(id).questions().getFirst().answer())
+                .as("the person's answer")
+                .isNotNull();
+
+        analyses.resultGiven(
+                id,
+                "Story",
+                given.substring(0, given.indexOf("\"issues\": [")).replace("\"ASKING\"", "\"DONE\"")
+                        + given.substring(given.indexOf("\"findings\": [")));
+        for (final AnalysisView.AgentView other : analyses.view(id).agents()) {
+            if (!other.agent().name().equals("Story")) {
+                analyses.resultGiven(id, other.agent().name(), Fakes.result(1, "DONE"));
+            }
+        }
+        Fakes.acceptWhole(analyses, id);
+
+        assertThat(fakes.writes.checked.getLast().issues())
+                .as("no issue's text, the story's id naming none")
+                .isEmpty();
+        assertThat(analyses.view(id).points())
+                .as("the new issues filed")
+                .filteredOn(point -> point.filed() != null)
+                .hasSize(3);
+    }
+
     // Harm: the issue the person just filed cannot be named by any agent, so every result after
     // the revision is refused.
     @Test
@@ -1343,6 +1468,27 @@ class AnalysesTest {
                 .containsExactly(
                         "Your newest result was refused; the planner keeps your earlier one:\n"
                                 + "- mood: The member mood is not part of the format.");
+    }
+
+    // Harm: the person accepts the analysis and only then learns that the board takes no such
+    // issue.
+    @Test
+    void aNewIssueTheBoardWouldRefuseGoesBackToItsAgent() {
+        final String id = fakes.started(analyses);
+        fakes.board.refusal = "The text is unclear.";
+
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "RUNNING", Fakes.newIssue("n1")));
+
+        final AnalysisView.AgentView porelo = analyses.view(id).agents().get(1);
+        assertThat(porelo.refused())
+                .as("the refused result's faults")
+                .containsExactly("proposals[0]: The text is unclear.");
+        assertThat(analyses.view(id).points()).as("no point for the person").isEmpty();
+        assertThat(fakes.agents.toldTo(porelo.task()))
+                .as("the agent is told why")
+                .singleElement()
+                .asString()
+                .endsWith("- proposals[0]: The text is unclear.");
     }
 
     // Harm: agents run on past the analysis's time and cost the person tokens nobody released.
@@ -3565,7 +3711,8 @@ class AnalysesTest {
         final Story now = fakes.board.stories(List.of(story)).getFirst();
         final List<Story.Issue> issues = new java.util.ArrayList<>(now.issues());
         issues.add(new Story.Issue(issue, "Added", repository, "Text", "S", 30, "v1"));
-        fakes.board.put(new Story(now.id(), now.title(), now.version(), issues));
+        fakes.board.put(
+                new Story(now.id(), now.title(), now.version(), issues, now.text(), now.whole()));
     }
 
     // Harm: a board read that hangs while the acceptance is judged keeps everyone from every

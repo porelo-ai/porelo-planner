@@ -774,6 +774,23 @@ public final class BodySections {
     }
 
     /**
+     * Checks a body given whole as strictly as the sections it is made of: no heading but its
+     * second-level ones opens a part, nothing is left open, and no section stands twice.
+     *
+     * @throws IllegalArgumentException naming what does not hold
+     */
+    void checkWhole() {
+        unambiguous();
+        ownSections();
+        final StringBuilder rest = new StringBuilder();
+        for (int at = 0; at < lines.size(); at++) {
+            final String text = lines.get(at).text();
+            rest.append(code[at] || headingName(text) == null ? text : "").append('\n');
+        }
+        content(Part.PLAN, rest.toString());
+    }
+
+    /**
      * Answers the loose paragraphs above the first section, excluding covers and named leads.
      *
      * @return each whole paragraph in body order, without its final line ending

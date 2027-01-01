@@ -1271,23 +1271,28 @@ the person answers each point before the analysis is accepted and written to the
   `planner/analysis/<id>`; it starts nothing. `startAnalysis` starts the agents: one lane per repository group of the
   stories' issues, which reads its repository alone, and each reviewer of the work rules, which reads every repository.
   No task works in the project's own repository, where its settings live: an issue there gets no lane of its own where a
-  reviewer reads it, and a lane that holds it reads every repository. Each is a Porelo task in mode AGENT whose attended
-  session starts at once, detached, with its prompt as the first turn, drawing a key of that stock, in the analysis's
-  chat `analysis-<id>`. While the stock's keys left cannot be drawn one by each agent to start, a start, Extend or
-  Analyze again is refused as `AnalysisKeysNotReleased` with the release to make, and nothing starts: a key whose
-  release names repositories fits only a lane of one of them, and a reviewer or a lane of several repositories only a
-  key released for the whole project. The release's `tasksWanted` is the number of unused keys the stock is to
-  hold, one for each agent to start now, those it holds already included, and its `until` the end a start now gives, now and the work rules' hours (Extend's own hours for
-  an extension), which the keys are kept within; `getAnalysis` shows the analysis's own end beside it. A start Porelo
-  itself refuses, such as for an agent that is not signed in, is answered `AnalysisStartRefused` with Porelo's name for
-  it, its parameters and its words; `PoreloUnreachable` stays for a Porelo that gave no answer.
+  reviewer reads it, and a lane that holds it reads every repository. Stories without an issue get one agent of their
+  own, `Story`, which reads every repository and the stories' text and proposes each issue they need as a new one; a
+  story whose issues cannot all be read gets none. **Analyze** on the page of a story without issues, or its card
+  dropped on the box of an analysis, makes this analysis at once, without a run, as there is no issue to move; the new
+  issues stand in the workflow's first state. Each agent is a Porelo task in mode AGENT whose attended session starts
+  at once, detached, with its prompt as the first turn, drawing a key of that stock, in the analysis's chat
+  `analysis-<id>`. While the stock's keys left cannot be drawn one by each agent to start, a start, Extend or Analyze
+  again is refused as `AnalysisKeysNotReleased` with the release to make, and nothing starts: a key whose release
+  names repositories fits only a lane of one of them, and a reviewer or a lane of several repositories only a key
+  released for the whole project. The release's `tasksWanted` is the number of unused keys the stock is to hold, one
+  for each agent to start now, those it holds already included, and its `until` the end a start now gives, now and the
+  work rules' hours (Extend's own hours for an extension), which the keys are kept within; `getAnalysis` shows the
+  analysis's own end beside it. A start Porelo itself refuses, such as for an agent that is not signed in, is answered
+  `AnalysisStartRefused` with Porelo's name for it, its parameters and its words; `PoreloUnreachable` stays for a
+  Porelo that gave no answer.
 - **What the agents estimate on.** Each agent's file `stories.md` holds, beside the stories and their issues, what the
-  project's finished issues took, from the same one read of the board: for each repository of these issues and each size
-  the median and the 80th percentile of the minutes and of the new tokens, from how many issues, and whether they are
-  the repository's own figures or the project's, by the rule of the velocity; and for each issue the finished issue of
-  its repository that shares the most words with it, with its id, title, size, minutes and new tokens. Where nothing is
-  measured the file says so and gives no figure, the minutes `stats/seed.csv` expects included. Costs are given in
-  tokens alone.
+  project's finished issues took, from the same one read of the board: for each repository of these issues (of the
+  project, where a story had no issue) and each size the median and the 80th percentile of the minutes and of the new
+  tokens, from how many issues, and whether they are the repository's own figures or the project's, by the rule of the
+  velocity; and for each issue the finished issue of its repository that shares the most words with it, with its id,
+  title, size, minutes and new tokens. Where nothing is measured the file says so and gives no figure, the minutes
+  `stats/seed.csv` expects included. Costs are given in tokens alone.
 - **Bounds.** An analysis ends at its end time, by default one hour after its first start, and at its usage bound,
   by default 40,000,000 tokens per issue. The usage is summed from Porelo's task records of its tasks since the first
   start. A poll that cannot read the usage, as while Porelo restarts, leaves the tasks running; the third such poll in

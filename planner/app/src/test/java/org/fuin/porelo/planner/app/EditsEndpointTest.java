@@ -688,6 +688,23 @@ class EditsEndpointTest {
     }
 
     @Test
+    void aNewStoryNeedsNoIssueButItsListOfThem() throws Exception {
+        // Harm: a story whose issues its analysis finds cannot be made, or a mistyped list makes a
+        // story without the issues it was sent with.
+        final String story =
+                "{\"idea\":{\"story\":{\"title\":\"Tags\",\"gain\":\"G\",\"test\":\"T\","
+                        + "\"priority\":\"High\"}%s},\"seen\":{}}";
+        for (final String issues : List.of("", ",\"issues\":null", ",\"issues\":{}")) {
+            send("POST", "/stories", story.formatted(issues))
+                    .andExpect(status().isUnprocessableContent())
+                    .andExpect(jsonPath("$.title").value("IdeaRefused"));
+        }
+        assertThat(written).as("nothing made without the list").isEmpty();
+        send("POST", "/stories", story.formatted(",\"issues\":[]")).andExpect(status().isCreated());
+        assertThat(written).as("the story alone").containsExactly("Tags");
+    }
+
+    @Test
     void aNewStoryWithItsIdeaTakesItsBoundAndRefusesOneByteMore() throws Exception {
         // Harm: a new story's idea is refused although a forge accepts its size.
         final String body =

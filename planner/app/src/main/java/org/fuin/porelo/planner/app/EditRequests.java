@@ -242,10 +242,15 @@ final class EditRequests {
         for (int index = 0; issues != null && index < issues.size(); index++) {
             places.put("idea.issues[" + index + "]", "issues[" + index + "]");
         }
+        final List<String> shape = new ArrayList<>(TrackerRequests.shape(body.unknown(), places));
+        if (issues == null) {
+            // Read as none, a mistyped list would make the story without the issues sent with it.
+            shape.add("issues: The issues must be a list, empty for a story without issues.");
+        }
         return new NewStory(
                 new StoryRequest(
                         TrackerRequests.idea(body, idea), seen, confirm ? Boolean.TRUE : null),
-                TrackerRequests.shape(body.unknown(), places));
+                shape);
     }
 
     /** Whether a new story's body confirms the lines that name who asked for them. */

@@ -138,6 +138,7 @@ Future<(TestHost, _Source)> _shown(
   String? story,
   Map<String, dynamic>? board,
   double width = 1280,
+  BoardPlace? place,
 }) async {
   tester.view.physicalSize = Size(width, 900);
   tester.view.devicePixelRatio = 1;
@@ -150,7 +151,7 @@ Future<(TestHost, _Source)> _shown(
   );
   addTearDown(boards.dispose);
   tracker.boards.add(versioned(board ?? smallBoard()));
-  final host = TestHost()..go(BoardPlace(project: 'demo', source: 'local', story: story));
+  final host = TestHost()..go(place ?? BoardPlace(project: 'demo', source: 'local', story: story));
   final source = _Source();
   final places = _Places(source, host);
   await tester.pumpWidget(
@@ -283,6 +284,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(host.place, const BoardPlace(project: 'demo', source: 'local'));
     expect(find.byKey(const Key('planning-analyze-choice')), findsNothing);
+  });
+
+  // Harm: the window's menu opens the board without naming its project, and an analysis made there takes the board away:
+  // the person thinks the planner is gone.
+  testWidgets("an analysis made on the board the window's menu opened shows its page", (tester) async {
+    final (host, source) = await _shown(tester, place: const BoardPlace());
+
+    await tester.tap(find.byKey(const Key('planning-board-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Analyze stories'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('planning-analyze-check S1')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('planning-analyze-chosen')));
+    await tester.pumpAndSettle();
+
+    expect(source.made, hasLength(1));
+    expect(host.place, const BoardPlace(project: 'demo', source: 'local', analysis: 'a1'));
+    expect(find.byKey(const Key('analysis-start')), findsOneWidget);
   });
 
   // Harm: a point names its story by a piece of the id, which is another story's name or none.

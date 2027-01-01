@@ -1027,7 +1027,10 @@ class _AnalysisViewState extends State<AnalysisView> {
                 changed: _redraw,
               ),
               Text(
-                tokens == null ? '' : '= ${tokens * issues} million tokens for $issues issue${issues == 1 ? '' : 's'}',
+                // The planner bounds an analysis without issues as one of a single issue.
+                tokens == null
+                    ? ''
+                    : '= ${tokens * (issues == 0 ? 1 : issues)} million tokens for $issues issue${issues == 1 ? '' : 's'}',
                 style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
               ),
               _textButton('Cancel', onPressed: () => setState(() => _extending = false)),

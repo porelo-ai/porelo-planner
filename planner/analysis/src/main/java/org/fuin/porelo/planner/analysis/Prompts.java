@@ -3,6 +3,8 @@ package org.fuin.porelo.planner.analysis;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /** The words an analysis gives its agents: the first turn and the given files. */
@@ -38,7 +40,13 @@ final class Prompts {
               it stands.
             - `proposals`: `{"id", "kind", ...}`: NEW_ISSUE with story, repository, title, text, size and
               estimate; SIZE with issue, size and text; ESTIMATE with issue, estimate and text;
-              BLOCKER_ADDED or BLOCKER_REMOVED with issue, blocker and text.
+              BLOCKER_ADDED or BLOCKER_REMOVED with issue, blocker and text. The text of a NEW_ISSUE is
+              the new issue's own text: it opens with the line `## What must be true`, and its other
+              sections, such as `## What is there now`, `## Plan` and `## Acceptance`, each stand once
+              under a second-level heading. It holds no first-level heading, no date and no section
+              Operator decisions, Also needs or Attachments. A new issue has no entry in `issues`.
+            - Where a story has no issue yet, a question or finding about it names the story's id in
+              its `issues`. Work the person's answer into the text of the issues you propose.
             - `questions`: to the person, `{"id", "text", "example", "issues", "choices"}` and,
               for a question that carries a SCOPE finding, `"finding"` with that finding's id. Ask
               what an issue's Open questions leave open that way too, and name each entry the answer
@@ -88,19 +96,12 @@ final class Prompts {
      * @return the words
      */
     static String prompt(final String analysis, final Agent agent, final int revision) {
-        final String what =
-                agent.kind() == Agent.Kind.LANE
-                        ? "the agent of the lane that works "
-                                + String.join(", ", agent.repositories())
-                                + ": analyze the issues built there"
-                        : "a whole-set reviewer: review the analysis of every issue across all"
-                                + " repositories";
         return "You are "
                 + agent.name()
                 + " in the analysis "
                 + analysis
                 + ", "
-                + what
+                + part(agent)
                 + ". The stories at revision "
                 + revision
                 + " are in stories.md, the person's answers so far in answers.md, and format.md says"
@@ -113,20 +114,45 @@ final class Prompts {
                 + " chat. A new revision reaches your inbox; read it and give a new result to it.";
     }
 
+    /** What an agent does in its analysis. */
+    private static String part(final Agent agent) {
+        if (agent.kind() == Agent.Kind.REVIEWER) {
+            return "a whole-set reviewer: review the analysis of every issue across all"
+                    + " repositories";
+        }
+        if (agent.repositories().isEmpty()) {
+            return "the agent of the stories that have no issue yet: read the repositories, find the"
+                    + " issues each such story needs for what its text says, and propose each as a"
+                    + " NEW_ISSUE in the repository it is built in, named as stories.md names it";
+        }
+        return "the agent of the lane that works "
+                + String.join(", ", agent.repositories())
+                + ": analyze the issues built there";
+    }
+
     /**
      * The stories as the agents read them.
      *
      * @param stories the stories
+     * @param without those made without an issue, whose text and possible repositories are told
      * @param taken what the project's finished issues took
      * @param revision the revision
      * @return the text of stories.md
      */
-    static String stories(final List<Story> stories, final Taken taken, final int revision) {
+    static String stories(
+            final List<Story> stories,
+            final Set<String> without,
+            final Taken taken,
+            final int revision) {
         final StringBuilder text = new StringBuilder("# Revision ").append(revision).append("\n");
         text.append("\n## What finished issues took, in minutes and new tokens\n");
-        stories.stream()
-                .flatMap(story -> story.issues().stream())
-                .map(Story.Issue::repository)
+        Stream.concat(
+                        stories.stream()
+                                .flatMap(story -> story.issues().stream())
+                                .map(Story.Issue::repository),
+                        without.isEmpty()
+                                ? Stream.<String>empty()
+                                : taken.sizes().keySet().stream().sorted())
                 .distinct()
                 .forEach(
                         repository ->
@@ -140,6 +166,9 @@ final class Prompts {
                     .append(": ")
                     .append(story.title())
                     .append("\n");
+            if (without.contains(story.id())) {
+                text.append("\n").append(story.text()).append("\n");
+            }
             for (final Story.Issue issue : story.issues()) {
                 text.append("\n### Issue ")
                         .append(issue.id())

@@ -343,11 +343,17 @@ Every other item a person edited into something the board cannot hold is shown, 
   caller's paragraph, with
   its `Priority` (Medium, or the idea's priority); it is added to the project, and given the workflow's first state in
   `Status`, its `Size` when given, `Worker` and the `Rank` after the last issue of that priority.
-- **Rejected text:** A *What must be true* holding a heading of the first or second level or leaving a code block open
+- **Whole text:** A text that opens with a second-level heading and holds `## What must be true` is the new issue's
+  whole body: each of its second-level sections stands as its own. It is refused with a section twice, a code block left open, or a section
+  *Operator decisions*, *Also needs* or *Attachments*.
+- **Proposed by an analysis:** A new issue an analysis's agent proposes is checked so when the agent gives its result;
+  a refusal goes back to the agent, and its earlier result stays.
+- **Rejected text:** Any other *What must be true* holding a heading of the first or second level or leaving a code block open
   is refused.
 - **Idea story:** An idea's story is made first in the project's own repository, of the issue type `Story`, its gain and
   its test in its body, given `Priority` and `Rank`, and no `Status`, so its state follows its issues; then each issue
-  is made, and they become the story's sub-issues in the idea's order.
+  is made, and they become the story's sub-issues in the idea's order. An idea without issues makes its story alone,
+  with the workflow's first state in `Status`.
 - **Issue type permission:** A story made or found without its type stops the write.
 
 ### Adding an issue not on the project

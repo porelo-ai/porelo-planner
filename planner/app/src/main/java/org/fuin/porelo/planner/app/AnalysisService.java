@@ -987,6 +987,17 @@ public class AnalysisService implements OpenAnalysesOf {
                     public boolean standsOpen(final String text, final String words) {
                         return BodySections.read(text).standsOpen(words);
                     }
+
+                    @Override
+                    public @Nullable String refusal(
+                            final org.fuin.porelo.planner.analysis.Result.Proposal proposal) {
+                        // Asked while the analysis is held, so the board its agents were given is
+                        // taken, and the tracker asked only where none was read since the start.
+                        final @Nullable Board given = read.get();
+                        return AnalysisSaves.refusal(
+                                given == null ? projects.given(project).store().board() : given,
+                                proposal);
+                    }
                 },
                 new WorkRules() {
                     @Override
@@ -1108,31 +1119,46 @@ public class AnalysisService implements OpenAnalysesOf {
             for (final String issueId : story.issues()) {
                 now.issue(issueId).map(AnalysisService::given).ifPresent(issues::add);
             }
-            stories.add(new Story(story.id(), story.title(), story.version().value(), issues));
+            stories.add(
+                    new Story(
+                            story.id(),
+                            story.title(),
+                            story.version().value(),
+                            issues,
+                            story.description(),
+                            story.issuesWhole() && issues.size() == story.issues().size()));
         }
         return stories;
     }
 
-    /** What the board's finished issues took, for each of the stories' issues and repositories. */
+    /** What the board's finished issues took, for the stories' issues and each repository. */
     private static Taken taken(final Board now, final List<Story> stories) {
         final Map<String, Map<String, List<Double>>> minutes = Velocity.samples(now);
         final Map<String, Map<String, List<Double>>> tokens = Velocity.tokens(now);
         final Map<String, List<Taken.Size>> sizes = new LinkedHashMap<>();
         final Map<String, Taken.Nearest> nearest = new LinkedHashMap<>();
         final NearestIssue like = new NearestIssue(now);
+        final List<String> names = now.names();
+        // No task works in the project's own repository, the first, where it names others.
+        final java.util.Set<String> repositories =
+                new java.util.LinkedHashSet<>(
+                        names.size() > 1 ? names.subList(1, names.size()) : names);
+        stories.forEach(
+                story -> story.issues().forEach(issue -> repositories.add(issue.repository())));
+        for (final String repository : repositories) {
+            sizes.put(
+                    repository,
+                    Fields.SIZES.stream()
+                            .map(
+                                    size ->
+                                            new Taken.Size(
+                                                    size,
+                                                    figures(minutes, repository, size),
+                                                    figures(tokens, repository, size)))
+                            .toList());
+        }
         for (final Story story : stories) {
             for (final Story.Issue issue : story.issues()) {
-                sizes.computeIfAbsent(
-                        issue.repository(),
-                        repository ->
-                                Fields.SIZES.stream()
-                                        .map(
-                                                size ->
-                                                        new Taken.Size(
-                                                                size,
-                                                                figures(minutes, repository, size),
-                                                                figures(tokens, repository, size)))
-                                        .toList());
                 now.issue(issue.id())
                         .flatMap(like::of)
                         .ifPresent(

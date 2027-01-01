@@ -359,10 +359,11 @@ analysis:
   `roles:` whose workspace is `readOnly` or `allRepositories`, the agent program as a rule names it, and the model.
 - **`hours`** is 1 to 168, **`tokensPerIssue`** above 0; one out of range is a fault of the load and the built-in
   value holds, 1 hour and 40,000,000 tokens.
-- **A lane that fails the load** keeps the carried lane: the carried rules' first read-only role, with the program and
-  model of the first carried rule that offers it. **A reviewer that fails the load** is left out. Any other wrong
+- **Without a `lane`**, or with one that fails the load, the analysis takes the role, the first agent program and its
+  model of the first rule with `result: ANALYSIS`, such as *In analysis*. Where no rule is one, the carried lane holds:
+  the carried rules' first read-only role, with the program and model of the first carried rule that offers it. **A reviewer that fails the load** is left out. Any other wrong
   shape of the key is a fault, and the built-in analysis holds.
-- **Without the key**, the built-in bounds and the carried lane hold, with no reviewer.
+- **Without the key**, the built-in bounds hold, with no reviewer.
 
 ## Read only from the default branch
 

@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.analysis;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -46,6 +47,7 @@ final class ResultReader {
      * @param agents every agent of the analysis
      * @param stories the stories of the analysis
      * @param issues the issues of the analysis
+     * @param without its stories made without an issue, which a question or finding may name
      * @param revision the analysis's current revision
      * @param members the top-level members an extension reads
      */
@@ -54,6 +56,7 @@ final class ResultReader {
             Set<String> agents,
             Set<String> stories,
             Set<String> issues,
+            Set<String> without,
             int revision,
             Set<String> members) {}
 
@@ -68,6 +71,9 @@ final class ResultReader {
     private final Context context;
     private final List<String> faults = new ArrayList<>();
     private final Set<String> ids = new HashSet<>();
+
+    /** The story of each new issue the result proposes for a story without issues, by its id. */
+    private final Map<String, String> proposed = new HashMap<>();
 
     private ResultReader(final Context context) {
         this.context = context;
@@ -126,6 +132,7 @@ final class ResultReader {
         }
         final Result.AgentState state =
                 kind(members.get("state"), "state", Result.AgentState.values());
+        proposed(members.get("proposals"));
         final List<Result.IssueAnalysis> issues = new ArrayList<>();
         each(members, "issues", (entry, at) -> issue(entry, at, issues));
         final List<Result.Finding> findings = new ArrayList<>();
@@ -141,6 +148,21 @@ final class ResultReader {
         }
         return new Result(
                 revision, state, issues, findings, proposals, questions, asked, extension);
+    }
+
+    private void proposed(final @Nullable Object proposals) {
+        if (!(proposals instanceof List<?> list)) {
+            return;
+        }
+        for (final Object each : list) {
+            if (each instanceof Map<?, ?> proposal
+                    && Result.ProposalKind.NEW_ISSUE.name().equals(proposal.get("kind"))
+                    && proposal.get("id") instanceof String id
+                    && proposal.get("story") instanceof String story
+                    && context.without().contains(story)) {
+                proposed.put(id, story);
+            }
+        }
     }
 
     private interface Entry {
@@ -171,6 +193,16 @@ final class ResultReader {
             final String at,
             final List<Result.IssueAnalysis> issues) {
         only(entry, at, "id", "issue", "plan", "size", "estimate", "toCheck", "acceptance");
+        if (entry.get("issue") instanceof String named && proposed.containsKey(named)) {
+            faults.add(
+                    at
+                            + ".issue: "
+                            + named
+                            + " is a new issue, which its proposal holds whole: leave this entry"
+                            + " out and give its plan, Acceptance and what is to be checked in the"
+                            + " proposal's text.");
+            return;
+        }
         final String id = pointId(entry, at);
         final String issue = known(entry, at, "issue", context.issues());
         final String plan = text(entry.get("plan"), at + ".plan", 20_000, true);
@@ -196,7 +228,7 @@ final class ResultReader {
                 kind(entry.get("kind"), at + ".kind", Result.FindingKind.values());
         final List<String> issues = issues(entry.get("issues"), at + ".issues");
         if (issues.isEmpty()) {
-            faults.add(at + ".issues: A finding names the issues it is about.");
+            faults.add(at + ".issues: A finding names the issues it is about" + orStory());
         }
         final String text = text(entry.get("text"), at + ".text", 4_000, true);
         final Object blocks = entry.get("blocks");
@@ -309,7 +341,7 @@ final class ResultReader {
         final String example = text(entry.get("example"), at + ".example", 2_000, true);
         final List<String> issues = issues(entry.get("issues"), at + ".issues");
         if (issues.isEmpty()) {
-            faults.add(at + ".issues: A question is tied to one issue or several.");
+            faults.add(at + ".issues: A question is tied to one issue or several" + orStory());
         }
         final List<Result.Choice> choices = new ArrayList<>();
         final Object list = entry.get("choices");
@@ -486,15 +518,23 @@ final class ResultReader {
         }
         final List<String> issues = new ArrayList<>();
         for (final Object issue : list) {
-            if (issue instanceof String id && context.issues().contains(id)) {
-                if (!issues.contains(id)) {
-                    issues.add(id);
+            final String named = issue instanceof String id ? proposed.getOrDefault(id, id) : "";
+            if (context.issues().contains(named) || context.without().contains(named)) {
+                if (!issues.contains(named)) {
+                    issues.add(named);
                 }
             } else {
-                faults.add(at + ": Each entry must name one of the analysis's issues.");
+                faults.add(at + ": Each entry must name one of the analysis's issues" + orStory());
             }
         }
         return issues;
+    }
+
+    /** What else may be named, where the analysis has a story without issues. */
+    private String orStory() {
+        return context.without().isEmpty()
+                ? "."
+                : ", or the story itself where it has no issue yet.";
     }
 
     private @Nullable String size(final @Nullable Object value, final String at) {

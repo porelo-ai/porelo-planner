@@ -167,6 +167,40 @@ class AnalysisSavesTest {
         return saves.settled("s1", Map.of("s1/0", Optional.of(SPLIT)), others).getFirst();
     }
 
+    // Harm: an agent is never told that the board refuses its new issue, or is told so of a good
+    // one.
+    @Test
+    void aNewIssueIsJudgedByTheBoardsOwnRules() {
+        final Board board = board(List.of("AA1"));
+
+        assertThat(AnalysisSaves.refusal(board, proposed("alpha", "## What must be true\nIt is.")))
+                .as("an issue in its usual form")
+                .isNull();
+        assertThat(AnalysisSaves.refusal(board, proposed("alpha", "It is.\n\n## Plan\nDo it.")))
+                .as("a heading after a text without one")
+                .contains("heading");
+        assertThat(AnalysisSaves.refusal(board, proposed("nowhere", "It is.")))
+                .as("a repository of no name")
+                .contains("repository");
+        assertThat(AnalysisSaves.refusal(board, proposed("alpha", "Ship on 2026-12-24.")))
+                .as("a dated line")
+                .contains("date", "Ship on 2026-12-24.");
+    }
+
+    private static Result.Proposal proposed(final String repository, final String text) {
+        return new Result.Proposal(
+                "n1",
+                Result.ProposalKind.NEW_ISSUE,
+                null,
+                "ST1",
+                repository,
+                "Split",
+                text,
+                "S",
+                30,
+                null);
+    }
+
     // Harm: after a stop the new issue is made a second time, though the tracker holds it.
     @Test
     void aNewIssueTheQueueKeepsNothingOfIsLookedForOnTheTrackerBeforeItIsMadeAgain() {

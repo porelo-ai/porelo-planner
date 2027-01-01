@@ -43,6 +43,7 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.issues.BodySections;
+import org.fuin.porelo.planner.store.issues.NewItemTexts;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -515,9 +516,25 @@ final class AnalysisSaves {
         };
     }
 
-    private static Command create(final Board board, final Write.NewIssue write) {
-        final Result.Proposal proposal = write.proposal();
-        final String story = Objects.requireNonNull(proposal.story());
+    /**
+     * Why the board would refuse a proposed new issue.
+     *
+     * @param board the board
+     * @param proposal the proposal of a new issue
+     * @return the refusal's words, or null where the issue can be made
+     */
+    static @Nullable String refusal(final Board board, final Result.Proposal proposal) {
+        try {
+            NewItemTexts.issueBody(checked(board, proposal));
+            return null;
+        } catch (final Refusal refused) {
+            return refused.getMessage() + " " + refused.parameters();
+        } catch (final Moves.Refused | StoreException.NotSavable refused) {
+            return String.valueOf(refused.getMessage());
+        }
+    }
+
+    private static NewIssue checked(final Board board, final Result.Proposal proposal) {
         final NewIssue checked =
                 NewIssues.check(
                         board,
@@ -527,6 +544,13 @@ final class AnalysisSaves {
                         proposal.size(),
                         null);
         BoardTextChecks.judge(BoardTextChecks.newIssue(checked), true);
+        return checked;
+    }
+
+    private static Command create(final Board board, final Write.NewIssue write) {
+        final Result.Proposal proposal = write.proposal();
+        final String story = Objects.requireNonNull(proposal.story());
+        final NewIssue checked = checked(board, proposal);
         final Version version =
                 board.story(story)
                         .map(Story::version)

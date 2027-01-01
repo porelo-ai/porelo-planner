@@ -10,12 +10,28 @@ import org.jspecify.annotations.Nullable;
  * @param title its title
  * @param version the version the board shows
  * @param issues its issues
+ * @param text its text, empty where it is kept with an analysis, as agents are given it read anew
+ * @param whole whether its issues are known to be all it has
  */
-public record Story(String id, String title, String version, List<Issue> issues) {
+public record Story(
+        String id, String title, String version, List<Issue> issues, String text, boolean whole) {
 
     /** Keeps its list as it is. */
     public Story {
         issues = List.copyOf(issues);
+    }
+
+    /**
+     * A story without its text, whose issues may not be all.
+     *
+     * @param id the story's id
+     * @param title its title
+     * @param version the version the board shows
+     * @param issues its issues
+     */
+    public Story(
+            final String id, final String title, final String version, final List<Issue> issues) {
+        this(id, title, version, issues, "", false);
     }
 
     /**
