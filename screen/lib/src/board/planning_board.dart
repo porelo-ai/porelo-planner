@@ -162,6 +162,14 @@ class PendingMove {
   /// The save the planner took the move into, once it answered; null before.
   String? save;
 
+  /// The revision of the board shown when the move was sent: a board of another revision that shows the card where it
+  /// went and lists the save nowhere shows it ended, also one that came before the planner's answer.
+  String? sentAt;
+
+  /// Whether a board read whole after the save was queued listed it nowhere, which ends it once the held saves are
+  /// read too.
+  bool readSince = false;
+
   /// The revision of the board shown when the planner answered the save: a board of another revision that lists the
   /// save nowhere shows it ended.
   String? answeredAt;

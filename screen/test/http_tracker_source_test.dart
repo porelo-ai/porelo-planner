@@ -2970,7 +2970,10 @@ void main() {
         'PR1:Finished',
         'PR9:Backlog',
       ], reason: 'the board the planner holds');
-      expect(reads(planner), ['GET /projects/demo/events'], reason: 'the stream alone');
+      expect(board.pending, isEmpty, reason: 'the move ended, though its board came before its answer or after');
+      expect(reads(planner).where((target) => !target.contains('/saves/')), [
+        'GET /projects/demo/events',
+      ], reason: 'the stream alone; of the ended save only its own note is read');
     });
 
     // Harm: a save whose board the stream never brings shows as saving for good, or the window pages the board beside

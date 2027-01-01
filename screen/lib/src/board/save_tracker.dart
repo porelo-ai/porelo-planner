@@ -250,12 +250,17 @@ extension SaveTracker on ProjectBoard {
         _pending.remove(entry.key);
         continue;
       }
-      // Ended only where a board shows it so: a board read after the answer, one that listed it before, or one of a
-      // revision other than the one shown at the answer that lists it nowhere; a planner that names no pending saves
-      // shows it by the card's place alone.
+      // Ended only where a board shows it so: a board read after the answer, one that listed it before, one of a
+      // revision other than the one shown at the answer that lists it nowhere, or one that came since the move was sent
+      // and shows the card where it went; a planner that names no pending saves shows it by the card's place alone.
+      if (decisive && board.pendingSavesReported) move.readSince = true;
       final shownEnded =
-          decisive && board.pendingSavesReported ||
+          move.readSince ||
           _listedSaves.contains(save) ||
+          board.pendingSavesReported &&
+              move.sentAt != null &&
+              board.revision != move.sentAt &&
+              _reportedState(board, entry.key, move) == move.to ||
           board.pendingSavesReported && move.answeredAt != null && board.revision != move.answeredAt ||
           !board.pendingSavesReported && _reportedState(board, entry.key, move) == move.to;
       // The held saves come from their own read: while the stream told a change of them that no read covers yet,
@@ -479,6 +484,7 @@ extension SaveTracker on ProjectBoard {
         shown?.stopping = false;
       }
       if (starting != null) work.stopping(starting);
+      shown?.sentAt = snapshot?.revision;
       // Confirmed and its tasks stopped, the move goes out whatever the board shows by now.
       final reply = await saveKeys.send(
         source: source,
