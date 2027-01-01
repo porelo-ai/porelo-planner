@@ -102,12 +102,17 @@ final class Differences {
         return whole == estimate ? Long.toString(whole) : Double.toString(estimate);
     }
 
-    /** Whether both read the same but for line ends and the blank lines around them. */
+    /**
+     * Whether both read the same but for line ends, the blank lines around them and a heading that
+     * an acceptance writes as text.
+     */
     private static boolean same(final @Nullable String one, final @Nullable String other) {
         return Objects.equals(plain(one), plain(other));
     }
 
     private static @Nullable String plain(final @Nullable String text) {
-        return text == null ? null : text.replace("\r\n", "\n").replace('\r', '\n').strip();
+        return text == null
+                ? null
+                : BodySections.headingsAsText(text.replace("\r\n", "\n").replace('\r', '\n'));
     }
 }

@@ -1435,6 +1435,10 @@ public final class BodySections {
     private static final java.util.regex.Pattern HEADING_TAG =
             java.util.regex.Pattern.compile("(?i)<h[1-6](?=[\\s>/]|$)");
 
+    /** The bracket of a heading tag, opened or closed, with a backslash that stands before it. */
+    private static final java.util.regex.Pattern ANY_HEADING_TAG =
+            java.util.regex.Pattern.compile("(?i)(?:(?<!\\\\)\\\\)?<(?=/?h[1-6](?:[\\s>/]|$))");
+
     /** A line that opens an HTML block. */
     private static final java.util.regex.Pattern HTML_START =
             java.util.regex.Pattern.compile("^ {0,3}<(/?[A-Za-z]|[!?])");
@@ -1566,6 +1570,51 @@ public final class BodySections {
                     "A part of the body would leave its sections unclear: " + repair.get());
         }
         return body;
+    }
+
+    /**
+     * A text an agent wrote, its headings that would open a part of their own written as text: the
+     * hashes of the first and second level and the line under an underlined heading with a
+     * backslash before them, a heading tag with its bracket as an entity, since a backslash leaves
+     * it a tag for {@link #with}. Every word and level stays as written, and a text given again is
+     * answered as it is. A heading in a code block or a code span is none.
+     *
+     * @param text the text
+     * @return it with line feeds and without the blank lines around it
+     */
+    public static String headingsAsText(final String text) {
+        final List<String> out = new ArrayList<>();
+        final Fence fence = new Fence();
+        String above = "";
+        for (final String line : text.replace("\r\n", "\n").strip().split("\n", -1)) {
+            if (fence.inside(line)) {
+                out.add(line);
+                above = "";
+                continue;
+            }
+            final String tagless = tagsAsText(line);
+            final Shape shape = shape(tagless);
+            final int indent = Fence.indent(tagless);
+            // Judged under the line above as it is written now: a rule below a heading underlines
+            // the text the heading became.
+            above =
+                    shape != null && shape.level() <= 2 || setext(above, tagless)
+                            ? tagless.substring(0, indent) + "\\" + tagless.substring(indent)
+                            : tagless;
+            out.add(above);
+        }
+        return String.join("\n", out);
+    }
+
+    private static String tagsAsText(final String line) {
+        final java.util.regex.Matcher tag = ANY_HEADING_TAG.matcher(outsideCodeSpans(line, 0));
+        final StringBuilder text = new StringBuilder();
+        int from = 0;
+        while (tag.find()) {
+            text.append(line, from, tag.start()).append("&lt;");
+            from = tag.end();
+        }
+        return text.append(line, from, line.length()).toString();
     }
 
     /** The text's lines, refused when blank or when they would open a part of their own. */

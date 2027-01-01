@@ -120,6 +120,20 @@ class DifferencesTest {
                 .isEmpty();
     }
 
+    // Harm: the person is asked whether the plan the acceptance itself wrote may be written over,
+    // only because its heading stands there as text.
+    @Test
+    void aPlanWrittenWithItsHeadingAsTextIsNoChange() {
+        assertThat(
+                        of(
+                                BEGAN.replace("Old.", "Add:\n\n\\## How they belong together"),
+                                "S",
+                                30.0,
+                                Map.of(Part.PLAN, "Add:\n\n## How they belong together"),
+                                null))
+                .isEmpty();
+    }
+
     // Harm: a change of less than a minute is written over unseen, or shown as none.
     @Test
     void anEstimateIsComparedExactlyAndShownRoundedUnlessBothWouldReadAlike() {

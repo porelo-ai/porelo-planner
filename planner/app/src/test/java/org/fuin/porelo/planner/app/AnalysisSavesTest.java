@@ -327,6 +327,51 @@ class AnalysisSavesTest {
                                 + "\r\n## Operator decisions\r\n\r\n- Which? First.\r\n");
     }
 
+    // Harm: one quoted heading refuses a good analysis, or what the agent wrote around it is lost,
+    // or the part below it is read as a section of its own.
+    @Test
+    void aHeadingInAnyPartAnAnalysisWritesStandsInThatPartAsText() {
+        final Result.IssueAnalysis analysis =
+                new Result.IssueAnalysis(
+                        "i1",
+                        "AA1",
+                        "Add the section:\n\n## How the three libraries belong together\n\nThen link it.",
+                        "M",
+                        90,
+                        List.of("Is <h2> used?"),
+                        "The page holds:\n\nOverview\n--------");
+        final String written =
+                org.fuin.porelo.planner.store.issues.BodySections.edited(
+                        "AA1",
+                        "Covers.\n",
+                        java.util.Objects.requireNonNull(
+                                AnalysisSaves.edit(
+                                        "Covers.\n",
+                                        analysis,
+                                        List.of("Keep <h1>? Yes."),
+                                        List.of())));
+
+        assertThat(written)
+                .isEqualTo(
+                        "Covers.\n\n## Plan\n\nAdd the section:\n\n"
+                                + "\\## How the three libraries belong together\n\nThen link it.\n\n"
+                                + "## Acceptance\n\nThe page holds:\n\nOverview\n\\--------\n\n"
+                                + "## To be checked\n\n- Is &lt;h2> used?\n\n"
+                                + "## Operator decisions\n\n- Keep &lt;h1>? Yes.\n");
+        assertThat(
+                        org.fuin.porelo.planner.store.issues.BodySections.edited(
+                                "AA1",
+                                written,
+                                java.util.Objects.requireNonNull(
+                                        AnalysisSaves.edit(
+                                                written,
+                                                analysis,
+                                                List.of("Keep <h1>? Yes."),
+                                                List.of()))))
+                .as("accepted again")
+                .isEqualTo(written);
+    }
+
     // Harm: an old open question that holds a date refuses every acceptance, or a new date passes
     // with it.
     @Test

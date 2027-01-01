@@ -625,7 +625,8 @@ final class AnalysisSaves {
     /**
      * The edit that writes an accepted analysis and the decisions that do not stand in the text yet
      * and takes out the answered entries of its Open questions that stand there for certain, or
-     * null where there is nothing to write.
+     * null where there is nothing to write. A heading in them is written as text: the person who
+     * accepts an agent's words cannot reword them, as the writer's refusal of a heading asks.
      */
     static @Nullable TextEdit edit(
             final String text,
@@ -637,14 +638,16 @@ final class AnalysisSaves {
             IssueWrites.sections(analysis)
                     .forEach(
                             (part, written) ->
-                                    parts.put(TextEdit.Part.valueOf(part.name()), written));
+                                    parts.put(
+                                            TextEdit.Part.valueOf(part.name()),
+                                            BodySections.headingsAsText(written)));
         }
         final BodySections body = BodySections.read(text);
         final List<String> settled = answered.stream().filter(body::takesAnswered).toList();
         final String held = body.section(AnalysisService.OPERATOR_DECISIONS).orElse("");
         final StringBuilder all = new StringBuilder(held);
         for (final String decision : decisions) {
-            final String line = "- " + decision;
+            final String line = BodySections.headingsAsText("- " + decision);
             if (!("\n" + all + "\n").contains("\n" + line + "\n")) {
                 all.append(all.isEmpty() ? "" : "\n").append(line);
             }
