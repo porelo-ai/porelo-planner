@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:io';
 
 import 'dart:async';
@@ -827,6 +828,62 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
+
+    testWidgets('an agent keeps its color when its stories and its bars are put in another order', (tester) async {
+      // Harm: the person follows an agent by its color, and the color goes to another one while the plan runs.
+      final json = smallPlanJson();
+      final placements = (json['placements'] as List).cast<Map<String, dynamic>>();
+      // The story's issue on a lane of its own, whose bar is the longer one.
+      placements[1].addAll({'lane': 'Gorge', 'end': '2026-01-01T12:00:00Z'});
+      final stories = (json['stories'] as List).cast<Map<String, dynamic>>();
+      Future<List<Color>> byLength(List<Map<String, dynamic>> placed, List<Map<String, dynamic>> stories) async {
+        await tester.pumpWidget(const SizedBox());
+        final plan = planRead({...json, 'placements': placed, 'stories': stories});
+        await pump(tester, plan);
+        final widest = <Color, double>{};
+        expect(
+          tester.renderObject(find.byKey(const Key('plan-gantt'))),
+          paints..everything((method, arguments) {
+            if (method == #drawRRect) {
+              final (shape, paint) = (arguments[0] as RRect, arguments[1] as Paint);
+              widest.update(paint.color, (width) => max(width, shape.width), ifAbsent: () => shape.width);
+            }
+            return true;
+          }),
+        );
+        final agents = {for (final color in planLaneColors(plan).values) color.toARGB32()};
+        final lanes = [
+          for (final color in widest.keys)
+            if (agents.contains(color.toARGB32())) color,
+        ];
+        return lanes..sort((one, other) => widest[one]!.compareTo(widest[other]!));
+      }
+
+      final before = await byLength(placements, stories);
+      expect(before, hasLength(2));
+      expect(await byLength([...placements.reversed], [...stories.reversed]), before);
+    });
+
+    test('an agent whose work is done leaves its color to nobody while the page stands', () {
+      final json = smallPlanJson();
+      final placements = (json['placements'] as List).cast<Map<String, dynamic>>();
+      PlanRead lanes(List<String> names) => planRead({
+        ...json,
+        'placements': [
+          for (final name in names) {...placements.first, 'lane': name},
+        ],
+      });
+      // More agents than a few, so that two names begin at one color.
+      final all = [for (var at = 0; at < 16; at++) 'agent $at'];
+      final first = planLaneColors(lanes(all));
+      expect(first.values.toSet(), hasLength(16), reason: 'no two agents share one while there are enough');
+      final left = planLaneColors(lanes(all.sublist(8)), first);
+      for (final name in all.sublist(8)) {
+        expect(left[name], first[name], reason: name);
+      }
+      final joined = planLaneColors(lanes([...all.sublist(8), 'another']), left);
+      expect({for (final name in all) name: joined[name]}, {for (final name in all) name: first[name]});
+    });
 
     /// Where the first bar of the first row stands, and where the row's right end is.
     (Offset, Offset) firstBarAndEnd(WidgetTester tester) {

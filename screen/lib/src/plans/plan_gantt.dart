@@ -81,6 +81,23 @@ List<PlanRow> planRows(PlanRead plan, {Map<String, List<String>> added = const {
   ];
 }
 
+/// The color of each agent of [plan]: the one [kept] names, else the first free one from the place its name gives. It
+/// rests on the names alone, so neither a new order of the stories nor a new placing changes it, and an agent whose
+/// work is done keeps its color while the page stands.
+Map<String, Color> planLaneColors(PlanRead plan, [Map<String, Color> kept = const {}]) {
+  final colors = {...kept};
+  final lanes = {for (final placed in plan.placements) placed.answer.lane, ...plan.answer.subAgentsMost.keys};
+  for (final lane in lanes.toList()..sort()) {
+    if (colors.containsKey(lane)) continue;
+    final from = lane.codeUnits.fold<int>(0, (sum, unit) => (sum * 31 + unit) % 65521) % _laneColors.length;
+    final free = [
+      for (var step = 0; step < _laneColors.length; step++) _laneColors[(from + step) % _laneColors.length],
+    ].where((color) => !colors.containsValue(color));
+    colors[lane] = free.firstOrNull ?? _laneColors[from];
+  }
+  return colors;
+}
+
 /// The sub-lanes [rows] show for [lane].
 List<String> planSubLanes(List<PlanRow> rows, String lane) => [
   for (final row in rows)
@@ -296,6 +313,7 @@ class _PlanGanttState extends State<PlanGantt> {
   /// Whether the chart has the deputy's row and marks. A draft names its deputy for its release alone: none worked yet.
   bool get _showsDeputy => _plan.deputy != null && _plan.answer.state != 'DRAFT';
   late List<String> _rank = _ranked(widget.plan);
+  late Map<String, Color> _colors = planLaneColors(widget.plan);
   double _zoom = 1;
 
   /// The widths of the stories' columns: story, size, priority, duration, issues, start, built, lane; each heading's
@@ -460,6 +478,7 @@ class _PlanGanttState extends State<PlanGantt> {
     super.didUpdateWidget(old);
     if (old.plan != widget.plan) {
       _rank = _ranked(widget.plan);
+      _colors = planLaneColors(widget.plan, old.plan.answer.id == widget.plan.answer.id ? _colors : const {});
       _lanes = _lanesOf(widget.plan, _lanes);
       // A plan read again carries the name the planner keeps, the person's own rename included.
       _renamed = null;
@@ -777,11 +796,8 @@ class _PlanGanttState extends State<PlanGantt> {
     return _storyColors[(index < 0 ? 0 : index) % _storyColors.length];
   }
 
-  /// An agent's color, by the order its lane first appears in the plan, so all its rows share it.
-  Color _laneColor(String lane) {
-    final index = planRows(widget.plan).map((row) => row.lane).toSet().toList().indexOf(lane);
-    return _laneColors[(index < 0 ? 0 : index) % _laneColors.length];
-  }
+  /// An agent's color, which all its rows share.
+  Color _laneColor(String lane) => _colors[lane] ?? _laneColors.first;
 
   /// Moves [story] one place up or down in the order and sends the plan's issues in that order to the planner, whose
   /// new plan comes back as the widget's; a refusal keeps the order the plan has and says why.
