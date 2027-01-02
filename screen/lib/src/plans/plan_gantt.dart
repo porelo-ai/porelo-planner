@@ -868,16 +868,20 @@ class _PlanGanttState extends State<PlanGantt> {
 
   // ---- Zoom ----
 
+  /// How far the chart is scrolled across.
+  double get _seenFrom => _across.hasClients ? _across.offset : 0;
+
   void _zoomTo(double zoom, {double? anchor, required double viewport}) {
     final next = zoom.clamp(1.0, PlanGantt.mostZoom);
     if (next == _zoom) return;
     final at = anchor ?? viewport / 2;
     final offset = _across.hasClients ? _across.offset : 0.0;
-    final share = (offset + at) / (viewport * _zoom);
+    // The time under the anchor, as the layout's x places it, so it stays there however far right it stands.
+    final share = (offset + at - 4) / (viewport * _zoom - 12);
     setState(() => _zoom = next);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_across.hasClients) return;
-      _across.jumpTo((share * viewport * next - at).clamp(0.0, _across.position.maxScrollExtent));
+      _across.jumpTo((4 + share * (viewport * next - 12) - at).clamp(0.0, _across.position.maxScrollExtent));
     });
   }
 
@@ -910,8 +914,8 @@ class _PlanGanttState extends State<PlanGantt> {
           _timelineScroll,
           shifts: _shifts,
           labelStyle: _timelineLabelStyle(theme),
-          viewFrom: _across.hasClients ? _across.offset : 0,
-          viewTo: _across.hasClients ? _across.offset + viewport : null,
+          viewFrom: _seenFrom,
+          viewTo: _seenFrom + viewport,
         );
         final total = constraints.maxHeight.isFinite ? constraints.maxHeight : 1000.0;
         final stories = _storiesHeight.clamp(60.0, math.max(60.0, total - 160)).toDouble();
@@ -1694,7 +1698,8 @@ class _PlanGanttState extends State<PlanGantt> {
                         rect: rect,
                         child: IgnorePointer(child: SizedBox.expand(key: Key('plan-deputy-mark $index'))),
                       ),
-                    if (_hovered case final hit?) _tip(theme, hit, layout.width, height),
+                    if (_hovered case final hit?)
+                      _tip(theme, hit, math.min(layout.width, _seenFrom + viewport), height),
                   ],
                 ),
               ),
@@ -2494,24 +2499,30 @@ class _GanttLayout {
     this.scroll, {
     Map<String, PlanStoryShift> shifts = const {},
     TextStyle? labelStyle,
-    double viewFrom = 0,
-    double? viewTo,
+    required double viewFrom,
+    required double viewTo,
   }) {
-    final times = [
+    final work = [
       for (final placed in plan.placements) ...[?placed.start, ?placed.end],
       for (final built in plan.done) ...[built.start, built.end],
-      for (final story in plan.stories) ...[?story.end, ?story.baseline],
+      for (final story in plan.stories) ?story.end,
       now,
       ...?plan.deputy?.times,
       // Where nothing has a time, the axis shows a working day, not the minutes left of this hour.
-      if (plan.placements.every((placed) => placed.untimed)) now.add(const Duration(hours: 8)),
+      if (plan.done.isEmpty && plan.placements.every((placed) => placed.untimed)) now.add(const Duration(hours: 8)),
     ];
-    final first = times.reduce((a, b) => a.isBefore(b) ? a : b);
-    final last = times.reduce((a, b) => a.isAfter(b) ? a : b);
+    final promised = [for (final story in plan.stories) ?story.baseline];
+    final first = [...work, ...promised].reduce((a, b) => a.isBefore(b) ? a : b);
+    final last = work.reduce((a, b) => a.isAfter(b) ? a : b);
     planStart = first;
     // The chart starts where the plan does, so nothing empty stands before it however far it is zoomed.
     from = DateTime.utc(first.year, first.month, first.day, first.hour, first.minute);
-    until = DateTime.utc(last.year, last.month, last.day, last.hour).add(const Duration(hours: 1));
+    // The work alone sets the scale and fills the axis, up to the next five minutes. A promised end may be the plan's
+    // time limit, hours after the work: it stands past the axis, where the person scrolls to it.
+    until = DateTime.utc(last.year, last.month, last.day, last.hour, last.minute - last.minute % 5 + 5);
+    for (final end in promised) {
+      width = math.max(width, x(end) + 8);
+    }
     for (final (index, row) in rows.indexed) {
       final top = rowTop(index);
       if (row.deputy) {
@@ -2566,10 +2577,13 @@ class _GanttLayout {
     // without looking to the left; where it does not fit there, before its earlier mark. Where it fits on neither
     // side, it stands at the chart's right edge over its own line, shortened with an ellipsis where it is wider than
     // the chart. A line outside the timeline's shown band gets none. Where the place before the earlier mark is out of
-    // the part of the chart shown but the later mark is in it, it stands just before the later one.
-    final seen = (viewTo ?? width) - viewFrom;
+    // the part of the chart shown but the later mark is in it, it stands just before the later one. Where the place
+    // after the later mark is out of that part but the earlier mark is in it, it stands beside the earlier one, or at
+    // that part's right edge.
+    final seen = viewTo - viewFrom;
     // After zooming out the scroll view moves back to the chart's new end only once this is laid out.
-    final seenFrom = math.max(0.0, math.min(viewFrom, width - seen));
+    seenFrom = math.max(0.0, math.min(viewFrom, width - seen));
+    seenTo = seenFrom + seen;
     for (final story in line == 0 ? const <PlanStoryEnd>[] : plan.stories) {
       final y = storyY(story.story);
       if (!inTimeline(y)) continue;
@@ -2588,7 +2602,13 @@ class _GanttLayout {
       final after = later + 10;
       final before = ends.reduce(math.min) - 10 - painter.width;
       final shown = math.min(painter.width, width - 4);
-      final left = after + painter.width <= width - 2
+      final earlier = ends.reduce(math.min);
+      final besideEarlier = after + painter.width > seenTo - 2 && earlier >= seenFrom && earlier <= seenTo;
+      final left = besideEarlier && before >= seenFrom + 2
+          ? before
+          : besideEarlier && later > seenTo
+          ? math.max(seenFrom + 2, math.min(earlier + 10, seenTo - 2 - shown))
+          : after + painter.width <= width - 2
           ? after
           : before >= 2 && before < seenFrom && later >= seenFrom && later <= seenFrom + seen
           ? math.max(seenFrom + 2, later - 10 - shown)
@@ -2639,6 +2659,10 @@ class _GanttLayout {
 
   /// The width of the mark of an issue without a time.
   static const double untimedWidth = 132;
+
+  /// The part of the chart the person sees.
+  late final double seenFrom;
+  late final double seenTo;
 
   late final DateTime planStart;
   late final DateTime from;
@@ -2772,15 +2796,20 @@ class _ChartPainter extends CustomPainter {
     final muted = theme.colorScheme.onSurfaceVariant;
     final small = (theme.textTheme.bodySmall ?? const TextStyle(fontSize: 12)).copyWith(fontSize: 11, color: muted);
 
-    // The axis: a line every hour (half hour when wide), labels where they have room, midnight heavier.
+    // The axis: a line every hour, or closer where an hour is wide, labels where they have room, midnight heavier.
     final hour = layout.x(layout.from.add(const Duration(hours: 1))) - layout.x(layout.from);
     final every = hour >= 110 ? 1 : (hour >= 55 ? 2 : (hour >= 30 ? 4 : 6));
-    final gridEvery = hour >= 220 ? const Duration(minutes: 30) : const Duration(hours: 1);
-    // The first line at a whole hour or half hour at or after the chart's start.
-    final step = gridEvery.inMinutes;
+    // The shortest step whose label has room.
+    final step = [5, 10, 15, 30].firstWhere((minutes) => hour * minutes / 60 >= 110, orElse: () => 60);
+    final gridEvery = Duration(minutes: step);
+    // The first line at a whole step at or after the chart's start.
     final first = layout.from.add(Duration(minutes: (step - layout.from.minute % step) % step));
-    for (var at = first; !at.isAfter(layout.until); at = at.add(gridEvery)) {
+    // Past the work the lines go on to the last promised end; only those in view are drawn, and a label that the
+    // view's right edge would cut is left out.
+    final right = math.min(size.width, layout.seenTo);
+    for (var at = first; layout.x(at) <= right; at = at.add(gridEvery)) {
       final dx = layout.x(at);
+      if (dx < layout.seenFrom - 110) continue;
       final local = at.toLocal();
       final midnight = local.hour == 0 && local.minute == 0;
       canvas.drawLine(
@@ -2790,8 +2819,8 @@ class _ChartPainter extends CustomPainter {
           ..color = midnight ? line : fine
           ..strokeWidth = midnight ? 1.5 : 1,
       );
-      if (local.minute == 0 && local.hour % every == 0 || gridEvery.inMinutes == 30) {
-        _text(canvas, planClock(at), Offset(dx + 3, 6), small, maxWidth: size.width - dx - 3, whole: true);
+      if (local.minute == 0 && local.hour % every == 0 || step < 60) {
+        _text(canvas, planClock(at), Offset(dx + 3, 6), small, maxWidth: right - dx - 3, whole: true);
       }
     }
     canvas.drawLine(Offset(0, layout.header), Offset(size.width, layout.header), Paint()..color = line);

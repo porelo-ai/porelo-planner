@@ -336,6 +336,118 @@ void main() {
     );
   });
 
+  testWidgets('the work fills the chart however late the plan\'s time limit, which is found by scrolling', (
+    tester,
+  ) async {
+    // Harm: a plan of minutes released with hours of time opens with bars too small for their titles.
+    final bars = <double>[];
+    for (final limit in ['2026-01-01T16:30:00Z', '2026-01-01T18:00:00Z', '2026-01-08T15:10:00Z']) {
+      final json = _json();
+      json['stories'] = [
+        {
+          'story': 'ST1',
+          'title': 'Story one',
+          'endByEstimates': '2026-01-01T16:18:00Z',
+          // On release the planner sets the plan's time limit as the end each story was promised.
+          'baseline': {'at': '2026-01-01T16:00:00Z', 'end': limit},
+        },
+      ];
+      json['placements'] = [
+        {
+          ...(json['placements'] as List<dynamic>).first as Map<String, dynamic>,
+          'start': '2026-01-01T16:00:00Z',
+          'end': '2026-01-01T16:18:00Z',
+        },
+      ];
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, plan: planRead(json));
+      await tester.tap(find.byKey(const Key('plan-show-timeline')));
+      await tester.pumpAndSettle();
+      final mark = tester.getRect(find.byKey(const Key('plan-story-mark ST1')));
+      final view = _view(tester);
+      bars.add((mark.left + 8 - view.left) / view.width);
+      final label = tester.getRect(find.byKey(const Key('plan-story-label ST1')));
+      expect(label.left, greaterThanOrEqualTo(view.left), reason: limit);
+      expect(label.right, lessThanOrEqualTo(view.right), reason: limit);
+      expect(mark.right, greaterThan(view.right), reason: 'the limit $limit stands past the work');
+      _across(tester).jumpTo(_across(tester).maxScrollExtent);
+      await tester.pumpAndSettle();
+      final limitMark = tester.getRect(find.byKey(const Key('plan-story-mark ST1'))).right;
+      expect(limitMark, lessThanOrEqualTo(_view(tester).right + 0.01), reason: 'scrolled to the limit $limit');
+    }
+    expect(bars, everyElement(greaterThan(0.85)), reason: "the work's share of the width");
+  });
+
+  /// A plan whose ST1 is built at [end] and ST2 at 16:18, each promised [limit], the time limit of the plan.
+  PlanRead released(String end, String limit) {
+    final json = _json();
+    for (final (index, (from, to)) in [('16:00', end), (end, '16:18')].indexed) {
+      ((json['stories'] as List<dynamic>)[index] as Map<String, dynamic>)
+        ..['endByEstimates'] = '2026-01-01T$to:00Z'
+        ..['baseline'] = {'at': '2026-01-01T16:00:00Z', 'end': limit};
+      ((json['placements'] as List<dynamic>)[index] as Map<String, dynamic>)
+        ..['start'] = '2026-01-01T$from:00Z'
+        ..['end'] = '2026-01-01T$to:00Z';
+    }
+    return planRead(json);
+  }
+
+  testWidgets('a label with room on neither side of its mark stays in a narrow view while the limit is out of it', (
+    tester,
+  ) async {
+    // Harm: the mark of a story's end stands without its number, which is screens away at the time limit.
+    await _pump(tester, plan: released('16:10', '2026-01-01T18:00:00Z'), width: PlanGantt.narrow);
+    await tester.tap(find.byKey(const Key('plan-show-timeline')));
+    await tester.pumpAndSettle();
+    final label = tester.getRect(find.byKey(const Key('plan-story-label ST1')));
+    expect(label.left, greaterThanOrEqualTo(_view(tester).left));
+    expect(label.right, lessThanOrEqualTo(_view(tester).right));
+  });
+
+  testWidgets('a zoom far right of the work keeps the time at the left edge', (tester) async {
+    // Harm: the person zooms at a far time limit and it jumps out of view.
+    await _pump(tester, plan: released('16:10', '2026-01-08T15:10:00Z'));
+    await tester.tap(find.byKey(const Key('plan-show-timeline')));
+    await tester.pumpAndSettle();
+    _across(tester).jumpTo(_across(tester).maxScrollExtent);
+    await tester.pumpAndSettle();
+    double limit() => tester.getRect(find.byKey(const Key('plan-story-mark ST1'))).right - 8 - _view(tester).left;
+    final before = limit();
+    tester.widget<Slider>(find.byKey(const Key('plan-zoom'))).onChanged!(1.25);
+    await tester.pumpAndSettle();
+    expect(limit(), closeTo(before * 1.25, 10));
+  });
+
+  testWidgets('the work fills the chart of a plan whose work is all done', (tester) async {
+    // Harm: what was built is squeezed beside eight empty hours.
+    final json = _json();
+    json['placements'] = <dynamic>[];
+    json['stories'] = [
+      {
+        'story': 'ST1',
+        'title': 'Story one',
+        'endByEstimates': '2026-01-01T16:00:00Z',
+        'baseline': {'at': '2026-01-01T15:00:00Z', 'end': '2026-01-01T18:00:00Z'},
+      },
+    ];
+    json['done'] = [
+      {
+        'group': 'ST1:B1',
+        'issue': 'B1',
+        'lane': 'Agent Core',
+        'repository': 'porelo',
+        'title': 'Issue one',
+        'start': '2026-01-01T15:00:00Z',
+        'end': '2026-01-01T16:00:00Z',
+      },
+    ];
+    await _pump(tester, plan: planRead(json));
+    await tester.tap(find.byKey(const Key('plan-show-timeline')));
+    await tester.pumpAndSettle();
+    final mark = tester.getRect(find.byKey(const Key('plan-story-mark ST1')));
+    expect((mark.left + 8 - _view(tester).left) / _view(tester).width, greaterThan(0.85));
+  });
+
   testWidgets('a story\'s label stands in view just left of its later mark at the right end of the widest zoom', (
     tester,
   ) async {
