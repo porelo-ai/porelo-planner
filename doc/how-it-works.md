@@ -734,11 +734,11 @@ baselines and forecasts are kept per story, and per issue of no story.
   outside 1 to 168 or tokens not above 0 are a load fault of the work rules, and the plan takes the built-in bounds. A
   running plan keeps the bounds it was released with; a later change of the work rules changes none of them, only
   `setPlanInputs` does.
-- **Each repository has one responsible agent**: `plan: {owners: {<agent>: [<repository>, ...]}}` in
-  `stories/work.yml` names them, and a plan keeps the owners it started with. A repository no agent is named for is a
-  lane of its own, named by the repository, so a project without owners places as before. An owner naming a
-  repository the project does not hold, or a repository under two owners, is a load fault naming both, and the plan
-  takes the built-in bounds.
+- **Each repository has one responsible agent**: `plan: {owners: {<agent>: [<repository>, ...]}}` in `stories/work.yml`
+  names them, and a plan keeps the owners it started with; with its placements it answers their agents, so the window
+  gives each one a color that stays. A repository no agent is named for is a lane of its own, named by the repository,
+  so a project without owners places as before. An owner naming a repository the project does not hold, or a repository
+  under two owners, is a load fault naming both, and the plan takes the built-in bounds.
 - **A plan ends** when the person ends it (`POST /projects/{project}/plans/{plan}/end` with the revision seen); once
   every issue of its scope stands in the workflow's review state or later, or is closed, a rejected issue included, as
   nobody brings that one to review any more; or when its end time passes. The second is judged on the board at each look

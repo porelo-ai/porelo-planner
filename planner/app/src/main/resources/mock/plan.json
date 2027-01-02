@@ -845,6 +845,14 @@
       "end": "2026-01-01T15:25:00Z"
     }
   ],
+  "agents": [
+    "Core",
+    "Machines",
+    "Frontend",
+    "Gorge",
+    "Matrix",
+    "Sluice"
+  ],
   "lanes": [
     {
       "lane": "Core",

@@ -67,6 +67,40 @@ class PlanAnswerTest {
         assertThat(conversation(PlanState.ENDED)).isEqualTo("plan-a1");
     }
 
+    @Test
+    void theAgentsNamedAtThePlansStartAreAnsweredWithItsPlacementsWorkOrNot() {
+        // Harm: the window gives an agent another color once one joins or leaves the plan.
+        final Map<String, String> owners = new java.util.LinkedHashMap<>();
+        owners.put("zeta", "Smith");
+        owners.put("alpha", "Core");
+        owners.put("beta", "Smith");
+
+        assertThat(agents(owners, true))
+                .as("each once, in the order of the work rules, though none has work")
+                .containsExactly("Smith", "Core");
+        assertThat(agents(owners, false)).as("without the placements").isNull();
+        assertThat(agents(Map.of(), true)).as("where the work rules name none").isNull();
+    }
+
+    private static @org.jspecify.annotations.Nullable List<String> agents(
+            final Map<String, String> owners, final boolean placements) {
+        final Plan plan =
+                new Plan(
+                        "a1",
+                        PlanState.RUNNING,
+                        2,
+                        AT,
+                        new Scope(List.of(new Scope.Entry("BB1", null))),
+                        new Bounds(AT.plusSeconds(7200), 1, Map.of(), Map.of(), owners),
+                        Inputs.EMPTY,
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        List.of(),
+                        null);
+        return PlanService.answer(plan, placements, PlanService.Facts.NONE).agents();
+    }
+
     private static @org.jspecify.annotations.Nullable String conversation(final PlanState state) {
         final Plan plan =
                 new Plan(

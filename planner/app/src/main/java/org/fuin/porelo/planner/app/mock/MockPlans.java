@@ -101,6 +101,7 @@ public class MockPlans implements FixedPlans {
         if (!placements && tree instanceof ObjectNode plan) {
             plan.remove("placements");
             plan.remove("done");
+            plan.remove("agents");
         }
         return Plan.read(Json.parse(tree.toString())).orThrow();
     }

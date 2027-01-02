@@ -968,6 +968,32 @@ void main() {
       expect({for (final name in all) name: joined[name]}, {for (final name in all) name: first[name]});
     });
 
+    test('an agent keeps its color when another one joins or leaves the plan and the page is opened anew', () {
+      // Harm: the person knows an agent by its color, and finds another agent in it after the page was closed.
+      final json = smallPlanJson();
+      final placements = (json['placements'] as List).cast<Map<String, dynamic>>();
+      Map<String, Color> opened(List<String> names) => planLaneColors(
+        planRead({
+          ...json,
+          // The three names begin at one color.
+          'agents': ['S', 'J', 'A'],
+          'placements': [
+            for (final name in names) {...placements.first, 'lane': name},
+          ],
+        }),
+      );
+      final two = opened(['J', 'S']);
+      expect(two['J'], isNot(two['S']));
+      final joined = opened(['J', 'S', 'A']);
+      expect([joined['J'], joined['S']], [two['J'], two['S']]);
+      expect({joined['J'], joined['S'], joined['A']}, hasLength(3));
+      expect(opened(['S'])['S'], two['S']);
+      // A repository without an agent is a row of its own; it takes no agent's color.
+      final beside = opened(['J', 'S', '8']);
+      expect([beside['J'], beside['S']], [two['J'], two['S']]);
+      expect({joined['J'], joined['S'], joined['A']}, isNot(contains(beside['8'])));
+    });
+
     /// Where the first bar of the first row stands, and where the row's right end is.
     (Offset, Offset) firstBarAndEnd(WidgetTester tester) {
       final chart = tester.getTopLeft(find.byKey(const Key('plan-gantt')));

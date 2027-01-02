@@ -106,9 +106,10 @@ List<PlanRow> planRows(
   ];
 }
 
-/// The color of each agent of [plan]: the one [kept] names, else the first free one from the place its name gives. It
-/// rests on the names alone, so neither a new order of the stories nor a new placing changes it, and an agent whose
-/// work is done keeps its color while the page stands.
+/// The color of each agent of [plan]: the one [kept] names, else the first free one from the place its name gives. The
+/// agents the plan names since its start take theirs first, whether or not they have work in it now, so an agent keeps
+/// its color as long as the plan exists. The row of a repository without an agent takes one after them, by the names
+/// alone, and keeps it while the page stands.
 Map<String, Color> planLaneColors(PlanRead plan, [Map<String, Color> kept = const {}]) {
   final colors = {...kept};
   final lanes = {
@@ -116,7 +117,10 @@ Map<String, Color> planLaneColors(PlanRead plan, [Map<String, Color> kept = cons
     for (final built in plan.done) built.answer.lane,
     ...plan.answer.subAgentsMost.keys,
   };
-  for (final lane in lanes.toList()..sort()) {
+  for (final lane in [
+    ...[...?plan.answer.agents]..sort(),
+    ...lanes.toList()..sort(),
+  ]) {
     if (colors.containsKey(lane)) continue;
     final from = lane.codeUnits.fold<int>(0, (sum, unit) => (sum * 31 + unit) % 65521) % _laneStarts;
     final free = [

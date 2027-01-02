@@ -205,8 +205,8 @@ packages:
     dependency: "direct main"
     description:
       path: "generated/dart/porelo_contracts_planner"
-      ref: "2671ccdd5649905e8582b26fb6a00807262a401c"
-      resolved-ref: "2671ccdd5649905e8582b26fb6a00807262a401c"
+      ref: "3b5751b23291a9b49e282514b8e821412f5d192d"
+      resolved-ref: "3b5751b23291a9b49e282514b8e821412f5d192d"
       url: "https://github.com/porelo-ai/porelo-contracts.git"
     source: git
     version: "0.1.0"
@@ -214,8 +214,8 @@ packages:
     dependency: "direct main"
     description:
       path: "generated/dart/porelo_contracts_wire"
-      ref: "2671ccdd5649905e8582b26fb6a00807262a401c"
-      resolved-ref: "2671ccdd5649905e8582b26fb6a00807262a401c"
+      ref: "3b5751b23291a9b49e282514b8e821412f5d192d"
+      resolved-ref: "3b5751b23291a9b49e282514b8e821412f5d192d"
       url: "https://github.com/porelo-ai/porelo-contracts.git"
     source: git
     version: "0.1.0"

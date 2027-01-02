@@ -115,6 +115,9 @@ class MockModeTest {
         assertThat(plan.get("lanes").valueStream().map(l -> l.get("lane").asString()).toList())
                 .as("the lanes the analysis answered")
                 .contains("Core", "Frontend");
+        assertThat(plan.get("agents").valueStream().map(JsonNode::asString).toList())
+                .as("the agents the window's colors rest on")
+                .contains("Core", "Frontend", "Sluice");
         assertThat(plan.get("done").valueStream())
                 .as("done work on an agent's lane, which ended before now")
                 .isNotEmpty()

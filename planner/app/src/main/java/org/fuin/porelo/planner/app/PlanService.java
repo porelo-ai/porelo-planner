@@ -1477,6 +1477,8 @@ public class PlanService {
         final @Nullable Reason ended = plan.ended();
         final List<PlanLane> lanes =
                 lanes(plan, id -> java.util.Optional.ofNullable(facts.issues().get(id)));
+        // Frozen at the plan's start, so the window's colors rest on it whoever has work now.
+        final List<String> agents = plan.bounds().owners().values().stream().distinct().toList();
         return new Plan(
                 plan.id(),
                 plan.name(),
@@ -1508,6 +1510,7 @@ public class PlanService {
                                 .map(row -> done(row, facts.issues().get(row.done().issue())))
                                 .toList()
                         : null,
+                placements && !agents.isEmpty() ? agents : null,
                 lanes.isEmpty() ? null : lanes,
                 tokensUsed,
                 new PlanCalibration(
