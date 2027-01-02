@@ -1181,8 +1181,15 @@ baselines and forecasts are kept per story, and per issue of no story.
   where it has one, its state, when it started and, once ended, when it ended; the end's time is read from the plan's
   log. A project that never had a plan lists none.
 - **`GET /projects/{project}/plans/{plan}`** answers the plan as last computed and never waits for a writer; with
-  `placements=true` it names the placements too. The board names the newest running plan's id in `plan`; a person who
+  `placements=true` it names the placements too, and for a running plan `done`, its work that is done. The board names the newest running plan's id in `plan`; a person who
   never looks at the plan sees the board as before.
+- **Done work stays in its running plan.** When the work of a task landed, the plan's log keeps with that event each
+  issue it built, its repository, and when the task started and ended; `done` answers one bar for each issue and task,
+  so a build and its rework are two, and a reading none. A push that was forwarded to the task's own pull request is
+  done once the planner reads that the pull request merged while the work waits there; where no work waits there, as a
+  reader reads it on its branch, it is done with the landing of its push. The groups at work keep their
+  rows, and each done bar takes the first row of its lane that is free over its time. Work that landed before the
+  planner kept this has no bar.
 - **`GET /projects/{project}/plans/{plan}/events?since=<revision>`** answers the events from a revision on in pages
   under 60,000 JSON characters, `next` naming where the following page starts; an event larger than that, such as the
   change of a large draft, is a page of its own, whole. A revision below the oldest the log keeps answers RevisionGone

@@ -11,6 +11,7 @@ import org.fuin.porelo.contracts.planner.PlanCalibration;
 import org.fuin.porelo.contracts.planner.PlanCandidate;
 import org.fuin.porelo.contracts.planner.PlanCandidateReason;
 import org.fuin.porelo.contracts.planner.PlanCandidates;
+import org.fuin.porelo.contracts.planner.PlanDone;
 import org.fuin.porelo.contracts.planner.PlanDraft;
 import org.fuin.porelo.contracts.planner.PlanDraftCheck;
 import org.fuin.porelo.contracts.planner.PlanDraftIssue;
@@ -1502,6 +1503,11 @@ public class PlanService {
                                                         tasks))
                                 .toList()
                         : null,
+                placements && plan.running()
+                        ? org.fuin.porelo.planner.core.plan.Done.rows(plan).stream()
+                                .map(row -> done(row, facts.issues().get(row.done().issue())))
+                                .toList()
+                        : null,
                 lanes.isEmpty() ? null : lanes,
                 tokensUsed,
                 new PlanCalibration(
@@ -1576,6 +1582,26 @@ public class PlanService {
                 .start(start == null ? null : start.toString())
                 .end(end == null ? null : end.toString())
                 .tasks(its == null ? null : List.copyOf(its.values()))
+                .build();
+    }
+
+    private static PlanDone done(
+            final org.fuin.porelo.planner.core.plan.Done.Row row,
+            final org.fuin.porelo.planner.store.@Nullable Issue issue) {
+        final org.fuin.porelo.planner.core.plan.Done done = row.done();
+        final @Nullable String size = issue == null ? null : issue.size();
+        return PlanDone.builder()
+                .group(done.group())
+                .issue(done.issue())
+                .shortName(issue == null ? null : issue.shortName())
+                .title(issue == null ? null : issue.title())
+                .size(size == null || !SIZES.contains(size) ? null : size)
+                .link(issue == null ? null : AnswerValues.text(issue.link()))
+                .lane(row.lane())
+                .subLane(row.subLane())
+                .repository(done.repository())
+                .start(done.start().toString())
+                .end(done.end().toString())
                 .build();
     }
 

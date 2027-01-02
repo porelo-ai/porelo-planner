@@ -7,15 +7,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReportedTasks;
+import org.fuin.porelo.planner.core.RunPlace;
+import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.work.DeputyItem;
+import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.ReportedTask;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.WorkInputs;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 
@@ -229,7 +234,7 @@ public final class PlanWrites {
      * too, or the last build of an issue whose run was replaced. A build this very write moved to
      * the offer's new task is none.
      */
-    private static boolean stoodAlready(
+    public static boolean stoodAlready(
             final Snapshot before, final Snapshot after, final String offer, final String task) {
         return before.builds().values().stream()
                         .anyMatch(
@@ -256,7 +261,9 @@ public final class PlanWrites {
         named.put("issues", String.join(",", new java.util.TreeSet<>(offer.binding().issues())));
         final PlanEvent event =
                 new PlanEvent(0, out.now, kind, maker, reason, null, offer.id(), named);
-        out.add(kind, maker, reason, null, offer.id(), fits(event) ? named : change);
+        final Map<String, String> without = new LinkedHashMap<>(change);
+        without.remove(PlanFold.LANDED);
+        out.add(kind, maker, reason, null, offer.id(), fits(event) ? named : without);
     }
 
     /** Whether an event's line fits the size a line may have, with room for its revision. */
@@ -354,7 +361,7 @@ public final class PlanWrites {
                                     maker,
                                     PlanReasons.WORK_LANDED,
                                     offer,
-                                    landed(change));
+                                    landed(change, run, offer));
                         }
                     }
                     case STOPPED -> {
@@ -383,7 +390,16 @@ public final class PlanWrites {
                         maker,
                         PlanReasons.WORK_LANDED,
                         offer,
-                        landed(change));
+                        landed(change, run, offer));
+            } else if (prior != null && arrived(offer) && !arrived(prior)) {
+                more(out, maker, offer, change, built(run, offer, offer.binding().issues()));
+            }
+        }
+        for (final Map.Entry<String, IssuePlace> place : run.places().entrySet()) {
+            final @Nullable IssuePlace prior =
+                    was == null ? null : was.places().get(place.getKey());
+            if (merged(place.getValue()) && (prior == null || !merged(prior))) {
+                merged(out, maker, run, place.getKey(), place.getValue());
             }
         }
         for (final String issue : run.places().keySet()) {
@@ -706,11 +722,179 @@ public final class PlanWrites {
         return (was == null || was.landed().isEmpty()) && now != null && !now.landed().isEmpty();
     }
 
-    private static Map<String, String> landed(final Map<String, String> change) {
+    private static Map<String, String> landed(
+            final Map<String, String> change, final Run run, final Offer offer) {
         final Map<String, String> landed = new LinkedHashMap<>(change);
         landed.remove("finished");
         landed.remove("built");
+        if (arrived(offer)) {
+            landed.putAll(built(run, offer, offer.binding().issues()));
+        }
         return landed;
+    }
+
+    /** Whether a task that pushes work ended done and its push landed. */
+    private static boolean arrived(final Offer offer) {
+        final @Nullable Ended ended = offer.ended();
+        return authored(offer) && ended != null && !ended.landed().isEmpty();
+    }
+
+    private static boolean authored(final Offer offer) {
+        return ENDED.equals(offer.status()) && worked(offer);
+    }
+
+    /**
+     * Whether an offer another run of the story left void for its work was built in this plan: work
+     * started before the plan is another's.
+     */
+    private static boolean carried(final Offer offer, final Plan plan) {
+        final @Nullable String since = offer.since();
+        try {
+            return "VOID".equals(offer.status())
+                    && worked(offer)
+                    && since != null
+                    && !Instant.parse(since).isBefore(plan.started());
+        } catch (final java.time.format.DateTimeParseException unreadable) {
+            return false;
+        }
+    }
+
+    private static boolean worked(final Offer offer) {
+        final @Nullable Ended ended = offer.ended();
+        return ended != null
+                && offer.binding().role().pushesWork()
+                && WorkEnds.Outcome.of(ended) == WorkEnds.Outcome.DONE;
+    }
+
+    /** Whether the pull request of a place's own task is read as merged or landed. */
+    public static boolean merged(final IssuePlace place) {
+        return RunPlace.own().equals(place.place()) && PlanFacts.merged(place.last());
+    }
+
+    /**
+     * The events of merges whose places the write that tells them forgets.
+     *
+     * @param plan the plan
+     * @param run the run as it kept the places
+     * @param places the places read as merged, by issue
+     * @param maker the maker of the write
+     * @param now the time of the write
+     * @return the events in order
+     */
+    public List<PlanEvent> merged(
+            final Plan plan,
+            final Run run,
+            final Map<String, IssuePlace> places,
+            final Maker maker,
+            final Instant now) {
+        final Events out = new Events(plan, now, false);
+        places.forEach((issue, place) -> merged(out, maker, run, issue, place));
+        return out.events;
+    }
+
+    /**
+     * Tells of each task whose work went into a pull request that merged, once: a move that was not
+     * written has the merge read again.
+     */
+    private void merged(
+            final Events out,
+            final Maker maker,
+            final Run run,
+            final String issue,
+            final IssuePlace place) {
+        for (final Offer offer : run.offers()) {
+            if (place.authorRuns().contains(offer.id())
+                    && (authored(offer) || carried(offer, out.plan()))
+                    && out.plan().done().stream()
+                            .noneMatch(
+                                    done ->
+                                            done.offer().equals(offer.id())
+                                                    && done.issue().equals(issue))) {
+                final Map<String, String> change = new LinkedHashMap<>();
+                change.put("run", run.id());
+                change.put("offer", offer.id());
+                change.put("story", run.story());
+                change.put("role", offer.binding().role().name());
+                more(out, maker, offer, change, built(null, offer, List.of(issue)));
+            }
+        }
+    }
+
+    /** Tells when an offer's work was built, of a push the log named as landed before. */
+    private void more(
+            final Events out,
+            final Maker maker,
+            final Offer offer,
+            final Map<String, String> change,
+            final Map<String, String> built) {
+        if (built.isEmpty()) {
+            return;
+        }
+        final Map<String, String> more = new LinkedHashMap<>(change);
+        more.putAll(built);
+        more.put("issues", String.valueOf(built.get(PlanFold.LANDED)));
+        more.put(PlanFold.MORE, "true");
+        final PlanEvent event =
+                new PlanEvent(
+                        0,
+                        out.now,
+                        EventKind.WORK_LANDED,
+                        maker,
+                        PlanReasons.WORK_LANDED,
+                        null,
+                        offer.id(),
+                        more);
+        if (fits(event)) {
+            out.add(event);
+        }
+    }
+
+    /**
+     * What a landing tells of the issues built by an offer's task: which, where and from when to
+     * when; empty where its start or end is not known or none of them landed with it.
+     *
+     * @param run the run whose places tell which issue's work waits elsewhere, or null where the
+     *     issues are known to have landed
+     */
+    private static Map<String, String> built(
+            final @Nullable Run run, final Offer offer, final List<String> of) {
+        final String issues =
+                of.stream()
+                        .filter(issue -> run == null || !waits(run, issue, offer))
+                        .sorted()
+                        .collect(java.util.stream.Collectors.joining(","));
+        final @Nullable String since = offer.since();
+        final @Nullable Ended ended = offer.ended();
+        if (issues.isEmpty() || since == null || ended == null) {
+            return Map.of();
+        }
+        final Instant start;
+        final Instant end;
+        try {
+            start = Instant.parse(since);
+            end = WorkInputs.reportedAt(ended.at());
+        } catch (final java.time.format.DateTimeParseException unreadable) {
+            return Map.of();
+        }
+        return start.isBefore(end)
+                ? Map.of(
+                        PlanFold.LANDED, issues,
+                        PlanFold.REPOSITORY, offer.binding().repository(),
+                        PlanFold.START, start.toString(),
+                        PlanFold.END, end.toString())
+                : Map.of();
+    }
+
+    /**
+     * Whether an issue's work still waits though a push of the offer's task landed: at another
+     * task's place, or at the pull request the push was forwarded to. Where no place waits at that
+     * pull request the plan takes the work as landed, as nobody looks there again.
+     */
+    private static boolean waits(final Run run, final String issue, final Offer offer) {
+        final @Nullable IssuePlace place = run.places().get(issue);
+        return place != null
+                && (!place.authorRuns().contains(offer.id())
+                        || RunPlace.own().equals(place.place()) && !merged(place));
     }
 
     private static List<String> issues(final Run run) {

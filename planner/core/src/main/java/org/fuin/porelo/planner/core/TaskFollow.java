@@ -290,6 +290,8 @@ public final class TaskFollow {
                         record.task(),
                         standing.machine() == null ? machine : standing.machine(),
                         ended,
-                        landed));
+                        landed,
+                        null,
+                        event == Event.STARTED ? record.startedAt() : null));
     }
 }

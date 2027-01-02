@@ -260,7 +260,9 @@ public record PlanReport(
             case TASK_ENDED ->
                     "false".equals(event.change().get("finished")) ? Group.TASK_STOPPED : null;
             case WORK_AT_GATE -> Group.AT_GATE;
-            case WORK_LANDED -> Group.LANDED;
+            case WORK_LANDED ->
+                    // A push is counted once, where it was told first.
+                    event.change().containsKey(PlanFold.MORE) ? null : Group.LANDED;
             case ISSUE_CREATED -> Group.ISSUE_CREATED;
             case PLANNER_AWAY -> Group.PLANNER_AWAY;
             case PLAN_RENAMED, DRAFT_CHANGED, PLACED, TASK_STARTED, ATTENTION_LEFT -> null;

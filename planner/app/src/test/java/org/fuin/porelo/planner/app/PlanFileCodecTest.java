@@ -597,6 +597,51 @@ class PlanFileCodecTest {
     }
 
     @Test
+    void doneWorkReadsBackAsWrittenAndAPlanWithoutAnyNamesNone() {
+        // Harm: a restart of the planner takes the done work out of the plan.
+        final Scope scope = new Scope(List.of(new Scope.Entry("AA1", "ST1")));
+        final PlanEvent draft =
+                PlanDrafts.drafted("plan-4", scope, PlanRules.DEFAULT, Maker.PERSON, null, AT)
+                        .withRevision(1);
+        final byte[] drafts =
+                codec.apply(null, List.of(new PlanStore.Line(1, codec.line(draft))), 1);
+        assertThat(new String(drafts, java.nio.charset.StandardCharsets.UTF_8))
+                .as("no member where nothing is done")
+                .doesNotContain("\"done\"");
+        final PlanEvent landed =
+                new PlanEvent(
+                        2,
+                        AT,
+                        EventKind.WORK_LANDED,
+                        Maker.PLANNER,
+                        org.fuin.porelo.planner.core.plan.PlanReasons.WORK_LANDED,
+                        null,
+                        "offer-1",
+                        java.util.Map.of(
+                                "story",
+                                "ST1",
+                                "landed",
+                                "AA1",
+                                "repository",
+                                "alpha",
+                                "start",
+                                AT.toString(),
+                                "end",
+                                AT.plusSeconds(60).toString()));
+
+        final PlanFile file =
+                codec.file(
+                        codec.apply(drafts, List.of(new PlanStore.Line(2, codec.line(landed))), 1));
+
+        assertThat(file.plan().done())
+                .as("the work, when and where it was built")
+                .containsExactly(
+                        new org.fuin.porelo.planner.core.plan.Done(
+                                "ST1:AA1", "AA1", "offer-1", "alpha", AT, AT.plusSeconds(60)));
+        assertThat(codec.file(codec.file(file))).as("written again").isEqualTo(file);
+    }
+
+    @Test
     void theMostPerLaneStandsFromTheDraftThroughItsReleaseEveryInputAndARestart() {
         // Harm: a lane takes four sub-agents again once the plan runs, after the person's or the
         // assistant's next input or after a restart, though its agent found two sensible.

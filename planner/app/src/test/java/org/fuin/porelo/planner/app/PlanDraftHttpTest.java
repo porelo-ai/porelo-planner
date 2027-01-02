@@ -1097,6 +1097,116 @@ class PlanDraftHttpTest {
     }
 
     @Test
+    void doneWorkIsAnsweredWithThePlacementsOfItsRunningPlanAloneAndStaysOverARestart(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path state) throws Exception {
+        // Harm: an issue that is done leaves the chart at the next start of the planner, or stands
+        // in the answer of a draft, an ended plan or a caller that asked for no placements.
+        final Map<String, String> environment = Map.of("XDG_STATE_HOME", state.toString());
+        final java.time.Instant started = java.time.Instant.parse("2026-01-01T08:00:00Z");
+        final java.time.Instant ended = started.plusSeconds(1800);
+        final String id;
+        try (WorkRecord record = new WorkRecord(environment, false)) {
+            serve(record);
+            id =
+                    json(
+                                    create(
+                                            "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"},"
+                                                    + "{\"issue\":\"AA2\",\"story\":\"ST2\"}]}"),
+                                    200)
+                            .path("id")
+                            .asString();
+            final JsonNode draft = json(read(PLANS + "/" + id + "/draft"), 200);
+            assertThat(json(read(PLANS + "/" + id + "?placements=true"), 200).has("done"))
+                    .as("none of a draft")
+                    .isFalse();
+            json(release(id, draft.path("revision").asLong()), 200);
+            assertThat(json(read(PLANS + "/" + id + "?placements=true"), 200).path("done"))
+                    .as("nothing done yet")
+                    .isEmpty();
+            final org.fuin.porelo.planner.core.WorkRun work = projects.work("project");
+            final String offer =
+                    java.util.Objects.requireNonNull(work.work("ST1")).offers().getFirst().id();
+            work.report(
+                    "task",
+                    new org.fuin.porelo.planner.core.work.Report(
+                            offer,
+                            org.fuin.porelo.planner.core.work.Event.STARTED,
+                            "box",
+                            "workstation",
+                            null,
+                            List.of(),
+                            null,
+                            started));
+            work.report(
+                    "task",
+                    new org.fuin.porelo.planner.core.work.Report(
+                            offer,
+                            org.fuin.porelo.planner.core.work.Event.ENDED,
+                            "box",
+                            "workstation",
+                            new org.fuin.porelo.planner.core.work.Ended(
+                                    ended.toString(),
+                                    true,
+                                    "",
+                                    "Built\nFindings: none",
+                                    0,
+                                    List.of(
+                                            new org.fuin.porelo.planner.core.NextStep.Landing(
+                                                    "main",
+                                                    "refs/landed/task/main",
+                                                    "origin/landed/task/main",
+                                                    "0123456789abcdef0123456789abcdef01234567")))));
+            projects.forgetAll();
+        }
+        try (WorkRecord record = new WorkRecord(environment, false)) {
+            serve(record);
+            final JsonNode plan = json(read(PLANS + "/" + id + "?placements=true"), 200);
+            assertThat(plan.path("state").asString()).as("it runs on").isEqualTo("RUNNING");
+            assertThat(plan.path("done")).as("the done work after a restart").hasSize(1);
+            final JsonNode done = plan.path("done").get(0);
+            assertThat(
+                            List.of(
+                                    done.path("group").asString(),
+                                    done.path("issue").asString(),
+                                    done.path("lane").asString(),
+                                    done.path("repository").asString(),
+                                    done.path("start").asString(),
+                                    done.path("end").asString()))
+                    .as("its issue, where and when it was built")
+                    .containsExactly(
+                            "ST1:AA1",
+                            "AA1",
+                            "alpha",
+                            "alpha",
+                            started.toString(),
+                            ended.toString());
+            assertThat(done.path("title").asString())
+                    .as("as the board names it")
+                    .isEqualTo(board.issue("AA1").orElseThrow().title());
+            assertThat(done.has("subLane")).as("on the agent's own row").isFalse();
+            assertThat(json(read(PLANS + "/" + id), 200).has("done"))
+                    .as("none without the placements")
+                    .isFalse();
+            json(
+                    mvc.perform(
+                                    post(PLANS + "/" + id + "/end")
+                                            .contentType("application/json")
+                                            .content(
+                                                    "{\"seen\":{\"revision\":"
+                                                            + plan.path("revision").asLong()
+                                                            + "}}")
+                                            .with(PersonCalls.mvc()))
+                            .andReturn()
+                            .getResponse(),
+                    200);
+            assertThat(json(read(PLANS + "/" + id + "?placements=true"), 200).has("done"))
+                    .as("none of an ended plan")
+                    .isFalse();
+            projects.forgetAll();
+        }
+    }
+
+    @Test
     void aDraftsModesOfAnotherShapeOrNoneItsRulesOfferAreRefusedAndChangeNothing()
             throws Exception {
         // Harm: a mode named twice, of another shape, too long, too many or one no rule allows

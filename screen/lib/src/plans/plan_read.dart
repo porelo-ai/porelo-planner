@@ -6,6 +6,7 @@ import 'package:porelo_block/porelo_block.dart' show weakerProtectionWords;
 import 'package:porelo_contracts_planner/planner.dart'
     show
         Plan,
+        PlanDone,
         PlanInputs,
         PlanInputsRequest,
         PlanLane,
@@ -206,6 +207,11 @@ class PlanRead {
       for (final story in answer.stories) (story.story ?? story.issue ?? '', story.shortName),
       for (final placement in placed)
         if (placement.kind == 'GROUP') (_ownIssue(placement), placement.shortName),
+      // An issue built and then reworked has one each, and one in rework is placed too: it is named once.
+      for (final MapEntry(key: issue, value: name) in {
+        for (final done in answer.done ?? const <PlanDone>[]) done.group.split(':').last: done.shortName,
+      }.entries)
+        if (!placed.any((placement) => placement.kind == 'GROUP' && _ownIssue(placement) == issue)) (issue, name),
     ]);
     final read = [
       for (final placement in placed)
@@ -230,11 +236,12 @@ class PlanRead {
           PlanStoryEnd._shownIn(story, placements, names, draft: answer.state == PlanState.draft),
       ],
       placements,
+      [for (final done in answer.done ?? const <PlanDone>[]) PlanBuilt(done, name: names[done.group.split(':').last])],
       answer.deputy == null ? null : PlanDeputyRead(answer.deputy!),
     );
   }
 
-  const PlanRead._(this.answer, this.stories, this.placements, this.deputy);
+  const PlanRead._(this.answer, this.stories, this.placements, this.done, this.deputy);
 
   /// The plan as the planner answered it.
   final Plan answer;
@@ -243,6 +250,10 @@ class PlanRead {
 
   /// One bar for each issue, in the plan's order.
   final List<PlanPlaced> placements;
+
+  /// The work that is done, each over the time it was built: the chart alone draws it, and nothing of it is counted,
+  /// moved or taken out.
+  final List<PlanBuilt> done;
 
   /// The plan's deputy; null where the project has none.
   final PlanDeputyRead? deputy;
@@ -302,6 +313,7 @@ class PlanRead {
     Plan.fromJson({...answer.toJson(), 'name': ?(renamed.name ?? answer.name), 'revision': renamed.revision}),
     stories,
     placements,
+    done,
     deputy,
   );
 }
@@ -398,6 +410,27 @@ List<PlanPlaced> _stepsOf(PlanPlaced placed, List<PlanPlaced> groups, List<PlanP
 /// The issue [placement] itself places: for a sub-issue placed as a step that sub-issue, which its group names last.
 String _ownIssue(PlanPlacement placement) =>
     placement.parent != null && placement.kind == 'GROUP' ? placement.group.split(':').last : placement.issue;
+
+/// One issue's done work as the chart draws it: the planner's [answer] over the time its task worked.
+class PlanBuilt {
+  /// Draws [answer]; a time in it that is none is a [FormatException].
+  PlanBuilt(this.answer, {String? name})
+    : name = name ?? answer.shortName ?? answer.group.split(':').last,
+      start = _time(answer.start, 'start'),
+      end = _time(answer.end, 'end');
+
+  /// The work as the planner answered it.
+  final PlanDone answer;
+
+  /// How the picture names its issue.
+  final String name;
+
+  final DateTime start;
+  final DateTime end;
+
+  /// The owner of its group: its story, or that issue itself for one of no story.
+  String get story => answer.group.split(':').first;
+}
 
 /// One issue's bar: the planner's [answer] for its group, with its times, needs and critical path as they are drawn.
 class PlanPlaced {

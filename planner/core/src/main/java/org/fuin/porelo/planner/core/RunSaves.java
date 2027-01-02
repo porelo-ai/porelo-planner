@@ -56,6 +56,7 @@ final class RunSaves {
     private final CommandQueue queue;
     private final RunParts parts;
     private final java.util.function.Function<String, @Nullable Plan> plans;
+    private final java.util.function.BiFunction<Snapshot, Draft, Snapshot> merges;
 
     RunSaves(
             final RunParts parts,
@@ -64,9 +65,11 @@ final class RunSaves {
             final Record record,
             final java.util.function.Consumer<String> told,
             final CommandQueue queue,
-            final java.util.function.Function<String, @Nullable Plan> plans) {
+            final java.util.function.Function<String, @Nullable Plan> plans,
+            final java.util.function.BiFunction<Snapshot, Draft, Snapshot> merges) {
         this.parts = parts;
         this.plans = plans;
+        this.merges = merges;
         this.store = store;
         this.rules = rules;
         this.record = record;
@@ -1033,7 +1036,7 @@ final class RunSaves {
         }
         if (writes.none()) {
             final Run saved = draft.freeze();
-            session.write(replace(snapshot, saved));
+            session.write(merges.apply(replace(snapshot, saved), draft));
             tell(draft);
             return new Written(saved);
         }
@@ -1049,10 +1052,15 @@ final class RunSaves {
         final PendingSave pending = PendingSave.of(group.id(), writes);
         draft.pending = pending;
         final Run marked = draft.freeze();
-        preflight(session, replace(snapshot, marked), planned, issue);
+        preflight(session, merges.apply(replace(snapshot, marked), draft), planned, issue);
         final CommandQueue.Placed place = place(group);
         final Mark mark =
-                markedIn(place, () -> record.mark(group.id(), now -> replace(now, marked)));
+                markedIn(
+                        place,
+                        () ->
+                                record.mark(
+                                        group.id(),
+                                        now -> merges.apply(replace(now, marked), draft)));
         draft.pending = null;
         return new Flight(mark, pending, group, owner, before, snapshot, draft, eventOffer, marked);
     }

@@ -809,6 +809,7 @@ void main() {
       Future<void> Function(List<String> issues)? onOrder,
       Future<void> Function(PlanInputsRequest inputs)? onInputs,
       Future<void> Function(List<String> lanes)? onAnalyze,
+      ValueChanged<String>? onIssue,
     }) async {
       tester.view.physicalSize = const Size(1600, 1100);
       tester.view.devicePixelRatio = 1;
@@ -822,6 +823,7 @@ void main() {
               onOrder: onOrder,
               onInputs: onInputs,
               onAnalyze: onAnalyze,
+              onIssue: onIssue,
             ),
           ),
         ),
@@ -1003,6 +1005,167 @@ void main() {
       expect(orders, [
         ['ST9:A1', 'B900'],
       ]);
+    });
+
+    /// The small plan with a second agent, Gorge, all of whose work is done: one issue, built and then reworked.
+    Map<String, dynamic> withDone() {
+      Map<String, Object?> done(String start, String end) => {
+        'group': 'ST9:A7',
+        'issue': 'A7',
+        'shortName': 'A7',
+        'title': 'An issue that is done',
+        'size': 'S',
+        'lane': 'Gorge',
+        'repository': 'porelo-forge-clients',
+        'start': '2026-01-01T$start:00Z',
+        'end': '2026-01-01T$end:00Z',
+      };
+      return {
+        ...smallPlanJson(),
+        'done': [done('06:00', '07:00'), done('07:30', '08:00')],
+      };
+    }
+
+    /// The middle of the first done bar, whose agent's row is the second one: 06:00 to 07:00 of 06:00 to 10:00.
+    Future<Offset> firstDone(WidgetTester tester) async {
+      final chart = find.byKey(const Key('plan-gantt'));
+      final row = PlanGantt.axisHeight + PlanGantt.rowHeight * 1.5;
+      return tester.getTopLeft(chart) + Offset(tester.getSize(chart).width / 8, row);
+    }
+
+    testWidgets('an agent whose work is all done keeps its row, and its done issue tells of itself and opens', (
+      tester,
+    ) async {
+      // Harm: the chart loses what the plan achieved, or the person cannot tell or reach what a done bar is.
+      final opened = <String>[];
+      await pump(tester, planRead(withDone()), onIssue: opened.add);
+      expect(find.text('Gorge'), findsOneWidget);
+      expect(find.text('done'), findsOneWidget, reason: 'the legend names the bar');
+      final bar = await firstDone(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(bar);
+      await tester.pumpAndSettle();
+      expect(find.text('A7  An issue that is done'), findsOneWidget);
+      expect(find.text('Size S'), findsOneWidget);
+      expect(find.text('Story ST9 A story of the plan'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Done: built .* to .*, 1h')), findsOneWidget);
+      await tester.tapAt(bar, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(opened, ['A7']);
+    });
+
+    testWidgets('a done issue is neither moved nor taken out, and counts for nothing that is to come', (tester) async {
+      // Harm: a press on finished work changes the order of what is still to come, or asks to remove it.
+      final orders = <List<String>>[];
+      await pump(tester, planRead(withDone()), onOrder: (issues) async => orders.add(issues));
+      final bar = await firstDone(tester);
+      final (_, end) = firstBarAndEnd(tester);
+      await drag(tester, bar, Offset(end.dx, bar.dy));
+      await tester.tapAt(bar, buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(orders, isEmpty);
+      expect(find.textContaining('Remove'), findsNothing);
+      // The issue of the other row still moves, with the done one left out of the order.
+      final (first, _) = firstBarAndEnd(tester);
+      final width = tester.getSize(find.byKey(const Key('plan-gantt'))).width;
+      await drag(tester, first + Offset(width * 0.55, 0), first + Offset(width * 0.97, 0));
+      expect(orders, [
+        ['ST9:A1', 'B900'],
+      ]);
+      expect(find.textContaining('without a time'), findsNothing);
+    });
+
+    testWidgets('a sub-agent\'s done work counts for none of the sub-agents the lane still has', (tester) async {
+      // Harm: with no sub-agent left the page shows one, + sends two and − changes nothing that is seen.
+      final json = withDone();
+      final done = (json['done'] as List).cast<Map<String, dynamic>>();
+      final inputs = <PlanInputsRequest>[];
+      await pump(
+        tester,
+        planRead({
+          ...json,
+          'done': [
+            for (final each in done) {...each, 'lane': 'Core', 'subLane': 'sub-agent 1'},
+          ],
+        }),
+        onInputs: (set) async => inputs.add(set),
+      );
+      expect(find.text('sub-agent 1'), findsOneWidget, reason: 'its done work keeps its row');
+      expect(tester.widget<Text>(find.byKey(const Key('plan-sub-count Core'))).data, '0');
+      await tester.tap(find.byKey(const Key('plan-sub-more Core')));
+      await tester.pumpAndSettle();
+      expect(inputs.single.subAgents, {'Core': 1});
+      expect(tester.widget<Text>(find.byKey(const Key('plan-sub-count Core'))).data, '1');
+      expect(find.text('sub-agent 1'), findsOneWidget);
+    });
+
+    testWidgets('an agent with done work alone keeps its place when new work comes to another one', (tester) async {
+      // Harm: two rows change places under the person's hand because one of them was given an issue.
+      final json = withDone();
+      final done = (json['done'] as List).cast<Map<String, dynamic>>();
+      final placements = (json['placements'] as List).cast<Map<String, dynamic>>();
+      final both = {
+        ...json,
+        'done': [
+          done.first,
+          {...done.last, 'group': 'ST9:A8', 'issue': 'A8', 'shortName': 'A8', 'lane': 'Matrix'},
+        ],
+      };
+      bool gorgeFirst() => tester.getTopLeft(find.text('Gorge')).dy < tester.getTopLeft(find.text('Matrix')).dy;
+      await pump(tester, planRead(both));
+      expect(gorgeFirst(), isTrue);
+      await pump(
+        tester,
+        planRead({
+          ...both,
+          'placements': [
+            ...placements,
+            {...placements.last, 'group': 'ST9:A9', 'issue': 'A9', 'lane': 'Matrix', 'order': 2},
+          ],
+        }),
+      );
+      expect(gorgeFirst(), isTrue);
+    });
+
+    test('an issue built and then reworked has one bar each under one name, also while it is placed again', () {
+      final json = withDone();
+      final plan = planRead(json);
+      expect([for (final built in plan.done) (built.name, built.start.hour)], [('A7', 6), ('A7', 7)]);
+      expect(plan.placements, hasLength(2));
+      final placements = (json['placements'] as List).cast<Map<String, dynamic>>();
+      final again = planRead({
+        ...json,
+        'placements': [
+          ...placements,
+          {...placements.last, 'group': 'ST9:A7', 'issue': 'A7', 'shortName': 'A7', 'order': 2},
+        ],
+      });
+      expect({for (final built in again.done) built.name}, {'A7'});
+      expect(again.placements.last.name, 'A7');
+    });
+
+    testWidgets('a plan whose work is all done still shows it and does not say that nothing is placed yet', (
+      tester,
+    ) async {
+      // Harm: the last issue lands, and the picture reads as if the plan had never begun.
+      tester.view.physicalSize = const Size(1600, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PlanGantt(
+              plan: planRead({...withDone(), 'placements': <Object>[]}),
+              now: DateTime.utc(2026, 1, 1, 9),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Gorge'), findsOneWidget);
+      expect(find.byKey(const Key('plan-empty')), findsNothing);
     });
 
     testWidgets('undo sends the order that stood before the last move', (tester) async {

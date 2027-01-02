@@ -432,7 +432,14 @@ class OneTaskReleaseTest {
                                 .withRevision(1));
         final WorkRule rule = f.store.work.rules().get("Building");
         return new RunSaves(
-                        null, f.store, f.store.rules, f.record, f.told::add, f.queue, id -> plan)
+                        null,
+                        f.store,
+                        f.store.rules,
+                        f.record,
+                        f.told::add,
+                        f.queue,
+                        id -> plan,
+                        (work, draft) -> work)
                 .offer(
                         new NextStep.Planned(
                                 new WorkOrder.Task(

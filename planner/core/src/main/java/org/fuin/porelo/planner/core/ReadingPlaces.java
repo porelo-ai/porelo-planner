@@ -14,6 +14,7 @@ import org.fuin.porelo.planner.core.WorkRun.PlaceOutcome;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.WorkRun.Session;
 import org.fuin.porelo.planner.core.plan.PlanMark;
+import org.fuin.porelo.planner.core.plan.PlanWrites;
 import org.fuin.porelo.planner.core.porelo.PlanChat;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
@@ -1006,6 +1007,10 @@ final class ReadingPlaces {
                         PlaceOutcome.NEEDS_YOU, RunSaves.written(session, snapshot, draft));
             }
             if (finished(answer)) {
+                if (PlanWrites.merged(now) && !PlanWrites.merged(left)) {
+                    // The move to Review forgets the place, so its write tells the merge.
+                    draft.merged.put(issue, now);
+                }
                 return toReview(session, snapshot, board, run, draft, issue, bound);
             }
         }
@@ -1121,6 +1126,8 @@ final class ReadingPlaces {
         if (why != null) {
             draft.unavailable(
                     issueId, draft.progress(issueId), "its work is done at its place, but " + why);
+            // The place stays and tells the merge itself.
+            draft.merged.remove(issueId);
         } else {
             // Its work is done there, so a later move back by the person starts afresh.
             draft.places.remove(issueId);

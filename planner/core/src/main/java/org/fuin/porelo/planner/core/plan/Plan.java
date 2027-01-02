@@ -34,6 +34,7 @@ import org.jspecify.annotations.Nullable;
  *     or the issue's id; one not named is ordered in the mode a plan takes by default
  * @param saves how far it read the project's ended saves, or null for a plan started before they
  *     were numbered
+ * @param done the work of its tasks that landed, in the order it landed
  */
 public record Plan(
         String id,
@@ -53,7 +54,8 @@ public record Plan(
         Calibration calibration,
         @Nullable String analysisOf,
         @Nullable Instant endedAt,
-        Map<String, String> modes) {
+        Map<String, String> modes,
+        List<Done> done) {
 
     private static final Pattern ID = Pattern.compile("[a-z0-9-]{1,64}");
 
@@ -67,6 +69,70 @@ public record Plan(
         forecasts = Collections.unmodifiableMap(new LinkedHashMap<>(forecasts));
         held = List.copyOf(held);
         modes = Collections.unmodifiableMap(new LinkedHashMap<>(modes));
+        done = List.copyOf(done);
+    }
+
+    /**
+     * A plan none of whose work landed.
+     *
+     * @param id the plan's id, {@code [a-z0-9-]{1,64}}
+     * @param state its state
+     * @param revision the revision of its last event
+     * @param started when it started
+     * @param scope its stories and their issues
+     * @param bounds its end and usage bounds
+     * @param inputs what its placements are computed from
+     * @param placements its groups' placements, in order
+     * @param baselines each story's baseline, by the story's id
+     * @param forecasts each story's forecast, by the story's id
+     * @param held why it is held, empty while it is not
+     * @param ended why it ended, or null while it has not
+     * @param name the name the person gave it, or null while it has none
+     * @param saves how far it read the project's ended saves, or null
+     * @param calibration the throughput frozen at start
+     * @param analysisOf the analyzed plan or story, or null for ordinary work
+     * @param endedAt when the plan ended, or null while it has not
+     * @param modes the work mode chosen for each story and issue of no story
+     */
+    public Plan(
+            final String id,
+            final PlanState state,
+            final long revision,
+            final Instant started,
+            final Scope scope,
+            final Bounds bounds,
+            final Inputs inputs,
+            final List<Placement> placements,
+            final Map<String, Baseline> baselines,
+            final Map<String, Forecast> forecasts,
+            final List<Reason> held,
+            final @Nullable Reason ended,
+            final @Nullable String name,
+            final @Nullable SavesRead saves,
+            final Calibration calibration,
+            final @Nullable String analysisOf,
+            final @Nullable Instant endedAt,
+            final Map<String, String> modes) {
+        this(
+                id,
+                state,
+                revision,
+                started,
+                scope,
+                bounds,
+                inputs,
+                placements,
+                baselines,
+                forecasts,
+                held,
+                ended,
+                name,
+                saves,
+                calibration,
+                analysisOf,
+                endedAt,
+                modes,
+                List.of());
     }
 
     /**
@@ -178,7 +244,8 @@ public record Plan(
                 used,
                 analysis,
                 end,
-                modes);
+                modes,
+                done);
     }
 
     /**
@@ -316,7 +383,8 @@ public record Plan(
                 calibration,
                 analysisOf,
                 endedAt,
-                modes);
+                modes,
+                done);
     }
 
     /**
@@ -344,7 +412,8 @@ public record Plan(
                 calibration,
                 analysisOf,
                 endedAt,
-                modes);
+                modes,
+                done);
     }
 
     /**
@@ -372,7 +441,47 @@ public record Plan(
                 calibration,
                 analysisOf,
                 endedAt,
-                chosen);
+                chosen,
+                done);
+    }
+
+    /**
+     * This plan with more work that landed; work of one task for one issue stands once.
+     *
+     * @param landed the work
+     * @return the plan
+     */
+    Plan withDone(final List<Done> landed) {
+        final List<Done> all = new java.util.ArrayList<>(done);
+        for (final Done each : landed) {
+            if (all.stream()
+                    .noneMatch(
+                            one ->
+                                    one.offer().equals(each.offer())
+                                            && one.issue().equals(each.issue()))) {
+                all.add(each);
+            }
+        }
+        return new Plan(
+                id,
+                state,
+                revision,
+                started,
+                scope,
+                bounds,
+                inputs,
+                placements,
+                baselines,
+                forecasts,
+                held,
+                ended,
+                name,
+                saves,
+                calibration,
+                analysisOf,
+                endedAt,
+                modes,
+                all);
     }
 
     /**

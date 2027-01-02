@@ -9,6 +9,7 @@ import java.util.Map;
 import org.fuin.porelo.planner.core.plan.Baseline;
 import org.fuin.porelo.planner.core.plan.Bounds;
 import org.fuin.porelo.planner.core.plan.Calibration;
+import org.fuin.porelo.planner.core.plan.Done;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Forecast;
 import org.fuin.porelo.planner.core.plan.Inputs;
@@ -257,6 +258,18 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         if (!plan.modes().isEmpty()) {
             final ObjectNode modes = node.putObject(PlanFold.MODES);
             plan.modes().forEach(modes::put);
+        }
+        if (!plan.done().isEmpty()) {
+            final ArrayNode done = node.putArray(DONE);
+            for (final Done each : plan.done()) {
+                done.addObject()
+                        .put("group", each.group())
+                        .put("issue", each.issue())
+                        .put("offer", each.offer())
+                        .put("repository", each.repository())
+                        .put("start", each.start().toString())
+                        .put("end", each.end().toString());
+            }
         }
         if (plan.endedAt() != null) {
             node.put("endedAt", plan.endedAt().toString());
@@ -656,7 +669,26 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                 calibration(node),
                 optional(node, PlanFold.ANALYSIS_OF),
                 instant(node, "endedAt"),
-                modes(node));
+                modes(node),
+                done(node));
+    }
+
+    private static final String DONE = "done";
+
+    /** The landed work a plan's file names, none in a file written before it was kept. */
+    private static List<Done> done(final JsonNode plan) {
+        final List<Done> done = new ArrayList<>();
+        for (final JsonNode each : plan.path(DONE)) {
+            done.add(
+                    new Done(
+                            text(each.required("group")),
+                            text(each.required("issue")),
+                            text(each.required("offer")),
+                            text(each.required("repository")),
+                            Instant.parse(text(each.required("start"))),
+                            Instant.parse(text(each.required("end")))));
+        }
+        return done;
     }
 
     /** The work modes a plan's file names, none in a file written before they were chosen. */

@@ -15,6 +15,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.WorkRun.Session;
+import org.fuin.porelo.planner.core.plan.PlanWrites;
 import org.fuin.porelo.planner.core.porelo.PlanChat;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Claim;
@@ -988,7 +989,7 @@ final class ReportIntake {
                                     task,
                                     report.container(),
                                     report.machine(),
-                                    clock.instant().toString(),
+                                    started(snapshot, known, task, report),
                                     null,
                                     "",
                                     List.of(),
@@ -1576,6 +1577,24 @@ final class ReportIntake {
             }
         }
         return elsewhere;
+    }
+
+    /**
+     * When an offer's task started: the time kept already, as a report taken again is no new start,
+     * else the time of Porelo's record. That names the task's first start alone, so a task started
+     * again counts from now.
+     */
+    private String started(
+            final Snapshot snapshot, final Offer known, final String task, final Report report) {
+        final String kept = known.since();
+        if (kept != null) {
+            return kept;
+        }
+        final Instant recorded = report.since();
+        return (recorded == null || PlanWrites.stoodAlready(snapshot, snapshot, known.id(), task)
+                        ? clock.instant()
+                        : recorded)
+                .toString();
     }
 
     /** Whether an issue asks the person because its place changed, so nothing moves it. */

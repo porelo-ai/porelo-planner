@@ -32,6 +32,9 @@ final class Draft {
     /** The ended offers whose tasks keep the unpushed work of their issues, which goes on there. */
     final List<Offer> leftWork = new ArrayList<>();
 
+    /** The places read as merged that this save forgets, by issue, for the plan's log alone. */
+    final Map<String, IssuePlace> merged = new LinkedHashMap<>();
+
     boolean stopped;
     boolean halted;
     @Nullable PendingSave pending;

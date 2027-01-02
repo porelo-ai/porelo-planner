@@ -17,6 +17,24 @@ import org.jspecify.annotations.Nullable;
  */
 public final class PlanFold {
 
+    /**
+     * The member of a landing that names the issues whose work landed with its task, for which
+     * {@link #REPOSITORY}, {@link #START} and {@link #END} tell where and when they were built.
+     */
+    public static final String LANDED = "landed";
+
+    /** The member of a landing that names when its task started. */
+    public static final String START = "start";
+
+    /** The member of a landing that names when its task ended. */
+    public static final String END = "end";
+
+    /**
+     * The member of a landing that tells more of a push its plan's log named already, such as the
+     * merge of the pull request it was forwarded to.
+     */
+    public static final String MORE = "more";
+
     /** The member of a change that names a removal. */
     public static final String REMOVED = "removed";
 
@@ -193,7 +211,8 @@ public final class PlanFold {
             case PLAN_RENAMED -> next = named(next, required(change, NAME));
             case TASK_STARTED -> next = reached(next, change, Forecast.TASK_STARTED);
             case WORK_AT_GATE -> next = reached(next, change, Forecast.WORK_AT_GATE);
-            case WORK_LANDED -> next = reached(next, change, Forecast.WORK_LANDED);
+            case WORK_LANDED ->
+                    next = reached(next, change, Forecast.WORK_LANDED).withDone(done(next, event));
             case TASK_ENDED ->
                     next =
                             "true".equals(change.get("built"))
@@ -730,6 +749,40 @@ public final class PlanFold {
         return text == null ? null : Instant.parse(text);
     }
 
+    /** The issues whose work landed with an event's task, none where it names no such issue. */
+    private static List<Done> done(final Plan plan, final PlanEvent event) {
+        final Map<String, String> change = event.change();
+        final @Nullable String landed = change.get(LANDED);
+        if (landed == null) {
+            return List.of();
+        }
+        final Instant start = Instant.parse(required(change, START));
+        final Instant end = Instant.parse(required(change, END));
+        final List<Done> done = new ArrayList<>();
+        for (final String issue : landed.split(",")) {
+            // A task may hold an issue the person took out of the plan meanwhile.
+            if (plan.scope().holds(issue)) {
+                done.add(
+                        new Done(
+                                plan.placements().stream()
+                                        .filter(p -> p.kind().equals(Placement.GROUP))
+                                        .map(Placement::group)
+                                        .filter(group -> Placement.last(group).equals(issue))
+                                        .findFirst()
+                                        .orElseGet(
+                                                () ->
+                                                        PlanSchedule.key(
+                                                                plan.scope().runOf(issue), issue)),
+                                issue,
+                                event.subject(),
+                                required(change, REPOSITORY),
+                                start,
+                                end));
+            }
+        }
+        return done;
+    }
+
     private static Plan reached(
             final Plan plan, final Map<String, String> change, final String milestone) {
         final String story = change.get("story");
@@ -783,7 +836,8 @@ public final class PlanFold {
                 plan.calibration(),
                 plan.analysisOf(),
                 plan.endedAt(),
-                plan.modes());
+                plan.modes(),
+                plan.done());
     }
 
     private static Plan named(final Plan plan, final String name) {
@@ -805,7 +859,8 @@ public final class PlanFold {
                 plan.calibration(),
                 plan.analysisOf(),
                 plan.endedAt(),
-                plan.modes());
+                plan.modes(),
+                plan.done());
     }
 
     private static Plan copy(
@@ -836,7 +891,8 @@ public final class PlanFold {
                 plan.calibration(),
                 plan.analysisOf(),
                 plan.endedAt(),
-                plan.modes());
+                plan.modes(),
+                plan.done());
     }
 
     private static List<String> issues(final Map<String, String> change) {

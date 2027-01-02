@@ -115,6 +115,18 @@ class MockModeTest {
         assertThat(plan.get("lanes").valueStream().map(l -> l.get("lane").asString()).toList())
                 .as("the lanes the analysis answered")
                 .contains("Core", "Frontend");
+        assertThat(plan.get("done").valueStream())
+                .as("done work on an agent's lane, which ended before now")
+                .isNotEmpty()
+                .allSatisfy(
+                        done -> {
+                            assertThat(done.get("lane").asString()).isIn("Matrix", "Sluice");
+                            assertThat(java.time.Instant.parse(done.get("end").asString()))
+                                    .isBefore(java.time.Instant.now());
+                        });
+        assertThat(json(call(runtime, "GET", "/projects/any/plans/mock-plan", null)).has("done"))
+                .as("none without the placements")
+                .isFalse();
         final List<JsonNode> placements = plan.get("placements").valueStream().toList();
         final JsonNode step =
                 placements.stream().filter(p -> p.has("step")).findFirst().orElseThrow();

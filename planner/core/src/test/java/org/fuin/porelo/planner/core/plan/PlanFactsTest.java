@@ -206,6 +206,53 @@ class PlanFactsTest {
     }
 
     @Test
+    void workThatLandedBeforeItsRunStoppedIsDoneAndWorkThatDidNotIsNot() {
+        // Harm: an issue that is done is drawn a second time as work somewhere else.
+        final Board board =
+                board(
+                        issue("DD1", "Building", null).withPlan("host-1/plan-1"),
+                        issue("DD2", "Building", null).withPlan("host-1/plan-1"));
+        for (final boolean halted : new boolean[] {false, true}) {
+            final org.fuin.porelo.planner.core.work.Run run =
+                    new org.fuin.porelo.planner.core.work.Run(
+                            "run-ST1",
+                            "plan-1",
+                            "ST1",
+                            "Building",
+                            "AGENT",
+                            "",
+                            "coordinator",
+                            3,
+                            List.of(),
+                            List.of(),
+                            T0.toString(),
+                            List.of(LANDED),
+                            Map.of(),
+                            !halted,
+                            halted,
+                            null,
+                            Map.of(),
+                            List.of(),
+                            List.of());
+
+            final PlanSchedule.Facts facts =
+                    PlanFacts.facts(
+                            plan(Map.of("ST1", List.of("DD1", "DD2"))),
+                            new Snapshot(1, Map.of("ST1@plan-1", run)),
+                            board,
+                            "host-1",
+                            Map.of());
+
+            assertThat(item(facts, "DD1").state())
+                    .as("landed, halted %s", halted)
+                    .isEqualTo(PlanSchedule.State.DONE);
+            assertThat(item(facts, "DD2").state())
+                    .as("not landed, halted %s", halted)
+                    .isEqualTo(PlanSchedule.State.ELSEWHERE);
+        }
+    }
+
+    @Test
     void aPlanWorksOnlyTheIssuesItsOwnMarkNamesAndShowsEveryOtherAsWorkedElsewhere() {
         // Harm: a plan starts an issue its Plan field does not name: one nobody released into it,
         // one another plan or another computer holds.

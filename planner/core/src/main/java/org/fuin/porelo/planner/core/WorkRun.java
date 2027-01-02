@@ -242,7 +242,11 @@ public final class WorkRun implements RefusedEventResave {
                                         id ->
                                                 recording == null
                                                         ? null
-                                                        : recording.plans(id).recorded()));
+                                                        : recording.plans(id).recorded(),
+                                        (work, draft) ->
+                                                recording == null
+                                                        ? work
+                                                        : recording.merged(work, draft)));
         this.joins =
                 plan == null || drafted == null || marks == null
                         ? null

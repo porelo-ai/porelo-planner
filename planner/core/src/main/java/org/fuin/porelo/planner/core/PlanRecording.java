@@ -588,6 +588,43 @@ final class PlanRecording implements WorkRun.Record {
         return lines.equals(after.planEvents()) ? numbered : numbered.withPlanEvents(lines);
     }
 
+    /**
+     * The record a save writes, with the merges told that it forgets the places of, as no write
+     * after it knows them.
+     */
+    Snapshot merged(final Snapshot work, final Draft draft) {
+        final @Nullable String id = draft.original.plan();
+        if (id == null || draft.merged.isEmpty()) {
+            return work;
+        }
+        try {
+            final @Nullable Plan plan = plans(id).current(work);
+            if (plan == null || !setup.installation().read().plansGoOn()) {
+                return work;
+            }
+            final List<PlanEvent> told =
+                    writes.merged(
+                            plan,
+                            draft.original,
+                            draft.merged,
+                            setup.makers().maker(work),
+                            plans(id).now(plan, work));
+            if (told.isEmpty()) {
+                return work;
+            }
+            final List<PlanStore.Line> pending =
+                    new ArrayList<>(work.planEvents().getOrDefault(id, List.of()));
+            told.forEach(each -> pending.add(new PlanStore.Line(0, setup.codec().line(each))));
+            final Map<String, List<PlanStore.Line>> lines = new LinkedHashMap<>(work.planEvents());
+            lines.put(id, pending);
+            return work.withPlanEvents(lines);
+        } catch (final RuntimeException failed) {
+            // The issue moves on as it did; the plan misses the merge, which is told.
+            told(id, "misses a merge", failed);
+            return work;
+        }
+    }
+
     /** The events a write names itself, not numbered yet, of the plans given. */
     private static Map<String, List<PlanStore.Line>> given(
             final Set<String> plans, final Snapshot before, final Snapshot after) {

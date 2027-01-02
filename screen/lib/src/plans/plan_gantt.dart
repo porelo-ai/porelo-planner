@@ -32,10 +32,16 @@ import 'ui/weaker_protection.dart';
 
 /// One row of the chart: an agent's lane, or one of its sub-agents' sub-lanes, or the row of the plan's deputy.
 class PlanRow {
-  const PlanRow(this.lane, this.subLane, this.placements, this.repository) : deputy = false;
+  const PlanRow(this.lane, this.subLane, this.placements, this.repository, {this.done = const []}) : deputy = false;
 
   /// The row of the plan's deputy, which is no lane.
-  const PlanRow.deputy() : lane = 'Deputy', subLane = null, placements = const [], repository = null, deputy = true;
+  const PlanRow.deputy()
+    : lane = 'Deputy',
+      subLane = null,
+      placements = const [],
+      done = const [],
+      repository = null,
+      deputy = true;
 
   final bool deputy;
 
@@ -43,16 +49,29 @@ class PlanRow {
   final String? subLane;
   final List<PlanPlaced> placements;
 
+  /// What was built on it and is done.
+  final List<PlanBuilt> done;
+
   /// The repository the lane's main row names below the agent.
   final String? repository;
 }
 
 /// The rows of [plan] in the order its lanes first appear, each lane's own row before its sub-lanes'; [added] names
-/// sub-lanes per lane that are shown even while nothing is placed on them.
-List<PlanRow> planRows(PlanRead plan, {Map<String, List<String>> added = const {}, List<String> order = const []}) {
+/// sub-lanes per lane that are shown even while nothing is placed on them. With [done], each row has what was built on
+/// it too, and one with nothing else left stays.
+List<PlanRow> planRows(
+  PlanRead plan, {
+  Map<String, List<String>> added = const {},
+  List<String> order = const [],
+  bool done = false,
+}) {
   // The lanes of [order] first and in it, so a lane keeps its place while its first bars leave the plan.
   final lanes = <String, Map<String?, List<PlanPlaced>>>{};
-  final present = {for (final placed in plan.placements) placed.answer.lane};
+  final built = <(String, String?), List<PlanBuilt>>{};
+  for (final each in done ? plan.done : const <PlanBuilt>[]) {
+    built.putIfAbsent((each.answer.lane, each.answer.subLane), () => []).add(each);
+  }
+  final present = {for (final placed in plan.placements) placed.answer.lane, for (final (lane, _) in built.keys) lane};
   for (final lane in order) {
     if (present.contains(lane)) lanes[lane] = {null: []};
   }
@@ -61,6 +80,12 @@ List<PlanRow> planRows(PlanRead plan, {Map<String, List<String>> added = const {
     lanes.putIfAbsent(placed.answer.lane, () => {null: []}).putIfAbsent(placed.answer.subLane, () => []).add(placed);
     if (placed.answer.repository case final repository?) {
       repositories.putIfAbsent(placed.answer.lane, () => {}).add(repository);
+    }
+  }
+  for (final MapEntry(key: (lane, sub), value: each) in built.entries) {
+    lanes.putIfAbsent(lane, () => {null: []}).putIfAbsent(sub, () => []);
+    for (final PlanBuilt(:answer) in each) {
+      if (answer.repository case final repository?) repositories.putIfAbsent(lane, () => {}).add(repository);
     }
   }
   for (final MapEntry(key: lane, value: subs) in added.entries) {
@@ -76,8 +101,8 @@ List<PlanRow> planRows(PlanRead plan, {Map<String, List<String>> added = const {
   return [
     for (final MapEntry(key: lane, value: subs) in lanes.entries)
       for (final MapEntry(key: sub, value: placed) in subs.entries)
-        if (sub == null || placed.isNotEmpty || (added[lane]?.contains(sub) ?? false))
-          PlanRow(lane, sub, placed, sub == null ? named(lane) : null),
+        if (sub == null || placed.isNotEmpty || built.containsKey((lane, sub)) || (added[lane]?.contains(sub) ?? false))
+          PlanRow(lane, sub, placed, sub == null ? named(lane) : null, done: built[(lane, sub)] ?? const []),
   ];
 }
 
@@ -86,7 +111,11 @@ List<PlanRow> planRows(PlanRead plan, {Map<String, List<String>> added = const {
 /// work is done keeps its color while the page stands.
 Map<String, Color> planLaneColors(PlanRead plan, [Map<String, Color> kept = const {}]) {
   final colors = {...kept};
-  final lanes = {for (final placed in plan.placements) placed.answer.lane, ...plan.answer.subAgentsMost.keys};
+  final lanes = {
+    for (final placed in plan.placements) placed.answer.lane,
+    for (final built in plan.done) built.answer.lane,
+    ...plan.answer.subAgentsMost.keys,
+  };
   for (final lane in lanes.toList()..sort()) {
     if (colors.containsKey(lane)) continue;
     final from = lane.codeUnits.fold<int>(0, (sum, unit) => (sum * 31 + unit) % 65521) % _laneStarts;
@@ -115,12 +144,6 @@ Map<String, Color> planStoryColors(PlanRead plan, [Map<String, Color> kept = con
   }
   return colors;
 }
-
-/// The sub-lanes [rows] show for [lane].
-List<String> planSubLanes(List<PlanRow> rows, String lane) => [
-  for (final row in rows)
-    if (row.lane == lane && row.subLane != null) row.subLane!,
-];
 
 /// The local time of [at] as `Fri 14:00`.
 String planClock(DateTime at) {
@@ -276,6 +299,12 @@ class _BarHit extends _Hit {
   final PlanPlaced placed;
 }
 
+/// The bar of a done issue: it tells and opens its issue, and is neither moved nor taken out.
+class _DoneHit extends _Hit {
+  _DoneHit(this.built);
+  final PlanBuilt built;
+}
+
 class _DeputyHit extends _Hit {
   _DeputyHit(this.words, {this.issue, this.weaker});
 
@@ -429,6 +458,7 @@ class _PlanGanttState extends State<PlanGantt> {
 
   static Object? _hitKey(_Hit? hit) => switch (hit) {
     _BarHit(:final placed) => ('bar', placed.answer.group),
+    _DoneHit(:final built) => ('done', built.answer.group, built.start),
     _WaitHit(:final placed) => ('wait', placed.answer.group),
     _DeputyHit(:final words) => ('deputy', words),
     _StoryHit(:final story) => ('story', story.story),
@@ -475,7 +505,10 @@ class _PlanGanttState extends State<PlanGantt> {
 
   static List<String> _lanesOf(PlanRead plan, List<String> known) => [
     ...known,
-    for (final lane in {for (final placed in plan.placements) placed.answer.lane})
+    for (final lane in {
+      for (final placed in plan.placements) placed.answer.lane,
+      for (final built in plan.done) built.answer.lane,
+    })
       if (!known.contains(lane)) lane,
   ];
 
@@ -499,9 +532,11 @@ class _PlanGanttState extends State<PlanGantt> {
       // A story the plan no longer holds would dim every bar, and a tip would name what is gone.
       final stories = {for (final story in widget.plan.stories) story.story};
       final groups = {for (final placed in widget.plan.placements) placed.answer.group};
+      final done = {for (final built in widget.plan.done) (built.answer.group, built.start)};
       if (!stories.contains(_story)) _story = null;
       _hovered = switch (_hovered) {
         _BarHit(:final placed) || _WaitHit(:final placed) when !groups.contains(placed.answer.group) => null,
+        _DoneHit(:final built) when !done.contains((built.answer.group, built.start)) => null,
         _StoryHit(:final story) when !stories.contains(story.story) => null,
         final hit => hit,
       };
@@ -774,6 +809,9 @@ class _PlanGanttState extends State<PlanGantt> {
     );
   }
 
+  /// The sub-lanes of [count] sub-agents.
+  static List<String> _subsOf(int count) => [for (var sub = 1; sub <= count; sub++) 'sub-agent $sub'];
+
   /// Sets [lane]'s sub-agents to [count].
   Future<void> _setSubs(String lane, int had, int count) async {
     if (count < 0 || count > _mostOf(lane)) return;
@@ -846,11 +884,9 @@ class _PlanGanttState extends State<PlanGantt> {
     final theme = Theme.of(context);
     final lanes = planRows(
       _plan,
-      added: {
-        for (final MapEntry(key: lane, value: count) in _subsSet.entries)
-          lane: [for (var sub = 1; sub <= count; sub++) 'sub-agent $sub'],
-      },
+      added: {for (final MapEntry(key: lane, value: count) in _subsSet.entries) lane: _subsOf(count)},
       order: _lanes,
+      done: !widget.asList,
     );
     final rows = [if (_showsDeputy) const PlanRow.deputy(), ...lanes];
     final height = PlanGantt.axisHeight + _timelineHeight + rows.length * PlanGantt.rowHeight + 8;
@@ -898,7 +934,7 @@ class _PlanGanttState extends State<PlanGantt> {
               Expanded(child: _chart(theme, layout, height, viewport)),
             ],
           ),
-          if (_plan.placements.isEmpty)
+          if (_plan.placements.isEmpty && _plan.done.isEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
               child: Text(
@@ -1324,7 +1360,12 @@ class _PlanGanttState extends State<PlanGantt> {
   }
 
   Widget _laneLabel(List<PlanRow> rows, PlanRow row, TextStyle small, Color muted) {
-    final subs = planSubLanes(rows, row.lane).length;
+    // A sub-lane that stands for its done work alone is no sub-agent the lane still has.
+    final subs = {
+      for (final each in rows)
+        if (each.lane == row.lane && each.placements.isNotEmpty) ?each.subLane,
+      ..._subsOf(_subsSet[row.lane] ?? 0),
+    }.length;
     // The most sub-agents the lane's agent named at the plan's last analysis, or the planner's own bound before one.
     final most = _mostOf(row.lane);
     final change = widget.onInputs != null && !_sending && !_analyzing;
@@ -1543,6 +1584,7 @@ class _PlanGanttState extends State<PlanGantt> {
               _DeputyHit(issue: _?) when widget.onIssue != null => SystemMouseCursors.click,
               _BarHit() when widget.onOpen == null => MouseCursor.defer,
               _BarHit() => SystemMouseCursors.click,
+              _DoneHit() when widget.onIssue != null => SystemMouseCursors.click,
               _StoryHit() => SystemMouseCursors.click,
               _ => MouseCursor.defer,
             },
@@ -1579,6 +1621,8 @@ class _PlanGanttState extends State<PlanGantt> {
                 switch (layout.hitAt(tap.localPosition)) {
                   case _BarHit(:final placed):
                     widget.onOpen?.call(placed);
+                  case _DoneHit(:final built):
+                    widget.onIssue?.call(built.answer.issue);
                   case _DeputyHit(:final issue?):
                     widget.onIssue?.call(issue);
                   case _StoryHit(:final story):
@@ -1709,6 +1753,10 @@ class _PlanGanttState extends State<PlanGantt> {
         story: _plan.stories.where((story) => story.story == placed.story).firstOrNull,
         late: _late[placed.answer.group],
       ),
+      _DoneHit(:final built) => _BuiltFacts(
+        built,
+        _plan.stories.where((story) => story.story == built.story).firstOrNull,
+      ),
       _WaitHit(:final placed, :final from, :final until) => _WaitFacts(placed, from, until, _plan.placements),
       _StoryHit(:final story) => _StoryFacts(
         story,
@@ -1779,6 +1827,8 @@ class _PlanGanttState extends State<PlanGantt> {
             ),
             'critical path',
           ),
+          if (_plan.done.isNotEmpty)
+            entry(CustomPaint(size: const Size(24, 12), painter: _DoneSwatch(theme, _storyColors.first)), 'done'),
           if (_showsDeputy) ...[
             entry(const CustomPaint(size: Size(16, 14), painter: PlanDeputySwatch(report: false)), "deputy's answer"),
             entry(const CustomPaint(size: Size(16, 14), painter: PlanDeputySwatch(report: true)), "deputy's report"),
@@ -2270,6 +2320,36 @@ class PlanPlacedFacts extends StatelessWidget {
   }
 }
 
+/// What is done, line by line: its issue by its number too, which its bar is often too short for, its size, its [story]
+/// and when it was built.
+class _BuiltFacts extends StatelessWidget {
+  const _BuiltFacts(this.built, this.story);
+
+  final PlanBuilt built;
+  final PlanStoryEnd? story;
+
+  @override
+  Widget build(BuildContext context) {
+    final bold = DefaultTextStyle.of(context).style.copyWith(fontWeight: FontWeight.bold);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text([built.name, ?built.answer.title].join('  '), style: bold),
+        if (built.answer.size case final size?) Text('Size $size'),
+        Text(
+          story?.alone ?? false ? 'No story' : ['Story ${story?.short ?? built.story}', ?story?.answer.title].join(' '),
+        ),
+        Text(
+          'Done: built ${planClock(built.start)} to ${planClock(built.end)}, '
+          '${planSpan(built.end.difference(built.start))}',
+          style: bold,
+        ),
+      ],
+    );
+  }
+}
+
 class _WaitFacts extends StatelessWidget {
   const _WaitFacts(this.placed, this.from, this.until, this.groups);
 
@@ -2415,6 +2495,7 @@ class _GanttLayout {
   }) {
     final times = [
       for (final placed in plan.placements) ...[?placed.start, ?placed.end],
+      for (final built in plan.done) ...[built.start, built.end],
       for (final story in plan.stories) ...[?story.end, ?story.baseline],
       now,
       ...?plan.deputy?.times,
@@ -2434,6 +2515,12 @@ class _GanttLayout {
         continue;
       }
       DateTime? laneFree;
+      for (final built in row.done) {
+        final (left, right) = (x(built.start), x(built.end));
+        final gap = math.min(1.5, (right - left) / 4);
+        done.add((built, Rect.fromLTRB(left + gap, top + 5, right - gap, top + PlanGantt.rowHeight - 5)));
+        if (laneFree == null || built.end.isAfter(laneFree)) laneFree = built.end;
+      }
       for (final placed in row.placements) {
         final start = placed.start;
         final end = placed.end;
@@ -2554,6 +2641,9 @@ class _GanttLayout {
   late final DateTime until;
   final List<(PlanPlaced, Rect)> bars = [];
 
+  /// The bars of what is done.
+  final List<(PlanBuilt, Rect)> done = [];
+
   /// Each time the plan's deputy ran, with its words, and each of its answers and reports.
   final List<(String, String?, Rect)> deputyBars = [];
   final List<(PlanDeputyMark, Rect)> deputyMarks = [];
@@ -2617,6 +2707,9 @@ class _GanttLayout {
     }
     for (final (placed, rect) in [...bars, ...untimed]) {
       if (rect.inflate(1).contains(point)) return _BarHit(placed);
+    }
+    for (final (built, rect) in done) {
+      if (rect.inflate(1).contains(point)) return _DoneHit(built);
     }
     // The sign reaches past its bar, which on a very short one is narrower than the sign.
     for (final (placed, rect) in bars) {
@@ -2829,6 +2922,11 @@ class _ChartPainter extends CustomPainter {
       }
     }
 
+    // What is done: its agent's color, paler, a check mark before its number.
+    for (final (built, bar) in layout.done) {
+      _done(canvas, built, bar, small, shown(built.story) * (critical ? 0.55 : 1));
+    }
+
     // The bars: the story's color, the issue in white where it fits, the critical path outlined.
     for (final (placed, bar) in layout.bars) {
       // With the critical path shown, the other bars step back a little.
@@ -2981,6 +3079,47 @@ class _ChartPainter extends CustomPainter {
     }
   }
 
+  /// The bar of the done work [built]: the check mark where it has room, then its number and title, then its minutes.
+  void _done(Canvas canvas, PlanBuilt built, Rect bar, TextStyle small, double alpha) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(bar, const Radius.circular(4)),
+      Paint()..color = _doneColor(theme, laneColor(built.answer.lane)).withValues(alpha: alpha),
+    );
+    if (bar.width < 16) return;
+    final ink = theme.colorScheme.onSurface.withValues(alpha: alpha);
+    _check(canvas, Offset(bar.width > 44 ? bar.left + 10 : bar.center.dx, bar.center.dy), ink);
+    if (bar.width <= 44) return;
+    var right = bar.right - 4;
+    final minutes = TextPainter(
+      text: TextSpan(
+        text: '${built.end.difference(built.start).inMinutes}m',
+        style: small.copyWith(fontSize: (small.fontSize ?? 12) - 2, color: ink),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    if (right - minutes.width - 6 >= bar.left + 76) {
+      right -= minutes.width;
+      minutes.paint(canvas, Offset(right, bar.center.dy - minutes.height / 2));
+      right -= 5;
+    }
+    final words = TextPainter(
+      text: TextSpan(
+        style: small.copyWith(color: ink),
+        children: [
+          TextSpan(
+            text: built.name,
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          if (built.answer.title case final title? when title.isNotEmpty) TextSpan(text: '  $title'),
+        ],
+      ),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      ellipsis: '…',
+    )..layout(maxWidth: math.max(0, right - bar.left - 20));
+    words.paint(canvas, Offset(bar.left + 18, bar.center.dy - words.height / 2));
+  }
+
   void _dashedPath(Canvas canvas, Path path, Paint paint) {
     for (final metric in path.computeMetrics()) {
       for (var at = 0.0; at < metric.length; at += 8) {
@@ -3011,6 +3150,41 @@ void _hatched(Canvas canvas, Rect rect, Color color) {
     canvas.drawLine(Offset(at, rect.bottom), Offset(at + rect.height, rect.top), paint);
   }
   canvas.restore();
+}
+
+/// An agent's [color] on the bar of a done issue.
+Color _doneColor(ThemeData theme, Color color) => Color.lerp(color, theme.colorScheme.surface, 0.65)!;
+
+/// The check mark of a done issue around [center].
+void _check(Canvas canvas, Offset center, Color color) => canvas.drawPath(
+  Path()
+    ..moveTo(center.dx - 4, center.dy)
+    ..lineTo(center.dx - 1, center.dy + 3)
+    ..lineTo(center.dx + 4, center.dy - 3.5),
+  Paint()
+    ..color = color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.8
+    ..strokeCap = StrokeCap.round,
+);
+
+class _DoneSwatch extends CustomPainter {
+  _DoneSwatch(this.theme, this.color);
+
+  final ThemeData theme;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(2)),
+      Paint()..color = _doneColor(theme, color),
+    );
+    _check(canvas, size.center(Offset.zero), theme.colorScheme.onSurface);
+  }
+
+  @override
+  bool shouldRepaint(_DoneSwatch old) => old.theme != theme || old.color != color;
 }
 
 class _BuiltSwatch extends CustomPainter {

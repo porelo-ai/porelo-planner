@@ -798,6 +798,53 @@
       "end": "2026-01-02T00:45:00Z"
     }
   ],
+  "done": [
+    {
+      "group": "ST23:MX24",
+      "issue": "MX24",
+      "title": "Planning work",
+      "size": "M",
+      "link": "https://example.org/issues/MX24",
+      "lane": "Matrix",
+      "repository": "porelo-message-matrix",
+      "start": "2026-01-01T14:05:00Z",
+      "end": "2026-01-01T15:00:00Z"
+    },
+    {
+      "group": "ST23:MX39",
+      "issue": "MX39",
+      "title": "Planning work",
+      "size": "M",
+      "link": "https://example.org/issues/MX39",
+      "lane": "Matrix",
+      "subLane": "sub-agent 1",
+      "repository": "porelo-message-matrix",
+      "start": "2026-01-01T14:10:00Z",
+      "end": "2026-01-01T15:15:00Z"
+    },
+    {
+      "group": "ST295:SL37",
+      "issue": "SL37",
+      "title": "Planning work",
+      "size": "S",
+      "link": "https://example.org/issues/SL37",
+      "lane": "Sluice",
+      "repository": "porelo-message-sluice",
+      "start": "2026-01-01T14:50:00Z",
+      "end": "2026-01-01T15:20:00Z"
+    },
+    {
+      "group": "ST23:MX24",
+      "issue": "MX24",
+      "title": "Planning work",
+      "size": "M",
+      "link": "https://example.org/issues/MX24",
+      "lane": "Matrix",
+      "repository": "porelo-message-matrix",
+      "start": "2026-01-01T15:05:00Z",
+      "end": "2026-01-01T15:25:00Z"
+    }
+  ],
   "lanes": [
     {
       "lane": "Core",

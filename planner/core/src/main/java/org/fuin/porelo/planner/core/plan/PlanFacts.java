@@ -339,8 +339,22 @@ final class PlanFacts {
         }
         // An issue whose Plan field names no plan, another plan or another computer is never
         // started by this plan, whatever its run holds: someone else works it, or nobody may.
-        if (!marked || run == null || run.stopped() || run.halted()) {
+        if (!marked || run == null) {
             return PlanSchedule.State.ELSEWHERE;
+        }
+        if (run.stopped() || run.halted()) {
+            // Work that landed before the run stopped is done, unless a task works on it again.
+            return !waits(run, issue.id())
+                            && landed(run, issue.id(), false)
+                            && run.offers().stream()
+                                    .noneMatch(
+                                            offer ->
+                                                    STARTED.equals(offer.status())
+                                                            && offer.binding()
+                                                                    .issues()
+                                                                    .contains(issue.id()))
+                    ? PlanSchedule.State.DONE
+                    : PlanSchedule.State.ELSEWHERE;
         }
         if (waits(run, issue.id())) {
             return PlanSchedule.State.AT_GATE;
@@ -396,12 +410,17 @@ final class PlanFacts {
         final IssuePlace.@Nullable Review last = place.last();
         if (RunPlace.own().equals(place.place())) {
             // The push's forwarding to that pull request is kept as a landing.
-            return last == null
-                    || last.decision() != ReviewOpen.Decision.MERGED
-                            && last.decision() != ReviewOpen.Decision.LANDED;
+            return !merged(last);
         }
         final @Nullable Offer bound = bound(run, place);
         return bound == null || !landed(bound);
+    }
+
+    /** Whether the last answer read at a place says that the work there merged or landed. */
+    static boolean merged(final IssuePlace.@Nullable Review last) {
+        return last != null
+                && (last.decision() == ReviewOpen.Decision.MERGED
+                        || last.decision() == ReviewOpen.Decision.LANDED);
     }
 
     /** The offer of the last author run a place names, void too where an earlier run held it. */

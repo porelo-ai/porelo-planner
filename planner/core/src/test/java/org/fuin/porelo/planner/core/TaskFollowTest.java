@@ -87,6 +87,18 @@ class TaskFollowTest {
         assertThat(told.getFirst().report().container()).as("the container").isEqualTo("t1");
     }
 
+    @Test
+    void aStartNamesWhenPoreloStartedTheTaskAndAnEndNamesNoStart() {
+        // Harm: a task's work is drawn from when the planner noticed it, minutes late after a
+        // restart.
+        saved.put(KEY, new Standing("OFFERED", false));
+        take(ended(End.DONE, detail(true)));
+        assertThat(told)
+                .as("the start and the end")
+                .extracting(followed -> followed.report().since())
+                .containsExactly(T0, null);
+    }
+
     // Harm: a record names the task by its container, so its work is looked for on a branch and
     // among the landed work of a name no task has.
     @Test

@@ -96,6 +96,31 @@ class PlanReportTest {
     }
 
     @Test
+    void aPushThatMergedAfterItWasForwardedStandsOnceAsLanded() {
+        // Harm: the person reads that twice as much work landed as did.
+        final Map<String, String> run = Map.of("run", "r1", "story", "ST1");
+        final Log log =
+                new Log()
+                        .started()
+                        .add(
+                                EventKind.WORK_LANDED,
+                                Maker.PLANNER,
+                                PlanReasons.WORK_LANDED,
+                                "o1",
+                                run)
+                        .add(
+                                EventKind.WORK_LANDED,
+                                Maker.PLANNER,
+                                PlanReasons.WORK_LANDED,
+                                "o1",
+                                Map.of("run", "r1", "story", "ST1", PlanFold.MORE, "true"));
+
+        assertThat(log.groups().stream().filter(line -> line.endsWith("LANDED")).toList())
+                .as("the landing, by its first event")
+                .containsExactly("2 LANDED");
+    }
+
+    @Test
     void theEventsOfANightStandEachInItsGroup() {
         // Harm: after a night the person misses what waits for them, takes work as stopped that
         // was not, or reads the planner's own bookkeeping as decisions.
