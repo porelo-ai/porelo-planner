@@ -810,7 +810,32 @@ class AnalysesTest {
                 .as("one notice of the revision")
                 .containsExactly(
                         "Revision 2 of the analysis, from the planner:\n- o/porelo#11: size M -> L\n"
-                                + "- o/porelo#13: estimate none -> 20 min");
+                                + "- o/porelo#13: estimate none -> 20 min\n"
+                                + "Hand in your result again with `revision` 2, changed or not: the"
+                                + " analysis waits for a result of every agent to this revision.");
+    }
+
+    // Harm: an agent a new revision does not touch rests on its older result, and the analysis
+    // waits for it without end.
+    @Test
+    void theStartPromptAsksForAResultToEachLaterRevision() {
+        final Agent agent =
+                new Agent(
+                        "porelo",
+                        Agent.Kind.LANE,
+                        List.of("porelo"),
+                        false,
+                        "analyst",
+                        "claude",
+                        "model",
+                        null);
+
+        assertThat(Prompts.prompt("a1", agent, 1, true))
+                .as("a result to each later revision, also where nothing changes for the agent")
+                .endsWith(
+                        "Each later revision reaches your inbox: read it and hand in your result"
+                                + " again with `revision` set to its number, changed or not, since the"
+                                + " analysis waits for a result of every agent to it.");
     }
 
     // Harm: two size changes of one issue name the size it had before both, so the person reads a
@@ -1345,6 +1370,135 @@ class AnalysesTest {
 
         assertThat(fakes.agents.usageSince).isEqualTo(first);
         assertThat(fakes.agents.usageOf).hasSize(6);
+    }
+
+    // Harm: an agent the new revision does not touch rests on its older result, and the analysis
+    // waits for it without a word until its end time.
+    @Test
+    void everyAgentThatRestsWithoutAResultToANewRevisionIsAskedTwiceMoreWithAPauseBetween() {
+        final String id = revisedByAnOrder();
+        final List<Task> tasks = tasksOf(id);
+        fakes.agents.resting.addAll(List.of(tasks.get(0), tasks.get(1)));
+
+        final List<Integer> askings = new java.util.ArrayList<>();
+        for (int poll = 0; poll < 12; poll++) {
+            analyses.poll(id);
+            askings.add(askedAgain(tasks.get(0)).size());
+        }
+
+        assertThat(askings)
+                .as("asked at the third and the sixth poll at rest, then no more")
+                .containsExactly(0, 0, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2);
+        assertThat(askedAgain(tasks.get(0)))
+                .as("for a result to the new revision")
+                .allSatisfy(words -> assertThat(words).contains("`revision` 2"));
+        assertThat(askedAgain(tasks.get(1))).as("the lane whose order formed it too").hasSize(2);
+        assertThat(askedAgain(tasks.get(2))).as("not one that works").isEmpty();
+    }
+
+    // Harm: the analysis waits for an agent that gives nothing, and the person is not told whom it
+    // waits for nor what helps.
+    @Test
+    void anAgentThatRestsAfterTheLastAskingIsNamedToThePersonUntilItsResultComes() {
+        final String id = revisedByAnOrder();
+        final Task resting = tasksOf(id).getFirst();
+        fakes.agents.resting.add(resting);
+        for (int poll = 0; poll < 8; poll++) {
+            analyses.poll(id);
+        }
+        assertThat(analyses.view(id).waiting())
+                .as("as long as the last asking may be answered")
+                .noneSatisfy(line -> assertThat(line).contains("Analyze again"));
+        fakes.changed.clear();
+
+        analyses.poll(id);
+
+        assertThat(fakes.changed).as("the page is told").containsExactly(id);
+        assertThat(analyses.view(id).waiting())
+                .as("whose result is missing, and what helps")
+                .anySatisfy(
+                        line ->
+                                assertThat(line)
+                                        .startsWith("Frontend, which rests without a result")
+                                        .contains("revision 2", "Analyze again"));
+
+        analyses.resultGiven(id, "Frontend", Fakes.result(2, "RUNNING"));
+
+        assertThat(analyses.view(id).waiting())
+                .as("its result came")
+                .noneSatisfy(line -> assertThat(line).contains("Analyze again"));
+    }
+
+    // Harm: an agent that waits for the person's answer, or one a bound stopped, is pressed for a
+    // result it cannot give.
+    @Test
+    void anAgentThatAsksThePersonOrThatABoundStoppedIsNotAskedAgain() {
+        final String id = revisedByAnOrder();
+        final List<Task> tasks = tasksOf(id);
+        analyses.resultGiven(id, "Frontend", Fakes.result(1, "ASKING", Fakes.question("q1")));
+        fakes.agents.resting.addAll(tasks);
+        analyses.poll(id);
+        analyses.poll(id);
+        analyses.poll(id);
+        assertThat(askedAgain(tasks.get(0))).as("the one that asks the person").isEmpty();
+        assertThat(askedAgain(tasks.get(1))).as("another at rest").hasSize(1);
+
+        fakes.clock.now = Fakes.START.plus(Duration.ofHours(1));
+        for (int poll = 0; poll < 6; poll++) {
+            analyses.poll(id);
+        }
+
+        assertThat(askedAgain(tasks.get(1))).as("none after the bound").hasSize(1);
+    }
+
+    // Harm: an agent that says it asks but names no question is waited for without an end, since
+    // there is nothing the person could answer.
+    @Test
+    void anAgentThatAsksWithoutAQuestionIsAskedAgainAndNamedInTheEnd() {
+        final String id = revisedByAnOrder();
+        final Task resting = tasksOf(id).getFirst();
+        analyses.resultGiven(id, "Frontend", Fakes.result(1, "ASKING"));
+        fakes.agents.resting.add(resting);
+
+        for (int poll = 0; poll < 9; poll++) {
+            analyses.poll(id);
+        }
+
+        assertThat(askedAgain(resting)).as("asked twice").hasSize(2);
+        assertThat(analyses.view(id).waiting())
+                .as("then named to the person")
+                .anySatisfy(line -> assertThat(line).startsWith("Frontend, which rests without a"));
+    }
+
+    /** An analysis whose agents gave a result each, and the last one's order formed revision 2. */
+    private String revisedByAnOrder() {
+        final Fakes.Order order = new Fakes.Order();
+        final String id =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true).id();
+        analyses.start(id);
+        for (final String agent : List.of("Frontend", "Architect")) {
+            analyses.resultGiven(id, agent, Fakes.result(1, "DONE", Fakes.analysesOf(agent)));
+        }
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(1, "DONE", Fakes.analysesOf("porelo"), "\"order\":[\"a\"]"));
+        assertThat(analyses.view(id).revision()).as("a new revision").isEqualTo(2);
+        return id;
+    }
+
+    private List<Task> tasksOf(final String id) {
+        return analyses.view(id).agents().stream()
+                .map(AnalysisView.AgentView::task)
+                .map(Objects::requireNonNull)
+                .toList();
+    }
+
+    /** What a task was told beyond the revisions' notices. */
+    private List<String> askedAgain(final Task task) {
+        return fakes.agents.toldTo(task).stream()
+                .filter(words -> !words.startsWith("Revision "))
+                .toList();
     }
 
     // Harm: the person waits up to the time bound, 1 to 168 hours, for an agent that is gone.

@@ -155,7 +155,9 @@ final class Prompts {
                 + " terminal or in the chat does not reach the person. Ask so too what an issue's"
                 + " Open questions leave open, and quote the entry in that question's open. While such a question is open"
                 + " your state is ASKING, never DONE. Ask other agents through agentQuestions and the"
-                + " chat. A new revision reaches your inbox; read it and give a new result to it.";
+                + " chat. Each later revision reaches your inbox: read it and hand in your result again with"
+                + " `revision` set to its number, changed or not, since the analysis waits for a result of"
+                + " every agent to it.";
     }
 
     /** What an agent does in its analysis. */

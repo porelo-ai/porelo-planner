@@ -369,6 +369,9 @@ final class Fakes {
         /** The tasks that ended by themselves. */
         final Set<Task> gone = new java.util.HashSet<>();
 
+        /** The tasks whose agents rest at their prompts. */
+        final Set<Task> resting = new java.util.HashSet<>();
+
         /** While true, which tasks ended cannot be read. */
         boolean goneFails;
 
@@ -453,12 +456,17 @@ final class Fakes {
         }
 
         @Override
-        public Set<Task> ended(final java.util.Collection<Task> tasks) {
+        public Doing doing(final java.util.Collection<Task> tasks) {
             if (goneFails) {
                 throw new IllegalStateException("list failed");
             }
+            return new Doing(among(gone, tasks), among(resting, tasks));
+        }
+
+        private static Set<Task> among(
+                final Set<Task> some, final java.util.Collection<Task> tasks) {
             return tasks.stream()
-                    .filter(gone::contains)
+                    .filter(some::contains)
                     .collect(java.util.stream.Collectors.toSet());
         }
 

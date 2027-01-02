@@ -1397,6 +1397,13 @@ the person answers each point before the analysis is accepted and written to the
   analysis stands as `STOPPED`, also while others still work: no answer finishes it, and Analyze again starts every
   agent anew. One that ended after its finished result changes nothing. While Porelo does not answer, no agent is called
   ended.
+- **An agent that rests.** One that Porelo lists as resting, while it owes a result to a revision formed since its newest
+  one, is asked for it again in its inbox at the third poll in a row that finds it so, and once more three such polls
+  later. One that still rests three polls after that is named in `waiting` with what helps, *Analyze again*, until its
+  result comes, it works again or a new revision is formed; how the analysis stands does not change by it. One that
+  works, has a question open to the person or was stopped is not asked. The count holds for each agent and revision and
+  is kept in memory alone, so after a restart of the planner the agent is asked anew. An agent whose rest Porelo cannot
+  tell is not asked.
 - **Results.** Every 15 seconds, scaled by the planner's limits, the planner takes each running agent's newest result
   through Porelo's `Result`, and Porelo's word where its latest take found no usable file (`missing`, `too-large`,
   `unreadable`). A
@@ -1409,7 +1416,8 @@ the person answers each point before the analysis is accepted and written to the
   for an answered question's, which stays answered, so an answer holds only for what the person was shown.
 - **Answers.** Each point is accepted, rejected with a reason, or discussed: a discussion tells the agent the point's
   words; an accepted proposal makes a new revision, whose fixed line `Revision <n> of the analysis, from the planner:`
-  every running agent is told. `acceptAllAnalysisPoints` accepts every open point. An accepted issue analysis may still
+  every running agent is told, with the changes and the request to hand in its result again with that revision, changed
+  or not. `acceptAllAnalysisPoints` accepts every open point. An accepted issue analysis may still
   be rejected until the analysis is accepted, as a finding that blocks may; one its agent left out of a newer result is
   still shown, since the acceptance writes it, and so is every answered question, also one its agent replaced under the
   same id; the key of such a one is told as answered already.

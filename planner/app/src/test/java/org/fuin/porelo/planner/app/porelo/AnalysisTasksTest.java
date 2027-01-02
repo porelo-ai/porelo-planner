@@ -389,9 +389,14 @@ class AnalysisTasksTest {
                         listed("project", "ended", true, "ENDED"),
                         listed("another", "other", true, "WORKING"));
 
-        assertThat(tasks(Map.of("tasks", listed)).ended(asked))
+        final AgentTasks.Doing doing = tasks(Map.of("tasks", listed)).doing(asked);
+        assertThat(doing.ended())
                 .extracting(Task::name)
                 .containsExactlyInAnyOrder("stopped", "ended", "gone", "other");
+        assertThat(doing.resting())
+                .as("the one at its prompt, which alone is asked again")
+                .extracting(Task::name)
+                .containsExactly("waits");
         assertThatThrownBy(
                         () ->
                                 tasks(
@@ -401,7 +406,7 @@ class AnalysisTasksTest {
                                                                     "away");
                                                         }),
                                                 ROLE)
-                                        .ended(asked))
+                                        .doing(asked))
                 .as("silence says nothing of a task")
                 .isInstanceOf(TaskRecords.Unanswered.class);
     }

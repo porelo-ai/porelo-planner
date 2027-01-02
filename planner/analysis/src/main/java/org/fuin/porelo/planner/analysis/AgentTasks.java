@@ -36,13 +36,28 @@ public interface AgentTasks {
     Newest newest(Task task);
 
     /**
-     * Which of the tasks have ended, whoever or whatever ended them.
+     * Which of the tasks have ended, whoever or whatever ended them, and which rest.
      *
      * @param tasks the tasks
-     * @return those that are gone, run no more, or whose agent ended; throws where Porelo cannot be
-     *     asked, so nothing is concluded from silence
+     * @return what is known of them; throws where Porelo cannot be asked, so nothing is concluded
+     *     from silence
      */
-    Set<Task> ended(Collection<Task> tasks);
+    Doing doing(Collection<Task> tasks);
+
+    /**
+     * What is known of tasks at one read.
+     *
+     * @param ended those that are gone, run no more, or whose agent ended
+     * @param resting those that run while their agent is known to rest at its prompt
+     */
+    record Doing(Set<Task> ended, Set<Task> resting) {
+
+        /** Keeps its sets as they are. */
+        public Doing {
+            ended = Set.copyOf(ended);
+            resting = Set.copyOf(resting);
+        }
+    }
 
     /**
      * Puts words into a running task's inbox.

@@ -59,6 +59,9 @@ public final class AnalysisTasks implements AgentTasks {
     /** The outcomes of a Stop after which the task runs no more. */
     private static final Set<String> OVER = Set.of("STOPPED", "NOT_A_TASK", "NOTHING_TO_STOP");
 
+    /** The activities Porelo lists for an agent that rests: seen at its prompt, or said by it. */
+    private static final Set<String> RESTING = Set.of("AT_REST", "DONE");
+
     /** The activity Porelo lists for a task whose agent ended. */
     private static final String ENDED = "ENDED";
 
@@ -281,19 +284,28 @@ public final class AnalysisTasks implements AgentTasks {
     }
 
     @Override
-    public Set<Task> ended(final Collection<Task> tasks) {
+    public Doing doing(final Collection<Task> tasks) {
         if (tasks.isEmpty()) {
-            return Set.of();
+            return new Doing(Set.of(), Set.of());
         }
         // The agent's session can end while its container stays up.
         final Set<String> run = new HashSet<>();
+        final Set<String> rest = new HashSet<>();
         ListedTasks.list(calls, ListedTasks.LIMIT).tasks().stream()
                 .filter(listed -> project.equals(listed.project()))
                 .filter(listed -> listed.running() && !ENDED.equals(listed.activity()))
-                .forEach(listed -> run.add(listed.name()));
+                .forEach(
+                        listed -> {
+                            run.add(listed.name());
+                            if (RESTING.contains(listed.activity())) {
+                                rest.add(listed.name());
+                            }
+                        });
         final Set<Task> ended = new HashSet<>(tasks);
         ended.removeIf(task -> run.contains(task.name()));
-        return ended;
+        final Set<Task> resting = new HashSet<>(tasks);
+        resting.removeIf(task -> !rest.contains(task.name()));
+        return new Doing(ended, resting);
     }
 
     @Override

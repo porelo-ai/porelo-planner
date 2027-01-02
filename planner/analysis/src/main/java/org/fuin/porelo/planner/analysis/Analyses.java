@@ -51,6 +51,17 @@ public final class Analyses {
     /** The fixed first line of a revision notice in an agent's inbox. */
     static final String NOTICE = "Revision %d of the %s, from the planner:";
 
+    /** The fixed last line of a revision notice: an agent it does not touch owes a result too. */
+    private static final String NOTICE_ASKS =
+            "Hand in your result again with `revision` %d, changed or not: the analysis waits for a"
+                    + " result of every agent to this revision.";
+
+    /** How often an agent that rests is asked again for its result to a revision. */
+    private static final int MOST_ASKED = 2;
+
+    /** The poll in a row that finds an agent at rest at which it is asked, or given up on. */
+    private static final int REST_POLLS = 3;
+
     /** The poll in a row that cannot read the agents' usage at which they are stopped. */
     private static final int UNREAD_POLLS = 3;
 
@@ -495,7 +506,8 @@ public final class Analyses {
      * meanwhile. While an acceptance writes, a poll records and stops nothing of the analysis, but
      * a bound whose stops went out as the acceptance began is recorded. Each task whose Stop failed
      * before is stopped again. An agent whose task ended by itself without a finished result is no
-     * longer called running; a poll that cannot read which tasks ended changes nothing of that.
+     * longer called running; a poll that cannot read which tasks ended changes nothing of that. One
+     * that rests without a result to a revision formed since its newest one is asked for it again.
      *
      * @param id the analysis
      */
@@ -522,6 +534,7 @@ public final class Analyses {
         final int starts;
         final Instant since;
         final boolean bounded;
+        final int revision;
         final Set<String> uncovered;
         synchronized (this) {
             final State state = state(id);
@@ -538,13 +551,14 @@ public final class Analyses {
             starts = state.starts;
             since = state.firstStart;
             bounded = state.stoppedBy == null;
+            revision = state.revision;
             uncovered = state.uncovered();
         }
         settleLeft(id, failures);
         // Before the results, so one handed in just before the end is taken in the same poll.
         final Gone gone = new Gone();
         if (bounded) {
-            failures.run(() -> gone.tasks = agents.ended(tasks.values()));
+            failures.run(() -> gone.doing = agents.doing(tasks.values()));
         }
         final Map<String, AgentTasks.Newest> read = new LinkedHashMap<>();
         tasks.forEach((agent, task) -> failures.run(() -> read.put(agent, agents.newest(task))));
@@ -583,7 +597,8 @@ public final class Analyses {
                         failures.run(() -> taken(state, agent, content, tells));
                     }
                 }
-                final Set<Task> goneNow = gone.tasks;
+                final AgentTasks.Doing doing = gone.doing;
+                final Set<Task> goneNow = doing == null ? null : doing.ended();
                 if (goneNow != null && state.stoppedBy == null && !goneNow.equals(state.over)) {
                     state.over = Set.copyOf(goneNow);
                     state.stands(now());
@@ -610,6 +625,13 @@ public final class Analyses {
                                             ? Event.Bound.USAGE
                                             : null;
                     reachedAt = now;
+                }
+                // A revision formed by this poll reached no agent before its rest was read.
+                if (doing != null
+                        && reached == null
+                        && state.stoppedBy == null
+                        && state.revision == revision) {
+                    found |= askResting(state, doing.resting(), tells);
                 }
                 if (found) {
                     changes.accept(id);
@@ -2644,10 +2666,50 @@ public final class Analyses {
         final String notice =
                 NOTICE.formatted(revision, extension == null ? "analysis" : extension.noun())
                         + "\n- "
-                        + String.join("\n- ", lines);
+                        + String.join("\n- ", lines)
+                        + "\n"
+                        + NOTICE_ASKS.formatted(revision);
         for (final Task task : List.copyOf(state.tasks.values())) {
             tells.add(() -> tell(state, task, notice));
         }
+    }
+
+    /**
+     * Asks each agent for its result again that rests without one to the current revision, every
+     * few polls and a bounded number of times.
+     *
+     * @return whether an agent is given up on now, or no longer is
+     */
+    private boolean askResting(
+            final State state, final Set<Task> resting, final List<Runnable> tells) {
+        boolean changed = false;
+        for (final Map.Entry<String, Task> entry : state.tasks.entrySet()) {
+            final String agent = entry.getKey();
+            final Task task = entry.getValue();
+            final boolean before = state.silent(agent);
+            final Rest rest = state.rests.get(agent);
+            final int asked = rest == null || rest.revision() != state.revision ? 0 : rest.asked();
+            if (!resting.contains(task) || !state.owesRevision(agent)) {
+                state.rests.put(agent, new Rest(state.revision, 0, asked));
+            } else {
+                final int polls =
+                        rest == null || rest.revision() != state.revision ? 1 : rest.polls() + 1;
+                if (polls >= REST_POLLS && asked < MOST_ASKED) {
+                    // Counted though the Tell may fail, so the person is told in the end.
+                    state.rests.put(agent, new Rest(state.revision, 0, asked + 1));
+                    final String words =
+                            "Your result to revision "
+                                    + state.revision
+                                    + " is missing. "
+                                    + NOTICE_ASKS.formatted(state.revision);
+                    tells.add(() -> tell(state, task, words));
+                } else {
+                    state.rests.put(agent, new Rest(state.revision, polls, asked));
+                }
+            }
+            changed |= before != state.silent(agent);
+        }
+        return changed;
     }
 
     /**
@@ -2846,11 +2908,20 @@ public final class Analyses {
         @Nullable Set<String> issues;
     }
 
-    /** The tasks a poll found ended, null where that could not be read. */
+    /** What a poll found the tasks doing, null where that could not be read. */
     private static final class Gone {
 
-        @Nullable Set<Task> tasks;
+        AgentTasks.@Nullable Doing doing;
     }
+
+    /**
+     * How an agent was found at rest without its result to a revision.
+     *
+     * @param revision the revision
+     * @param polls the polls in a row that found it at rest since it was last asked
+     * @param asked how often it was asked again
+     */
+    private record Rest(int revision, int polls, int asked) {}
 
     /** The usage a poll read, null where it could not be read. */
     private static final class Usage {
@@ -3083,6 +3154,15 @@ public final class Analyses {
          */
         Set<Task> over = Set.of();
 
+        /**
+         * The agents' rests, by agent. No event holds them, so after a restart of the planner each
+         * agent is asked anew.
+         */
+        final Map<String, Rest> rests = new HashMap<>();
+
+        /** The revision the agents were started at. */
+        private int startedAt = 1;
+
         /** What those tasks were not told, for one that comes back, as a restart brings it. */
         final Map<Task, List<String>> missed = new HashMap<>();
 
@@ -3143,6 +3223,8 @@ public final class Analyses {
                     found.clear();
                     over = Set.of();
                     missed.clear();
+                    rests.clear();
+                    startedAt = revision;
                     unstopped.addAll(started.replaced());
                     tasks.clear();
                     tasks.putAll(started.tasks());
@@ -3847,9 +3929,42 @@ public final class Analyses {
 
         /** Why an agent's work is not finished, or null where it is or an open question says it. */
         private @Nullable String unfinished(final String agent) {
-            return lost(agent)
-                    ? "The task of " + agent + " ended without a finished result."
+            if (lost(agent)) {
+                return "The task of " + agent + " ended without a finished result.";
+            }
+            // Worded to follow "waits for", as the page puts a line it does not know.
+            return silent(agent)
+                    ? agent
+                            + ", which rests without a result to revision "
+                            + revision
+                            + " though it was asked for it again; Analyze again starts every agent"
+                            + " anew and keeps your answers."
                     : open(agent);
+        }
+
+        /**
+         * Whether an agent owes a result to a revision formed since its newest one, or since its
+         * start where it gave none; one with a question open to the person owes none yet.
+         */
+        boolean owesRevision(final String agent) {
+            final Result result = results.get(agent);
+            if (result == null) {
+                return revision > startedAt;
+            }
+            final boolean asking =
+                    result.state() == Result.AgentState.ASKING && asks(agent, result);
+            return result.revision() < revision && !asking;
+        }
+
+        /** Whether an agent still rests without the result it was asked for the last time. */
+        boolean silent(final String agent) {
+            final Rest rest = rests.get(agent);
+            return running()
+                    && rest != null
+                    && rest.revision() == revision
+                    && rest.asked() >= MOST_ASKED
+                    && rest.polls() >= REST_POLLS
+                    && owesRevision(agent);
         }
 
         /** Whether an agent's task ended by itself although its work is not finished. */
@@ -3878,7 +3993,10 @@ public final class Analyses {
                 return "The newest result of " + agent + " cannot be used: " + unusable + ".";
             }
             final Result result = results.get(agent);
-            if (result == null || result.revision() != revision) {
+            if (result == null
+                    || result.revision() != revision
+                            && !(result.state() == Result.AgentState.ASKING
+                                    && result.questions().isEmpty())) {
                 return agent + " has no result to revision " + revision + ".";
             }
             if (result.state() == Result.AgentState.DONE
