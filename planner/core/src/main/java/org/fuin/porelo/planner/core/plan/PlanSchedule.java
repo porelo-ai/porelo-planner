@@ -72,6 +72,11 @@ public final class PlanSchedule implements PlanPlacements {
         RUNNING,
         /** Its work waits at its gate. */
         AT_GATE,
+        /**
+         * Its work landed, and a task reads it or reworks what a reading found, or is offered for
+         * it; it takes no lane, as readings and reworks are offered at once.
+         */
+        AFTER_LANDING,
         /** Built or closed. */
         DONE,
         /** No run of this planner works it. */
@@ -367,6 +372,7 @@ public final class PlanSchedule implements PlanPlacements {
                             group.id,
                             group.lane,
                             kind != null && READ.contains(kind)
+                                            || group.state == State.AFTER_LANDING
                                     ? Placement.READINGS
                                     : row == null || row == 0 ? null : Placement.SUB_AGENT + row,
                             group.repository,
@@ -419,7 +425,7 @@ public final class PlanSchedule implements PlanPlacements {
     }
 
     private static int phase(final Simulation out, final Group group) {
-        if (group.state == State.RUNNING) {
+        if (group.state == State.RUNNING || group.state == State.AFTER_LANDING) {
             return 0;
         }
         if (out.now.contains(group.id)) {
@@ -496,7 +502,8 @@ public final class PlanSchedule implements PlanPlacements {
             this.items = List.of(item);
             this.since = item.since();
             this.held = item.held();
-            this.estimated = item.minutes() != null;
+            // Landed work is timed by its reading, whatever its build was estimated at.
+            this.estimated = item.minutes() != null || item.state() == State.AFTER_LANDING;
             this.measured = item.minutes() == null || item.p80() != null;
             this.onlyLeft = item.minutes() != null && item.remaining();
             this.leftAt = item.leftAt();
@@ -617,6 +624,23 @@ public final class PlanSchedule implements PlanPlacements {
                 byIssue.put(issue, group);
             }
         }
+        for (final Item item : all.values()) {
+            final @Nullable String parent = item.parent();
+            final @Nullable Item of = parent == null ? null : all.get(parent);
+            // An open part of an issue that is done has no group left to be a step of.
+            if (of != null
+                    && of.state() == State.DONE
+                    && item.state() != State.DONE
+                    && !listed.contains(item.issue())) {
+                final Group part =
+                        new Group(
+                                key(item.story(), item.issue()),
+                                plan.bounds().laneOf(item.repository()),
+                                facts.steps() == Steps.NONE ? item : beside(item, facts.steps()));
+                groups.add(part);
+                byIssue.put(item.issue(), part);
+            }
+        }
         for (final Map.Entry<String, List<Item>> parent : stepsOf.entrySet()) {
             final @Nullable Group of = byIssue.get(parent.getKey());
             if (of == null) {
@@ -673,6 +697,13 @@ public final class PlanSchedule implements PlanPlacements {
             group.whole80 = duration(whole, true);
             group.left = duration(left, false);
             group.left80 = duration(left, true);
+            if (group.state == State.AFTER_LANDING) {
+                // The build is over: what runs is a reading with its fixes.
+                final @Nullable Double reading =
+                        facts.steps().of(Steps.Kind.CODE_READING, group.items.getFirst().size());
+                group.minutes = reading == null ? 0 : reading;
+                group.minutes80 = group.minutes;
+            }
         }
         readingsWait(groups);
         return groups;
@@ -1089,6 +1120,16 @@ public final class PlanSchedule implements PlanPlacements {
                 lane.free[row] = hold;
                 lane.task = group.task;
                 busyNow.add(group.lane);
+            } else if (group.state == State.AFTER_LANDING) {
+                // No row, hold or task: it takes no lane and no place under the WIP limit.
+                final Instant start =
+                        group.since == null || group.since.isAfter(now) ? now : group.since;
+                out.start.put(group.id, start);
+                out.end.put(group.id, later(now, start.plus(minutes(group.minutes))));
+                out.now.add(group.id);
+                out.reasons.put(
+                        group.id,
+                        group.since == null ? PlanReasons.WORK_LANDED : PlanReasons.AT_WORK);
             } else if (group.state == State.AT_GATE) {
                 out.reasons.put(group.id, PlanReasons.WAITS_AT_GATE);
             } else if (group.held) {
@@ -1300,7 +1341,9 @@ public final class PlanSchedule implements PlanPlacements {
             final Group group = java.util.Objects.requireNonNull(byId.get(at));
             final @Nullable Instant start = out.start.get(at);
             String before = null;
-            if (start != null && group.state != State.RUNNING) {
+            if (start != null
+                    && group.state != State.RUNNING
+                    && group.state != State.AFTER_LANDING) {
                 for (final String blocker : group.blockers) {
                     if (start.equals(out.end.get(blocker))) {
                         before = blocker;

@@ -89,7 +89,10 @@ class PlanScheduleTest {
                 item.blockers(),
                 state,
                 since,
-                item.held());
+                item.held(),
+                item.parent(),
+                item.size(),
+                item.leftAt());
     }
 
     private static PlanSchedule.Facts facts(
@@ -1213,6 +1216,97 @@ class PlanScheduleTest {
                 .extracting(Placement::startsNow, Placement::start)
                 .containsExactly(true, T0);
         assertThat(schedule.ends()).as("no end for the story at its gate").doesNotContainKey("ST1");
+    }
+
+    @Test
+    void aGroupReadAfterItsLandingIsAtWorkOffTheLaneAndWhatWaitsForItStartsAtItsEnd() {
+        // Harm: a landed issue being read has no time, or its reading holds the agent's lane or a
+        // place under the WIP limit, or what waits for it starts before the reading ends.
+        final PlanSchedule.Item a1 =
+                withState(
+                        sized("AA1", "ST1", "alpha", 60.0, "M"),
+                        PlanSchedule.State.AFTER_LANDING,
+                        at(-5));
+        final PlanSchedule.Item b1 = open("BB1", "ST2", "beta", 30.0, "AA1");
+        final PlanSchedule.Item c1 = open("CC1", "ST3", "alpha", 5.0);
+        final Inputs one =
+                new Inputs(List.of("ST1", "ST2"), Map.of(), Map.of(), Map.of(), 1, Map.of());
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(one, scope(a1, b1, c1)),
+                        new PlanSchedule.Facts(List.of(a1, b1, c1), Map.of(), Steps.DEFAULT),
+                        T0);
+
+        final Placement read = placed(schedule, "ST1:AA1");
+        assertThat(read)
+                .as("the group being read")
+                .extracting(Placement::reason, Placement::subLane, Placement::start)
+                .containsExactly(PlanReasons.AT_WORK, Placement.READINGS, at(-5));
+        assertThat(read.end()).as("the forecast end of its reading").isAfter(T0);
+        assertThat(placed(schedule, "ST3:CC1").startsNow())
+                .as("the next on its lane starts under a limit of one")
+                .isTrue();
+        final Placement waits = placed(schedule, "ST2:BB1");
+        assertThat(waits.startsNow()).as("what waits for it starts now").isFalse();
+        assertThat(waits.start()).as("it starts after the reading").isAfterOrEqualTo(read.end());
+        assertThat(waits.needs()).as("what it needs").containsExactly("ST1:AA1");
+    }
+
+    @Test
+    void aGroupWhoseReadingIsOnlyOfferedIsNotSaidToBeAtWork() {
+        // Harm: the plan says a task is at work, and counts it as late, before it started.
+        final PlanSchedule.Item a1 =
+                withState(
+                        open("AA1", "ST1", "alpha", 60.0), PlanSchedule.State.AFTER_LANDING, null);
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(plan(order("ST1"), scope(a1)), facts(Map.of(), a1), T0);
+
+        assertThat(placed(schedule, "ST1:AA1"))
+                .as("offered, not started")
+                .extracting(Placement::reason, Placement::startsNow, Placement::start)
+                .containsExactly(PlanReasons.WORK_LANDED, true, T0);
+    }
+
+    @Test
+    void aGroupReadAfterItsLandingHasATimeWithoutAnEstimate() {
+        // Harm: landed work nobody estimated counts as without a time and its story has no end.
+        final PlanSchedule.Item a1 =
+                withState(
+                        open("AA1", "ST1", "alpha", null),
+                        PlanSchedule.State.AFTER_LANDING,
+                        at(-5));
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(plan(order("ST1"), scope(a1)), facts(Map.of(), a1), T0);
+
+        assertThat(placed(schedule, "ST1:AA1").unestimated())
+                .as("counts as without a time")
+                .isFalse();
+        assertThat(schedule.ends()).as("its story's end").containsKey("ST1");
+    }
+
+    @Test
+    void anOpenPartOfALandedIssueKeepsItsPlaceInThePlan() {
+        // Harm: the part has no placement, so its task starts past its lane, its blockers and the
+        // limit of groups at work.
+        final PlanSchedule.Item whole =
+                withState(open("AA1", "ST1", "alpha", 60.0), PlanSchedule.State.DONE, null);
+        final PlanSchedule.Item part = subIssue("AA1.1", "ST1", "alpha", 20.0, "AA1");
+        final PlanSchedule.Item other =
+                withState(open("BB1", "ST2", "alpha", 30.0), PlanSchedule.State.RUNNING, at(-5));
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(order("ST1", "ST2"), scope(whole, other)),
+                        facts(Map.of(), whole, part, other),
+                        T0);
+
+        assertThat(placed(schedule, "ST1:AA1.1"))
+                .as("the open part")
+                .extracting(Placement::startsNow, Placement::start)
+                .containsExactly(false, at(25));
     }
 
     @Test

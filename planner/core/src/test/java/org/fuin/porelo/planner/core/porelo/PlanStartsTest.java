@@ -1647,6 +1647,17 @@ class PlanStartsTest {
                 .containsExactlyInAnyOrder("p2", "g1");
     }
 
+    @Test
+    void the_plan_holds_no_reading_or_rework_of_landed_work() {
+        // Harm: shown as at work, the group of a landed issue holds the very rework it waits for.
+        issue("O1", "S1", PlanSchedule.State.AFTER_LANDING);
+        conditions = new PlanStarts.Conditions(false, PlanHolds.Usage.NONE, false);
+
+        pass(offer("o1", "S1"));
+
+        assertThat(started()).as("offered at once").containsExactly("o1");
+    }
+
     /** The offer of a story's run that starts {@code agent}. */
     private static OfferStarts.Candidate offerOf(
             final String offer, final String story, final String agent) {

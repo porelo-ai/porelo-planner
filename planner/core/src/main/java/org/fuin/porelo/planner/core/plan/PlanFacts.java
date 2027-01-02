@@ -10,7 +10,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.planner.core.Blockers;
+import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.PlanBlockers;
+import org.fuin.porelo.planner.core.ReviewOpen;
+import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.Takes;
 import org.fuin.porelo.planner.core.Velocity;
 import org.fuin.porelo.planner.core.work.Ended;
@@ -31,6 +34,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class PlanFacts {
 
+    private static final String OFFERED = "OFFERED";
     private static final String STARTED = "STARTED";
     private static final String ENDED = "ENDED";
     private static final String VOID = "VOID";
@@ -257,6 +261,10 @@ final class PlanFacts {
     /** Whether the building of an issue ended, as {@link #state} reads it, whatever came after. */
     private static boolean built(final Snapshot work, final String issue) {
         for (final Run run : work.runs().values()) {
+            if (afterLanding(run, issue) != null) {
+                // Its reading or its rework has an end to time the wait by.
+                return false;
+            }
             for (final Offer offer : run.offers()) {
                 if (!offer.binding().issues().contains(issue)) {
                     continue;
@@ -334,19 +342,30 @@ final class PlanFacts {
         if (!marked || run == null || run.stopped() || run.halted()) {
             return PlanSchedule.State.ELSEWHERE;
         }
-        if (run.places().containsKey(issue.id())) {
+        if (waits(run, issue.id())) {
             return PlanSchedule.State.AT_GATE;
         }
+        final @Nullable Offer after = afterLanding(run, issue.id());
+        if (after != null) {
+            since[0] = instant(after.since());
+            return PlanSchedule.State.AFTER_LANDING;
+        }
+        // A task at work counts before any that ended earlier.
         for (final Offer offer : run.offers()) {
-            if (!offer.binding().issues().contains(issue.id())) {
-                continue;
-            }
-            if (STARTED.equals(offer.status())) {
+            if (STARTED.equals(offer.status()) && offer.binding().issues().contains(issue.id())) {
                 since[0] = instant(offer.since());
                 return PlanSchedule.State.RUNNING;
             }
+        }
+        if (landed(run, issue.id(), false)) {
+            return PlanSchedule.State.DONE;
+        }
+        for (final Offer offer : run.offers()) {
             final @Nullable Ended ended = offer.ended();
-            if (ENDED.equals(offer.status()) && ended != null && ended.finished()) {
+            if (ENDED.equals(offer.status())
+                    && offer.binding().issues().contains(issue.id())
+                    && ended != null
+                    && ended.finished()) {
                 return PlanSchedule.State.DONE;
             }
         }
@@ -362,6 +381,73 @@ final class PlanFacts {
             }
         }
         return PlanSchedule.State.OPEN;
+    }
+
+    /**
+     * Whether an issue's work waits at the place its run keeps: the push of the author run the
+     * place names did not land, or its task's own pull request did not merge. The place itself is
+     * kept longer, so it alone says nothing.
+     */
+    private static boolean waits(final Run run, final String issue) {
+        final @Nullable IssuePlace place = run.places().get(issue);
+        if (place == null) {
+            return false;
+        }
+        final IssuePlace.@Nullable Review last = place.last();
+        if (RunPlace.own().equals(place.place())) {
+            // The push's forwarding to that pull request is kept as a landing.
+            return last == null
+                    || last.decision() != ReviewOpen.Decision.MERGED
+                            && last.decision() != ReviewOpen.Decision.LANDED;
+        }
+        final @Nullable Offer bound = bound(run, place);
+        return bound == null || !landed(bound);
+    }
+
+    /** The offer of the last author run a place names, void too where an earlier run held it. */
+    private static @Nullable Offer bound(final Run run, final IssuePlace place) {
+        final String id = place.authorRuns().getLast();
+        return run.offers().stream().filter(o -> o.id().equals(id)).findFirst().orElse(null);
+    }
+
+    private static boolean landed(final Offer offer) {
+        final @Nullable Ended ended = offer.ended();
+        return ended != null && !ended.landed().isEmpty();
+    }
+
+    /**
+     * Whether work of an issue landed. An offer carried void from an earlier run counts only where
+     * the issue's place names it or a task reads it, since an issue built afresh starts anew.
+     */
+    private static boolean landed(final Run run, final String issue, final boolean read) {
+        final @Nullable IssuePlace place = run.places().get(issue);
+        final @Nullable Offer bound = place == null ? null : bound(run, place);
+        return run.offers().stream()
+                .anyMatch(
+                        offer ->
+                                offer.binding().issues().contains(issue)
+                                        && landed(offer)
+                                        && (read
+                                                || offer == bound
+                                                || !VOID.equals(offer.status())));
+    }
+
+    /**
+     * The task that reads an issue's landed work or reworks it, one at work before one offered;
+     * null where there is none or nothing of the issue landed.
+     */
+    private static @Nullable Offer afterLanding(final Run run, final String issue) {
+        @Nullable Offer after = null;
+        for (final Offer offer : run.offers()) {
+            final boolean started = STARTED.equals(offer.status());
+            if (offer.binding().issues().contains(issue)
+                    && (started || OFFERED.equals(offer.status()))
+                    && landed(run, issue, offer.binding().reading())
+                    && (after == null || started)) {
+                after = offer;
+            }
+        }
+        return after;
     }
 
     /**

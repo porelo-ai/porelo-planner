@@ -5,6 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.IssuePlace;
+import org.fuin.porelo.planner.core.NextStep;
+import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.WorkOrder;
+import org.fuin.porelo.planner.core.WorkRule;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -335,6 +343,251 @@ class PlanFactsTest {
     }
 
     /** A run of the plan that holds RR1 back, with what it waited for. */
+    private static final String BUILD = "11111111-1111-4111-8111-111111111111";
+
+    private static final String LATER = "22222222-2222-4222-8222-222222222222";
+
+    /** An offer of DD1, at work, or ended done with its work landed or not. */
+    private static Offer offer(
+            final String id, final Role.End end, final String status, final boolean landed) {
+        final Role role =
+                new Role(
+                        "a role",
+                        end,
+                        Role.Workspace.OWN,
+                        false,
+                        true,
+                        List.of(end == Role.End.PUSHES_WORK ? Role.Right.PUSH : Role.Right.REPORT));
+        final List<NextStep.Landing> landings =
+                landed
+                        ? List.of(
+                                new NextStep.Landing(
+                                        "main", "refs/heads/main", "origin", "a".repeat(40)))
+                        : List.of();
+        return new Offer(
+                id,
+                new WorkOrder.Task(
+                        "alpha", List.of("DD1"), role, "claude", "opus", null, "AGENT", "go"),
+                new NextStep.Binding(
+                        "ST1",
+                        "alpha",
+                        List.of("DD1"),
+                        true,
+                        "Building",
+                        "AGENT",
+                        new WorkRule(
+                                List.of("Backlog"),
+                                "Finished",
+                                null,
+                                null,
+                                WorkRule.Per.STORY,
+                                List.of("AGENT"),
+                                "Build {story}",
+                                Map.of("claude", "opus"),
+                                role)),
+                status,
+                "task-1",
+                null,
+                null,
+                status.equals("OFFERED")
+                        ? null
+                        : T0.plusSeconds(id.equals(BUILD) ? 60 : 600).toString(),
+                status.equals("ENDED")
+                        ? new Ended(
+                                T0.plusSeconds(300).toString(), true, "", "done", 0, landings, null)
+                        : null,
+                "",
+                List.of(),
+                List.of(),
+                null);
+    }
+
+    private static final IssuePlace GATE = IssuePlace.atGate("task-1", BUILD);
+
+    private static final Offer LANDED = offer(BUILD, Role.End.PUSHES_WORK, "ENDED", true);
+
+    private static final Offer PUSHED = offer(BUILD, Role.End.PUSHES_WORK, "ENDED", false);
+
+    /** DD1 in a run of the plan that keeps its work's place, and RR1, which waits for DD1. */
+    private static PlanSchedule.Facts kept(final IssuePlace place, final Offer... offers) {
+        final Run run =
+                new Run(
+                        "run-ST1",
+                        "plan-1",
+                        "ST1",
+                        "Building",
+                        "AGENT",
+                        "",
+                        "coordinator",
+                        3,
+                        List.of(),
+                        List.of(),
+                        T0.toString(),
+                        List.of(offers),
+                        Map.of(),
+                        false,
+                        false,
+                        null,
+                        Map.of("DD1", place),
+                        List.of(),
+                        List.of("RR1"));
+        return PlanFacts.facts(
+                plan(Map.of("ST1", List.of("DD1", "RR1"))),
+                new Snapshot(1, Map.of("ST1@plan-1", run)),
+                board(
+                        issue("DD1", "Building", null).withPlan("host-1/plan-1"),
+                        issue("RR1", "Backlog", null, "DD1").withPlan("host-1/plan-1")),
+                "host-1",
+                Map.of());
+    }
+
+    private static PlanSchedule.Item placed(final IssuePlace place, final Offer... offers) {
+        return item(kept(place, offers), "DD1");
+    }
+
+    private static Offer voided(final Offer offer) {
+        return new Offer(
+                offer.id(),
+                offer.arguments(),
+                offer.binding(),
+                "VOID",
+                offer.task(),
+                offer.containerId(),
+                offer.machine(),
+                offer.since(),
+                offer.ended(),
+                offer.fingerprint(),
+                offer.following(),
+                offer.deferred(),
+                offer.refusal());
+    }
+
+    @Test
+    void anIssueWhoseWorkLandedIsDoneThoughItsPlaceIsKept() {
+        // Harm: landed work stands in the plan as waiting at its gate, without a time, so its
+        // story has no end and the person looks for a push that waits nowhere.
+        assertThat(placed(GATE, LANDED).state())
+                .as("landed and in review")
+                .isEqualTo(PlanSchedule.State.DONE);
+        assertThat(placed(GATE, voided(LANDED)).state())
+                .as("carried into the run that replaced the one it was built in")
+                .isEqualTo(PlanSchedule.State.DONE);
+    }
+
+    @Test
+    void anIssueWhoseLandedWorkIsBeingReadIsAtWorkSinceItsReadingStarted() {
+        // Harm: the plan says that work waits at its gate while a task reads it, or gives the
+        // reading the agent's lane.
+        final Offer reading = offer(LATER, Role.End.REPORTS_FINDINGS, "STARTED", false);
+        for (final Offer build : List.of(LANDED, voided(LANDED))) {
+            final PlanSchedule.Item read = placed(GATE, build, reading);
+
+            assertThat(read.state())
+                    .as("read, its build %s", build.status())
+                    .isEqualTo(PlanSchedule.State.AFTER_LANDING);
+            assertThat(read.since()).as("the reading's start").isEqualTo(T0.plusSeconds(600));
+        }
+    }
+
+    @Test
+    void anIssueWhoseWorkWaitsAtItsGateSaysSoAlsoWhileAReaderReadsItThere() {
+        // Harm: work the person must let through is shown as done or as somebody else's turn.
+        assertThat(placed(GATE, PUSHED).state())
+                .as("the build's push")
+                .isEqualTo(PlanSchedule.State.AT_GATE);
+        assertThat(
+                        placed(
+                                        GATE,
+                                        PUSHED,
+                                        offer(LATER, Role.End.REPORTS_FINDINGS, "STARTED", false))
+                                .state())
+                .as("read where it waits")
+                .isEqualTo(PlanSchedule.State.AT_GATE);
+        assertThat(
+                        placed(
+                                        GATE.usedBy(LATER),
+                                        LANDED,
+                                        offer(LATER, Role.End.PUSHES_WORK, "ENDED", false))
+                                .state())
+                .as("a rework's push after the first landing")
+                .isEqualTo(PlanSchedule.State.AT_GATE);
+    }
+
+    @Test
+    void workWaitsAtItsOwnPullRequestThoughItsPushLandedOnItsBranch() {
+        // Harm: forwarding the push to the task's own pull request counts as done, so what waits
+        // for the merge starts before it.
+        assertThat(placed(GATE.forwarded(), LANDED).state())
+                .as("its pull request is open")
+                .isEqualTo(PlanSchedule.State.AT_GATE);
+    }
+
+    @Test
+    void workWaitsAtItsGateThoughAnotherBuildOfTheIssueLanded() {
+        // Harm: a push that waits for the person is hidden by a build its place does not name.
+        assertThat(placed(GATE, PUSHED, offer(LATER, Role.End.PUSHES_WORK, "ENDED", true)).state())
+                .as("the push its place names")
+                .isEqualTo(PlanSchedule.State.AT_GATE);
+    }
+
+    @Test
+    void anIssueSentToReworkAfterItLandedIsNotDone() {
+        // Harm: the plan counts an issue as done while its rework or its reading is still to come.
+        for (final Role.End end : List.of(Role.End.PUSHES_WORK, Role.End.REPORTS_FINDINGS)) {
+            final PlanSchedule.Item offered =
+                    placed(GATE, LANDED, offer(LATER, end, "OFFERED", false));
+
+            assertThat(offered.state())
+                    .as("offered, its end %s", end)
+                    .isEqualTo(PlanSchedule.State.AFTER_LANDING);
+            assertThat(offered.since()).as("no task started yet").isNull();
+        }
+        assertThat(
+                        placed(GATE, LANDED, offer(LATER, Role.End.PUSHES_WORK, "STARTED", false))
+                                .state())
+                .as("its rework at work")
+                .isEqualTo(PlanSchedule.State.AFTER_LANDING);
+    }
+
+    @Test
+    void aReworkThatHandedNothingInWaitsAtNoGateAndItsNextTryIsAtWork() {
+        // Harm: a stopped rework stands as work at a gate, and so does the one started after it.
+        final Offer stopped = offer(LATER, Role.End.PUSHES_WORK, "STOPPED", false);
+
+        assertThat(placed(GATE, LANDED, stopped).state())
+                .as("nothing waits at the gate")
+                .isEqualTo(PlanSchedule.State.DONE);
+        assertThat(
+                        placed(
+                                        GATE,
+                                        LANDED,
+                                        stopped,
+                                        offer(
+                                                "33333333-3333-4333-8333-333333333333",
+                                                Role.End.PUSHES_WORK,
+                                                "STARTED",
+                                                false))
+                                .state())
+                .as("the next try")
+                .isEqualTo(PlanSchedule.State.AFTER_LANDING);
+    }
+
+    @Test
+    void anIssueThatWaitsForOneBeingReadIsTimedByItsReading() {
+        // Harm: what waits for a landed issue has no time, and its story no end, though the plan
+        // knows when the reading ends.
+        final PlanSchedule.Item waiting =
+                item(
+                        kept(
+                                GATE,
+                                LANDED,
+                                offer(LATER, Role.End.REPORTS_FINDINGS, "STARTED", false)),
+                        "RR1");
+
+        assertThat(waiting.blockers()).as("what it waits for").containsExactly("DD1");
+        assertThat(waiting.held()).as("held without a time").isFalse();
+    }
+
     private static org.fuin.porelo.planner.core.work.Run waiting(
             final Map<String, List<String>> waitedFor) {
         return new org.fuin.porelo.planner.core.work.Run(

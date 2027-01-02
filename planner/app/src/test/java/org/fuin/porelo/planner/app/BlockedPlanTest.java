@@ -296,6 +296,42 @@ class BlockedPlanTest {
                 .isEqualTo("BLOCKED_BY");
     }
 
+    // Harm: the plan's assistant is told that work waits at the gate which landed long ago, and
+    // sends the person there; after an update of the planner it is told so for as long as nothing
+    // else happens.
+    @Test
+    void theAnsweredPlanSaysNobodyWaitsAtAGateOnceTheWorkLandedAndAfterARestartToo()
+            throws Exception {
+        store.blocked("BB2", "AA1");
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 9);
+        look();
+        ends("ST1", "AA1", "Built.", false);
+        assertThat(answered(plan)).as("its push waits").containsEntry("ST1:AA1", "WAITS_AT_GATE");
+        final List<org.fuin.porelo.planner.core.plan.Placement> waiting =
+                plans(plan).plan().placements();
+
+        lands("ST1", "AA1");
+
+        assertThat(store.state("AA1")).as("its reading comes next").isEqualTo("Reading");
+        assertThat(answered(plan))
+                .as("landed, and what waits for it")
+                .containsKeys("ST1:AA1", "ST2:BB2")
+                .doesNotContainValue("WAITS_AT_GATE");
+
+        // What a planner before this one left in the plan's journal.
+        placedAs(plan, waiting);
+        assertThat(answered(plan)).as("as left").containsEntry("ST1:AA1", "WAITS_AT_GATE");
+        close();
+        serve();
+        projects.work(PROJECT).allPlans().forEach(each -> each.polled(store.board()));
+
+        assertThat(answered(plan))
+                .as("placed anew with the first read of the board")
+                .containsKeys("ST1:AA1", "ST2:BB2")
+                .doesNotContainValue("WAITS_AT_GATE");
+    }
+
     // Harm: a restart forgets the issue that waits, or starts it twice.
     @Test
     void aRestartBeforeTheBlockersReviewStillStartsTheWaitingIssueOnce() {
@@ -849,6 +885,84 @@ class BlockedPlanTest {
                 .orElseThrow()
                 .reason()
                 .code();
+    }
+
+    /** The reason of each group as the plan is answered over HTTP with its placements. */
+    private Map<String, String> answered(final String plan) throws Exception {
+        final org.springframework.mock.web.MockHttpServletResponse answer =
+                org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
+                                new PlanController(new PlanService(projects, changes)))
+                        .setMessageConverters(AnswerMvc.converters())
+                        .setControllerAdvice(new Problems(projects.tracker()))
+                        .addFilters(new AccessFilter(PlannerRun.random()))
+                        .build()
+                        .perform(
+                                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                        .get(
+                                                "/projects/"
+                                                        + PROJECT
+                                                        + "/plans/"
+                                                        + plan
+                                                        + "?placements=true")
+                                        .with(PersonCalls.mvc()))
+                        .andReturn()
+                        .getResponse();
+        assertThat(answer.getStatus()).as(answer.getContentAsString()).isEqualTo(200);
+        final Map<String, String> reasons = new HashMap<>();
+        tools.jackson.databind.json.JsonMapper.builder()
+                .build()
+                .readTree(answer.getContentAsString())
+                .path("placements")
+                .forEach(
+                        placed ->
+                                reasons.put(
+                                        placed.path("group").asString(),
+                                        placed.path("reason").path("code").asString()));
+        return reasons;
+    }
+
+    /** Writes placements into the plan's journal as they once stood. */
+    private void placedAs(
+            final String plan, final List<org.fuin.porelo.planner.core.plan.Placement> placements) {
+        final PlanFileCodec codec = new PlanFileCodec();
+        org.fuin.porelo.planner.core.plan.PlanWrites.placements(
+                        plans(plan).plan(),
+                        new org.fuin.porelo.planner.core.plan.PlanPlacements.Schedule(
+                                placements, Map.of(), Map.of(), Map.of()),
+                        0,
+                        java.time.Instant.now())
+                .forEach(
+                        event ->
+                                records.open(PROJECT, "https://example.org/store.git", null)
+                                        .commitPlan(
+                                                plan,
+                                                revision ->
+                                                        codec.line(event.withRevision(revision))));
+    }
+
+    /** Reports that the work the issue's ended task handed in landed. */
+    private void lands(final String story, final String issue) {
+        final Offer built =
+                run(story).offers().stream()
+                        .filter(offer -> offer.status().equals("ENDED"))
+                        .filter(offer -> offer.binding().issues().contains(issue))
+                        .findFirst()
+                        .orElseThrow();
+        service.taskEvent(
+                PROJECT,
+                Objects.requireNonNull(built.task()),
+                new Report(
+                        built.id(),
+                        Event.LANDED,
+                        Objects.requireNonNull(built.containerId()),
+                        Objects.requireNonNull(built.machine()),
+                        null,
+                        List.of(
+                                new NextStep.Landing(
+                                        "work/built",
+                                        "refs/landed/task/work/built",
+                                        "origin/landed/task/work/built",
+                                        "0123456789abcdef0123456789abcdef01234567"))));
     }
 
     /** Ends the building of the story's started task, its work landed. */

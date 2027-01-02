@@ -180,7 +180,9 @@ public final class PlanGroups implements Supplier<List<Placement>> {
             if (!Placement.GROUP.equals(placement.kind())
                     || !ofTask(placement, story, task)
                     // The work at its gate is the gate's person's; what it asks for goes on.
-                    || placement.reason().code().equals(PlanReasons.WAITS_AT_GATE.code())) {
+                    || placement.reason().code().equals(PlanReasons.WAITS_AT_GATE.code())
+                    // So does the reading or the rework of work that landed.
+                    || Placement.READINGS.equals(placement.subLane())) {
                 continue;
             }
             if (keptByPlan(now, placement, task)) {

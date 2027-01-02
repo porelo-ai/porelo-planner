@@ -906,8 +906,13 @@ baselines and forecasts are kept per story, and per issue of no story.
   work or started holds its lane and its place under the limit for at least a minute, so a late or unestimated one still
   counts. A group whose work waits at its gate, or that a wait the person named or an issue outside the plan holds, has no time,
   takes no lane and starts nothing; what waits on it has no time either, and a story with work of no time has no
-  forecast end. A group no run of this planner works starts nothing but keeps its minutes in the forecast. Readings and
-  reworks are offered at once and never placed.
+  forecast end. A group no run of this planner works starts nothing but keeps its minutes in the forecast. Work waits at
+  its gate until it landed, a rework's push after an earlier landing too; an issue whose newest work landed is done and
+  no longer placed, in review as well, while an open part of it keeps a group of its own. Readings and reworks are
+  offered at once. One of an issue whose work landed shows its group as AT_WORK on the sub-lane `readings` from its
+  start, for the minutes of a code reading and at least until now, or as WORK_LANDED while it is only offered. It takes
+  no lane and no place under the limit, and what waits for the issue is timed by its end. A planner that starts over a
+  running plan places it anew with its first read of the board.
 - **Each placement says why it stands there**, and whether its group starts now (`startsNow`), with its forecast start
   and end where it has a time: AT_WORK for a group at work; for a group starting now, the first of STORY_ORDER,
   PRIORITY and CRITICAL_PATH that decided it over another group of its lane, ISSUE_ID when only the issue id did, and

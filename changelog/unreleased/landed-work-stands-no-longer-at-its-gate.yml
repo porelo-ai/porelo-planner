@@ -1,0 +1,2 @@
+title: A plan no longer shows an issue whose work has landed as waiting at its gate without a time; it counts as done, and as at work while a task reads or reworks it.
+type: fixed

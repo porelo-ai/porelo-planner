@@ -973,13 +973,24 @@ public final class Plans {
                             set[0] = PlanFold.apply(plan, event);
                             return line(event, project);
                         });
-        Plan plan = java.util.Objects.requireNonNull(set[0], "set");
+        return placedAnew(java.util.Objects.requireNonNull(set[0], "set"), committed.revision());
+    }
+
+    /**
+     * Places a running plan's groups anew and writes what moved, unless another write is first.
+     *
+     * @param from the plan as it stands
+     * @param movedBy the revision of the event that caused it, 0 for none
+     * @return the plan as placed, or as another write left it
+     */
+    private Plan placedAnew(final Plan from, final long movedBy) {
+        Plan plan = from;
         final Instant now = clock.instant();
         final List<PlanEvent> placed =
                 PlanWrites.placements(
                         plan,
                         setup.placements().place(plan, record.latest(), setup.host(), now),
-                        committed.revision(),
+                        movedBy,
                         now);
         for (final PlanEvent event : placed) {
             final long expected = plan.revision();
@@ -2353,12 +2364,14 @@ public final class Plans {
         final java.util.Map<String, String> storyOf = storyOf(plan);
         final java.util.Map<String, String> shown = BoardStates.of(plan, board);
         final List<PlanEvent> events = new ArrayList<>();
+        final boolean first;
         synchronized (noting) {
             if (changes != read.changes()) {
                 return false;
             }
             final java.util.@Nullable Map<String, String> before = known;
             final java.util.Set<String> left = new java.util.HashSet<>();
+            first = before == null && !own;
             if (before != null) {
                 final java.util.Set<String> open = open(read.since(), shown, storyOf);
                 for (final java.util.Map.Entry<String, String> each : shown.entrySet()) {
@@ -2403,6 +2416,13 @@ public final class Plans {
         }
         for (final PlanEvent event : events) {
             record.commitPlan(id, revision -> setup.codec().line(event.withRevision(revision)));
+        }
+        if (first) {
+            // The planner before this one may have placed by other rules, and no write may come.
+            final @Nullable Plan standing = runningPlan();
+            if (standing != null) {
+                placedAnew(standing, 0);
+            }
         }
         for (final java.util.Map.Entry<String, List<String>> run :
                 plan.scope().byRun().entrySet()) {
