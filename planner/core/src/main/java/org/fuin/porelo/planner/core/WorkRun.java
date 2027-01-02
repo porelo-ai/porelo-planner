@@ -1142,6 +1142,21 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * The run whose stopped reading of an issue waits for a choice: the newest of those given that
+     * is neither stopped nor halted, while the issue stands where it was read and no person works
+     * it. The choice is made on this run, so what is shown of the issue is told from it too.
+     *
+     * @param board the board
+     * @param runs the runs looked through
+     * @param issue the issue
+     * @return the run, or null where no reading of the issue waits
+     */
+    public static @Nullable Run readingWaits(
+            final Board board, final java.util.Collection<Run> runs, final String issue) {
+        return ReadingChoices.waiting(board, runs, issue);
+    }
+
+    /**
      * The issues whose work still waits at a kept place, read without waiting for a save in flight:
      * never one moved on from where its author's end left it, nor one an offer of its run binds.
      *

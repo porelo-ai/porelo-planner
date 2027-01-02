@@ -784,15 +784,23 @@ public final class WorkAnswers {
                 .toList();
     }
 
-    /** What the runs given know of an issue: the one at work on it, else the one read most. */
+    /** What the runs given know of an issue, as {@link #told} picks the run. */
     static NextStep.@Nullable Progress progress(
-            final java.util.Collection<Run> runs, final String issue) {
-        final @Nullable Run told = told(runs, issue);
+            final Board board, final java.util.Collection<Run> runs, final String issue) {
+        final @Nullable Run told = told(board, runs, issue);
         return told == null ? null : told.issues().get(issue);
     }
 
-    /** The run of those given an issue's work is told from, or null where none knows it. */
-    static @Nullable Run told(final java.util.Collection<Run> runs, final String issue) {
+    /**
+     * The run of those given an issue's work is told from, or null where none knows it: the one at
+     * work on it, else the one whose reading waits for a choice, else the one read most.
+     */
+    static @Nullable Run told(
+            final Board board, final java.util.Collection<Run> runs, final String issue) {
+        final @Nullable Run waiting = WorkRun.readingWaits(board, runs, issue);
+        if (waiting != null && runs.stream().noneMatch(run -> atWork(null, run, issue))) {
+            return waiting;
+        }
         return runs.stream()
                 .filter(r -> r.issues().containsKey(issue))
                 .min(

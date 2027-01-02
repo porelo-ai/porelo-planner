@@ -749,6 +749,12 @@ baselines and forecasts are kept per story, and per issue of no story.
   findings and the Reworking rule's first mode and model, as the person's choice of a rework without words does. The
   person is asked after the last round, when the findings cannot be read, and when no rework can follow. A run of no
   plan, or of a plan that ended, asks the person at each blocking reading.
+- **Of several findings blocks in one answer the last is taken**, where each can be read and all name the same blocking
+  findings. A blocking finding is told by its file and line, and by its words too where it names no line or another one
+  blocks at the same line. Where the blocks may disagree on that and at least one can be read, a running plan reads the
+  work once more by itself, with one certified key of its stock; when none is left, that reading waits and the plan asks
+  the person for keys after one polling period, under NO_CERTIFIED_KEY. If the second reading's findings cannot be read
+  either, and for an answer with no readable block, the person is asked.
 - **One more round of a stopped reading begins with the rework of its blocking findings**, in the Reworking rule's
   first mode and model, and the new work is read next. Where the findings could not be read, or no rule takes the issue
   to a rework, the same work is read again.

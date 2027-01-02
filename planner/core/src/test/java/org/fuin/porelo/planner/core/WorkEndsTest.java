@@ -259,9 +259,7 @@ class WorkEndsTest {
                         "Findings: (none)\n1. blocking | - | - | none beside a finding",
                         "Findings:\n(none)\n1. blocking | - | - | none beside a finding",
                         "Findings:\n1. blocking | - | - | a finding\n(none)",
-                        "Findings: (none)\nFindings:\n",
                         "Findings: two words",
-                        "Findings:\n1. note | - | - | a\nFindings:\n",
                         "Findings:\n2. note | - | - | skips one",
                         "Findings:\n1. note | - | - | a\n\n2. note | - | - | gap",
                         "Findings: (none)\n\n1. blocking | - | - | none above a gap",
@@ -319,5 +317,68 @@ class WorkEndsTest {
                                 block + "\n\nFindings:\n1. note | - | - | Something else."))
                 .as("another block could hide the first")
                 .isEqualTo(new NeedsOperator(Reason.INVALID_FINDINGS));
+    }
+
+    @Test
+    void theLastBlockIsReadWhereTheBlocksAgreeOnWhatBlocks() {
+        // Harm: a reader that says its findings twice, the second time shorter, stops a plan.
+        assertThat(
+                        WorkEnds.judge(
+                                true,
+                                Outcome.DONE,
+                                "Findings:\n1. note | R.md | 6 | Taken from the issue's text."
+                                        + "\n2. note | R.md | 6 | Not fetched.\n\n"
+                                        + "Findings:\n1. note | R.md | 6 | From the issue.\n"))
+                .as("notes in other words")
+                .isEqualTo(
+                        new Read(
+                                List.of(
+                                        new Finding(
+                                                1, Severity.NOTE, "R.md", 6, "From the issue."))));
+        assertThat(
+                        WorkEnds.judge(
+                                true,
+                                Outcome.DONE,
+                                "Findings:\n1. note | - | - | Fine.\n2. blocking | a | 3 | It is"
+                                        + " broken.\nFindings:\n1. blocking | a | 3 | Broken."))
+                .as("the same place blocks in both")
+                .isEqualTo(new Read(List.of(new Finding(1, Severity.BLOCKING, "a", 3, "Broken."))));
+    }
+
+    @Test
+    void blocksThatMayDisagreeOnWhatBlocksAreNotReadAsOne() {
+        // Harm: a shorter last block drops a blocking finding and nobody learns of it.
+        for (final String answer :
+                List.of(
+                        "Findings:\n1. blocking | a | 3 | x\nFindings: none",
+                        "Findings: none\nFindings:\n1. blocking | a | 3 | x",
+                        "Findings:\n1. blocking | a | 3 | x\nFindings:\n1. note | a | 3 | x",
+                        "Findings:\n1. blocking | a | 3 | x\nFindings:\n1. blocking | a | 4 | x",
+                        "Findings:\n1. blocking | a | 3 | x\nFindings:\n1. blocking | b | 3 | x",
+                        // Without a line, or twice at one, only the words tell them apart.
+                        "Findings:\n1. blocking | a | - | x\nFindings:\n1. blocking | a | - | y",
+                        "Findings:\n1. blocking | - | - | x\nFindings:\n1. blocking | - | - | y",
+                        "Findings:\n1. blocking | a | 3 | x\n2. blocking | a | 3 | y\n"
+                                + "Findings:\n1. blocking | a | 3 | x\n2. blocking | a | 3 | z",
+                        "Findings:\n1. blocking | a | 3 | x\n2. blocking | a | 3 | y\n"
+                                + "Findings:\n1. blocking | a | 3 | x",
+                        "Findings:\n1. blocking | a | 3-9 | x\nFindings:\n1. blocking | a | 3 | x",
+                        // What a block that cannot be read says of blocking nobody can tell.
+                        "Findings:\n1. blocking | a | z | x\nFindings: none",
+                        "Findings: none\nFindings:\n1. blocking | a | z | x",
+                        "Findings: none\nAnd more.\nFindings: none")) {
+            assertThat(WorkEnds.judge(true, Outcome.DONE, answer))
+                    .as("not read: %s", answer)
+                    .isEqualTo(new NeedsOperator(Reason.INVALID_FINDINGS));
+            assertThat(WorkEnds.disagree(answer)).as("read again: %s", answer).isTrue();
+        }
+        for (final String answer :
+                List.of(
+                        "No block at all.",
+                        "Findings: two words",
+                        "Findings: two words\nFindings: three more words",
+                        "Findings: none\nFindings: none")) {
+            assertThat(WorkEnds.disagree(answer)).as("no second reading: %s", answer).isFalse();
+        }
     }
 }

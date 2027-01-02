@@ -170,6 +170,55 @@ class PlanReworkTest {
     }
 
     @Test
+    void aReadingWhoseBlocksDisagreeIsReadAgainOnceByItself() {
+        // Harm: a plan stands still for a block written twice, or reads one issue for ever.
+        final String disagreeing = "Findings:\n1. blocking | a.txt | 3 | Broken.\n\nFindings: none";
+        released();
+
+        final Answer first = reads("1", disagreeing);
+
+        assertThat(first.tasks()).as("its second reading").hasSize(1);
+        assertThat(offered().binding().state()).as("where it reads").isEqualTo("Reading");
+        assertThat(offered().arguments().readLanded())
+                .as("the same build")
+                .containsExactly("build");
+        assertThat(first.work().issues().get("AA1").needsYou()).as("asks nobody").isFalse();
+
+        asks(reads("2", disagreeing), "INVALID_FINDINGS");
+    }
+
+    @Test
+    void aSecondReadingByItselfGoesOnWithWhatItFound() {
+        // Harm: the blocking finding one of two blocks named is lost with the second reading.
+        released();
+        reads("1", "Findings:\n1. blocking | a.txt | 3 | Broken.\n\nFindings: none");
+
+        reads("2", BLOCKING);
+
+        assertThat(offered().binding().state()).as("its rework").isEqualTo("Reworking");
+    }
+
+    @Test
+    void aReadingInNoPlanWhoseBlocksDisagreeAsksThePerson() {
+        // Harm: a start from the board spends the person's agents on a reading nobody chose.
+        run.order(
+                "ST1",
+                "Building",
+                new WorkOrder.Decision(
+                        "AGENT",
+                        org.fuin.porelo.planner.store.Basis.of(f.store.board()),
+                        null,
+                        "",
+                        2,
+                        null));
+        works("build", "Built");
+
+        asks(
+                reads("1", "Findings:\n1. blocking | a.txt | 3 | Broken.\n\nFindings: none"),
+                "INVALID_FINDINGS");
+    }
+
+    @Test
     void aBlockingReadingOfARunInNoPlanAsksThePerson() {
         // Harm: a start from the board spends the person's agents on a rework nobody chose.
         run.order(

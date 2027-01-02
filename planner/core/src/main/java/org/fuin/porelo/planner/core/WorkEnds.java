@@ -35,6 +35,9 @@ public final class WorkEnds {
 
     private static final Pattern RANGE = Pattern.compile("([1-9][0-9]{0,9})-([1-9][0-9]{0,9})");
 
+    /** How a finding's text begins that names a range of lines. */
+    private static final Pattern LINES = Pattern.compile("lines [0-9]+-[0-9]+: ");
+
     private WorkEnds() {}
 
     /** The outcome a task declared at its end, copied unchanged from Porelo's record. */
@@ -132,7 +135,7 @@ public final class WorkEnds {
         BLOCKED,
         /** The task was stopped. */
         STOPPED,
-        /** A reader's answer held no single well-formed findings block. */
+        /** A reader's answer held no findings block that can be taken. */
         INVALID_FINDINGS
     }
 
@@ -225,40 +228,101 @@ public final class WorkEnds {
     }
 
     /**
-     * Reads the one findings block at the end of a reader's answer, which may be repeated word for
-     * word.
+     * Reads the findings block at the end of a reader's answer. Of several blocks the last is taken
+     * where each can be read and all name the same blocking findings, so no block hides what
+     * another one blocks.
      *
      * @param answer the reader's last message
-     * @return the findings, empty for none, or null when the answer holds no single well-formed
-     *     block
+     * @return the findings, empty for none, or null when the answer holds no well-formed block or
+     *     its blocks may disagree on what blocks
      */
     static @Nullable List<Finding> findings(final String answer) {
+        final List<@Nullable List<Finding>> blocks = blocks(answer);
+        return blocks.isEmpty() || differ(blocks) ? null : blocks.getLast();
+    }
+
+    /**
+     * Whether a reader's answer holds several blocks, at least one of which can be read, that may
+     * disagree on what blocks: another reading may say it plainly.
+     *
+     * @param answer the reader's last message
+     * @return true for such an answer, false for one with a single block or none that can be read
+     */
+    static boolean disagree(final String answer) {
+        final List<@Nullable List<Finding>> blocks = blocks(answer);
+        return differ(blocks) && blocks.stream().anyMatch(Objects::nonNull);
+    }
+
+    /** Whether the blocks name other blocking findings; one that cannot be read may. */
+    private static boolean differ(final List<@Nullable List<Finding>> blocks) {
+        return blocks.size() > 1
+                && (blocks.contains(null)
+                        || blocks.stream()
+                                        .map(block -> blocking(Objects.requireNonNull(block)))
+                                        .distinct()
+                                        .count()
+                                > 1);
+    }
+
+    /**
+     * What tells a block's blocking findings apart, in an order of its own: the file and the line,
+     * and the words too where there is no line or several findings block at it.
+     */
+    private static List<List<String>> blocking(final List<Finding> block) {
+        final List<Finding> findings =
+                block.stream().filter(f -> f.severity() == Severity.BLOCKING).toList();
+        return findings.stream()
+                .map(
+                        f -> {
+                            final List<String> place = place(f);
+                            final boolean told =
+                                    f.line() != null
+                                            && findings.stream()
+                                                            .filter(o -> place(o).equals(place))
+                                                            .count()
+                                                    == 1;
+                            return told
+                                    ? place
+                                    : List.of(place.get(0), place.get(1), place.get(2), f.text());
+                        })
+                .sorted(java.util.Comparator.comparing(List::toString))
+                .toList();
+    }
+
+    /** The file, the line and the range a finding names, empty where it names none. */
+    private static List<String> place(final Finding finding) {
+        final Matcher lines = LINES.matcher(finding.text());
+        return List.of(
+                Objects.requireNonNullElse(finding.file(), ""),
+                finding.line() == null ? "" : finding.line().toString(),
+                lines.lookingAt() ? lines.group() : "");
+    }
+
+    /** Each findings block of an answer in its order, null for one that is not well-formed. */
+    private static List<@Nullable List<Finding>> blocks(final String answer) {
         if (answer.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > MOST_ANSWER) {
-            return null;
+            return List.of();
         }
         final List<String> lines = List.of(answer.replace("\r\n", "\n").split("\n", -1));
-        final List<Integer> blocks = new ArrayList<>();
+        final List<Integer> starts = new ArrayList<>();
         for (int i = 0; i < lines.size(); i++) {
             final String line = lines.get(i).strip();
             if (line.equals(BLOCK) || line.startsWith(BLOCK + " ")) {
-                blocks.add(i);
+                starts.add(i);
             }
         }
-        if (blocks.isEmpty()) {
-            return null;
+        final List<@Nullable List<Finding>> blocks = new ArrayList<>();
+        for (int i = 0; i < starts.size(); i++) {
+            final int end = i + 1 < starts.size() ? starts.get(i + 1) : lines.size();
+            blocks.add(block(lines.subList(starts.get(i), end)));
         }
-        // A block repeated word for word says nothing else; any other second block could hide the
-        // reader's own behind one written by another.
-        for (int i = 1; i < blocks.size(); i++) {
-            final int end = i + 1 < blocks.size() ? blocks.get(i + 1) : lines.size();
-            if (!said(lines.subList(blocks.get(i - 1), blocks.get(i)))
-                    .equals(said(lines.subList(blocks.get(i), end)))) {
-                return null;
-            }
-        }
-        final int block = blocks.getLast();
-        final String after = lines.get(block).strip().substring(BLOCK.length()).strip();
-        final List<String> rows = new ArrayList<>(lines.subList(block + 1, lines.size()));
+        return blocks;
+    }
+
+    /** The findings of one block, its header line first, or null where it is not well-formed. */
+    private static @Nullable List<Finding> block(final List<String> lines) {
+        final String after = lines.getFirst().strip().substring(BLOCK.length()).strip();
+        final List<String> rows = new ArrayList<>(lines.subList(1, lines.size()));
         // Markdown puts a blank line under a heading; a gap between rows stays refused.
         while (!rows.isEmpty() && rows.get(0).isBlank()) {
             rows.remove(0);
@@ -272,7 +336,7 @@ public final class WorkEnds {
                 return rows.isEmpty() ? List.of() : null;
             }
             // A row begun on the header line is the first row; a gap under it stays refused.
-            final List<String> below = lines.subList(block + 1, lines.size());
+            final List<String> below = lines.subList(1, lines.size());
             if (!below.isEmpty() && below.get(0).isBlank() && !rows.isEmpty()) {
                 return null;
             }
@@ -293,11 +357,6 @@ public final class WorkEnds {
             findings.add(finding);
         }
         return findings;
-    }
-
-    /** A block's text without the blank space around it. */
-    private static String said(final List<String> block) {
-        return String.join("\n", block).strip();
     }
 
     private static boolean none(final String words) {

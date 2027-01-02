@@ -644,10 +644,10 @@ class WorkRunHttpTest {
             final Run other = runs.getLast();
             final var snapshot =
                     new Snapshot(1, Map.of(preferred.story(), preferred, other.story(), other));
-            assertThat(WorkAnswers.progress(snapshot.runs().values(), "AA1"))
+            assertThat(WorkAnswers.progress(store.board(), snapshot.runs().values(), "AA1"))
                     .as("shared progress belongs to the preferred run %s", preferred.story())
                     .isSameAs(preferred.issues().get("AA1"));
-            assertThat(WorkAnswers.progress(snapshot.runs().values(), "AA2"))
+            assertThat(WorkAnswers.progress(store.board(), snapshot.runs().values(), "AA2"))
                     .as("an issue absent from every run has no recorded progress")
                     .isNull();
         }

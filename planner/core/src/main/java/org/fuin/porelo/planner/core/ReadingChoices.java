@@ -96,12 +96,7 @@ final class ReadingChoices {
                                                 + ", so no agent's reading or rework starts on"
                                                 + " it.");
                             }
-                            // Of the story's runs, the one whose reading of the issue stopped.
-                            final @Nullable Run owning =
-                                    RunKeys.ofStory(snapshot, story).stream()
-                                            .filter(r -> r.issues().containsKey(issueId))
-                                            .findFirst()
-                                            .orElse(null);
+                            final @Nullable Run owning = owning(snapshot, board, story, issueId);
                             RunGuards.elsewhere(
                                             snapshot,
                                             owning == null ? story : RunKeys.of(owning),
@@ -195,6 +190,50 @@ final class ReadingChoices {
                                     following);
                         });
         return saves.answer(saves.landed(chosen.planned()), chosen.following());
+    }
+
+    /** Of the story's runs, the one a choice is for; where none waits, the first that knows it. */
+    private static @Nullable Run owning(
+            final Snapshot snapshot, final Board board, final String story, final String issue) {
+        final List<Run> runs = RunKeys.ofStory(snapshot, story);
+        final @Nullable Run waiting = waiting(board, runs, issue);
+        return waiting != null
+                ? waiting
+                : runs.stream()
+                        .filter(run -> run.issues().containsKey(issue))
+                        .findFirst()
+                        .orElse(null);
+    }
+
+    /** What {@link WorkRun#readingWaits} says. */
+    static @Nullable Run waiting(
+            final Board board, final java.util.Collection<Run> runs, final String issue) {
+        final @Nullable Issue at = board.issue(issue).orElse(null);
+        return at == null || at.worker() == Worker.MANUAL
+                ? null
+                : runs.stream()
+                        .filter(run -> waits(run, at))
+                        .max(
+                                java.util.Comparator.comparing(
+                                        (Run run) -> java.time.Instant.parse(run.since())))
+                        .orElse(null);
+    }
+
+    /** Whether the run's last reading of the issue stopped and the issue stands where it was. */
+    private static boolean waits(final Run run, final Issue issue) {
+        final NextStep.@Nullable Progress progress = run.issues().get(issue.id());
+        return !run.stopped()
+                && !run.halted()
+                && progress != null
+                && progress.rounds().stopped()
+                && run.offers().stream()
+                        .filter(
+                                o ->
+                                        ReportIntake.landedReader(o)
+                                                && o.binding().issues().equals(List.of(issue.id())))
+                        .reduce((left, right) -> right)
+                        .filter(reading -> issue.state().equals(reading.binding().state()))
+                        .isPresent();
     }
 
     /** Whether the rule of the issue's last reading takes it from its state to a rework. */
@@ -371,15 +410,72 @@ final class ReadingChoices {
             final Run run,
             final Offer reading,
             final List<String> following) {
+        if (reading.binding().rule().blocked() != null) {
+            byItself(
+                    saves,
+                    snapshot,
+                    board,
+                    work,
+                    draft,
+                    run,
+                    reading,
+                    ReadingCycle.Choice.REWORK,
+                    following);
+        }
+    }
+
+    /**
+     * Reads the issue of a reading of a running plan once more whose findings could not be read, as
+     * the person's choice does. The stop stands where that choice would be refused.
+     *
+     * @param snapshot the record as read
+     * @param saves makes the new offer
+     * @param board the board
+     * @param work the project's work rules
+     * @param draft the run with the reading's end taken
+     * @param run the run before that end
+     * @param reading the ended reading
+     * @param following takes the id of the reading offered
+     */
+    static void again(
+            final RunSaves saves,
+            final Snapshot snapshot,
+            final Board board,
+            final Work work,
+            final Draft draft,
+            final Run run,
+            final Offer reading,
+            final List<String> following) {
+        byItself(
+                saves,
+                snapshot,
+                board,
+                work,
+                draft,
+                run,
+                reading,
+                ReadingCycle.Choice.ONE_MORE_ROUND,
+                following);
+    }
+
+    /** Takes a stopped reading where a choice without words leads, made by the plan itself. */
+    private static void byItself(
+            final RunSaves saves,
+            final Snapshot snapshot,
+            final Board board,
+            final Work work,
+            final Draft draft,
+            final Run run,
+            final Offer reading,
+            final ReadingCycle.Choice choice,
+            final List<String> following) {
         final String id = reading.binding().issues().getFirst();
         final Issue issue = board.issue(id).orElseThrow();
-        if (reading.binding().rule().blocked() == null
-                || issue.worker() == Worker.MANUAL
+        if (issue.worker() == Worker.MANUAL
                 || RunGuards.elsewhere(snapshot, RunKeys.of(run), id).isPresent()) {
             return;
         }
         final NextStep.Progress stopped = draft.progress(id);
-        final ReadingCycle.Choice choice = ReadingCycle.Choice.REWORK;
         final ReadingCycle.Counted counted =
                 ReadingCycle.choose(
                         stopped.rounds(),

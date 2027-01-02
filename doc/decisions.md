@@ -634,10 +634,11 @@ Without the homeserver nothing of a plan starts.
 ## A running plan reworks a blocking reading by itself
 
 A person releases a plan to run without them, with the reading rounds they allow, so a reading with blocking findings
-leads to its rework without a question while rounds are left. Asking each time made a plan stand still at its first
-such reading until somebody came. The limit bounds what the plan spends alone: after the last round the person decides,
-as they do when the findings cannot be read, since nothing would guide the rework. Work outside a running plan has no
-release that allowed this, so there the person is asked at each blocking reading.
+leads to its rework without a question while rounds are left. Asking each time made a plan stand still at its first such
+reading until somebody came. The limit bounds what the plan spends alone: after the last round the person decides, as
+they do when the findings cannot be read, since nothing would guide the rework; only an answer whose findings blocks may
+disagree on what blocks is read once more first, since one of them may have hidden a blocking finding. Work outside a
+running plan has no release that allowed this, so there the person is asked at each blocking reading.
 
 ## A rework is decided by the issue's pull request, not by the task
 

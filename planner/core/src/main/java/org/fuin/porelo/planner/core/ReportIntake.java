@@ -1175,6 +1175,9 @@ final class ReportIntake {
         if (reworksByItself(run, draft, accepted)) {
             ReadingChoices.rework(
                     parts.saves, snapshot, board, rules.current(), draft, run, accepted, following);
+        } else if (readsAgainByItself(run, draft, accepted)) {
+            ReadingChoices.again(
+                    parts.saves, snapshot, board, rules.current(), draft, run, accepted, following);
         }
         writes = parts.saves.reconcile(board, draft, writes, following);
         draft.setFollowing(accepted.id(), following);
@@ -1195,6 +1198,30 @@ final class ReportIntake {
                         .reason()
                         .equals("BLOCKING_FINDINGS")
                 && !planEnded.test(plan);
+    }
+
+    /**
+     * Whether a reading's end leads to a second reading without the person: its findings blocks may
+     * disagree on what blocks, in a run whose plan is not known to have ended, and it is not itself
+     * such a second reading, which alone follows a reading's end.
+     */
+    private boolean readsAgainByItself(final Run run, final Draft draft, final Offer ended) {
+        final String plan = run.plan();
+        final @Nullable Ended end = ended.ended();
+        if (plan == null
+                || end == null
+                || !ended.status().equals("ENDED")
+                || !landedReader(ended)
+                || planEnded.test(plan)) {
+            return false;
+        }
+        final NextStep.Progress progress = draft.progress(ended.binding().issues().getFirst());
+        return progress.rounds().stopped()
+                && progress.reason().equals(WorkEnds.Reason.INVALID_FINDINGS.name())
+                && WorkEnds.disagree(end.answer())
+                && run.offers().stream()
+                        .filter(ReportIntake::landedReader)
+                        .noneMatch(before -> before.following().contains(ended.id()));
     }
 
     /**

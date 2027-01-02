@@ -94,7 +94,7 @@ final class IssueWorks {
         final boolean manual =
                 WorkAnswers.manual(board, issue)
                         && runs.stream().noneMatch(run -> WorkAnswers.started(run, issue));
-        final NextStep.Progress progress = WorkAnswers.progress(runs, issue);
+        final NextStep.Progress progress = WorkAnswers.progress(board, runs, issue);
         // Work this planner did not start is only shown; it asks the person for nothing here.
         final boolean raised = !manual && progress != null && progress.needsYou();
         return new IssueWork(
@@ -108,7 +108,7 @@ final class IssueWorks {
                 !raised && lost(board, held, issue),
                 raised && progress != null ? progress.reason() : "NONE",
                 progress == null ? null : WorkAnswers.findings(progress.findings()),
-                answered(snapshot, WorkAnswers.told(runs, issue), issue),
+                answered(snapshot, WorkAnswers.told(board, runs, issue), issue),
                 raised ? reported(snapshot, runs, issue) : null);
     }
 

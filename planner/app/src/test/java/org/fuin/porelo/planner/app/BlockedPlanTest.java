@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import org.fuin.porelo.contracts.planner.PlanStock;
 import org.fuin.porelo.contracts.planner.ProjectWorkReply;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.PlanReleases;
@@ -99,20 +100,24 @@ class BlockedPlanTest {
                         Executors.newSingleThreadScheduledExecutor());
         service =
                 new WorkService(projects, changes, new TaskHelds(), RunStops.unavailable(), porelo);
-        starter =
-                new OfferStarter(
-                        projects,
-                        service,
-                        porelo,
-                        new FakeTaskLookup(),
-                        service.stockEnds(),
-                        StartsHolds.Held.None::new,
-                        Duration.ofHours(1),
-                        Duration.ofMillis(300),
-                        // Each pass of these tests is the test's own.
-                        Duration.ofHours(1),
-                        () -> true,
-                        (project, since) -> List.copyOf(porelo.records));
+        starter = starter(Duration.ofHours(1));
+    }
+
+    /** A starter that asks the person for a key once an offer waited so long for one. */
+    private OfferStarter starter(final Duration keyWait) {
+        return new OfferStarter(
+                projects,
+                service,
+                porelo,
+                new FakeTaskLookup(),
+                service.stockEnds(),
+                StartsHolds.Held.None::new,
+                keyWait,
+                Duration.ofMillis(300),
+                // Each pass of these tests is the test's own.
+                Duration.ofHours(1),
+                () -> true,
+                (project, since) -> List.copyOf(porelo.records));
     }
 
     @AfterEach
@@ -330,6 +335,172 @@ class BlockedPlanTest {
                 .as("placed anew with the first read of the board")
                 .containsKeys("ST1:AA1", "ST2:BB2")
                 .doesNotContainValue("WAITS_AT_GATE");
+    }
+
+    // Harm: an older run of the story answers for the plan's, so both answers to a reading nobody
+    // could read are refused and the issue and its plan stand still for good.
+    @Test
+    void aReadingNobodyCouldReadGoesToReviewThoughTheStoryHasAnOlderRun() throws Exception {
+        final String plan = unreadableBesideAnOlderRun();
+
+        assertThat(chosen("REVIEW_ANYWAY")).as("the answer is taken").isEqualTo(200);
+
+        assertThat(store.state("AA1")).as("where the issue goes").isEqualTo("Review");
+        assertThat(state(plan)).as("the plan is done").isEqualTo(PlanState.ENDED);
+    }
+
+    // Harm: as above, for the other answer.
+    @Test
+    void aReadingNobodyCouldReadIsReadAgainThoughTheStoryHasAnOlderRun() throws Exception {
+        unreadableBesideAnOlderRun();
+
+        assertThat(chosen("ONE_MORE_ROUND")).as("the answer is taken").isEqualTo(200);
+        look();
+
+        assertThat(porelo.started).as("a second reading").containsExactly("AA1", "AA1", "AA1");
+        ends("ST1", "AA1", "Findings: none", false);
+        assertThat(store.state("AA1")).as("read").isEqualTo("Review");
+    }
+
+    // Harm: the issue's answer tells of an older run that read more, so the window takes both
+    // answers away and the issue stands still.
+    @Test
+    void theIssuesAnswerTellsOfTheReadingThatWaitsThoughAnOlderRunReadMore() throws Exception {
+        ordered();
+        builds("ST1");
+        ends("ST1", "AA1", "Nothing to say.", false);
+        assertThat(chosen(1, "ONE_MORE_ROUND")).as("the older run reads again").isEqualTo(200);
+        ends("ST1", "AA1", "Nothing to say again.", false);
+        projects.work(PROJECT).stop("ST1");
+        store.moves("AA1", "Backlog");
+
+        final String plan = unreadable();
+
+        assertThat(told("rounds").asInt()).as("the round that waits").isEqualTo(1);
+        assertThat(told("readingStopped").asBoolean()).as("it waits for an answer").isTrue();
+        assertThat(chosen(1, "REVIEW_ANYWAY")).as("the answer is taken").isEqualTo(200);
+        assertThat(state(plan)).as("the plan is done").isEqualTo(PlanState.ENDED);
+        assertThat(told("rounds").asInt()).as("else the run that read most").isEqualTo(2);
+    }
+
+    /** A member of the work of AA1 as the issue's answer tells it over HTTP. */
+    private com.fasterxml.jackson.databind.JsonNode told(final String member) throws Exception {
+        final String answer =
+                http().perform(
+                                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                        .get("/projects/" + PROJECT + "/issues/AA1/work")
+                                        .with(PersonCalls.mvc()))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        return new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(answer)
+                .path("work")
+                .path(member);
+    }
+
+    /** Starts the story from the board, in a run of no plan. */
+    private void ordered() {
+        projects.work(PROJECT)
+                .order(
+                        "ST1",
+                        "Building",
+                        new org.fuin.porelo.planner.core.WorkOrder.Decision(
+                                "UNATTENDED", Basis.of(store.board()), null, "", 2, null));
+    }
+
+    /** A plan whose reading of AA1 nobody could read, in a story once started and stopped. */
+    private String unreadableBesideAnOlderRun() {
+        ordered();
+        projects.work(PROJECT).stop("ST1");
+        return unreadable();
+    }
+
+    /** A plan whose first reading of AA1 nobody could read. */
+    private String unreadable() {
+        final String plan = released("AA1");
+        porelo.keys.put("planner/" + plan, 9);
+        look();
+        builds("ST1");
+        look();
+        ends("ST1", "AA1", "I found nothing worth a word.", false);
+        final NextStep.Progress read =
+                Objects.requireNonNull(
+                        Objects.requireNonNull(
+                                        projects.work(PROJECT)
+                                                .snapshot()
+                                                .runs()
+                                                .get(
+                                                        org.fuin.porelo.planner.core.work.RunKeys
+                                                                .key("ST1", plan)))
+                                .issues()
+                                .get("AA1"));
+        assertThat(read.reason()).as("why it asks").isEqualTo("INVALID_FINDINGS");
+        assertThat(read.rounds().stopped()).as("it waits for an answer").isTrue();
+        return plan;
+    }
+
+    /** The status a choice on the first reading of AA1 is answered with over HTTP. */
+    private int chosen(final String choice) throws Exception {
+        return chosen(1, choice);
+    }
+
+    private org.springframework.test.web.servlet.MockMvc http() {
+        return org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
+                        RunOperations.over(projects, changes))
+                .setMessageConverters(AnswerMvc.converters())
+                .setControllerAdvice(new Problems(projects.tracker()))
+                .addFilters(new AccessFilter(PlannerRun.random()))
+                .build();
+    }
+
+    /** The status a choice on that reading of AA1 is answered with over HTTP. */
+    private int chosen(final int round, final String choice) throws Exception {
+        return http().perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                                        "/projects/" + PROJECT + "/issues/AA1/reading")
+                                .contentType("application/json")
+                                .content(
+                                        "{\"story\":\"ST1\",\"round\":"
+                                                + round
+                                                + ",\"choice\":\""
+                                                + choice
+                                                + "\",\"comment\":\"\",\"seen\":"
+                                                + Seens.of(store.board())
+                                                + "}")
+                                .with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse()
+                .getStatus();
+    }
+
+    // Harm: the second reading a plan starts by itself waits for a key nobody knows it lacks.
+    @Test
+    void aSecondReadingWithoutAKeyLeftSaysSo() {
+        starter.close();
+        starter = starter(Duration.ZERO);
+        final String plan = released("AA1");
+        porelo.keys.put("planner/" + plan, 2);
+        look();
+        builds("ST1");
+        look();
+        ends("ST1", "AA1", "Findings:\n1. blocking | a.txt | 3 | Broken.\n\nFindings: none", false);
+
+        look();
+
+        assertThat(porelo.started).as("the build and one reading").containsExactly("AA1", "AA1");
+        assertThat(run("ST1").issues().get("AA1").needsYou()).as("the person is asked").isTrue();
+        assertThat(run("ST1").issues().get("AA1").reason())
+                .as("what it lacks")
+                .isEqualTo("NO_CERTIFIED_KEY");
+        assertThat(service.getProjectWork(PROJECT).planStocks())
+                .as("the plan asks for keys")
+                .extracting(PlanStock::plan, PlanStock::needsYou)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(plan, true));
+
+        porelo.keys.put("planner/" + plan, 1);
+        look();
+        assertThat(porelo.started).as("with a key it is read").containsExactly("AA1", "AA1", "AA1");
     }
 
     // Harm: a restart forgets the issue that waits, or starts it twice.
