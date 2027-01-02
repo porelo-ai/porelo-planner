@@ -1379,7 +1379,7 @@ the person answers each point before the analysis is accepted and written to the
   by default 40,000,000 tokens per issue. The usage is summed from Porelo's task records of its tasks since the first
   start. A poll that cannot read the usage, as while Porelo restarts, leaves the tasks running; the third such poll in
   a row stops them as at the usage bound, and the end time is checked at every poll. A bound reached stops every task, and
-  Analyze again the tasks it replaces; one whose Stop failed is stopped again at each poll until it is stopped, also
+  the next poll stops those Analyze again replaced, so its answer waits for no Stop; one whose Stop failed is stopped again at each poll until it is stopped, also
   after a restart, and is not shown as ended before.
   Each agent's start is recorded with its key before it goes out and with its task once it stands, so an agent of a
   start that failed halfway is stopped and its usage counted; after a restart the planner asks Porelo by the key what

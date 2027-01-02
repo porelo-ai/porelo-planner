@@ -1041,9 +1041,10 @@ class AnalysesTest {
                 List.copyOf(analyses.view(id).agents().stream().map(a -> a.task()).toList());
 
         final Map<String, Task> again = analyses.again(id);
+        analyses.poll(id);
 
         assertThat(fakes.agents.stopped)
-                .as("the old agents are stopped")
+                .as("the old agents are stopped by the next poll")
                 .containsExactlyElementsOf(first);
         assertThat(again).as("three new agents").hasSize(3).doesNotContainValue(first.getFirst());
         assertThat(fakes.agents.starts.getLast().given().get("answers.md"))
@@ -1530,6 +1531,7 @@ class AnalysesTest {
         fakes.agents.failing.add(old.name());
 
         assertThat(analyses.again(id)).as("the new agents are answered").hasSize(3);
+        assertThatThrownBy(() -> analyses.poll(id)).isInstanceOf(IllegalStateException.class);
         assertThat(fakes.agents.stopped).as("the two others are stopped").hasSize(2);
         fakes.agents.failing.clear();
 
@@ -1539,6 +1541,60 @@ class AnalysesTest {
                 .as("the old one is stopped, none of the new ones")
                 .hasSize(3)
                 .contains(old);
+    }
+
+    // Harm: the person waits for the answer up to a minute for each old agent, and the window
+    // shows a timeout though the new agents run.
+    @Test
+    void analyzeAgainAnswersWhileTheStopsOfTheOldAgentsHangAndAPollStopsThem() throws Exception {
+        final String id = fakes.started(analyses);
+        final List<Task> old =
+                analyses.view(id).agents().stream()
+                        .map(AnalysisView.AgentView::task)
+                        .map(Objects::requireNonNull)
+                        .toList();
+        final CountDownLatch stops = new CountDownLatch(1);
+        fakes.agents.stopsHeld = stops;
+        final CompletableFuture<Map<String, Task>> again =
+                CompletableFuture.supplyAsync(() -> analyses.again(id));
+        try {
+            assertThat(again).as("answered").succeedsWithin(Duration.ofSeconds(5));
+        } finally {
+            stops.countDown();
+        }
+
+        analyses.poll(id);
+
+        assertThat(fakes.agents.stopped)
+                .as("each replaced agent once, none of the new ones")
+                .containsExactlyInAnyOrderElementsOf(old);
+    }
+
+    // Harm: an old agent that runs on until the poll stops it hands in a result that counts as the
+    // new agent's.
+    @Test
+    void aResultAReplacedAgentHandsInBeforeItIsStoppedIsNotTaken() {
+        final String id = fakes.started(analyses);
+        final Task old = Objects.requireNonNull(analyses.view(id).agents().get(1).task());
+        analyses.again(id);
+        fakes.agents.failing.add(task(id, 1).name());
+        fakes.agents.newest.put(
+                old.name(),
+                new AgentTasks.Newest(
+                        Fakes.result(1, "DONE", Fakes.analysesOf("porelo")),
+                        Fakes.START.toString(),
+                        null));
+
+        // One whose stops fail and one that stops them.
+        assertThatThrownBy(() -> analyses.poll(id)).isInstanceOf(IllegalStateException.class);
+        fakes.agents.failing.clear();
+        analyses.poll(id);
+
+        assertThat(analyses.view(id).points()).as("nothing of the old agent").isEmpty();
+        assertThat(analyses.view(id).agents())
+                .as("no result counted for any new agent")
+                .extracting(AnalysisView.AgentView::results)
+                .containsOnly(0);
     }
 
     // Harm: a stop of the planner between the new start and the old agents' stops loses those.
@@ -1584,10 +1640,11 @@ class AnalysesTest {
     @Test
     void aStopUnderWayIsNotSentASecondTime() throws Exception {
         final String id = fakes.started(analyses);
+        analyses.again(id);
         final CountDownLatch stops = new CountDownLatch(1);
         fakes.agents.stopsHeld = stops;
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
-            final var again = threads.submit(() -> analyses.again(id));
+            final var first = threads.submit(() -> analyses.poll(id));
             assertThat(fakes.agents.stopping.await(30, TimeUnit.SECONDS))
                     .as("the first stop is under way")
                     .isTrue();
@@ -1595,7 +1652,7 @@ class AnalysesTest {
             final var poll = threads.submit(() -> analyses.poll(id));
             poll.get(30, TimeUnit.SECONDS);
             stops.countDown();
-            again.get(30, TimeUnit.SECONDS);
+            first.get(30, TimeUnit.SECONDS);
         }
         analyses.poll(id);
 
@@ -1751,9 +1808,14 @@ class AnalysesTest {
         final String id = fakes.started(analyses);
         pollUnreadable(id, 2);
         fakes.agents.usage = 0L;
+        final List<Task> old =
+                List.copyOf(analyses.view(id).agents().stream().map(a -> a.task()).toList());
         analyses.again(id);
-        fakes.agents.stopped.clear();
         pollUnreadable(id, 2);
+        assertThat(fakes.agents.stopped)
+                .as("the replaced agents alone are stopped")
+                .containsExactlyInAnyOrderElementsOf(old);
+        fakes.agents.stopped.clear();
         assertRunsOn(id);
 
         analyses.poll(id);

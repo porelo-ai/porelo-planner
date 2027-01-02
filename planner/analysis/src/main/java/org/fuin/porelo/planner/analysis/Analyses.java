@@ -1739,28 +1739,24 @@ public final class Analyses {
     }
 
     /**
-     * Starts every agent anew at the current revision and stops the ones it replaces, with the
-     * bounds the person chose for its run, else the work rules' read anew; the person's answers
-     * stay and are handed to the new agents. An old agent whose Stop fails is stopped again by the
-     * next poll.
+     * Starts every agent anew at the current revision, with the bounds the person chose for its
+     * run, else the work rules' read anew; the person's answers stay and are handed to the new
+     * agents. The next poll stops the agents replaced, so the answer waits for no Stop.
      *
      * @param id the analysis
      * @return each agent's new task, by the agent's name
      */
     public Map<String, Task> again(final String id) {
-        final Map<String, Task> started =
-                startAll(
-                        id,
-                        Event.Why.AGAIN,
-                        state -> {
-                            if (!state.started) {
-                                throw new AnalysisRefusal(
-                                        Code.NOT_STARTED, "The analysis's agents are not started.");
-                            }
-                            return state.ownBounds(rules.analysis());
-                        });
-        stopLeft(id, new Failures());
-        return started;
+        return startAll(
+                id,
+                Event.Why.AGAIN,
+                state -> {
+                    if (!state.started) {
+                        throw new AnalysisRefusal(
+                                Code.NOT_STARTED, "The analysis's agents are not started.");
+                    }
+                    return state.ownBounds(rules.analysis());
+                });
     }
 
     /**
