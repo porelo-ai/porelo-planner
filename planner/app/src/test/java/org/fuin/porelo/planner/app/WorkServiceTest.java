@@ -928,6 +928,144 @@ class WorkServiceTest {
                 pause);
     }
 
+    @Test
+    void aChangeThatComesAsThePassesEndIsFollowedByAnotherPass() throws Exception {
+        // Harm: a task's start or end goes unseen until the project's next change, so its issue
+        // and plan stand still meanwhile.
+        offer();
+        final AtomicInteger passes = new AtomicInteger();
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            passes.incrementAndGet();
+                            return List.of();
+                        });
+        final AtomicInteger ends = new AtomicInteger();
+        final CountDownLatch sent = new CountDownLatch(1);
+        follower.ending(
+                project -> {
+                    if (ends.incrementAndGet() == 1) {
+                        follower.changed(project);
+                        sent.countDown();
+                    }
+                });
+        try {
+            follower.changed("project");
+            assertThat(sent.await(10, TimeUnit.SECONDS)).as("the passes ended once").isTrue();
+
+            final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (passes.get() < 2 && System.nanoTime() < end) {
+                Thread.sleep(10);
+            }
+            assertThat(passes).as("the pass before the change and the one after it").hasValue(2);
+        } finally {
+            follower.close();
+        }
+    }
+
+    @Test
+    void aThreadThatEndsLeavesThePassBegunMeanwhileTheOnlyOne() throws Exception {
+        // Harm: two passes run over one project at once, so an event of a task is taken twice.
+        offer();
+        final AtomicInteger passes = new AtomicInteger();
+        final CountDownLatch second = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            if (passes.incrementAndGet() == 2) {
+                                second.countDown();
+                                awaited(release);
+                            }
+                            return List.of();
+                        });
+        final AtomicInteger ends = new AtomicInteger();
+        follower.ending(
+                project -> {
+                    if (ends.incrementAndGet() == 1) {
+                        // The first thread ends only once the next pass is under way.
+                        follower.changed(project);
+                        awaited(second);
+                    }
+                });
+        try {
+            follower.changed("project");
+            awaited(second);
+            for (int change = 0; change < 50; change++) {
+                follower.changed("project");
+                Thread.sleep(10);
+            }
+            assertThat(passes).as("passes begun while the second one runs").hasValue(2);
+        } finally {
+            release.countDown();
+            follower.close();
+        }
+    }
+
+    private static void awaited(final CountDownLatch latch) {
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) {
+                throw new AssertionError("not reached within 10 seconds");
+            }
+        } catch (final InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
+    void eachOfManyChangesFromSeveralThreadsIsFollowedByAPassAndNoTwoPassesRunAtOnce()
+            throws Exception {
+        // Harm: one change of many is dropped, or a thread that ends lets a second pass run beside
+        // the one begun meanwhile, so an event is taken twice.
+        offer();
+        final var clock = new java.util.concurrent.atomic.AtomicLong();
+        final var began = new java.util.concurrent.atomic.AtomicLong();
+        final AtomicInteger under = new AtomicInteger();
+        final AtomicInteger most = new AtomicInteger();
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            began.accumulateAndGet(clock.incrementAndGet(), Math::max);
+                            most.accumulateAndGet(under.incrementAndGet(), Math::max);
+                            java.util.concurrent.locks.LockSupport.parkNanos(3_000_000);
+                            under.decrementAndGet();
+                            return List.of();
+                        });
+        // The gap is a few instructions wide, so it is held open for the changes to meet it.
+        follower.ending(project -> java.util.concurrent.locks.LockSupport.parkNanos(2_000_000));
+        try (var threads = Executors.newFixedThreadPool(4)) {
+            for (int round = 0; round < 60; round++) {
+                final List<java.util.concurrent.Callable<Long>> changing = new ArrayList<>();
+                for (int sender = 0; sender < 4; sender++) {
+                    final long after = (round * 5 + sender * 3) % 10;
+                    changing.add(
+                            () -> {
+                                Thread.sleep(after);
+                                final long sent = clock.incrementAndGet();
+                                follower.changed("project");
+                                return sent;
+                            });
+                }
+                for (final var sent : threads.invokeAll(changing)) {
+                    final long change = sent.get();
+                    final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                    while (began.get() < change && System.nanoTime() < end) {
+                        Thread.sleep(1);
+                    }
+                    assertThat(began.get())
+                            .as("a pass began after each change of round %s", round)
+                            .isGreaterThan(change);
+                }
+            }
+        } finally {
+            follower.close();
+        }
+        assertThat(most).as("passes over the project at once").hasValue(1);
+    }
+
     private static org.fuin.porelo.planner.core.TaskRecord recordOf(
             final String offer, final Instant began, final Instant ended) {
         final var record =

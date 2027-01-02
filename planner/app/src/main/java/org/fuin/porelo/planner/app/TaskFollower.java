@@ -95,6 +95,9 @@ final class TaskFollower implements AutoCloseable {
     /** Takes what each ended run took, whoever started it. */
     private volatile java.util.function.Consumer<String> accounts = project -> {};
 
+    /** Told of a project once no further pass over it is due, before its thread ends. */
+    private volatile java.util.function.Consumer<String> ending = project -> {};
+
     /** What the gate knows of a task's push, or null where no gate is asked. */
     private volatile @Nullable PlaceReviews gate;
 
@@ -191,6 +194,15 @@ final class TaskFollower implements AutoCloseable {
     }
 
     /**
+     * Lets a test act at the moment a project's passes end, which no change meets on purpose.
+     *
+     * @param each takes the project's name
+     */
+    void ending(final java.util.function.Consumer<String> each) {
+        ending = each;
+    }
+
+    /**
      * Has the gate asked what became of a task's own push, also before a building task's end is
      * taken, whether it pushed at all.
      *
@@ -230,6 +242,7 @@ final class TaskFollower implements AutoCloseable {
     }
 
     private void passes(final String project) {
+        boolean ended = false;
         try {
             boolean more = true;
             int waited = 0;
@@ -264,7 +277,11 @@ final class TaskFollower implements AutoCloseable {
                 synchronized (this) {
                     final boolean changed = again.remove(project);
                     more = !closed && (changed || waiting);
-                    if (more && !changed) {
+                    if (!more) {
+                        // In the step that decides it, so no change falls between the two.
+                        running.remove(project);
+                        ended = true;
+                    } else if (!changed) {
                         try {
                             wait(retry.toMillis() * Math.max(1, 1L << (waited - 1)));
                             // The pass that follows sees what woke it.
@@ -275,10 +292,16 @@ final class TaskFollower implements AutoCloseable {
                         }
                     }
                 }
+                if (!more) {
+                    ending.accept(project);
+                }
             }
         } finally {
-            synchronized (this) {
-                running.remove(project);
+            // After a regular end the project may already be another thread's.
+            if (!ended) {
+                synchronized (this) {
+                    running.remove(project);
+                }
             }
         }
     }
