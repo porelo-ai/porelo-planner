@@ -89,11 +89,29 @@ Map<String, Color> planLaneColors(PlanRead plan, [Map<String, Color> kept = cons
   final lanes = {for (final placed in plan.placements) placed.answer.lane, ...plan.answer.subAgentsMost.keys};
   for (final lane in lanes.toList()..sort()) {
     if (colors.containsKey(lane)) continue;
-    final from = lane.codeUnits.fold<int>(0, (sum, unit) => (sum * 31 + unit) % 65521) % _laneColors.length;
+    final from = lane.codeUnits.fold<int>(0, (sum, unit) => (sum * 31 + unit) % 65521) % _laneStarts;
     final free = [
-      for (var step = 0; step < _laneColors.length; step++) _laneColors[(from + step) % _laneColors.length],
+      for (var step = 0; step < _laneStarts; step++) _laneColors[(from + step) % _laneStarts],
+      ..._laneColors.skip(_laneStarts),
     ].where((color) => !colors.containsValue(color));
     colors[lane] = free.firstOrNull ?? _laneColors[from];
+  }
+  return colors;
+}
+
+/// The color of each story of [plan]: the one [kept] names, else the first free one in the order the stories joined it,
+/// which neither the order the person set nor a new end changes.
+Map<String, Color> planStoryColors(PlanRead plan, [Map<String, Color> kept = const {}]) {
+  final colors = {...kept};
+  final joined = [...plan.stories]
+    ..sort((a, b) {
+      final at = a.answer.baseline.at.compareTo(b.answer.baseline.at);
+      return at == 0 ? a.story.compareTo(b.story) : at;
+    });
+  for (final story in joined) {
+    colors[story.story] ??=
+        _storyColors.where((color) => !colors.containsValue(color)).firstOrNull ??
+        _storyColors[colors.length % _storyColors.length];
   }
   return colors;
 }
@@ -152,6 +170,10 @@ const _laneColors = [
   Color(0xFFC77D2E),
   Color(0xFF4A4E69),
 ];
+
+/// How many of them an agent's name may begin at; those after them are near the deputy's and the late mark's color, or
+/// near one before them, and serve only once these are taken.
+const _laneStarts = 9;
 const _ghost = Color(0xFF8A93A3);
 const _hatch = Color(0xFFC9CED8);
 const _accent = Color(0xFF2F6FDE);
@@ -314,6 +336,7 @@ class _PlanGanttState extends State<PlanGantt> {
   bool get _showsDeputy => _plan.deputy != null && _plan.answer.state != 'DRAFT';
   late List<String> _rank = _ranked(widget.plan);
   late Map<String, Color> _colors = planLaneColors(widget.plan);
+  late Map<String, Color> _storyColorOf = planStoryColors(widget.plan);
   double _zoom = 1;
 
   /// The widths of the stories' columns: story, size, priority, duration, issues, start, built, lane; each heading's
@@ -447,19 +470,8 @@ class _PlanGanttState extends State<PlanGantt> {
   /// The changes sent, last on top, each with what stood before it, which an undo sends back.
   final List<_Change> _undo = [];
 
-  static List<String> _ranked(PlanRead plan) => [
-    for (final story
-        in [...plan.stories]..sort(
-          (a, b) => switch ((a.end, b.end)) {
-            (final a?, final b?) => a.compareTo(b),
-            // One without a forecast end stands last.
-            (null, null) => 0,
-            (null, _) => 1,
-            (_, null) => -1,
-          },
-        ))
-      story.story,
-  ];
+  /// The stories in the plan's own order, which the person sets and the planner answers.
+  static List<String> _ranked(PlanRead plan) => [for (final story in plan.stories) story.story];
 
   static List<String> _lanesOf(PlanRead plan, List<String> known) => [
     ...known,
@@ -478,7 +490,9 @@ class _PlanGanttState extends State<PlanGantt> {
     super.didUpdateWidget(old);
     if (old.plan != widget.plan) {
       _rank = _ranked(widget.plan);
-      _colors = planLaneColors(widget.plan, old.plan.answer.id == widget.plan.answer.id ? _colors : const {});
+      final same = old.plan.answer.id == widget.plan.answer.id;
+      _colors = planLaneColors(widget.plan, same ? _colors : const {});
+      _storyColorOf = planStoryColors(widget.plan, same ? _storyColorOf : const {});
       _lanes = _lanesOf(widget.plan, _lanes);
       // A plan read again carries the name the planner keeps, the person's own rename included.
       _renamed = null;
@@ -790,11 +804,7 @@ class _PlanGanttState extends State<PlanGantt> {
     ];
   }
 
-  Color _colorOf(String story) {
-    final first = _ranked(widget.plan).indexOf(story);
-    final index = first >= 0 ? first : _rank.indexOf(story);
-    return _storyColors[(index < 0 ? 0 : index) % _storyColors.length];
-  }
+  Color _colorOf(String story) => _storyColorOf[story] ?? _storyColors.first;
 
   /// An agent's color, which all its rows share.
   Color _laneColor(String lane) => _colors[lane] ?? _laneColors.first;

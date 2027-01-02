@@ -1672,6 +1672,57 @@ class PlanDraftHttpTest {
         return new Work(RULES.rules(), RULES.faults(), roles);
     }
 
+    @Test
+    void theStoriesOfAPlanStandInTheOrderThePersonSetInItAndInAPreview() throws Exception {
+        // Harm: a person moves a story up, and nothing is seen to move.
+        final JsonNode made =
+                json(
+                        create(
+                                "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"},"
+                                        + "{\"issue\":\"AA2\",\"story\":\"ST2\"}]}"),
+                        200);
+        final String path = PLANS + "/" + made.path("id").asString();
+        json(
+                release(
+                        made.path("id").asString(),
+                        releasing(made.path("revision").asLong(), false)),
+                200);
+        final JsonNode before = json(read(path), 200);
+        assertThat(before.path("stories").findValuesAsString("story"))
+                .as("as they joined")
+                .containsExactly("ST1", "ST2");
+        final String order = "{\"issueOrder\":[\"AA2\",\"AA1\"]";
+        final String seen = ",\"seen\":{\"revision\":" + before.path("revision").asLong() + "}}";
+
+        final JsonNode preview =
+                json(
+                        mvc.perform(
+                                        post(path + "/preview")
+                                                .contentType("application/json")
+                                                .content("{\"inputs\":" + order + "}" + seen)
+                                                .with(PersonCalls.mvc()))
+                                .andReturn()
+                                .getResponse(),
+                        200);
+        json(
+                mvc.perform(
+                                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                        .patch(path + "/inputs")
+                                        .contentType("application/json")
+                                        .content(order + seen)
+                                        .with(PersonCalls.mvc()))
+                        .andReturn()
+                        .getResponse(),
+                200);
+
+        assertThat(
+                        List.of(
+                                json(read(path), 200).path("stories").findValuesAsString("story"),
+                                preview.path("ends").findValuesAsString("story")))
+                .as("the plan and its preview")
+                .containsOnly(List.of("ST2", "ST1"));
+    }
+
     private static String releasing(final long seen, final boolean deputy) {
         return "{\"seen\":{\"revision\":"
                 + seen

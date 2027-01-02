@@ -70,6 +70,31 @@ public record Plan(
     }
 
     /**
+     * The run keys as an answer names them: where an order of the issues is set, by the first place
+     * it gives one of a run's issues, those it does not name last in the order they joined; without
+     * one as {@link Scope#storiesThenAlone()}.
+     *
+     * @return the keys
+     */
+    public List<String> runsInOrder() {
+        final List<String> order = inputs.order();
+        if (order.isEmpty()) {
+            return scope.storiesThenAlone();
+        }
+        final Map<String, List<String>> runs = scope.byRun();
+        return runs.keySet().stream()
+                .sorted(
+                        java.util.Comparator.comparingInt(
+                                run ->
+                                        runs.getOrDefault(run, List.of()).stream()
+                                                .mapToInt(order::indexOf)
+                                                .filter(at -> at >= 0)
+                                                .min()
+                                                .orElse(order.size())))
+                .toList();
+    }
+
+    /**
      * A plan saved before throughput, analysis and end times were retained: it reads as unmeasured
      * ordinary work whose end time is not known.
      *

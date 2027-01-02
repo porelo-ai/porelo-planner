@@ -732,9 +732,7 @@ public class PlanService {
         // A preview names no facts: it reads no board, as the inputs it weighs are not saved.
         return new PlanPreview(
                 plan.revision(),
-                plan.scope().storiesThenAlone().stream()
-                        .map(each -> story(plan, each, Facts.NONE))
-                        .toList(),
+                plan.runsInOrder().stream().map(each -> story(plan, each, Facts.NONE)).toList(),
                 preview.critical(),
                 preview.moved().stream()
                         .map(
@@ -1474,9 +1472,7 @@ public class PlanService {
                                 storyUsed.put(
                                         story, new PlanStoryUsed(used.issues(), used.minutes())));
         final List<PlanStory> stories =
-                plan.scope().storiesThenAlone().stream()
-                        .map(owner -> story(plan, owner, facts))
-                        .toList();
+                plan.runsInOrder().stream().map(owner -> story(plan, owner, facts)).toList();
         final @Nullable Reason ended = plan.ended();
         final List<PlanLane> lanes =
                 lanes(plan, id -> java.util.Optional.ofNullable(facts.issues().get(id)));

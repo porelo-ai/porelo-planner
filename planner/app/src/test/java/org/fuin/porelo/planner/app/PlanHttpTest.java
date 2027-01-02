@@ -680,8 +680,8 @@ class PlanHttpTest {
 
         assertThat(preview.path("revision").asLong()).as("computed at").isEqualTo(seen);
         assertThat(preview.path("ends").findValuesAsString("story"))
-                .as("each story's ends, the further one's too")
-                .containsExactly("ST1", "ST2");
+                .as("each story's ends, the further one's too, in the order weighed")
+                .containsExactly("ST2", "ST1");
         assertThat(preview.path("placements").findValuesAsString("group"))
                 .as("the further story's issues placed")
                 .contains("ST2:AA2");

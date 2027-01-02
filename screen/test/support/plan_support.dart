@@ -14,13 +14,13 @@ Map<String, dynamic> smallPlanJson({int? mostSubAgents, bool notAnalyzed = false
   'bounds': {'end': '2026-01-02T06:00:00Z', 'tokens': 1000000},
   'held': <Object>[],
   'stories': [
+    {'issue': 'B900', 'endByEstimates': '2026-01-01T09:00:00Z', 'title': 'Work of no story', 'milestones': <String>[]},
     {
       'story': 'ST9',
       'endByEstimates': '2026-01-01T10:00:00Z',
       'title': 'A story of the plan',
       'milestones': <String>[],
     },
-    {'issue': 'B900', 'endByEstimates': '2026-01-01T09:00:00Z', 'title': 'Work of no story', 'milestones': <String>[]},
   ],
   'placements': [
     {

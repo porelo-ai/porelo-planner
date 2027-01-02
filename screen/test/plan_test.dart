@@ -263,7 +263,7 @@ void main() {
       );
       expect(preview.moved.map((move) => move.group), unorderedEquals(['ST9:A1', 'B900']));
       final plan = await source.readPlan('any');
-      expect((plan.answer.revision, plan.stories.first.end), (3, DateTime.utc(2026, 1, 1, 10)), reason: 'nothing kept');
+      expect((plan.answer.revision, plan.stories.last.end), (3, DateTime.utc(2026, 1, 1, 10)), reason: 'nothing kept');
 
       source.plans['any']!['state'] = 'ENDED';
       expect(await weigh(const PlanInputs(wip: 1)), 'NoPlan');
@@ -862,6 +862,65 @@ void main() {
       final before = await byLength(placements, stories);
       expect(before, hasLength(2));
       expect(await byLength([...placements.reversed], [...stories.reversed]), before);
+    });
+
+    /// The names of the story table's rows from the top down, and each row's color.
+    Map<String, Color?> storyRows(WidgetTester tester) {
+      final rows = [
+        for (final name in ['ST9', 'B900']) (tester.getTopLeft(find.byKey(Key('plan-story-up $name'))).dy, name),
+      ]..sort((a, b) => a.$1.compareTo(b.$1));
+      Color? colorOf(String name) {
+        final marks = tester.widgetList<Container>(
+          find.descendant(
+            of: find.ancestor(of: find.byKey(Key('plan-story-up $name')), matching: find.byType(Row)).at(1),
+            matching: find.byType(Container),
+          ),
+        );
+        return [
+          for (final mark in marks)
+            if (mark.decoration case BoxDecoration(:final color?)) color,
+        ].firstOrNull;
+      }
+
+      return {for (final (_, name) in rows) name: colorOf(name)};
+    }
+
+    testWidgets("the story list stands in the plan's own order, and a story keeps its color in it", (tester) async {
+      // Harm: the person moves a story up, the planner keeps it, and the list shows nothing of it.
+      final json = smallPlanJson();
+      Future<Map<String, Color?>> shown(List<Object?> stories) async {
+        await tester.pumpWidget(const SizedBox());
+        await pump(tester, planRead({...json, 'stories': stories}), onOrder: (_) async {});
+        await tester.tap(find.byKey(const Key('plan-show-details')));
+        await tester.pumpAndSettle();
+        return storyRows(tester);
+      }
+
+      final stories = json['stories'] as List;
+      final first = await shown(stories);
+      expect(first.keys, ['B900', 'ST9']);
+      expect(first.values.toSet(), hasLength(2));
+      final turned = await shown([...stories.reversed]);
+      // ST9 ends after B900, so an order by the end would show no change.
+      expect(turned.keys, ['ST9', 'B900']);
+      expect(turned['ST9'], first['ST9']);
+      expect(turned['B900'], first['B900']);
+    });
+
+    testWidgets('a story whose work starts after its last known end shows a dash for its end and its duration', (
+      tester,
+    ) async {
+      final json = smallPlanJson();
+      final placements = (json['placements'] as List).cast<Map<String, dynamic>>();
+      placements[1].addAll({'start': '2026-01-01T10:03:00Z', 'end': '2026-01-01T10:09:00Z'});
+      final plan = planRead({...json, 'placements': placements});
+      expect(plan.stories.last.end, isNull);
+      expect(plan.stories.first.end, isNotNull);
+      await pump(tester, plan);
+      await tester.tap(find.byKey(const Key('plan-show-details')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(RegExp(r'^-\d')), findsNothing);
+      expect(find.descendant(of: find.byKey(const Key('plan-stories')), matching: find.text('–')), findsNWidgets(2));
     });
 
     test('an agent whose work is done leaves its color to nobody while the page stands', () {

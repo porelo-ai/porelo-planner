@@ -153,7 +153,7 @@ void main() {
     await tester.tap(find.byKey(const Key('plan-show-details')));
     await settle(tester);
     final before = planRead(_plan());
-    final first = ([...before.stories]..sort((a, b) => a.end!.compareTo(b.end!))).first.story;
+    final first = before.stories.first.story;
     final reads = source.planReads;
     await tester.tap(find.byKey(Key('plan-story-down $first')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -178,7 +178,7 @@ void main() {
     await settle(tester);
     // Another writer moved the plan on since the view read it.
     source.plans['demo']!['revision'] = (source.plans['demo']!['revision'] as int) + 5;
-    final first = ([...planRead(_plan()).stories]..sort((a, b) => a.end!.compareTo(b.end!))).first.story;
+    final first = planRead(_plan()).stories.first.story;
     final reads = source.planReads;
     await tester.tap(find.byKey(Key('plan-story-down $first')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));

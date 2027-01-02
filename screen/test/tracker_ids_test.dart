@@ -147,8 +147,8 @@ void main() {
     PlanRead plan({String? story, String? issue, String? alone}) {
       final json = smallPlanJson();
       final (stories, placements) = (json['stories'] as List, json['placements'] as List);
-      if (story != null) stories[0]['shortName'] = story;
-      if (alone != null) stories[1]['shortName'] = placements[0]['shortName'] = alone;
+      if (story != null) stories[1]['shortName'] = story;
+      if (alone != null) stories[0]['shortName'] = placements[0]['shortName'] = alone;
       if (issue != null) placements[1]['shortName'] = issue;
       return planRead(json);
     }
@@ -157,11 +157,11 @@ void main() {
       for (final story in plan.stories) story.short,
       for (final placed in plan.placements) placed.title,
     ];
-    expect(names(plan(story: '~s', issue: 'i/1', alone: '#900')), ['~s', '#900', '#900', 'i/1']);
-    expect(names(plan()), ['ST9', 'B900', 'B900', 'A1'], reason: 'the whole ids'); // not-a-citation
+    expect(names(plan(story: '~s', issue: 'i/1', alone: '#900')), ['#900', '~s', '#900', 'i/1']);
+    expect(names(plan()), ['B900', 'ST9', 'B900', 'A1'], reason: 'the whole ids'); // not-a-citation
     expect(names(plan(story: '#7', issue: '#7', alone: '#900')), [
-      'ST9',
       '#900',
+      'ST9',
       '#900',
       'A1',
     ], reason: 'one name twice');
@@ -183,9 +183,9 @@ void main() {
   // Harm: the card at the pointer names a story by a piece of its id.
   testWidgets('the card at the pointer in a plan\'s chart names the story by its short name', (tester) async {
     final json = smallPlanJson();
-    json['stories'][0]['shortName'] = '~s';
+    json['stories'][1]['shortName'] = '~s';
     final plan = planRead(json);
-    await tester.pumpWidget(MaterialApp(home: PlanPlacedFacts(plan.placements.last, story: plan.stories.first)));
+    await tester.pumpWidget(MaterialApp(home: PlanPlacedFacts(plan.placements.last, story: plan.stories.last)));
     expect(find.text('Story ~s A story of the plan'), findsOneWidget);
   });
 
