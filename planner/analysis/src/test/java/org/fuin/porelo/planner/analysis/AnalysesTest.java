@@ -3155,6 +3155,24 @@ class AnalysesTest {
         assertThat(fakes.agents.stopped).as("each agent stopped once").hasSize(3);
     }
 
+    // Harm: the planner restarts after an update in the middle of a start, so the agents already
+    // up are stopped, their keys are spent and the analysis stands as not started.
+    @Test
+    void anAnalysisIsToldAsStartingUntilItsStartEnded() throws Exception {
+        final String id = ofTwoStories();
+        assertThat(analyses.starting()).as("before the start").isFalse();
+        fakes.agents.startsHeld = new CountDownLatch(1);
+        final CompletableFuture<Void> start = CompletableFuture.runAsync(() -> analyses.start(id));
+        try {
+            assertThat(fakes.agents.starting.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(analyses.starting()).as("while its agents start").isTrue();
+        } finally {
+            fakes.agents.freeStarts();
+        }
+        assertThat(start).as("the start ends").succeedsWithin(Duration.ofSeconds(10));
+        assertThat(analyses.starting()).as("after the start").isFalse();
+    }
+
     // Harm: an end pressed while the agents start is lost, and they run on unwanted.
     @Test
     void anEndOfThePersonWhileTheAgentsStartIsKeptAndEndsTheAnalysisAfterIt() throws Exception {

@@ -401,8 +401,8 @@ What it answers:
   account, which a start beside it says on its standard error) or 78 (a folder on the way to its files is not safe to
   use, which it says in one line with the folder and what to do; the window reads that line from the unit's journal). The planner ends itself with exit code 3 once its executable was replaced (a new file, by its size, time and inode) or the
   limits line porelod gave and it keeps changed while it runs on that line, so the unit starts it anew. It waits for
-  every step that writes: a pass that starts tasks, a pass that takes a task's events, and a read of reports or of
-  places; a request in flight finishes in the shutdown the end asks for, as at a stop. A planner started by hand ends
+  every step that writes: a pass that starts tasks, a pass that takes a task's events, a start of an analysis's
+  agents, and a read of reports or of places; a request in flight finishes in the shutdown the end asks for, as at a stop. A planner started by hand ends
   the same way and nothing starts it again. The unit file is read again by the user manager only at its reload
   (`systemctl --user daemon-reload`) or the next sign-in, which no package script asks for, so a changed unit file
   takes effect then. On a stop the planner deletes its sockets before it ends.

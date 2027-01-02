@@ -457,6 +457,15 @@ public final class Analyses {
     }
 
     /**
+     * Whether the agents of any analysis are being started now.
+     *
+     * @return true while a start goes on
+     */
+    public synchronized boolean starting() {
+        return analyses.values().stream().anyMatch(state -> state.starting);
+    }
+
+    /**
      * Starts every agent of a made analysis in its chat, with the bounds the person chose for its
      * run, else the work rules'.
      *

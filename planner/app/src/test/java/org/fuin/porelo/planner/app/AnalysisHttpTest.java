@@ -477,6 +477,26 @@ class AnalysisHttpTest {
     }
 
     @Test
+    void theAnalysesAreNotIdleWhileOneStartsItsAgents() throws Exception {
+        // Harm: the planner restarts after an update in the middle of a start, which loses it.
+        final String id = madeId();
+        assertThat(service.idle()).as("before the start").isTrue();
+        final CountDownLatch free = new CountDownLatch(1);
+        startsHeld = free;
+        final CompletableFuture<Integer> start =
+                aside(post(ANALYSES + "/" + id + "/start", ""))
+                        .thenApply(MockHttpServletResponse::getStatus);
+        try {
+            assertThat(starting.await(10, TimeUnit.SECONDS)).as("its agents start").isTrue();
+            assertThat(service.idle()).as("during the start").isFalse();
+        } finally {
+            free.countDown();
+        }
+        assertThat(start).succeedsWithin(Duration.ofSeconds(10)).isEqualTo(200);
+        assertThat(service.idle()).as("after the start").isTrue();
+    }
+
+    @Test
     void extendAndAgainWithTooFewKeysAskForOneKeyForEachAgent() throws Exception {
         // Harm: an extension starts agents without keys, or more tasks can start than the person
         // released.

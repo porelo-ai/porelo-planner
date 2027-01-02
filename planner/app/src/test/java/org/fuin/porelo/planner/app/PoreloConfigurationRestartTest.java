@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.core.RestartWatch;
 import org.fuin.porelo.wire.LimitFactors;
@@ -28,6 +29,34 @@ class PoreloConfigurationRestartTest {
                     .isGreaterThanOrEqualTo(WorkRecord.DRAIN.plusSeconds(15))
                     .isLessThanOrEqualTo(Duration.ofMinutes(5));
         }
+    }
+
+    // Harm: an update put in place during a start of an analysis cuts that start off, so its
+    // agents are stopped and their keys are spent.
+    @Test
+    void theRestartWaitsForAStartOfAnAnalysisAndComesAfterIt() {
+        final AtomicBoolean starting = new AtomicBoolean(true);
+        final AtomicInteger closed = new AtomicInteger();
+        final AtomicInteger ends = new AtomicInteger();
+        final PlannerRestart restart =
+                new PlannerRestart(
+                        new RestartWatch(
+                                () -> Optional.of("exe"), () -> Optional.of("new"), "old", true),
+                        () ->
+                                PoreloConfiguration.closeIfIdle(
+                                        () -> true,
+                                        () -> true,
+                                        () -> !starting.get(),
+                                        () -> closed.incrementAndGet() > 0),
+                        ends::incrementAndGet);
+
+        restart.check();
+        assertThat(ends).as("no restart while the agents are started").hasValue(0);
+        assertThat(closed).as("the starter of offers goes on meanwhile").hasValue(0);
+
+        starting.set(false);
+        restart.check();
+        assertThat(ends).as("one restart after the start").hasValue(1);
     }
 
     // Harm: a close that never ends leaves the planner down until a person restarts it.

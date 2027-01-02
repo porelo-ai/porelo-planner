@@ -490,6 +490,16 @@ public class AnalysisService implements OpenAnalysesOf {
         }
     }
 
+    /**
+     * Whether no analysis of a loaded project starts its agents now, which a restart of the planner
+     * would cut off.
+     *
+     * @return true while none is being started
+     */
+    boolean idle() {
+        return held.values().stream().noneMatch(Analyses::starting);
+    }
+
     // -- The release and the keys --
 
     /** Refuses a second start before its keys are counted, which the first one draws from. */

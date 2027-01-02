@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
@@ -759,6 +760,7 @@ public class PoreloConfiguration {
      * @param starter the starter of offers, whose pass is never cut off
      * @param follower the follower of tasks, whose pass is never cut off
      * @param places the reading of places, whose read is never cut off
+     * @param analyses the analyses, whose start of agents is never cut off
      * @param files the platform's private files
      * @param base a state directory given instead of the account's
      * @param context the planner's context, closed before it ends
@@ -770,6 +772,7 @@ public class PoreloConfiguration {
             final OfferStarter starter,
             final TaskFollower follower,
             final PlaceWatch places,
+            final AnalysisService analyses,
             final PrivateFiles files,
             @Value("${planner.state.base:}") final String base,
             final ConfigurableApplicationContext context,
@@ -784,10 +787,12 @@ public class PoreloConfiguration {
                                 () -> Optional.ofNullable(kept.read()).map(LimitFactors::line),
                                 factors,
                                 PlannerApplication.limitsFollowKept),
-                        // The starter, which calls Start, is closed last and in the step of its
-                        // own check; a step another begins after its check ends in the shutdown
-                        // the exit asks for, as at a stop.
-                        () -> follower.idle() && places.quiet() && starter.closeIfIdle(),
+                        () ->
+                                closeIfIdle(
+                                        follower::idle,
+                                        places::quiet,
+                                        analyses::idle,
+                                        starter::closeIfIdle),
                         () ->
                                 endForRestart(
                                         () ->
@@ -824,6 +829,22 @@ public class PoreloConfiguration {
                 watcher.start();
             }
         };
+    }
+
+    /**
+     * Whether no step that writes runs now. The starter, which calls Start, is closed last and in
+     * the step of its own check; a step another begins after its check ends in the shutdown the
+     * exit asks for, as at a stop.
+     */
+    static boolean closeIfIdle(
+            final BooleanSupplier follower,
+            final BooleanSupplier places,
+            final BooleanSupplier analyses,
+            final BooleanSupplier starter) {
+        return follower.getAsBoolean()
+                && places.getAsBoolean()
+                && analyses.getAsBoolean()
+                && starter.getAsBoolean();
     }
 
     /**

@@ -1,0 +1,2 @@
+title: The planner's restart after an update waits for an analysis that is starting its agents, so that start is no longer lost.
+type: fixed
