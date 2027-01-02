@@ -318,4 +318,54 @@ class AssistantCallsTest {
                 .as("while the list is not read")
                 .isEqualTo(Caller.Assistant.UNREAD);
     }
+
+    @Test
+    void aDeputySwitchedOffWritesNothingElseFromThenOnUntilItsTaskIsGone() {
+        // Harm: a deputy the person just switched off still moves an issue or writes a comment.
+        final String key = PlanTaskKeys.DEPUTY.next("plan-a");
+        final PlanDeputy on =
+                PlanDeputy.NONE
+                        .switched(true, Instant.EPOCH)
+                        .ordered(new PlanDeputy.Current(key, ASSISTANT, Instant.EPOCH))
+                        .running("box", Instant.EPOCH);
+        final PlanDeputy off = on.switched(false, Instant.EPOCH);
+        listed.put("helper", key);
+        for (final PlanDeputy free :
+                List.of(on, on.stopping(PlanDeputy.Why.SILENT, Instant.EPOCH))) {
+            record = new Snapshot(1, Map.of()).withDeputies(Map.of("plan-a", free));
+            assertThatCode(() -> calls.judge(CALLER, MOVE, "/projects/one/states"))
+                    .as("judged as today: %s", free)
+                    .doesNotThrowAnyException();
+        }
+        // An ended task may be started again in Porelo under the key it had.
+        for (final PlanDeputy none :
+                List.of(
+                        off,
+                        off.switched(true, Instant.EPOCH),
+                        off.ended(Instant.EPOCH),
+                        on.ended(Instant.EPOCH))) {
+            record = new Snapshot(1, Map.of()).withDeputies(Map.of("plan-a", none));
+            assertThat(
+                            List.of(
+                                    refused("POST", "/projects/one/states"),
+                                    refused("POST", "/projects/one/issues"),
+                                    refused("PUT", "/projects/one/issues/a%231/fields")))
+                    .as("the writes of %s", none)
+                    .containsOnly("OperationNotGranted");
+            assertThatCode(
+                            () -> {
+                                calls.judge(CALLER, EVENTS, "/projects/one/plans/plan-a/events");
+                                calls.judge(
+                                        CALLER,
+                                        new AgentOperation("answerNeedsYou", ToolAccess.WRITE),
+                                        "/projects/one/plans/plan-a/issues/AA1/needs-you");
+                            })
+                    .as("a read, and the write that judges its rights itself")
+                    .doesNotThrowAnyException();
+        }
+        listed.put("helper", "00000000-0000-4000-8000-000000000001");
+        assertThatCode(() -> calls.judge(CALLER, MOVE, "/projects/one/states"))
+                .as("another task")
+                .doesNotThrowAnyException();
+    }
 }

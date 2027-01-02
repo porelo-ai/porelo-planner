@@ -142,10 +142,11 @@ may answer to each:
 
 The project's file has to list the planner as signed and release those operations in the same form. A plan's release
 asks Porelo so and is refused as `ToolNotReleased` where one is missing, and before each start of a deputy the planner
-asks again; what is missing then stands in the plan's reason, and no deputy starts.
+asks again; what is missing then stands beside the plan's deputy, and none starts.
 
-Without such a role in the work rules no deputy starts. Each running plan has its own, as
-[how it works](how-it-works.md#a-plans-deputy) says. Of several roles with `decide` the first by name is the deputy's.
+Without such a role in the work rules no deputy starts. With it, a plan has one while the person has it switched on, at
+its release or later, as [how it works](how-it-works.md#a-plans-deputy) says; no task can switch it. Of several roles
+with `decide` the first by name is the deputy's.
 
 The optional key `deputy` of `stories/work.yml` bounds what it may repeat and how long it may be silent,
 and names the agent it runs with:
@@ -162,8 +163,8 @@ deputy: {retries: 1, interval: 10, agent: claude, model: claude-opus-5-5}
 - **`agent`** and **`model`** are the agent program and the model its start names, both or neither, as for a lane of an
   analysis. Absent, the start names neither: Porelo then picks the agent where one alone is signed in and refuses the
   start where several are, since a deputy works in no repository whose settings could name one. The planner does not
-  judge the two: what Porelo refuses holds the plan. Changed, they hold from the deputy's next start, and one that
-  runs goes on as it is.
+  judge the two: what Porelo refuses stands beside the plan's deputy, and the plan goes on. Changed, they hold from the
+  deputy's next start, and one that runs goes on as it is.
 
 A wrong value or an unknown key is a fault of the load: the built-in retries and interval hold, and the start names no
 agent.

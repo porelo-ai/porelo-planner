@@ -34,6 +34,7 @@ import org.fuin.porelo.planner.core.ToolCheck;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkRule;
+import org.fuin.porelo.planner.core.deputy.DeputyState;
 import org.fuin.porelo.planner.core.deputy.LiveDeputy;
 import org.fuin.porelo.planner.core.deputy.PlanDeputies;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
@@ -200,6 +201,16 @@ class PlanDeputyServiceTest {
 
     private final List<String> changed = new CopyOnWriteArrayList<>();
 
+    /** The certified keys left in each plan's stock. */
+    private volatile int keys = 5;
+
+    /** How long after its release a plan's first keys are waited for. */
+    private Duration keyWait = Duration.ZERO;
+
+    /** How often the windows were told that a deputy stands otherwise. */
+    private final java.util.concurrent.atomic.AtomicInteger shown =
+            new java.util.concurrent.atomic.AtomicInteger();
+
     /** What Porelo answers a Start with. */
     private PoreloStarts.Outcome answer = new PoreloStarts.Outcome.Started("box");
 
@@ -223,7 +234,19 @@ class PlanDeputyServiceTest {
                                 new RunStops(
                                         this::find,
                                         (project, container) -> new TaskStops.Outcome.NoAnswer()),
-                                STOCKS,
+                                new KeyStocks() {
+                                    @Override
+                                    public StockLeft left(
+                                            final String project, final String purpose) {
+                                        return new StockLeft.Count(keys);
+                                    }
+
+                                    @Override
+                                    public EndStock end(
+                                            final String project, final String purpose) {
+                                        throw new AssertionError("a deputy ends no stock");
+                                    }
+                                },
                                 new StartsHolds() {
                                     @Override
                                     public Held read() {
@@ -240,8 +263,10 @@ class PlanDeputyServiceTest {
                                 org.fuin.porelo.planner.core.porelo.SignInAsks.NONE),
                 () -> Set.of("one"),
                 changed::add,
+                shown::incrementAndGet,
                 project -> decision,
                 new LiveDeputy(new ObservedTime(clock), clock),
+                keyWait,
                 clock);
     }
 
@@ -252,9 +277,8 @@ class PlanDeputyServiceTest {
     }
 
     @Test
-    void aReleasedPlanGetsItsDeputyAndWaitsForItsFirstCall() throws Exception {
-        // Harm: the plan's groups start with nobody to answer them, or its deputy never starts and
-        // the plan stands still.
+    void aPlanSwitchedOnGetsItsDeputyWhichLivesFromItsFirstCall() throws Exception {
+        // Harm: a deputy the person switched on never starts, or the page never shows it running.
         projects.put("one", REPOSITORY, null);
         release("plan-a", "ST1", "AA1");
         try (PlanDeputyService service = planner()) {
@@ -264,12 +288,114 @@ class PlanDeputyServiceTest {
                 Thread.sleep(10);
             }
             assertThat(sent).hasSize(1);
-            assertThat(service.of("one").missing(List.of("plan-a"))).containsKey("plan-a");
+            assertThat(service.state("one", "plan-a", true).kind())
+                    .as("until its first call")
+                    .isEqualTo(DeputyState.Kind.STARTING);
 
             service.called("one", sent.getFirst());
 
-            assertThat(service.of("one").missing(List.of("plan-a"))).isEmpty();
+            assertThat(service.state("one", "plan-a", true).kind())
+                    .isEqualTo(DeputyState.Kind.RUNNING);
+            assertThat(shown).as("the windows are told").hasPositiveValue();
             assertThat(changed).as("its groups are judged at once").contains("one");
+        }
+    }
+
+    @Test
+    void oneReleasedJustNowStartsWhileItsKeysAreCertifiedAlsoAfterARestart() {
+        // Harm: each release tells the person to certify more keys while those are certified.
+        projects.put("one", REPOSITORY, null);
+        release("plan-a", "ST1", "AA1");
+        keys = 0;
+        keyWait = Duration.ofHours(1);
+        for (final String life : List.of("the first life", "after a restart")) {
+            try (PlanDeputyService service = planner()) {
+                looked(service);
+                assertThat(service.state("one", "plan-a", true))
+                        .as(life)
+                        .isEqualTo(new DeputyState(DeputyState.Kind.STARTING, null));
+            }
+        }
+        assertThat(sent).as("without a key").isEmpty();
+    }
+
+    @Test
+    void aSwitchDuringThePlansEndStandsBeforeThatEndInItsLog() throws Exception {
+        // Harm: the log of an ended plan goes on, and the person is told a deputy comes.
+        projects.put("one", REPOSITORY, null);
+        release(records, "plan-a", "ST1", "AA1");
+        final Thread ending =
+                new Thread(
+                        () ->
+                                commit(
+                                        records,
+                                        new PlanEvent(
+                                                0,
+                                                NOW,
+                                                EventKind.PLAN_ENDED,
+                                                Maker.PERSON,
+                                                PlanReasons.ENDED_BY_PERSON,
+                                                null,
+                                                "plan-a",
+                                                Map.of())));
+        new org.fuin.porelo.planner.core.deputy.DeputyWrites(
+                        records.open("one", REPOSITORY, null), new PlanFileCodec())
+                .switched(
+                        "plan-a",
+                        true,
+                        NOW,
+                        work -> {
+                            ending.start();
+                            try {
+                                ending.join(500);
+                            } catch (final InterruptedException interrupted) {
+                                throw new IllegalStateException(interrupted);
+                            }
+                        });
+        ending.join();
+
+        assertThat(
+                        projects.work("one").allPlans().stream()
+                                .flatMap(each -> each.kept().stream())
+                                .map(PlanEvent::kind)
+                                .toList())
+                .as("the plan's log")
+                .endsWith(EventKind.DEPUTY_SWITCHED_ON, EventKind.PLAN_ENDED);
+    }
+
+    @Test
+    void oneWithoutAKeySaysSoStartsOnceThereIsOneAndIsNeverTwoOverOffAndOn() {
+        // Harm: a deputy the person switched on never comes and nothing says why, or two decide.
+        projects.put("one", REPOSITORY, null);
+        release("plan-a", "ST1", "AA1");
+        keys = 0;
+        try (PlanDeputyService service = planner()) {
+            looked(service);
+            assertThat(sent).as("without a key").isEmpty();
+            final DeputyState without = service.state("one", "plan-a", true);
+            assertThat(without.kind()).isEqualTo(DeputyState.Kind.NOT_RUNNING);
+            assertThat(without.why()).startsWith("The deputy").contains("no certified key");
+
+            keys = 2;
+            looked(service);
+            assertThat(sent).as("the first look with a key").hasSize(1);
+            service.called("one", sent.getFirst());
+            switched("plan-a", false);
+            assertThat(service.state("one", "plan-a", true)).isEqualTo(DeputyState.OFF);
+            assertThat(
+                            Objects.requireNonNull(
+                                            projects.work("one")
+                                                    .snapshot()
+                                                    .deputies()
+                                                    .get("plan-a")
+                                                    .current())
+                                    .is(sent.getFirst()))
+                    .as("its rights, before any look")
+                    .isFalse();
+            switched("plan-a", true);
+            looked(service);
+            looked(service);
+            assertThat(sent).as("while the old task runs").hasSize(1);
         }
     }
 
@@ -319,7 +445,9 @@ class PlanDeputyServiceTest {
         try (PlanDeputyService after = planner()) {
             ((PlanDeputies) after.of("one")).look();
             assertThat(sent).hasSize(1);
-            assertThat(after.of("one").missing(List.of("plan-a"))).as("it still lives").isEmpty();
+            assertThat(after.state("one", "plan-a", true).kind())
+                    .as("it still lives")
+                    .isEqualTo(DeputyState.Kind.RUNNING);
         }
     }
 
@@ -338,8 +466,9 @@ class PlanDeputyServiceTest {
                 deputies -> {
                     deputies.look();
                     assertThat(porelo.starts).as("not released").isEmpty();
-                    assertThat(deputies.missing(List.of("plan-a")).get("plan-a").text())
-                            .contains("deputy", "answerNeedsYou");
+                    assertThat(deputies.state("plan-a", true).why())
+                            .startsWith("The deputy")
+                            .contains("answerNeedsYou");
 
                     released.set(new ToolReleases.Answer.Released());
                     deputies.look();
@@ -470,10 +599,13 @@ class PlanDeputyServiceTest {
                         eventually(() -> signs.of(new Snapshot(1, Map.of()), offer(key)) != null);
                     }
 
-                    assertThat(deputies.missing(List.of("plan-a"))).containsKey("plan-a");
+                    assertThat(deputies.state("plan-a", true).kind())
+                            .isEqualTo(DeputyState.Kind.STARTING);
                     wiring.planWatchService(porelo, projects, signs, observed, beans.service())
                             .watch("one", "plan-a", new Caller("task:one:deputy-1"));
-                    assertThat(deputies.missing(List.of("plan-a"))).as("it called").isEmpty();
+                    assertThat(deputies.state("plan-a", true).kind())
+                            .as("it called")
+                            .isEqualTo(DeputyState.Kind.RUNNING);
                 });
     }
 
@@ -617,7 +749,7 @@ class PlanDeputyServiceTest {
                         Executors.newSingleThreadScheduledExecutor());
         final DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
         final WorkService work = new WorkService(projects, changes);
-        final ListedDeputies listed = new ListedDeputies();
+        final ListedDeputies listed = new ListedDeputies(Clock.systemUTC());
         final PoreloConfiguration wiring = new PoreloConfiguration();
         final RunStops stops =
                 new RunStops(this::find, (project, container) -> new TaskStops.Outcome.NoAnswer());
@@ -637,11 +769,13 @@ class PlanDeputyServiceTest {
                                 porelo,
                                 projects,
                                 changes,
+                                new PlanChanges(),
                                 starter,
                                 stops,
                                 stocks.apply(porelo),
                                 listed,
                                 new ObservedTime(Clock.systemUTC()),
+                                Duration.ofMinutes(3),
                                 beans.getBeanProvider(LimitFactors.class),
                                 beans.getBeanProvider(MockMode.class))) {
             test.accept(
@@ -709,6 +843,7 @@ class PlanDeputyServiceTest {
                                                                 Map.of(
                                                                         "plan-a",
                                                                         PlanDeputy.NONE
+                                                                                .switched(true, NOW)
                                                                                 .ordered(gone)
                                                                                 .running(
                                                                                         "box",
@@ -724,7 +859,7 @@ class PlanDeputyServiceTest {
                     final PlacedOffers.Decision decided =
                             Objects.requireNonNull(beans.starter().placed("one"));
                     assertThat(decided.overBound()).as("the person is asked").containsKey("plan-a");
-                    assertThat(deputies.missing(List.of("plan-a")).get("plan-a").text())
+                    assertThat(deputies.state("plan-a", true).why())
                             .as("why no deputy starts")
                             .contains("usage bound");
                 });
@@ -744,7 +879,11 @@ class PlanDeputyServiceTest {
                             final var before = session.read();
                             session.write(
                                     before.withDeputies(
-                                                    Map.of("plan-a", PlanDeputy.NONE.ordered(gone)))
+                                                    Map.of(
+                                                            "plan-a",
+                                                            PlanDeputy.NONE
+                                                                    .switched(true, NOW)
+                                                                    .ordered(gone)))
                                             .withGeneration(before.generation() + 1));
                             return true;
                         });
@@ -767,6 +906,12 @@ class PlanDeputyServiceTest {
     private void release(final String plan, final String story, final String issue) {
         release(records, plan, story, issue);
         ordered(plan, story);
+        switched(plan, true);
+    }
+
+    /** The person switches a plan's deputy. */
+    private void switched(final String plan, final boolean on) {
+        projects.work("one").deputySwitches().set("one", plan, on);
     }
 
     private void ordered(final String plan, final String story) {
@@ -935,20 +1080,15 @@ class PlanDeputyServiceTest {
     }
 
     @Test
-    void aPlansAssistantStartsOnceItsDeputyCalledAndLivesOnOverARestart() {
-        // Harm: a plan gets no assistant, one before its deputy, or a second one at each restart.
+    void aPlansAssistantStartsBesideItsDeputyAndLivesOnOverARestart() {
+        // Harm: a plan gets no assistant, or a second one at each restart.
         projects.put("one", REPOSITORY, null);
         release("plan-a", "ST1", "AA1");
         assistant = true;
         try (PlanDeputyService service = planner()) {
             looked(service);
-            assertThat(sent).as("the deputy alone before its first call").hasSize(1);
-            service.called("one", sent.getFirst());
-            looked(service);
-            assertThat(assistants()).as("once the deputy lives").hasSize(1);
-            assertThat(service.of("one").missing(List.of("plan-a")))
-                    .as("what holds the plan")
-                    .isEmpty();
+            assertThat(sent).as("the deputy and the assistant").hasSize(2);
+            assertThat(assistants()).as("before the deputy called").hasSize(1);
             service.assistantCalled("one", assistants().getFirst());
             assertThat(kept().called()).as("its call is kept").isNotNull();
         }

@@ -7,13 +7,13 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import org.fuin.porelo.planner.core.deputy.DeputyRecord;
 import org.fuin.porelo.planner.core.deputy.DeputyWrites;
 import org.fuin.porelo.planner.core.deputy.LiveDeputy;
 import org.fuin.porelo.planner.core.deputy.PlanAssistants;
@@ -112,12 +112,12 @@ class PlanAssistantsTest {
 
     private Work rules = rules(ASSISTANT);
 
-    /** The plans whose deputy does not live. */
-    private final Set<String> withoutDeputy = new HashSet<>();
-
     private PlanTaskUsage.Standing usage = PlanTaskUsage.Standing.UNDER;
 
     private int keys = 5;
+
+    /** Whether the plans were released just now, so their first keys may still come. */
+    private boolean keysToCome;
 
     /** The releases of the keys left, none for keys that fit every start. */
     private List<KeyStocks.Release> released = List.of();
@@ -157,6 +157,7 @@ class PlanAssistantsTest {
                         () -> rules,
                         () -> "own",
                         () -> false,
+                        plan -> keysToCome,
                         writes),
                 new PlanDeputies.Porelo(
                         new PoreloStarts() {
@@ -201,11 +202,6 @@ class PlanAssistantsTest {
                                 FIRST_PAUSE,
                                 java.time.Duration.ofMinutes(5))),
                 new PlanAssistants.Plans() {
-                    @Override
-                    public boolean deputyReady(final String plan) {
-                        return !withoutDeputy.contains(plan);
-                    }
-
                     @Override
                     public PlanTaskUsage.Standing usage(final String plan, final String model) {
                         return usage;
@@ -308,22 +304,6 @@ class PlanAssistantsTest {
     }
 
     @Test
-    void anAssistantStartsOnlyWhileItsPlansDeputyLives() {
-        // Harm: the assistant takes the first key of a plan that cannot go on without its deputy.
-        plans.put("plan-b", PlanDeputies.Standing.RUNNING);
-        withoutDeputy.add(PLAN);
-        assistants.look();
-        assertThat(sent)
-                .as("only the other plan's starts")
-                .extracting(PoreloStarts.Offer::certifiedAhead)
-                .containsExactly("planner/plan-b");
-
-        withoutDeputy.clear();
-        minutes(1);
-        assertThat(sent).as("once the deputy lives").hasSize(2);
-    }
-
-    @Test
     void theAssistantsOfTwoPlansWaitForTheSignInOfTheirAgentWithOneLookForBoth() {
         // Harm: each plan's assistant is sent to Start at every look though its agent is not
         // signed in, and Porelo reads the vault once a plan.
@@ -348,6 +328,18 @@ class PlanAssistantsTest {
 
         assertThat(sent).as("each starts by itself after the sign-in").hasSize(3);
         assertThat(porelo).as("one assistant for each plan").hasSize(2);
+    }
+
+    @Test
+    void nothingIsToldOfAnAssistantWhoseFirstKeysAreStillCertified() {
+        // Harm: the log warns of missing keys after each release, though they are being certified.
+        keys = 0;
+        keysToCome = true;
+        assistants.look();
+        assertThat(told).as("while its first keys may still come").isEmpty();
+        keysToCome = false;
+        assistants.look();
+        assertThat(told).as("once none came").singleElement().asString().contains("no certified");
     }
 
     @Test
@@ -442,6 +434,23 @@ class PlanAssistantsTest {
         released = List.of(both, both, both, own, own);
         minutes(1);
         assertThat(sent).as("one more than they want").hasSize(1);
+    }
+
+    @Test
+    void anAssistantJudgedBeforeTheDeputyWasSwitchedOnIsNotOrderedAfterIt() {
+        // Harm: the assistant takes the last key, and the deputy the person just asked for never
+        // comes.
+        meanwhile =
+                () -> {
+                    if (!DeputyRecord.of(record.value, PLAN).on()) {
+                        writes.switched(PLAN, true, now, work -> {});
+                    }
+                };
+        assistants.look();
+        assertThat(sent).as("judged without the deputy's keys").isEmpty();
+
+        minutes(1);
+        assertThat(sent).as("judged anew").hasSize(1);
     }
 
     @Test

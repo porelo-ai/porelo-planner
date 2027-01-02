@@ -83,6 +83,10 @@ class BoardWalksTest {
                             "core.NearestIssue",
                             "reads every finished issue's words once per start of an analysis"),
                     entry("core.NextStep", "a rule over all sub-issues, once per writes"),
+                    entry(
+                            "core.PlanReleases",
+                            "maps the board once per count of a draft's keys, only for a draft"
+                                    + " with blockers of its own, laid on as its release will"),
                     entry("core.RunReads", "a run's reads over all issues, once per judgment"),
                     entry("core.RunSaves", "maps the board once per staged save"),
                     entry("core.SearchIndex", "builds the search index once per board"),

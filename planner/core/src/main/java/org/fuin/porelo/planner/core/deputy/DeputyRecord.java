@@ -1,8 +1,13 @@
 package org.fuin.porelo.planner.core.deputy;
 
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.UnaryOperator;
+import org.fuin.porelo.planner.core.plan.EventKind;
+import org.fuin.porelo.planner.core.plan.Maker;
+import org.fuin.porelo.planner.core.plan.PlanEvent;
+import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.jspecify.annotations.Nullable;
@@ -14,8 +19,8 @@ import org.jspecify.annotations.Nullable;
 public final class DeputyRecord {
 
     /**
-     * The most times and acts the deputies of a project's plans keep together, far below what the
-     * work record can hold; above it the oldest go first.
+     * The most times, acts and switches the deputies of a project's plans keep together, far below
+     * what the work record can hold; above it the oldest go first.
      */
     public static final int MOST = 4_000;
 
@@ -46,6 +51,41 @@ public final class DeputyRecord {
     }
 
     /**
+     * Switches the deputy of a plan, in the record a hold is about to write.
+     *
+     * @param work the record about to be written
+     * @param plan the plan's id
+     * @param on whether on or off
+     * @param now when
+     * @return the record with the switch, the very one given where it is switched so already; the
+     *     generation is the caller's to raise
+     */
+    public static Snapshot switched(
+            final Snapshot work, final String plan, final boolean on, final Instant now) {
+        return changed(DeputyKind.INSTANCE, work, plan, deputy -> deputy.switched(on, now));
+    }
+
+    /**
+     * The plan's event of a switch, not numbered yet.
+     *
+     * @param plan the plan's id
+     * @param on whether on or off
+     * @param now when
+     * @return the event, by the person
+     */
+    public static PlanEvent switchedEvent(final String plan, final boolean on, final Instant now) {
+        return new PlanEvent(
+                0,
+                now,
+                on ? EventKind.DEPUTY_SWITCHED_ON : EventKind.DEPUTY_SWITCHED_OFF,
+                Maker.PERSON,
+                on ? PlanReasons.DEPUTY_SWITCHED_ON : PlanReasons.DEPUTY_SWITCHED_OFF,
+                null,
+                plan,
+                Map.of());
+    }
+
+    /**
      * Changes the task of a kind of one plan.
      *
      * @param kind the kind
@@ -66,29 +106,36 @@ public final class DeputyRecord {
         }
         final Map<String, PlanDeputy> tasks = new HashMap<>(kind.kept(work));
         tasks.put(plan, after);
-        bound(tasks);
-        return kind.withKept(work, tasks);
+        return kind.withKept(work, bounded(tasks));
     }
 
-    /** Drops the oldest times and acts over all plans until no more than the most are kept. */
-    private static void bound(final Map<String, PlanDeputy> deputies) {
+    /**
+     * Drops the oldest times, acts and switches over all plans until no more than {@link #MOST} are
+     * kept. Whether a deputy is switched on never changes by it.
+     *
+     * @param tasks the tasks of a kind by their plans
+     * @return those to keep
+     */
+    public static Map<String, PlanDeputy> bounded(final Map<String, PlanDeputy> tasks) {
+        final Map<String, PlanDeputy> deputies = new HashMap<>(tasks);
         int kept = deputies.values().stream().mapToInt(PlanDeputy::kept).sum();
         while (kept > MOST) {
             @Nullable String oldest = null;
             for (final Map.Entry<String, PlanDeputy> each : deputies.entrySet()) {
-                final java.time.@Nullable Instant at = each.getValue().oldest();
-                final java.time.@Nullable Instant first =
+                final @Nullable Instant at = each.getValue().oldest();
+                final @Nullable Instant first =
                         oldest == null ? null : of(deputies, oldest).oldest();
                 if (at != null && (first == null || at.isBefore(first))) {
                     oldest = each.getKey();
                 }
             }
             if (oldest == null) {
-                return;
+                return deputies;
             }
             deputies.put(oldest, of(deputies, oldest).withoutOldest());
             kept--;
         }
+        return deputies;
     }
 
     private static PlanDeputy of(final Map<String, PlanDeputy> deputies, final String plan) {

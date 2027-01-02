@@ -3,6 +3,7 @@ import 'package:porelo_contracts_planner/planner.dart' show PlanDraft;
 
 import '../../shared/reading.dart';
 import '../../shared/ui/style.dart';
+import '../plan_deputy.dart';
 import '../plan_draft.dart';
 import '../plan_read.dart';
 import '../plan_keys.dart';
@@ -11,17 +12,18 @@ import 'end_field.dart';
 import 'release_box.dart';
 
 /// Asks the person to release [draft] by one sentence: until when its plan may start tasks, how many at most and how
-/// many tokens at most, each proposed from the draft as the planner read it. [keys] holds the end to the window's
+/// many tokens at most, each proposed from the draft as the planner read it, and whether with its deputy, where the
+/// project has one. [keys] holds the end to the window's
 /// latest end; null where the window signs nothing, where the end must only lie ahead. [title] names the draft as the
 /// page asked from does, which tells it apart from another; its own name where none is given. Answers what the person
 /// released, or null where they cancel.
-Future<PlanRelease?> askPlanRelease(
+Future<({PlanRelease release, bool deputy})?> askPlanRelease(
   BuildContext context, {
   required PlanKeys? keys,
   required String project,
   required PlanDraft draft,
   String? title,
-}) => showDialog<PlanRelease>(
+}) => showDialog<({PlanRelease release, bool deputy})>(
   context: context,
   builder: (_) => PlanReleaseDialog(keys: keys, project: project, draft: draft, title: title),
 );
@@ -72,6 +74,9 @@ class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
   late final _tasks = TextEditingController(text: '${_proposal.tasks}');
   late final _tokens = TextEditingController(text: releaseGrouped(widget.draft.plan.bounds.tokens));
 
+  /// Whether the plan starts with its deputy; off each time the dialog opens.
+  bool _deputy = false;
+
   String get _title => widget.title ?? widget.draft.title;
 
   /// The draft's end, or the latest one a release may have where the draft's is later.
@@ -84,6 +89,8 @@ class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
     first: widget.draft.release.firstTasks,
     held: widget.draft.release.heldBack,
     readings: widget.draft.release.laterTasks,
+    deputy: widget.draft.release.deputyStarts,
+    assistant: widget.draft.release.assistantStarts,
   );
 
   @override
@@ -190,6 +197,33 @@ class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
           spacing: Space.normal,
           children: [
             limits,
+            if (widget.draft.plan.deputy != null)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(Space.normal),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(Space.normal),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: Space.small,
+                    children: [
+                      PlanDeputySwitch(
+                        standing: _deputy ? PlanDeputyStanding.running : PlanDeputyStanding.off,
+                        words: _deputy ? 'on' : 'off',
+                        onSwitch: (on) => setState(() => _deputy = on),
+                      ),
+                      Text(
+                        'It answers some of what the plan asks you, such as a refused start, a failed task or blocking '
+                        'findings, and leaves the rest to you.',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ?(release == null ? null : ReleaseBox(release)),
             ?(byPerson == null ? null : Text(byPerson, key: const Key('plan-release-by-person'))),
             ?(release?.workProblem == null ? null : Text(release!.workProblem!)),
@@ -205,7 +239,9 @@ class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
         ),
         FilledButton(
           key: const Key('plan-release-sure'),
-          onPressed: problems.isEmpty && release != null ? () => Navigator.pop(context, release) : null,
+          onPressed: problems.isEmpty && release != null
+              ? () => Navigator.pop(context, (release: release, deputy: _deputy))
+              : null,
           child: const Text('Release'),
         ),
       ],

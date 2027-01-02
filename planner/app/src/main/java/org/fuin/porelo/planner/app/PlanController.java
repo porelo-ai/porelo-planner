@@ -12,6 +12,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import org.fuin.porelo.contracts.planner.Plan;
 import org.fuin.porelo.contracts.planner.PlanCandidates;
+import org.fuin.porelo.contracts.planner.PlanDeputyRequest;
 import org.fuin.porelo.contracts.planner.PlanDraft;
 import org.fuin.porelo.contracts.planner.PlanDraftCreateRequest;
 import org.fuin.porelo.contracts.planner.PlanDraftIssue;
@@ -244,9 +245,15 @@ public class PlanController {
                 SentBody.of(request, SentBody.MOST).as(PlanReleaseRequest::readDraft);
         final String asked = body.read().end();
         final Long tokens = body.read().tokens();
-        if (body.missing("seen") || body.unknown("") || asked == null || tokens == null) {
+        final Boolean deputy = body.read().deputy();
+        if (body.missing("seen")
+                || body.unknown("")
+                || asked == null
+                || tokens == null
+                || deputy == null) {
             throw WorkRefusal.invalidSettings(
-                    "A release names the revision seen, the plan's end and its tokens.");
+                    "A release names the revision seen, the plan's end, its tokens and whether its"
+                            + " deputy is switched on.");
         }
         final java.time.Instant end;
         try {
@@ -254,7 +261,7 @@ public class PlanController {
         } catch (final java.time.format.DateTimeParseException notATime) {
             throw WorkRefusal.invalidSettings("A plan's end is a date and time.");
         }
-        final PlanDrafts.Given given = new PlanDrafts.Given(end, tokens);
+        final PlanDrafts.Given given = new PlanDrafts.Given(end, tokens, deputy);
         // Before the plan is looked up, so a wrong end is never told as a missing plan.
         final @Nullable String problem = given.endProblem(java.time.Instant.now());
         if (problem != null) {
@@ -689,6 +696,32 @@ public class PlanController {
             throw WorkRefusal.invalidSettings("A plan's rename names name and seen alone.");
         }
         return plans.rename(name, id, revision(body, body.read().seen()), renamed);
+    }
+
+    /**
+     * Switches a running plan's deputy on or off and answers the plan. The person's alone: the
+     * access filter lets no task call it.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose body names whether it is to be on
+     * @return the plan after the switch
+     */
+    @PutMapping("/projects/{project}/plans/{plan}/deputy")
+    public Plan switchDeputy(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = id(plan, name);
+        final SentBody.Draft<PlanDeputyRequest.Draft> body =
+                SentBody.of(request, SentBody.MOST).as(PlanDeputyRequest::readDraft);
+        final Boolean on = body.read().on();
+        if (body.unknown("") || on == null) {
+            throw WorkRefusal.invalidSettings("A switch of a plan's deputy names on alone.");
+        }
+        return plans.switchDeputy(name, id, on);
     }
 
     /** A plan's id as the path names it; one of no form is refused. */

@@ -154,6 +154,26 @@ final class PlannedRecord implements WorkRun.Record {
         return plan(id).commit(lines, List.of());
     }
 
+    @Override
+    public synchronized void commitPlanLines(
+            final String id,
+            final LongFunction<List<String>> lines,
+            final UnaryOperator<Snapshot> change) {
+        written.add(id);
+        beforePlanLines.run();
+        final java.util.Map<String, List<PlanStore.Line>> events =
+                new java.util.LinkedHashMap<>(record.value.planEvents());
+        long last = plan(id).last();
+        final List<PlanStore.Line> made = new java.util.ArrayList<>();
+        for (final String line : lines.apply(last + 1)) {
+            made.add(new PlanStore.Line(++last, line));
+        }
+        events.put(id, made);
+        final Snapshot next = numbered(change.apply(record.value).withPlanEvents(events));
+        record.value = next.withGeneration(record.value.generation() + 1);
+        committed(next);
+    }
+
     /**
      * Runs right before a change beside a plan takes the lock, as a write that comes first does.
      */

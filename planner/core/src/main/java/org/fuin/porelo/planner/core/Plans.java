@@ -7,8 +7,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.LongFunction;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
+import org.fuin.porelo.planner.core.deputy.DeputyRecord;
 import org.fuin.porelo.planner.core.plan.AssistantChange;
 import org.fuin.porelo.planner.core.plan.BoardStates;
 import org.fuin.porelo.planner.core.plan.Bounds;
@@ -696,8 +698,8 @@ public final class Plans {
             throw WorkRefusal.invalidSettings(problem);
         }
         final Plan[] released = new Plan[1];
-        record.commitPlan(
-                id,
+        final Instant now = clock.instant();
+        final LongFunction<List<String>> start =
                 revision -> {
                     final @Nullable Plan plan = standing();
                     if (plan == null || plan.state() != PlanState.DRAFT) {
@@ -718,7 +720,7 @@ public final class Plans {
                                     setup.host(),
                                     Maker.PERSON,
                                     null,
-                                    clock.instant(),
+                                    now,
                                     held.get());
                     final PlanEvent event =
                             switch (release) {
@@ -731,9 +733,27 @@ public final class Plans {
                                 case PlanDrafts.EmptyDraft empty ->
                                         throw WorkRefusal.draftEmpty(project);
                             };
-                    released[0] = PlanFold.apply(plan, event);
-                    return draftLine(event);
-                });
+                    final List<String> lines = new ArrayList<>();
+                    Plan next = PlanFold.apply(plan, event);
+                    lines.add(draftLine(event));
+                    if (given.deputy()) {
+                        next =
+                                added(
+                                        java.util.Objects.requireNonNull(next, "started"),
+                                        DeputyRecord.switchedEvent(id, true, now)
+                                                .withRevision(revision + 1),
+                                        lines,
+                                        project);
+                    }
+                    released[0] = next;
+                    return lines;
+                };
+        if (given.deputy()) {
+            // One write, so a planner stopped in between leaves no plan that runs without it.
+            record.commitPlanLines(id, start, work -> DeputyRecord.switched(work, id, true, now));
+        } else {
+            record.commitPlanLines(id, start);
+        }
         started();
         return java.util.Objects.requireNonNull(released[0], "released");
     }
@@ -1116,8 +1136,7 @@ public final class Plans {
                         done[0] = new InputChanged(first, plan);
                         return List.of();
                     }
-                    DeputyAnswers.refuseAtRest(
-                            project, id, !plan.running(), holds(plan, held), true);
+                    DeputyAnswers.refuseAtRest(project, id, !plan.running(), held, true);
                     final Reason reason =
                             checked(
                                     asked.change().fault(),
@@ -1181,15 +1200,6 @@ public final class Plans {
             throw WorkRefusal.noPlan(project, "The project has no such plan.");
         }
         return plan;
-    }
-
-    /** What holds the plan: its deputy's silence too, which keeps this plan alone. */
-    static DeputyAnswers.Hold holds(final Plan plan, final DeputyAnswers.Hold held) {
-        return held == DeputyAnswers.Hold.GOES_ON
-                        && plan.held().stream()
-                                .anyMatch(why -> why.code().equals(PlanHeld.Code.NO_DEPUTY.name()))
-                ? DeputyAnswers.Hold.HELD
-                : held;
     }
 
     /** An assistant's call as its event names it. */

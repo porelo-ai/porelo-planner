@@ -317,6 +317,52 @@ class WorkRecordPlanTest {
         }
     }
 
+    // Prevents a plan from starting on a log that cannot take its start, its deputy switched on.
+    @Test
+    void aChangeOfADamagedPlanWithOneOfTheRecordIsRefusedWholeAndASoundOneIsNumbered() {
+        try (WorkRecord records = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = records.open("project", SOURCE, null);
+            final java.util.function.UnaryOperator<Snapshot> change =
+                    work ->
+                            org.fuin.porelo.planner.core.deputy.DeputyRecord.switched(
+                                    work, "plan-1", true, java.time.Instant.EPOCH);
+            final List<Long> first = new java.util.ArrayList<>();
+            record.commitPlanLines(
+                    "plan-1",
+                    revision -> {
+                        first.add(revision);
+                        return List.of(line(revision, "one"), line(revision + 1, "two"));
+                    },
+                    change);
+            assertThat(first).as("the first revision").containsExactly(1L);
+            assertThat(record.plan("plan-1").last()).as("both lines").isEqualTo(2);
+            assertThat(record.latest().deputies().get("plan-1").on()).isTrue();
+            records.forget("project");
+            final WorkRun.Record again = records.open("project", SOURCE, null);
+            assertThat(texts(again.plan("plan-1").read(1, 1 << 20)))
+                    .as("each line once after a restart")
+                    .containsExactly("one", "two");
+            assertThat(again.latest().deputies().get("plan-1").on()).isTrue();
+
+            write(again, new PlanStore.Line(0, "{\"revision\":0,\"marker\":\"unreadable\"}"));
+            final Snapshot before = again.latest();
+            assertThatThrownBy(
+                            () ->
+                                    again.commitPlanLines(
+                                            "plan-1",
+                                            revision -> List.of(line(revision, "three")),
+                                            work ->
+                                                    org.fuin.porelo.planner.core.deputy.DeputyRecord
+                                                            .switched(
+                                                                    work,
+                                                                    "plan-1",
+                                                                    false,
+                                                                    java.time.Instant.EPOCH)))
+                    .isInstanceOf(PlanStore.Unavailable.class);
+            assertThat(again.latest()).as("nothing of it is written").isEqualTo(before);
+        }
+    }
+
     // Prevents a change of the plan alone from sharing a revision with an event the record holds.
     @Test
     void commitsAChangeOfThePlanAloneAfterTheEventsBeforeIt() {

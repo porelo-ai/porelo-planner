@@ -69,9 +69,10 @@ class _Source extends MockPlanningSource {
     int seen, {
     required DateTime end,
     required int tokens,
+    required bool deputy,
   }) async {
     await releaseHeld?.future;
-    return super.releasePlan(project, plan, seen, end: end, tokens: tokens);
+    return super.releasePlan(project, plan, seen, end: end, tokens: tokens, deputy: deputy);
   }
 
   @override
@@ -262,11 +263,18 @@ void main() {
       expect(find.text('Until when may it start tasks?'), findsOneWidget);
       expect(find.text('How many tasks at most?'), findsOneWidget);
       expect(find.text('How many tokens at most?'), findsOneWidget);
-      expect(_field(tester, 'plan-release-tasks'), '11', reason: 'one first task and two readings and reworks each');
-      expect(find.text('Proposed: 1 first task + 10 for readings and rework'), findsOneWidget);
+      expect(
+        _field(tester, 'plan-release-tasks'),
+        '14',
+        reason: 'a first task, two readings and reworks each, and the standing tasks',
+      );
+      expect(
+        find.text('Proposed: 1 first task + 10 for readings and rework + 3 for the deputy and the assistant'),
+        findsOneWidget,
+      );
       expect(_field(tester, 'plan-release-tokens'), '600,000,000');
       final sentence =
-          'Work on plan “Round 13” may start at most 11 tasks until 2030-01-16 18:30 or until it has used 600 million '
+          'Work on plan “Round 13” may start at most 14 tasks until 2030-01-16 18:30 or until it has used 600 million '
           'tokens, in porelo.';
       expect(find.text(sentence, findRichText: true), findsOneWidget);
       await _tap(tester, 'plan-release-sure');
@@ -275,9 +283,41 @@ void main() {
       expect(source.releasedWith, [(_end, 600000000)]);
       expect(certifier.calls, hasLength(1), reason: 'the whole plan takes one release');
       final call = certifier.calls.single;
-      expect((call.purpose, call.count, call.until), ('planner/p1', 11, _end));
-      _same(call.release, _release(11).toBlock('planner/p1'));
+      expect((call.purpose, call.count, call.until), ('planner/p1', 14, _end));
+      _same(call.release, _release(14).toBlock('planner/p1'));
       await tester.pumpWidget(const SizedBox());
+    });
+
+    // Harm: a deputy answers for a person who never asked for one, or the one asked for never starts.
+    testWidgets('the deputy is off at each opening and goes with the release as it is set', (tester) async {
+      final source = _Source()..machinePlans = [_draft('p1')];
+      _kept(source, 'p1');
+      await _page(tester, source, _keys(FakeKeyCertifier()));
+      final deputy = find.byKey(const Key('plan-deputy-switch'));
+      bool on() => tester.widget<Switch>(deputy).value;
+      await _ask(tester);
+      expect(on(), isFalse);
+      await _tap(tester, 'plan-deputy-switch');
+      expect(on(), isTrue);
+      await _tap(tester, 'plan-release-cancel');
+      await _ask(tester);
+      expect(on(), isFalse, reason: 'what was set before the cancel is not kept');
+      await _tap(tester, 'plan-deputy-switch');
+      await _tap(tester, 'plan-release-sure');
+      expect(source.releasedDeputies, [true]);
+    });
+
+    // Harm: the person switches on a deputy the project does not have, and the release is refused for it.
+    testWidgets('a project without a deputy is released without being asked about one', (tester) async {
+      final source = _Source()
+        ..machinePlans = [_draft('p1')]
+        ..deputyNamed = false;
+      _kept(source, 'p1');
+      await _page(tester, source, _keys(FakeKeyCertifier()));
+      await _ask(tester);
+      expect(find.byKey(const Key('plan-deputy-switch')), findsNothing);
+      await _tap(tester, 'plan-release-sure');
+      expect(source.releasedDeputies, [false]);
     });
 
     // Harm: `600` typed for 600 million stops the plan at its first task, and a release past the window's limit is
@@ -641,8 +681,8 @@ void main() {
     await _tap(tester, 'plan-release-sure');
     expect(source.releases, hasLength(1));
     expect(certifier.calls.map((call) => (call.purpose, call.count, call.until)), [
-      ('planner/${draft.id}', 6, _end),
-    ], reason: 'the tasks the sentence names: one first task, a reading and two rounds of a rework and a reading');
+      ('planner/${draft.id}', 9, _end),
+    ], reason: 'a first task, a reading, two rounds of a rework and a reading, and the three standing tasks');
     expect(find.byKey(const Key('plan-keys-certified')), findsNothing, reason: 'the line after it ended goes');
     await tester.pumpWidget(const SizedBox());
   });

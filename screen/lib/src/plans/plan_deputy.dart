@@ -3,13 +3,17 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:porelo_block/porelo_block.dart' show weakerProtectionWords;
-import 'package:porelo_contracts_planner/planner.dart' show DeputyAnswerWord, PlanDeputy, PlanDeputyAct, ReportOutcome;
+import 'package:porelo_contracts_planner/planner.dart'
+    show DeputyAnswerWord, PlanDeputy, PlanDeputyAct, PlanDeputyState, ReportOutcome;
 
-/// When a plan's deputy ran, and what it did.
+/// How a plan's deputy stands, when it was switched and ran, and what it did.
 class PlanDeputyRead {
   /// Reads [deputy]; a time in it that is none is a [FormatException].
   PlanDeputyRead(PlanDeputy deputy)
-    : ran = [
+    : standing = PlanDeputyStanding.of(deputy),
+      why = deputy.why,
+      switches = [for (final each in deputy.switches) (DateTime.parse(each.at), each.on)],
+      ran = [
         for (final run in deputy.ran)
           (
             DateTime.parse(run.since),
@@ -18,6 +22,15 @@ class PlanDeputyRead {
           ),
       ],
       marks = _marks(deputy.acts);
+
+  /// How it stands now.
+  final PlanDeputyStanding standing;
+
+  /// Why it does not run, in the planner's words; null where nothing keeps it from running.
+  final String? why;
+
+  /// Each time the person switched it: when, and whether on.
+  final List<(DateTime, bool)> switches;
 
   /// Each time it ran: since when, until when, null while it runs, and what is to say of a weaker protection, null for
   /// none.
@@ -45,7 +58,11 @@ class PlanDeputyRead {
   }
 
   /// Every time the chart has to show.
-  Iterable<DateTime> get times => [for (final (since, _, _) in ran) since, for (final mark in marks) mark.at];
+  Iterable<DateTime> get times => [
+    for (final (at, _) in switches) at,
+    for (final (since, _, _) in ran) since,
+    for (final mark in marks) mark.at,
+  ];
 }
 
 /// One answer or report of a plan's deputy, at its time.
@@ -80,6 +97,138 @@ class PlanDeputyMark {
       _ => 'reported',
     },
   };
+}
+
+/// How a plan's deputy stands, as the person reads it.
+enum PlanDeputyStanding {
+  /// Switched off.
+  off('off'),
+
+  /// Switched off, with its task still there, which answers nothing any more.
+  ending('off, its task is ending'),
+
+  /// Switched on and about to run.
+  starting('starting…'),
+
+  /// Switched on and at work.
+  running('running'),
+
+  /// Switched on, but something keeps it from running.
+  notRunning('not running');
+
+  const PlanDeputyStanding(this.words);
+
+  /// How [deputy] stands. A state this screen does not know reads as the person last switched it, and as not running
+  /// where that was on, so nobody counts on a deputy that may not be there.
+  factory PlanDeputyStanding.of(PlanDeputy deputy) => switch (deputy.state) {
+    PlanDeputyState.starting => starting,
+    PlanDeputyState.running => running,
+    PlanDeputyState.notRunning => notRunning,
+    PlanDeputyState.off => deputy.ran.lastOrNull?.until == null && deputy.ran.isNotEmpty ? ending : off,
+    _ => deputy.switches.lastOrNull?.on ?? false ? notRunning : off,
+  };
+
+  /// The words beside the switch.
+  final String words;
+
+  /// Whether the person switched it on.
+  bool get on => index >= starting.index;
+}
+
+/// The switch of a plan's deputy with what stands now, for the line above the chart.
+class PlanDeputySwitch extends StatelessWidget {
+  /// Shows [standing]; [onSwitch] takes the other value, null while one is under way.
+  const PlanDeputySwitch({required this.standing, required this.onSwitch, this.words, super.key});
+
+  final PlanDeputyStanding standing;
+  final ValueChanged<bool>? onSwitch;
+
+  /// The words beside the switch where they are not the standing's.
+  final String? words;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return MergeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 32,
+            child: FittedBox(
+              child: Switch(
+                key: const Key('plan-deputy-switch'),
+                value: standing.on,
+                onChanged: onSwitch,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text.rich(
+              key: const Key('plan-deputy-standing'),
+              TextSpan(
+                children: [
+                  const TextSpan(text: 'Deputy '),
+                  TextSpan(
+                    text: words ?? standing.words,
+                    style: TextStyle(
+                      color: standing == PlanDeputyStanding.notRunning
+                          ? theme.colorScheme.error
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              style: theme.textTheme.labelLarge,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Draws the mark of a switch at [at], a line over the row's [height] with a flag: to the right and filled where the
+/// deputy was switched on, to the left and empty where it was switched off.
+void paintPlanDeputySwitched(Canvas canvas, Offset at, {required bool on, required double height}) {
+  final top = at.dy - height / 2;
+  final line = Paint()
+    ..color = planDeputyInk
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2;
+  canvas.drawLine(Offset(at.dx, top), Offset(at.dx, top + height), line);
+  final flag = Path()
+    ..moveTo(at.dx, top)
+    ..lineTo(at.dx + (on ? 11 : -11), top + 5.5)
+    ..lineTo(at.dx, top + 11)
+    ..close();
+  // The edge is the other color, so the flag stands out on a bar of the deputy's own color.
+  canvas
+    ..drawPath(
+      flag,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    )
+    ..drawPath(flag, Paint()..color = on ? planDeputyInk : Colors.white)
+    ..drawPath(flag, line..strokeWidth = 1.5);
+}
+
+/// The legend's picture of a switch.
+class PlanDeputySwitchedSwatch extends CustomPainter {
+  const PlanDeputySwitchedSwatch({required this.on});
+
+  final bool on;
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      paintPlanDeputySwitched(canvas, Offset(on ? 4 : size.width - 4, size.height / 2), on: on, height: size.height);
+
+  @override
+  bool shouldRepaint(PlanDeputySwitchedSwatch old) => old.on != on;
 }
 
 /// The color of the deputy's bars and of the edge of its marks.

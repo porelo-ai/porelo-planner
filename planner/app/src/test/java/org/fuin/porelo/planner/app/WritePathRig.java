@@ -1321,7 +1321,7 @@ final class WritePathRig implements AutoCloseable {
                         + draft.revision()
                         + "},\"end\":\""
                         + PlanEnds.END
-                        + "\",\"tokens\":600000000}");
+                        + "\",\"tokens\":600000000,\"deputy\":false}");
         atWorkBesideItsDeputy(draft.id());
         return draft.id();
     }
@@ -1368,6 +1368,7 @@ final class WritePathRig implements AutoCloseable {
                                     Map.of(
                                             plan,
                                             org.fuin.porelo.planner.core.work.PlanDeputy.NONE
+                                                    .switched(true, java.time.Instant.EPOCH)
                                                     .ordered(
                                                             new org.fuin.porelo.planner.core.work
                                                                     .PlanDeputy.Current(
@@ -1428,6 +1429,17 @@ final class WritePathRig implements AutoCloseable {
                 .filter(run -> plan.equals(run.plan()))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    /** The person's operations on plans, each plan's deputy as the service given keeps it. */
+    MockMvc plansKeptBy(final PlanDeputyService deputies) {
+        final PlanService plans = new PlanService(projects, changes);
+        plans.deputies(deputies);
+        return MockMvcBuilders.standaloneSetup(new PlanController(plans))
+                .setMessageConverters(AnswerMvc.converters())
+                .setControllerAdvice(new Problems(projects.tracker()))
+                .addFilters(new CallLog(clock::nanos), new SaveHolds(clock::nanos))
+                .build();
     }
 
     /** The operations of a plan's deputy, with a Porelo that stops each task it is asked to. */

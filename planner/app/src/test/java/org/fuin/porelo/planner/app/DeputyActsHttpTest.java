@@ -33,6 +33,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -273,11 +274,20 @@ class DeputyActsHttpTest {
                         rig.projects,
                         () ->
                                 new PlanDeputies.Porelo(
-                                        null, null, null, null, null, null, null, null),
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        (project, key) -> null,
+                                        null,
+                                        null),
                         Set::of,
                         project -> {},
+                        () -> {},
                         project -> null,
                         new LiveDeputy(new ObservedTime(clock), clock),
+                        Duration.ZERO,
                         clock)) {
             calls.of(
                     rig.deputyOperations(
@@ -300,6 +310,141 @@ class DeputyActsHttpTest {
                 .findFirst()
                 .orElseThrow()
                 .kept();
+    }
+
+    @Test
+    void anAnswerAfterTheSwitchOffIsRefusedAndChangesNothingWhileOneBeforeStands()
+            throws Exception {
+        // Harm: a deputy the person switched off still decides in their place.
+        try (WritePathRig rig = rig()) {
+            final String plan = WritePaths.refusedPlan(rig, 1);
+            rig.joinedByItsDeputy(plan);
+            final MockMvc deputy = rig.reports();
+            final JsonNode needs =
+                    call(deputy, "GET", "/projects/{project}/plans/{plan}/work", "", plan)
+                            .path("needsYou");
+            final String path = "/projects/{project}/plans/{plan}/issues/{issue}/needs-you";
+            final String issue = needs.get(0).path("issue").asString();
+            final String body =
+                    "{\"answer\":\"RETRY_START\",\"reason\":\"echo marker\",\"seen\":"
+                            + needs.get(0).path("versions")
+                            + "}";
+            call(deputy, "POST", path, body, plan, issue);
+            assertThat(acts(rig, plan)).as("the answer before").hasSize(1);
+
+            final JsonNode off =
+                    rig.call("PUT", "/plans/{plan}/deputy", List.of(plan), "{\"on\":false}");
+            assertThat(off.path("deputy").path("state").asString()).isEqualTo("OFF");
+            assertThat(off.path("deputy").path("switches").findValuesAsString("on"))
+                    .as("the switches the plan's answer names, the one of the setup first")
+                    .containsExactly("true", "false");
+            final Snapshot before = rig.work().snapshot();
+            final int events = events(rig, plan).size();
+            final var refused = answered(deputy, "POST", path, body, plan, issue);
+            assertThat(refused.getStatus()).isEqualTo(404);
+            assertThat(refused.getContentAsString()).contains("NotThisPlan");
+            assertThat(
+                            answered(
+                                            deputy,
+                                            "GET",
+                                            "/projects/{project}/plans/{plan}/work",
+                                            "",
+                                            plan)
+                                    .getContentAsString())
+                    .as("the plan's work")
+                    .contains("NotThisPlan");
+            assertThat(rig.work().snapshot()).as("the record").isEqualTo(before);
+            assertThat(events(rig, plan)).as("the log").hasSize(events);
+            assertThat(acts(rig, plan)).as("the answer before stands").hasSize(1);
+
+            rig.call("PUT", "/plans/{plan}/deputy", List.of(plan), "{\"on\":false}");
+            assertThat(events(rig, plan)).as("the same value writes no event").hasSize(events);
+        }
+    }
+
+    @Test
+    void theFirstCallOfADeputyIsAnsweredAndToldAtOnceWithNoLookInBetween() throws Exception {
+        // Harm: the window says that the deputy is starting beside one that already decides.
+        try (WritePathRig rig = rig()) {
+            final String plan = rig.watchedPlan(1);
+            rig.records
+                    .open(WritePathRig.PROJECT, StandInBoard.CLONE, "another")
+                    .locked(
+                            session -> {
+                                final Snapshot read = session.read();
+                                final PlanDeputy.Current runs =
+                                        Objects.requireNonNull(
+                                                Objects.requireNonNull(read.deputies().get(plan))
+                                                        .current());
+                                session.write(
+                                        read.withRuns(read.generation() + 1, read.runs())
+                                                .withDeputies(
+                                                        Map.of(
+                                                                plan,
+                                                                PlanDeputy.NONE
+                                                                        .switched(true, runs.sent())
+                                                                        .ordered(
+                                                                                new PlanDeputy
+                                                                                        .Current(
+                                                                                        runs.key(),
+                                                                                        runs.role(),
+                                                                                        runs
+                                                                                                .sent()))
+                                                                        .running(
+                                                                                "deputy-box",
+                                                                                runs.sent()))));
+                                return null;
+                            });
+            final Clock clock = Clock.systemUTC();
+            final PlanChanges changes = new PlanChanges();
+            try (PlanDeputyService deputies =
+                    new PlanDeputyService(
+                            rig.projects,
+                            () ->
+                                    new PlanDeputies.Porelo(
+                                            null,
+                                            null,
+                                            null,
+                                            null,
+                                            null,
+                                            (project, key) -> null,
+                                            null,
+                                            null),
+                            Set::of,
+                            project -> {},
+                            changes::told,
+                            project -> null,
+                            new LiveDeputy(new ObservedTime(clock), clock),
+                            Duration.ZERO,
+                            clock)) {
+                final MockMvc window = rig.plansKeptBy(deputies);
+                assertThat(standing(window, plan))
+                        .as("before its first call")
+                        .isEqualTo("STARTING");
+                final long told = changes.number();
+
+                call(
+                        rig.deputyOperations(
+                                new PlanCallers(
+                                        (project, task) -> WritePathRig.DEPUTY, deputies::called)),
+                        "GET",
+                        "/projects/{project}/plans/{plan}/watch",
+                        "",
+                        plan);
+
+                assertThat(changes.await(told, Duration.ZERO))
+                        .as("the change the windows' stream waits for")
+                        .isGreaterThan(told);
+                assertThat(standing(window, plan)).as("with its first call").isEqualTo("RUNNING");
+            }
+        }
+    }
+
+    private static String standing(final MockMvc window, final String plan) throws Exception {
+        return call(window, "GET", "/projects/{project}/plans/{plan}", "", plan)
+                .path("deputy")
+                .path("state")
+                .asString();
     }
 
     private void afterARestart(final String plan, final JsonNode acts) throws Exception {
@@ -350,23 +495,31 @@ class DeputyActsHttpTest {
             final String body,
             final String... ids)
             throws Exception {
+        final var answer = answered(served, method, path, body, ids);
+        assertThat(answer.getStatus()).as(answer.getContentAsString()).isEqualTo(200);
+        return WritePathRig.JSON.readTree(answer.getContentAsString());
+    }
+
+    private static MockHttpServletResponse answered(
+            final MockMvc served,
+            final String method,
+            final String path,
+            final String body,
+            final String... ids)
+            throws Exception {
         final Object[] values = new Object[path.startsWith("/projects/") ? ids.length + 1 : 0];
         if (values.length > 0) {
             values[0] = WritePathRig.PROJECT;
             System.arraycopy(ids, 0, values, 1, ids.length);
         }
-        final var answer =
-                served.perform(
-                                MockMvcRequestBuilders.request(
-                                                HttpMethod.valueOf(method), path, values)
-                                        .contentType(MediaType.APPLICATION_JSON)
-                                        .content(body)
-                                        .requestAttr(Caller.ATTRIBUTE, new Caller(DEPUTY))
-                                        .requestAttr(PlannerSocket.ATTRIBUTE, PlannerSocket.TASKS))
-                        .andReturn()
-                        .getResponse();
-        assertThat(answer.getStatus()).as(answer.getContentAsString()).isEqualTo(200);
-        return WritePathRig.JSON.readTree(answer.getContentAsString());
+        return served.perform(
+                        MockMvcRequestBuilders.request(HttpMethod.valueOf(method), path, values)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body)
+                                .requestAttr(Caller.ATTRIBUTE, new Caller(DEPUTY))
+                                .requestAttr(PlannerSocket.ATTRIBUTE, PlannerSocket.TASKS))
+                .andReturn()
+                .getResponse();
     }
 
     /** The project with a role of a plan's deputy among its work rules. */

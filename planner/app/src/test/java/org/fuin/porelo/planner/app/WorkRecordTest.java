@@ -37,6 +37,7 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.deputy.DeputyRecord;
+import org.fuin.porelo.planner.core.deputy.DeputyState;
 import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.IssueBuild;
@@ -1383,6 +1384,7 @@ class WorkRecordTest {
         final java.time.Instant at = java.time.Instant.parse("2026-01-01T00:00:00Z");
         final PlanDeputy deputy =
                 PlanDeputy.NONE
+                        .switched(true, java.time.Instant.EPOCH)
                         .ordered(new PlanDeputy.Current("key-1", DEPUTY, at))
                         .running("box-1", at)
                         .did(PlanDeputy.Act.answer(at.plusSeconds(60), "AA1", "RETRY_START"))
@@ -1407,6 +1409,7 @@ class WorkRecordTest {
                             rules,
                             read,
                             "plan-a",
+                            DeputyState.OFF,
                             ran ->
                                     new org.fuin.porelo.planner.core.TaskProtection(
                                             ran.until() == null, "gvisor", List.of("gate")));
@@ -1448,6 +1451,7 @@ class WorkRecordTest {
                                     rules,
                                     read,
                                     "plan-b",
+                                    DeputyState.OFF,
                                     ran -> org.fuin.porelo.planner.core.TaskProtection.UNKNOWN))
                     .as("before its first start")
                     .satisfies(
@@ -1460,6 +1464,7 @@ class WorkRecordTest {
                                     new Work(Map.of(), List.of(), Map.of(), null),
                                     read,
                                     "plan-a",
+                                    DeputyState.OFF,
                                     ran -> org.fuin.porelo.planner.core.TaskProtection.UNKNOWN))
                     .as("without a role of a deputy")
                     .isNull();
@@ -1490,6 +1495,57 @@ class WorkRecordTest {
     }
 
     @Test
+    void aSwitchSurvivesARestartAndAnOlderRecordsRunningDeputyReadsAsOffWithoutRights()
+            throws Exception {
+        // Harm: an update or a restart lets a deputy decide that nobody switched on, or switches
+        // one off the person wants.
+        writePlaceRecord();
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final java.time.Instant at = java.time.Instant.parse("2026-01-01T00:00:00Z");
+        final PlanDeputy deputy =
+                PlanDeputy.NONE
+                        .switched(true, at)
+                        .ordered(new PlanDeputy.Current("key-1", DEPUTY, at))
+                        .running("box-1", at);
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            write(records, deputy);
+            records.forget("project");
+            assertThat(deputies(records).get("plan-a")).as("after a restart").isEqualTo(deputy);
+
+            final var document = (ObjectNode) json.readTree(Files.readString(file));
+            final var kept = (ObjectNode) document.path("deputies").path("plan-a");
+            kept.remove("on");
+            kept.remove("switches");
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            final PlanDeputy older = deputies(records).get("plan-a");
+            assertThat(older.on()).as("a record of an older planner").isFalse();
+            assertThat(older.switches()).isEmpty();
+            assertThat(older.current()).as("its task is still known").isEqualTo(deputy.current());
+            final Snapshot read =
+                    records.open("project", "https://example.org/store.git", null).latest();
+            assertThatThrownBy(
+                            () ->
+                                    org.fuin.porelo.planner.core.TaskRole.inPlan(
+                                            read, "any", "key-1", "plan-a", null))
+                    .as("before any look")
+                    .isInstanceOf(WorkRefusal.class);
+
+            for (final String member : List.of("on", "switches")) {
+                final var broken = (ObjectNode) document.deepCopy();
+                ((ObjectNode) broken.path("deputies").path("plan-a")).putNull(member);
+                Files.writeString(file, json.writeValueAsString(broken));
+                records.forget("project");
+                assertThatThrownBy(() -> deputies(records))
+                        .as("a null for %s", member)
+                        .isInstanceOf(WorkRefusal.class);
+            }
+        }
+    }
+
+    @Test
     void thousandsOfActsStillLeaveARecordThatCanBeWritten() throws Exception {
         // Harm: a plan that runs for days fills the record, and nothing of the project is saved.
         writePlaceRecord();
@@ -1504,7 +1560,7 @@ class WorkRecordTest {
         }
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            write(records, new PlanDeputy(null, null, ran, acts));
+            write(records, new PlanDeputy(null, null, ran, acts, true, List.of()));
             final Snapshot full =
                     records.open("project", "https://example.org/store.git", null).latest();
             final Snapshot noted =
@@ -5183,9 +5239,12 @@ class WorkRecordTest {
                         true,
                         List.of(Role.Right.PLAN));
         final PlanDeputy deputy =
-                PlanDeputy.NONE.ordered(new PlanDeputy.Current("key-1", DEPUTY, at));
+                PlanDeputy.NONE
+                        .switched(true, java.time.Instant.EPOCH)
+                        .ordered(new PlanDeputy.Current("key-1", DEPUTY, at));
         final PlanDeputy assistant =
                 PlanDeputy.NONE
+                        .switched(true, java.time.Instant.EPOCH)
                         .ordered(new PlanDeputy.Current("assistant.plan-a.1", role, at))
                         .running("box-2", at)
                         .called(at.plusSeconds(60));

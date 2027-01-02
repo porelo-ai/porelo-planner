@@ -328,20 +328,12 @@ public final class OfferStarts {
                 List<String> missing);
 
         /**
-         * Whether a group of a plan is kept by now though the pass let it go, as the plan's deputy
-         * ceased to live meanwhile.
+         * Whether a plan's stock keeps one key for its deputy, which no offer draws.
          *
          * @param plan the plan's id
-         * @return whether it is
+         * @return whether it does
          */
-        default boolean later(final String plan) {
-            return false;
-        }
-
-        /**
-         * @return whether each plan's stock keeps one key for its deputy, which no offer draws
-         */
-        default boolean keepsKey() {
+        default boolean keepsKey(final String plan) {
             return false;
         }
     }
@@ -1181,12 +1173,9 @@ public final class OfferStarts {
     }
 
     /** One candidate; whether it is settled, false where it must be asked again. */
-    /** Whether the read just made keeps an offer of a group: its agent's limit or the deputy. */
+    /** Whether the read just made keeps an offer of a group: its agent's limit. */
     private boolean laterKept(final Candidate candidate) {
-        final @Nullable Placing plans = placing;
-        final @Nullable String plan = candidate.plan();
-        return holds.usage().keeps(candidate.offered().task().agent())
-                || plans != null && plan != null && plans.later(plan);
+        return holds.usage().keeps(candidate.offered().task().agent());
     }
 
     private boolean handle(
@@ -1245,7 +1234,7 @@ public final class OfferStarts {
             return waitsForFunctions(project, candidate, missing);
         }
         // Read again before each start, so a hold that arrived during the pass keeps this start,
-        // and a usage limit of its agent or a deputy gone down keeps an offer of a group.
+        // and a usage limit of its agent keeps an offer of a group.
         if (held || holds.read().blocksStarts() || grouped && laterKept(candidate)) {
             // A hold keeps every offer, a pressed one too: nothing is moved, asked or shown. A
             // Start in flight keeps its own answer, which may still be a task.
@@ -1721,7 +1710,7 @@ public final class OfferStarts {
                 || candidate.plan() == null
                 || candidate.pressed()
                 || !(left instanceof KeyStocks.StockLeft.Count count)
-                || !plans.keepsKey()) {
+                || !plans.keepsKey(candidate.plan())) {
             return false;
         }
         final @Nullable String own = owns.get(project);

@@ -27,8 +27,10 @@ import '../board/planning_board.dart';
 import '../board/planning_detail.dart';
 import '../board/ui/planning_issue_view.dart';
 import '../board/ui/planning_story_view.dart';
+import '../shared/reading.dart';
 import 'draft_analysis.dart';
 import 'plan_chat_link.dart';
+import 'plan_deputy.dart';
 import 'plan_draft_view.dart';
 import 'plan_durations.dart';
 import 'plan_events.dart';
@@ -139,6 +141,10 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   /// so an answer to a read asked before is dropped too.
   int _dropped = 0;
 
+  /// Whether a switch of the deputy is under way, and why the last one was refused.
+  bool _switching = false;
+  String? _switchRefused;
+
   // The draft shown in place of the plan, by its id, until the planner says it is no draft or the person leaves it;
   // and why the last draft the person asked for was not made.
   late String? _draftShown = widget.plan;
@@ -198,6 +204,8 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     _issue = null;
     _panelWhole = false;
     _draftWords = null;
+    _switching = false;
+    _switchRefused = null;
   }
 
   @override
@@ -386,6 +394,38 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     final renamed = await source.renamePlan(widget.board.project, plan.answer.id, name, plan.answer.revision);
     if (!mounted) return;
     setState(() => _plan = plan.named(renamed));
+  }
+
+  /// What is to say of the deputy, in a row of its own below its switch.
+  Widget _deputyLine(String words, {required Key key, required Color color}) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+    child: Text(
+      planningShown(words, multiline: false),
+      key: key,
+      textAlign: TextAlign.end,
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: color),
+    ),
+  );
+
+  /// Switches [plan]'s deputy on or off and reads the plan anew; a refusal is said below the switch.
+  Future<void> _switchDeputy(PlanRead plan, bool on) async {
+    final dropped = _dropped;
+    setState(() {
+      _switching = true;
+      _switchRefused = null;
+    });
+    String? refused;
+    try {
+      await _change((source) => source.switchDeputy(widget.board.project, plan.answer.id, on: on));
+    } on Object catch (refusal) {
+      refused = _said(refusal);
+    }
+    // Another board's plan may be shown by now, which nobody switched.
+    if (!mounted || dropped != _dropped) return;
+    setState(() {
+      _switching = false;
+      _switchRefused = refused;
+    });
   }
 
   /// Sends [issues] as the order of [plan]'s issues; a refusal, such as a plan changed since it was read, reads the
@@ -661,6 +701,15 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _statusLine(theme, plan),
+            if (_switchRefused case final why?)
+              _deputyLine(
+                'The deputy was not switched: $why',
+                key: const Key('plan-deputy-refused'),
+                color: theme.colorScheme.error,
+              )
+            else if (plan.answer.state == 'RUNNING')
+              if (plan.deputy?.why case final why?)
+                _deputyLine(why, key: const Key('plan-deputy-why'), color: theme.colorScheme.onSurfaceVariant),
             if (plan.answer.held.isNotEmpty)
               Padding(
                 key: const Key('plan-page-held'),
@@ -804,6 +853,11 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
               'The durations could not be read, so no issue is marked late: $why',
               key: const Key('plan-durations-failed'),
               style: muted?.copyWith(color: theme.colorScheme.error),
+            ),
+          if (plan.deputy case final deputy? when plan.answer.state == 'RUNNING')
+            PlanDeputySwitch(
+              standing: deputy.standing,
+              onSwitch: _switching ? null : (on) => unawaited(_switchDeputy(plan, on)),
             ),
           if (widget.onOpenVariants case final open? when plan.answer.state == 'RUNNING')
             TextButton.icon(

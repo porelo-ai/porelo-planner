@@ -134,6 +134,13 @@ final class RecordCodec {
                         kept.putNull("key");
                     }
                 }
+                // One written before a person switched a deputy reads as off.
+                if (task instanceof ObjectNode kept && !kept.has("on")) {
+                    kept.put("on", false);
+                }
+                if (task instanceof ObjectNode kept && !kept.has("switches")) {
+                    kept.putArray("switches");
+                }
             }
         }
         // A record written before a plan had an assistant of its own holds none.

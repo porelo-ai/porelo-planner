@@ -162,6 +162,61 @@ class PlanReworkTest {
     }
 
     @Test
+    void theKeysCountedAreTheTasksAPlanStartsForAnIssueReadWithFindingsToItsLimit() {
+        // Harm: the release proposes fewer tasks than the plan starts and it stops in the night, or
+        // the running plan keeps keys no task takes, and its assistant never starts.
+        for (final String state : List.of("Building", "Reading", "Reworking")) {
+            unattended(state);
+        }
+        final PlanReleases.Draft draft =
+                run.releases().create(new Scope(List.of(new Scope.Entry("AA1", "ST1"))), "project");
+        final int proposed =
+                draft.release().firstTasks()
+                        + draft.release().heldBack()
+                        + draft.release().laterTasks();
+        run.releases()
+                .release(
+                        Objects.requireNonNull(run.plans(draft.plan().id())),
+                        draft.plan().revision(),
+                        new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                                draft.plan().bounds().end(), draft.plan().bounds().tokens()),
+                        "project");
+
+        final List<Integer> wanted = new java.util.ArrayList<>();
+        int started = 0;
+        while (Objects.requireNonNull(run.work("ST1")).offers().stream()
+                .anyMatch(o -> o.status().equals("OFFERED"))) {
+            wanted.add(wanted());
+            final boolean reading = offered().binding().reading();
+            final Offered task = started("task-" + ++started);
+            wanted.add(wanted());
+            ended(task, "task-" + started, reading ? BLOCKING : "Done");
+        }
+
+        assertThat(started)
+                .as("the build, a reading, its rework and the last reading")
+                .isEqualTo(4);
+        assertThat(proposed).as("the release proposes as many").isEqualTo(started);
+        assertThat(wanted)
+                .as("before and after each start, the keys of the tasks still to start")
+                .containsExactly(4, 3, 3, 2, 2, 1, 1, 0);
+        assertThat(wanted()).as("once the person is asked").isZero();
+    }
+
+    /** The keys the tasks of the plan's run still want. */
+    private int wanted() {
+        final Run now = Objects.requireNonNull(run.work("ST1"));
+        return org.fuin.porelo.planner.core.porelo.ReleaseRepositories.of(
+                        now, f.store.board(), f.store.work)
+                .plus(PlanReleases.later(now, f.store.board(), f.store.work))
+                .wanted()
+                .values()
+                .stream()
+                .mapToInt(Integer::intValue)
+                .sum();
+    }
+
+    @Test
     void findingsThatCannotBeReadAskThePerson() {
         // Harm: a rework starts with nothing to fix, since nobody could read what was found.
         released();

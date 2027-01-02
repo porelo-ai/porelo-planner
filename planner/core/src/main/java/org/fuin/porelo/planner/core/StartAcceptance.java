@@ -13,6 +13,7 @@ import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.Start;
+import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -424,6 +425,51 @@ final class StartAcceptance {
                 held,
                 Map.of(),
                 waiting);
+    }
+
+    /**
+     * What a plan's release would order of the issues it names.
+     *
+     * @param proposal the work that starts, of no repository where every issue waits
+     * @param waiting the issues only a blocker or a wait holds back
+     */
+    record Planned(WorkProposal proposal, List<String> waiting) {}
+
+    /**
+     * Splits the issues a plan's release names as its order will, judged on the board alone.
+     *
+     * @throws WorkRefusal where the order would be refused
+     */
+    static Planned planned(
+            final Board board,
+            final Work work,
+            final String story,
+            final String to,
+            final String mode,
+            final List<String> issues) {
+        final WorkProposal.RunningWork none = each -> List.of();
+        final Release release =
+                release(
+                        board,
+                        work,
+                        story,
+                        to,
+                        new WorkOrder.Decision(
+                                mode, Basis.of(board), null, "", null, null, issues, null),
+                        Start.into("draft"),
+                        none);
+        return new Planned(
+                release.waitsWhole()
+                        ? waitingWhole(board, work, story, to, none, release.waiting(), null)
+                                .proposal()
+                        : WorkProposal.propose(
+                                release.board(),
+                                work,
+                                story,
+                                to,
+                                none,
+                                release.decision().issues()),
+                release.waiting());
     }
 
     /** The issues a proposal offers, in its repositories' order. */

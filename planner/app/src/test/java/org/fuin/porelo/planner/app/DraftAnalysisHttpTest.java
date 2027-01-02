@@ -1364,7 +1364,7 @@ class DraftAnalysisHttpTest {
                                                 + "},\"end\":\""
                                                 + PlanEnds.END
                                                 + "\","
-                                                + "\"tokens\":600000000}")
+                                                + "\"tokens\":600000000,\"deputy\":false}")
                                 .with(PersonCalls.mvc()))
                 .andReturn()
                 .getResponse();

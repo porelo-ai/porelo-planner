@@ -14,6 +14,10 @@ public enum EventKind {
     INPUT_CHANGED,
     /** The person renamed the plan. */
     PLAN_RENAMED,
+    /** The person switched the plan's deputy on. */
+    DEPUTY_SWITCHED_ON,
+    /** The person switched the plan's deputy off. */
+    DEPUTY_SWITCHED_OFF,
     /** The draft changed. */
     DRAFT_CHANGED,
     /**

@@ -144,6 +144,16 @@ final class BodiesRig {
                 world != null && world.analyzes ? StandInBoard.analyzing() : StandInBoard.rules();
         final Map<String, Role> roles = new HashMap<>(plain.roles());
         roles.put(Roles.ANALYST.name(), Roles.ANALYST);
+        // A plan's deputy can be switched only where the rules name its role.
+        roles.put(
+                "deputy",
+                new Role(
+                        "deputy",
+                        Role.End.HANDS_BACK_RESULT,
+                        Role.Workspace.NONE,
+                        false,
+                        true,
+                        List.of(Role.Right.REPORT, Role.Right.DECIDE)));
         return new Work(
                 plain.rules(),
                 List.of(),

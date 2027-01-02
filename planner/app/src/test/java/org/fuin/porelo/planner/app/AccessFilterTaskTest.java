@@ -549,4 +549,21 @@ class AccessFilterTaskTest {
                 .as("what it names")
                 .isEqualTo("setIssueFields");
     }
+
+    @Test
+    void noTaskSwitchesADeputyOrReleasesAPlan() throws Exception {
+        // Harm: a task, the plan's deputy or assistant among them, gives itself the person's place.
+        for (final MockHttpServletRequest request :
+                List.of(
+                        request("PUT", "/projects/walk357/plans/plan-a/deputy"),
+                        request("POST", "/projects/walk357/plans/plan-a/release"))) {
+            final MockHttpServletResponse response = new MockHttpServletResponse();
+            final Chain chain = new Chain();
+            filter.doFilter(request, response, chain);
+            assertThat(response.getStatus()).as(request.getRequestURI()).isEqualTo(403);
+            assertThat(problem(response).get("type").asString())
+                    .isEqualTo("urn:porelo-planner:NotForAgents");
+            assertThat(chain.bodies).as("nothing handed on").isEmpty();
+        }
+    }
 }

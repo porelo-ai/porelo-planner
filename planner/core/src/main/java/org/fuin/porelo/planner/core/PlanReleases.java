@@ -17,11 +17,13 @@ import org.fuin.porelo.planner.core.porelo.NeededFunctions;
 import org.fuin.porelo.planner.core.porelo.OfferedFunctions;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.porelo.StartRule;
+import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
@@ -100,11 +102,13 @@ public final class PlanReleases {
      * counted by the rules its orders follow, and written nowhere.
      *
      * @param firstTasks the first tasks of its stories and issues of no story the planner starts
-     *     from the plan's stock with no press, and the plan's deputy where it has one
+     *     from the plan's stock with no press
      * @param heldBack the first tasks of issues a blocker or a wait holds back
      * @param laterTasks the readings and reworks the reading rounds allow each open issue an agent
      *     works, held back ones included: one reading, and a rework and a reading for each further
-     *     round; and each restart of the plan's deputy
+     *     round
+     * @param deputyStarts the starts of the plan's deputy, 0 where the work rules name none
+     * @param assistantStarts the starts of the plan's assistant, 0 where the work rules name none
      * @param repositories the repositories its tasks may start in
      * @param byPerson the draft's issues a person works, which no order names and nothing counts
      * @param modes the work modes of each story and issue of no story whose order would be made, in
@@ -114,6 +118,8 @@ public final class PlanReleases {
             int firstTasks,
             int heldBack,
             int laterTasks,
+            int deputyStarts,
+            int assistantStarts,
             ReleaseRepositories repositories,
             List<String> byPerson,
             List<RunModes> modes) {
@@ -385,9 +391,41 @@ public final class PlanReleases {
      */
     static DraftRelease releaseOf(final Plan draft, final Board board, final Work work) {
         return DeputyKeys.added(
-                releaseOf(draft.scope(), draft.modes(), board, work),
+                releaseOf(
+                        draft.scope(),
+                        draft.modes(),
+                        blocked(board, draft.inputs().blockers()),
+                        work),
                 work,
                 ReleaseRepositories.ownRepository(board));
+    }
+
+    /** The board with a draft's own blockers, as its release writes them before it orders. */
+    private static Board blocked(final Board board, final Map<String, List<String>> added) {
+        return added.isEmpty()
+                ? board
+                : new Board(
+                        board.revision(),
+                        board.workflow(),
+                        board.stories(),
+                        board.issues().stream()
+                                .map(
+                                        each ->
+                                                blocked(
+                                                        each,
+                                                        added.getOrDefault(each.id(), List.of())))
+                                .toList(),
+                        board.repositories(),
+                        board.faults(),
+                        board.tracked(),
+                        board.unlisted(),
+                        board.repositoryWarnings(),
+                        board.takes());
+    }
+
+    private static Issue blocked(final Issue issue, final List<String> added) {
+        final Set<String> all = new java.util.LinkedHashSet<>(issue.blockedBy());
+        return all.addAll(added) ? issue.withBlockedBy(List.copyOf(all)) : issue;
     }
 
     /**
@@ -423,15 +461,16 @@ public final class PlanReleases {
                         StoryState.of(on.workflow(), List.of())
                                 .map(StoryState::building)
                                 .orElseThrow(() -> WorkRefusal.invalidSettings(StoryState.NO_RULE));
-                final WorkProposal proposal =
-                        WorkProposal.propose(on, work, key, to, story -> List.of(), agents);
                 final WorkRule rule =
                         WorkProposal.rule(on, work, WorkProposal.story(on, key), to, agents);
                 final String mode = mode(rule, chosen.get(key));
+                final StartAcceptance.Planned planned =
+                        StartAcceptance.planned(on, work, key, to, mode, agents);
+                final WorkProposal proposal = planned.proposal();
                 final boolean drawn = StartRule.drawn(rule.role(), mode);
                 if (drawn) {
                     first += proposal.repositories().size();
-                    held += proposal.held().size();
+                    held += planned.waiting().size();
                 }
                 // A reading counts where the planner starts it; a rework where it starts it and
                 // the run's own mode draws keys, as a rework of a run the person started is
@@ -450,10 +489,10 @@ public final class PlanReleases {
                         .forEach(each -> rounds.put(each.issue(), each.rounds()));
                 final List<String> open = new ArrayList<>();
                 proposal.repositories().forEach(each -> open.addAll(each.issues()));
-                proposal.held().forEach(each -> open.add(each.issue()));
+                open.addAll(planned.waiting());
                 for (final String issue : open) {
                     final int round = rounds.getOrDefault(issue, proposal.readingRounds());
-                    later += (readings ? 1 + round : 0) + (reworks ? round : 0);
+                    later += readings ? draws(round, reworks, true) : 0;
                 }
                 repositories =
                         repositories.plus(
@@ -463,7 +502,7 @@ public final class PlanReleases {
                 // A story its order would refuse starts nothing, so its release names nothing.
             }
         }
-        return new DraftRelease(first, held, later, repositories, byPerson, modes);
+        return new DraftRelease(first, held, later, 0, 0, repositories, byPerson, modes);
     }
 
     /**
@@ -475,7 +514,19 @@ public final class PlanReleases {
         return chosen != null ? chosen : NextStep.Settings.mode(rule, true);
     }
 
-    /** Whether the planner starts a plan's task of the rule with no press; false for no rule. */
+    /**
+     * The keys an issue's readings and reworks draw after the task of it that waits or runs: one
+     * for each reading and one for the rework before each, so a stock released by this number holds
+     * what the running plan is judged by later.
+     *
+     * @param readings the readings left
+     * @param reworks whether a rework draws a key
+     * @param worked whether the next reading reads work already started, with no rework before it
+     */
+    private static int draws(final int readings, final boolean reworks, final boolean worked) {
+        return readings + (reworks ? readings - (worked ? 1 : 0) : 0);
+    }
+
     /**
      * The readings and reworks the reading rounds still allow the open issues of a plan's run, each
      * of which draws a key once it starts. None of them is offered yet.
@@ -499,40 +550,58 @@ public final class PlanReleases {
                 StartRule.drawn(rule.role(), run.mode())
                         && blocked != null
                         && drawnInPlan(rules.get(blocked));
+        final Set<String> read = new java.util.HashSet<>();
+        final Set<String> working = new java.util.HashSet<>();
+        for (final Offer offer : run.offers()) {
+            // One that waits is counted by itself, one that runs drew its key.
+            if (offer.status().equals("STARTED") && offer.ended() == null
+                    || StartRule.drawsFromRun(run, offer, board, work)) {
+                (offer.binding().reading() ? read : working).addAll(offer.binding().issues());
+            }
+        }
         final Map<String, Integer> left = new java.util.HashMap<>();
         run.issues()
                 .forEach(
-                        (issue, progress) ->
+                        (issue, progress) -> {
+                            final ReadingCycle.Rounds rounds = progress.rounds();
+                            final boolean reads = read.contains(issue);
+                            final int more =
+                                    rounds.roundsMost() - rounds.rounds() - (reads ? 1 : 0);
+                            if (more > 0) {
                                 left.put(
                                         issue,
-                                        progress.rounds().roundsMost()
-                                                - progress.rounds().rounds()));
+                                        draws(
+                                                more,
+                                                reworks,
+                                                !reads
+                                                        && (rounds.rounds() == 0
+                                                                || working.contains(issue))));
+                            }
+                        });
         for (final String issue : run.heldBack()) {
-            left.put(
-                    issue,
+            final int rounds =
                     run.issueReadingRounds().stream()
                             .filter(each -> each.issue().equals(issue))
                             .mapToInt(WorkProposal.IssueRounds::rounds)
                             .findFirst()
-                            .orElse(run.readingRounds()));
+                            .orElse(run.readingRounds());
+            left.put(issue, draws(rounds, reworks, true));
         }
         final Set<String> done = Blockers.doneStates(board);
         final Map<String, Integer> wanted = new java.util.HashMap<>();
         left.forEach(
-                (id, rounds) ->
+                (id, keys) ->
                         board.issue(id)
-                                .filter(issue -> rounds > 0)
                                 .filter(issue -> !done.contains(issue.state()))
                                 .filter(issue -> worked(board, id))
                                 .ifPresent(
                                         issue ->
                                                 wanted.merge(
-                                                        issue.repository(),
-                                                        reworks ? 2 * rounds : rounds,
-                                                        Integer::sum)));
+                                                        issue.repository(), keys, Integer::sum)));
         return new ReleaseRepositories(wanted, false, true);
     }
 
+    /** Whether the planner starts a plan's task of the rule with no press; false for no rule. */
     private static boolean drawnInPlan(final @Nullable WorkRule rule) {
         return rule != null && StartRule.drawn(rule.role(), NextStep.Settings.mode(rule, true));
     }
@@ -573,6 +642,9 @@ public final class PlanReleases {
         final @Nullable String problem = given.problem(draft.now());
         if (problem != null) {
             throw WorkRefusal.invalidSettings(problem);
+        }
+        if (given.deputy()) {
+            DeputySwitches.requireRole(rules.current());
         }
         final @Nullable PlanMarks own = marks;
         if (own == null) {
@@ -659,7 +731,13 @@ public final class PlanReleases {
                                             given,
                                             board,
                                             project,
-                                            () -> held(recording, judged.id())));
+                                            () -> {
+                                                // Again, as the work rules may have changed.
+                                                if (given.deputy()) {
+                                                    DeputySwitches.requireRole(rules.current());
+                                                }
+                                                return held(recording, judged.id());
+                                            }));
         } catch (final StoreException.Changed changed) {
             throw recheckedAfter(changed, judged, host, project);
         }

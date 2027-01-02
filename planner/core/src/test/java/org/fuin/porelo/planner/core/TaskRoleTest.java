@@ -54,7 +54,9 @@ class TaskRoleTest {
     @Test
     void aPlansDeputyIsFoundByItsKeyUntilItIsStopped() {
         final PlanDeputy ordered =
-                PlanDeputy.NONE.ordered(new PlanDeputy.Current(BY_HAND, DEPUTY, Instant.EPOCH));
+                PlanDeputy.NONE
+                        .switched(true, Instant.EPOCH)
+                        .ordered(new PlanDeputy.Current(BY_HAND, DEPUTY, Instant.EPOCH));
         final Snapshot runs = work(null).withDeputies(Map.of("plan-a", ordered));
         assertThat(TaskRole.inPlan(runs, "any", BY_HAND, "plan-a", Role.Right.DECIDE))
                 .isEqualTo(new TaskRole(BY_HAND, DEPUTY, null, "plan-a"));
@@ -273,5 +275,37 @@ class TaskRoleTest {
                                         "plan-a",
                                         ordered.stopping(PlanDeputy.Why.SILENT, Instant.EPOCH)));
         refused("NotThisPlan", () -> TaskRole.inPlan(stopped, "any", BY_HAND, "plan-a", null));
+    }
+
+    @Test
+    void aDeputySwitchedOffOrNeverSwitchedOnHasNoRoleInThePlan() {
+        // Harm: one an older planner left running, or the person just switched off, still decides.
+        final PlanDeputy.Current runs = new PlanDeputy.Current(BY_HAND, DEPUTY, Instant.EPOCH);
+        final PlanDeputy on = PlanDeputy.NONE.switched(true, Instant.EPOCH).ordered(runs);
+        final Snapshot work = new Snapshot(1, Map.of());
+        assertThat(
+                        TaskRole.inPlan(
+                                work.withDeputies(Map.of("plan-1", on)),
+                                "any",
+                                BY_HAND,
+                                "plan-1",
+                                Role.Right.DECIDE))
+                .as("while it is on")
+                .isNotNull();
+        for (final PlanDeputy none :
+                List.of(PlanDeputy.NONE.ordered(runs), on.switched(false, Instant.EPOCH))) {
+            assertThatThrownBy(
+                            () ->
+                                    TaskRole.inPlan(
+                                            work.withDeputies(Map.of("plan-1", none)),
+                                            "any",
+                                            BY_HAND,
+                                            "plan-1",
+                                            null))
+                    .as("%s", none)
+                    .isInstanceOfSatisfying(
+                            WorkRefusal.class,
+                            refusal -> assertThat(refusal.name()).isEqualTo("NotThisPlan"));
+        }
     }
 }

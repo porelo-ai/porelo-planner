@@ -870,10 +870,18 @@ class PlanDraftHttpTest {
                 List.of(
                         revision + "}",
                         revision + ",\"end\":\"" + PlanEnds.END + "\"}",
-                        revision + ",\"end\":\"" + PlanEnds.END + "\",\"tokens\":999999}",
-                        revision + ",\"end\":\"" + PlanEnds.END + "\",\"tokens\":100000000001}",
-                        revision + ",\"end\":\"2000-01-01T00:00:00Z\",\"tokens\":600000000}",
-                        revision + ",\"end\":\"tomorrow\",\"tokens\":600000000}")) {
+                        revision
+                                + ",\"end\":\""
+                                + PlanEnds.END
+                                + "\",\"tokens\":999999,\"deputy\":false}",
+                        revision
+                                + ",\"end\":\""
+                                + PlanEnds.END
+                                + "\",\"tokens\":100000000001,\"deputy\":false}",
+                        revision
+                                + ",\"end\":\"2000-01-01T00:00:00Z\",\"tokens\":600000000,\"deputy\":false}",
+                        revision
+                                + ",\"end\":\"tomorrow\",\"tokens\":600000000,\"deputy\":false}")) {
             assertThat(json(release(id, body), 400).path("title").asString())
                     .as("%s", body)
                     .isEqualTo("InvalidSettings");
@@ -889,7 +897,7 @@ class PlanDraftHttpTest {
                                         + ",\"end\":\""
                                         + PlanEnds.END
                                         + "\","
-                                        + "\"tokens\":100000000000}"),
+                                        + "\"tokens\":100000000000,\"deputy\":false}"),
                         200);
 
         assertThat(released.path("plan").path("bounds").path("end").asString())
@@ -908,7 +916,7 @@ class PlanDraftHttpTest {
         final String id = made.path("id").asString();
         final String seen =
                 "{\"seen\":{\"revision\":" + made.path("revision").asLong() + "},\"end\":\"";
-        final String tokens = "\",\"tokens\":600000000}";
+        final String tokens = "\",\"tokens\":600000000,\"deputy\":false}";
         final java.time.Instant tooLate =
                 java.time.Instant.now().plus(java.time.Duration.ofDays(8));
         for (final String end : List.of(tooLate.toString(), "2000-01-01T00:00:00Z")) {
@@ -937,6 +945,8 @@ class PlanDraftHttpTest {
         assertThat(release.path("byPerson").isArray()).as("the issues a person works").isTrue();
         assertThat(release.path("firstTasks").isInt()).as("its first tasks").isTrue();
         assertThat(release.path("laterTasks").isInt()).as("its later tasks").isTrue();
+        assertThat(release.path("deputyStarts").isInt()).as("its deputy's starts").isTrue();
+        assertThat(release.path("assistantStarts").isInt()).as("its assistant's starts").isTrue();
     }
 
     @Test
@@ -1623,7 +1633,7 @@ class PlanDraftHttpTest {
                         + seen
                         + "},\"end\":\""
                         + PlanEnds.END
-                        + "\",\"tokens\":600000000}");
+                        + "\",\"tokens\":600000000,\"deputy\":false}");
     }
 
     private MockHttpServletResponse release(final String id, final String body) throws Exception {
@@ -1642,5 +1652,194 @@ class PlanDraftHttpTest {
                 .as("HTTP status with body %s", response.getContentAsString())
                 .isEqualTo(status);
         return JSON.readTree(response.getContentAsString());
+    }
+
+    /** The work rules with a role of a plan's deputy, whose tools nobody judges here. */
+    private static Work withDeputy() {
+        final Map<String, org.fuin.porelo.planner.core.Role> roles =
+                new java.util.LinkedHashMap<>(RULES.roles());
+        roles.put(
+                "deputy",
+                new org.fuin.porelo.planner.core.Role(
+                        "deputy",
+                        org.fuin.porelo.planner.core.Role.End.HANDS_BACK_RESULT,
+                        org.fuin.porelo.planner.core.Role.Workspace.NONE,
+                        false,
+                        true,
+                        List.of(
+                                org.fuin.porelo.planner.core.Role.Right.REPORT,
+                                org.fuin.porelo.planner.core.Role.Right.DECIDE)));
+        return new Work(RULES.rules(), RULES.faults(), roles);
+    }
+
+    private static String releasing(final long seen, final boolean deputy) {
+        return "{\"seen\":{\"revision\":"
+                + seen
+                + "},\"end\":\""
+                + PlanEnds.END
+                + "\",\"tokens\":600000000,\"deputy\":"
+                + deputy
+                + "}";
+    }
+
+    private org.fuin.porelo.planner.core.work.PlanDeputy deputyOf(final String id) {
+        return projects.work("project")
+                .snapshot()
+                .deputies()
+                .getOrDefault(id, org.fuin.porelo.planner.core.work.PlanDeputy.NONE);
+    }
+
+    private List<String> kindsOf(final String id) {
+        return projects.work("project").allPlans().stream()
+                .filter(each -> each.id().equals(id))
+                .flatMap(each -> each.kept().stream())
+                .map(each -> each.kind().name())
+                .toList();
+    }
+
+    private MockHttpServletResponse switched(final String id, final String body) throws Exception {
+        return mvc.perform(
+                        put(PLANS + "/" + id + "/deputy")
+                                .contentType("application/json")
+                                .content(body)
+                                .with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse();
+    }
+
+    @Test
+    void aPlanReleasedWithItsDeputyRunsAndIsSwitchedOnByOneWrite() throws Exception {
+        // Harm: a planner stopped in between leaves a plan that runs without the deputy the person
+        // asked for, or one nobody asked for.
+        rules = withDeputy();
+        final JsonNode made = json(create(ONE), 200);
+        final String id = made.path("id").asString();
+        final JsonNode counted = made.path("release");
+        assertThat(counted.path("deputyStarts").asInt())
+                .as("one for each four hours and the last one's place")
+                .isEqualTo(4);
+        assertThat(counted.path("assistantStarts").asInt(-1)).as("no such role").isZero();
+        final List<Boolean> running = new java.util.concurrent.CopyOnWriteArrayList<>();
+        records.onPlanWritten(
+                project -> {
+                    if (kindsOf(id).contains("PLAN_STARTED")) {
+                        running.add(deputyOf(id).on());
+                    }
+                });
+        final JsonNode released =
+                json(release(id, releasing(made.path("revision").asLong(), true)), 200);
+
+        assertThat(running)
+                .as("on at each write since the plan runs")
+                .isNotEmpty()
+                .doesNotContain(false);
+        final List<String> kinds = kindsOf(id);
+        assertThat(kinds.subList(kinds.indexOf("PLAN_STARTED"), kinds.size()))
+                .as("its event right after the start")
+                .startsWith("PLAN_STARTED", "DEPUTY_SWITCHED_ON");
+        assertThat(released.path("plan").path("revision").asLong())
+                .as("the revision answered is one of the log")
+                .isBetween(2L, (long) kinds.size());
+
+        final JsonNode other =
+                json(create("{\"issues\":[{\"issue\":\"AA2\",\"story\":\"ST2\"}]}"), 200);
+        final String plain = other.path("id").asString();
+        json(release(plain, releasing(other.path("revision").asLong(), false)), 200);
+        assertThat(deputyOf(plain).on()).as("released without").isFalse();
+        assertThat(kindsOf(plain)).doesNotContain("DEPUTY_SWITCHED_ON");
+    }
+
+    @Test
+    void aDeputyWithoutARoleIsRefusedAtTheReleaseBeforeAnythingIsWritten() throws Exception {
+        // Harm: issues are marked for a plan that is then refused, or the switch does nothing.
+        final JsonNode made = json(create(ONE), 200);
+        final String id = made.path("id").asString();
+        final JsonNode refused =
+                json(release(id, releasing(made.path("revision").asLong(), true)), 400);
+
+        assertThat(refused.path("title").asString()).isEqualTo("InvalidSettings");
+        assertThat(board.issue("AA1").orElseThrow().plan()).as("no issue marked").isNull();
+        assertThat(listed("DRAFT")).as("still a draft").containsExactly(id);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void aDraftDeletedOrChangedWhileItIsReleasedNeverRunsNorIsSwitchedOn(final boolean deleted)
+            throws Exception {
+        // Harm: a plan the person deleted in another window runs unattended.
+        rules = withDeputy();
+        for (final boolean deputy : List.of(true, false)) {
+            final JsonNode made = json(create(ONE), 200);
+            final String id = made.path("id").asString();
+            final long seen = made.path("revision").asLong();
+            afterWrite =
+                    () -> {
+                        final var work = projects.work("project");
+                        final Plans draft = java.util.Objects.requireNonNull(work.plans(id));
+                        if (deleted) {
+                            work.releases().delete(draft, seen, "project");
+                        } else {
+                            work.releases()
+                                    .set(
+                                            draft,
+                                            seen,
+                                            new org.fuin.porelo.planner.core.plan.Scope(
+                                                    List.of(
+                                                            new org.fuin.porelo.planner.core.plan
+                                                                    .Scope.Entry("AA2", "ST2"))),
+                                            Map.of(),
+                                            "project");
+                        }
+                    };
+            final MockHttpServletResponse answer = release(id, releasing(seen, deputy));
+
+            assertThat(answer.getStatus())
+                    .as("the release with deputy %s: %s", deputy, answer.getContentAsString())
+                    .isBetween(400, 499);
+            assertThat(kindsOf(id)).as("the log").doesNotContain("PLAN_STARTED");
+            assertThat(deputyOf(id).on()).as("switched on").isFalse();
+        }
+    }
+
+    @Test
+    void theSwitchIsRefusedForAPlanThatDoesNotRunBeforeAMissingRoleAndForABodyOfAnotherForm()
+            throws Exception {
+        // Harm: a switch that did nothing reads as taken.
+        final JsonNode draft = json(create(ONE), 200);
+        final String id = draft.path("id").asString();
+        assertThat(json(switched(id, "{\"on\":true}"), 404).path("title").asString())
+                .as("a draft, though no role is named either")
+                .isEqualTo("NoPlan");
+        json(release(id, releasing(draft.path("revision").asLong(), false)), 200);
+        for (final String value : List.of("true", "false")) {
+            assertThat(json(switched(id, "{\"on\":" + value + "}"), 400).path("title").asString())
+                    .as("without a role, to %s", value)
+                    .isEqualTo("InvalidSettings");
+        }
+        rules = withDeputy();
+        for (final String body : List.of("{}", "{\"on\":null}", "{\"on\":true,\"seen\":1}")) {
+            json(switched(id, body), 400);
+        }
+        assertThat(deputyOf(id))
+                .as("nothing was written")
+                .isEqualTo(org.fuin.porelo.planner.core.work.PlanDeputy.NONE);
+        final JsonNode on = json(switched(id, "{\"on\":true}"), 200);
+        assertThat(on.path("deputy").path("switches")).as("the switch answered").hasSize(1);
+        assertThat(on.has("placements")).isFalse();
+        final var ended =
+                mvc.perform(
+                                post(PLANS + "/" + id + "/end")
+                                        .contentType("application/json")
+                                        .content(
+                                                "{\"seen\":{\"revision\":"
+                                                        + on.path("revision").asLong()
+                                                        + "}}")
+                                        .with(PersonCalls.mvc()))
+                        .andReturn()
+                        .getResponse();
+        json(ended, 200);
+        assertThat(json(switched(id, "{\"on\":false}"), 404).path("title").asString())
+                .as("an ended plan")
+                .isEqualTo("NoPlan");
     }
 }

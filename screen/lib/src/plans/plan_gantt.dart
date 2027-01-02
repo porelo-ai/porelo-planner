@@ -292,6 +292,9 @@ class _TipPlace extends SingleChildLayoutDelegate {
 class _PlanGanttState extends State<PlanGantt> {
   late final ScrollController _across = ScrollController()..addListener(() => setState(() {}));
   PlanRead get _plan => widget.plan;
+
+  /// Whether the chart has the deputy's row and marks. A draft names its deputy for its release alone: none worked yet.
+  bool get _showsDeputy => _plan.deputy != null && _plan.answer.state != 'DRAFT';
   late List<String> _rank = _ranked(widget.plan);
   double _zoom = 1;
 
@@ -823,7 +826,7 @@ class _PlanGanttState extends State<PlanGantt> {
       },
       order: _lanes,
     );
-    final rows = [if (_plan.deputy != null) const PlanRow.deputy(), ...lanes];
+    final rows = [if (_showsDeputy) const PlanRow.deputy(), ...lanes];
     final height = PlanGantt.axisHeight + _timelineHeight + rows.length * PlanGantt.rowHeight + 8;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1743,9 +1746,11 @@ class _PlanGanttState extends State<PlanGantt> {
             ),
             'critical path',
           ),
-          if (_plan.deputy != null) ...[
+          if (_showsDeputy) ...[
             entry(const CustomPaint(size: Size(16, 14), painter: PlanDeputySwatch(report: false)), "deputy's answer"),
             entry(const CustomPaint(size: Size(16, 14), painter: PlanDeputySwatch(report: true)), "deputy's report"),
+            entry(const CustomPaint(size: Size(14, 14), painter: PlanDeputySwitchedSwatch(on: true)), 'deputy on'),
+            entry(const CustomPaint(size: Size(14, 14), painter: PlanDeputySwitchedSwatch(on: false)), 'deputy off'),
           ],
           entry(CustomPaint(size: const Size(18, 10), painter: _HatchSwatch()), 'lane waits (dependency)'),
           if (_plan.leftOut != null)
@@ -2519,6 +2524,7 @@ class _GanttLayout {
   /// Each time the plan's deputy ran, with its words, and each of its answers and reports.
   final List<(String, String?, Rect)> deputyBars = [];
   final List<(PlanDeputyMark, Rect)> deputyMarks = [];
+  final List<(DateTime, bool, Rect)> deputySwitches = [];
 
   /// The marks of the issues without a time.
   final List<(PlanPlaced, Rect)> untimed = [];
@@ -2542,6 +2548,17 @@ class _GanttLayout {
         Rect.fromLTRB(x(since), top + 5, math.max(x(since) + 3, x(until ?? now)), top + PlanGantt.rowHeight - 5),
       ));
     }
+    for (final (at, on) in deputy.switches) {
+      deputySwitches.add((
+        at,
+        on,
+        Rect.fromCenter(
+          center: Offset(x(at), top + PlanGantt.rowHeight / 2),
+          width: 12,
+          height: PlanGantt.rowHeight - 4,
+        ),
+      ));
+    }
     for (final mark in deputy.marks) {
       deputyMarks.add((mark, Rect.fromCircle(center: Offset(x(mark.at), top + PlanGantt.rowHeight / 2), radius: 7)));
     }
@@ -2558,6 +2575,9 @@ class _GanttLayout {
     // Of two marks over each other the later is drawn on top, so it is the one read.
     for (final (mark, rect) in deputyMarks.reversed) {
       if (rect.contains(point)) return _DeputyHit('${planClock(mark.at)} ${mark.words}', issue: mark.issue);
+    }
+    for (final (at, on, rect) in deputySwitches.reversed) {
+      if (rect.contains(point)) return _DeputyHit('${planClock(at)} You switched the deputy ${on ? 'on' : 'off'}');
     }
     for (final (words, weaker, rect) in deputyBars) {
       if (rect.contains(point)) return _DeputyHit(words, weaker: weaker);
@@ -2903,6 +2923,9 @@ class _ChartPainter extends CustomPainter {
 
     for (final (_, _, rect) in layout.deputyBars) {
       canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(4)), Paint()..color = planDeputyInk);
+    }
+    for (final (_, on, rect) in layout.deputySwitches) {
+      paintPlanDeputySwitched(canvas, rect.center, on: on, height: rect.height);
     }
     for (final (mark, rect) in layout.deputyMarks) {
       paintPlanDeputyMark(canvas, rect.center, report: mark.report);

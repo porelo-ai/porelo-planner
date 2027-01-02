@@ -148,7 +148,6 @@ public final class PlanHolds {
                             .anyMatch(
                                     code ->
                                             code != PlanHeld.Code.USAGE_REACHED
-                                                    && code != PlanHeld.Code.NO_DEPUTY
                                                     && code != PlanHeld.Code.FUNCTION_NOT_OFFERED);
         }
 

@@ -1251,6 +1251,7 @@ class DeputyReportsTest extends WorkRunSupport {
 
     private static PlanDeputy atWork(final String key, final String task) {
         return PlanDeputy.NONE
+                .switched(true, Instant.EPOCH)
                 .ordered(new PlanDeputy.Current(key, DEPUTY, T0))
                 .running(task + "-box", T0);
     }

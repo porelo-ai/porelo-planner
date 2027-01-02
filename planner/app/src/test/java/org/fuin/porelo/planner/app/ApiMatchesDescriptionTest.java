@@ -384,6 +384,9 @@ class ApiMatchesDescriptionTest {
                             "PlanDeputyAct", org.fuin.porelo.contracts.planner.PlanDeputyAct.class),
                     Map.entry(
                             "PlanDeputyRun", org.fuin.porelo.contracts.planner.PlanDeputyRun.class),
+                    Map.entry(
+                            "PlanDeputySwitch",
+                            org.fuin.porelo.contracts.planner.PlanDeputySwitch.class),
                     Map.entry("NeedVersions", org.fuin.porelo.contracts.planner.NeedVersions.class),
                     Map.entry(
                             "IssueWorkReply",

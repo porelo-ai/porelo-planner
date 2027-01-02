@@ -18,7 +18,8 @@ final class DeputyKind implements PlanTaskKind {
     /** The one there is, as it keeps nothing. */
     static final PlanTaskKind INSTANCE = new DeputyKind();
 
-    private static final PlanTaskWords WORDS = new PlanTaskWords("deputy", "the plan goes on then");
+    private static final PlanTaskWords WORDS =
+            new PlanTaskWords("deputy", "it starts by itself", true);
 
     private DeputyKind() {}
 
@@ -56,6 +57,11 @@ final class DeputyKind implements PlanTaskKind {
     @Override
     public Snapshot withKept(final Snapshot work, final Map<String, PlanDeputy> tasks) {
         return work.withDeputies(tasks);
+    }
+
+    @Override
+    public boolean on(final PlanDeputy task) {
+        return task.on();
     }
 
     @Override

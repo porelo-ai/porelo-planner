@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Plan;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board/planning_board.dart';
 import 'package:porelo_planning/src/plans.dart';
@@ -18,6 +20,12 @@ final _now = DateTime.utc(2026, 1, 1, 17);
 /// A deputy that started before the plan's first group, was gone for 25 minutes and runs again; its acts are two
 /// answers, one of them for an issue that is not in the plan, and a report.
 const _deputy = {
+  'state': 'RUNNING',
+  'switches': [
+    {'at': '2026-01-01T13:45:00Z', 'on': true},
+    {'at': '2026-01-01T15:02:00Z', 'on': false},
+    {'at': '2026-01-01T15:20:00Z', 'on': true},
+  ],
   'ran': [
     {'since': '2026-01-01T13:50:00Z', 'until': '2026-01-01T15:00:00Z'},
     {'since': '2026-01-01T15:25:00Z'},
@@ -29,19 +37,30 @@ const _deputy = {
   ],
 };
 
+/// A planner whose next switch waits, or is refused, as the test says.
+class _Source extends MockPlanningSource {
+  Completer<void>? switchHeld;
+
+  @override
+  Future<Plan> switchDeputy(String project, String plan, {required bool on}) async {
+    await switchHeld?.future;
+    return super.switchDeputy(project, plan, on: on);
+  }
+}
+
 Future<void> _answered(WidgetTester tester) async {
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
   await settle(tester);
 }
 
 /// The page of the mock plan with [change], at [width].
-Future<void> _show(
+Future<_Source> _show(
   WidgetTester tester, {
   Map<String, Object?> change = const {},
   List<Map<String, dynamic>> report = const [],
   double width = 1400,
 }) async {
-  final source = MockPlanningSource()..boards['demo'] = mockPlanningBoard();
+  final source = _Source()..boards['demo'] = mockPlanningBoard();
   source.plans['demo'] = {
     ...jsonDecode(File('../planner/app/src/main/resources/mock/plan.json').readAsStringSync()) as Map<String, dynamic>,
     ...change,
@@ -64,6 +83,7 @@ Future<void> _show(
     ),
   );
   await _answered(tester);
+  return source;
 }
 
 Finder _mark(int index) => find.byKey(Key('plan-deputy-mark $index'));
@@ -121,6 +141,8 @@ void main() {
       tester,
       change: {
         'deputy': {
+          'state': 'RUNNING',
+          'switches': <Object>[],
           'ran': [
             {'since': '2026-01-01T13:50:00Z'},
           ],
@@ -155,12 +177,119 @@ void main() {
     expect(find.text("deputy's report"), findsNothing);
   });
 
+  Map<String, Object?> deputy(String state, {String? why, bool atWork = false, bool? on}) => {
+    'state': state,
+    'why': ?why,
+    'switches': [
+      if (on != null) {'at': '2026-01-01T14:00:00Z', 'on': on},
+    ],
+    'ran': [
+      {'since': '2026-01-01T14:02:00Z', 'until': ?(atWork ? null : '2026-01-01T15:00:00Z')},
+    ],
+    'acts': <Object>[],
+  };
+  final switched = find.byKey(const Key('plan-deputy-switch'));
+  String standing(WidgetTester tester) =>
+      tester.widget<Text>(find.byKey(const Key('plan-deputy-standing'))).textSpan!.toPlainText();
+
+  // Harm: the person counts on a deputy that answers nothing, or takes one still ending for one at work.
+  for (final (answer, words, on) in [
+    (deputy('OFF'), 'Deputy off', false),
+    (deputy('OFF', atWork: true), 'Deputy off, its task is ending', false),
+    (deputy('STARTING'), 'Deputy starting…', true),
+    (deputy('RUNNING', atWork: true), 'Deputy running', true),
+    (deputy('NOT_RUNNING', why: 'No key is left.'), 'Deputy not running', true),
+    (deputy('A_LATER_ONE', on: true), 'Deputy not running', true),
+    (deputy('A_LATER_ONE', on: false), 'Deputy off', false),
+  ]) {
+    testWidgets('the line above the chart says "$words" for ${answer['state']} with ${answer['switches']}', (
+      tester,
+    ) async {
+      for (final width in [1400.0, 390.0]) {
+        await _show(tester, change: {'deputy': answer}, width: width);
+        expect(standing(tester), words, reason: 'at $width');
+        expect(tester.widget<Switch>(switched).value, on, reason: 'at $width');
+        expect(tester.takeException(), isNull, reason: 'at $width');
+      }
+    });
+  }
+
+  // Harm: a deputy does not run and the person does not learn what to do, or cannot read the page any further.
+  testWidgets('why it does not run stands below the line in every width and covers nothing', (tester) async {
+    final why = 'The deputy cannot start: ${'Porelo refused it for a long reason. ' * 6}'.trim();
+    for (final width in [1400.0, 390.0]) {
+      await _show(
+        tester,
+        change: {'deputy': deputy('NOT_RUNNING', why: why)},
+        width: width,
+      );
+      final line = find.byKey(const Key('plan-deputy-why'));
+      expect(tester.widget<Text>(line).data, why, reason: 'at $width');
+      expect(
+        tester.getTopLeft(line).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(find.byKey(const Key('plan-read-again'))).dy),
+        reason: 'at $width',
+      );
+      expect(tester.takeException(), isNull, reason: 'at $width');
+    }
+    await _show(tester, change: {'deputy': deputy('RUNNING')});
+    expect(find.byKey(const Key('plan-deputy-why')), findsNothing);
+  });
+
+  // Harm: the switch is offered where no deputy can run, and each press is refused.
+  testWidgets('a plan without a deputy and an ended plan show no switch', (tester) async {
+    await _show(tester);
+    expect(switched, findsNothing);
+    await _show(tester, change: {'state': 'ENDED', 'deputy': deputy('OFF')});
+    expect(switched, findsNothing);
+  });
+
+  // Harm: the press switches nothing, or the page goes on saying what stood before it.
+  testWidgets('a press switches the deputy, and the line and the chart tell of it', (tester) async {
+    final source = await _show(tester, change: {'deputy': deputy('OFF')});
+    await tester.tap(switched);
+    await _answered(tester);
+    expect(standing(tester), 'Deputy running');
+    expect(((source.plans['demo']!['deputy'] as Map)['switches'] as List).single, containsPair('on', true));
+    await tester.tap(switched);
+    await _answered(tester);
+    expect(standing(tester), 'Deputy off');
+  });
+
+  // Harm: the switch stays where it was and nobody says why, or a second press is sent while the first is open.
+  testWidgets('a refused switch is said, and none is sent while one is under way', (tester) async {
+    final source = await _show(tester, change: {'deputy': deputy('OFF')});
+    source.switchHeld = Completer<void>();
+    await tester.tap(switched);
+    await tester.pump();
+    expect(tester.widget<Switch>(switched).onChanged, isNull);
+    source.switchHeld!.completeError(const PlanningRefusal('NoPlan', {}, 'The plan runs no longer.'));
+    await _answered(tester);
+    expect(find.text('The deputy was not switched: The plan runs no longer.'), findsOneWidget);
+    expect(standing(tester), 'Deputy off');
+    expect(tester.widget<Switch>(switched).onChanged, isNotNull);
+  });
+
+  // Harm: the person cannot tell when they left the plan to its deputy and when they took it back.
+  testWidgets('each switch is marked in the chart at its time', (tester) async {
+    await _show(tester, change: {'deputy': _deputy});
+    expect(find.text('deputy on'), findsOneWidget);
+    expect(find.text('deputy off'), findsOneWidget);
+    final first = tester.getCenter(_mark(0));
+    final minute = (tester.getCenter(_mark(1)).dx - first.dx) / 70;
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    expect(await _tip(tester, mouse, first + Offset(22 * minute, 0)), endsWith('You switched the deputy off'));
+    expect(await _tip(tester, mouse, first + Offset(40 * minute, 0)), endsWith('You switched the deputy on'));
+  });
+
   // Harm: a deputy that never ran looks like a project without one, or breaks the chart.
   testWidgets('before its first start the row is empty', (tester) async {
     await _show(
       tester,
       change: {
-        'deputy': {'ran': <Object>[], 'acts': <Object>[]},
+        'deputy': {'state': 'OFF', 'switches': <Object>[], 'ran': <Object>[], 'acts': <Object>[]},
       },
     );
     expect(find.text('Deputy'), findsOneWidget);
@@ -205,7 +334,7 @@ void main() {
       tester,
       change: {
         'held': [
-          {'code': 'NO_DEPUTY', 'text': 'Its deputy is not running.'},
+          {'code': 'USAGE_REACHED', 'text': 'The usage limit is reached.'},
           {'code': 'A_LATER_ONE', 'text': 'Something new holds it.'},
         ],
       },
@@ -213,7 +342,7 @@ void main() {
     final held = find.byKey(const Key('plan-page-held'));
     expect(
       [for (final text in tester.widgetList<Text>(find.descendant(of: held, matching: find.byType(Text)))) text.data],
-      ['The plan starts nothing now:', 'Its deputy is not running.', 'Something new holds it.'],
+      ['The plan starts nothing now:', 'The usage limit is reached.', 'Something new holds it.'],
     );
     expect(tester.getBottomLeft(held).dy, lessThanOrEqualTo(tester.getTopLeft(find.byKey(const Key('plan-gantt'))).dy));
   });

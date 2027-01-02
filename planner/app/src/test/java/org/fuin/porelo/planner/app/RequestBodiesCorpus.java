@@ -1002,7 +1002,8 @@ final class RequestBodiesCorpus {
     private static ObjectNode release(final JsonNode draft) {
         return seen(JSON.createObjectNode(), draft)
                 .put("end", PlanEnds.END.toString())
-                .put("tokens", 600000000);
+                .put("tokens", 600000000)
+                .put("deputy", false);
     }
 
     /**
@@ -1141,6 +1142,11 @@ final class RequestBodiesCorpus {
                             body.set("inputs", inputs());
                             return seen(body.put("story", TWO_ISSUES), plan);
                         }));
+        forms.add(
+                plan(
+                        "switchDeputy",
+                        "PUT " + plans + "/{plan}/deputy",
+                        plan -> json("{'on':false}")));
         forms.add(
                 plan(
                         "renamePlan",

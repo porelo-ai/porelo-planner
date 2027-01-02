@@ -17,7 +17,7 @@ class ListedDeputiesTest {
     private static DeputyTasks.Listed read(final Map<String, Object> members) {
         final Map<String, Object> task = new java.util.HashMap<>(members);
         task.put("callerKey", "key");
-        final ListedDeputies deputies = new ListedDeputies();
+        final ListedDeputies deputies = new ListedDeputies(java.time.Clock.systemUTC());
         deputies.listed(answer(task));
         return java.util.Objects.requireNonNull(deputies.of("shop", "key"));
     }
@@ -61,7 +61,7 @@ class ListedDeputiesTest {
     // Harm: another project's task of the same key is taken for the plan's deputy.
     @Test
     void aTaskOfAnotherProjectOrKeyIsNone() {
-        final ListedDeputies deputies = new ListedDeputies();
+        final ListedDeputies deputies = new ListedDeputies(java.time.Clock.systemUTC());
         assertThat(deputies.of("shop", "key")).as("before the first list").isNull();
         deputies.listed(answer(new java.util.HashMap<>(Map.of("callerKey", "key"))));
         assertThat(deputies.of("docs", "key")).isNull();
@@ -72,7 +72,7 @@ class ListedDeputiesTest {
     // alive.
     @Test
     void aTasksKeyIsFoundByItsNameInItsProjectAlone() {
-        final ListedDeputies deputies = new ListedDeputies();
+        final ListedDeputies deputies = new ListedDeputies(java.time.Clock.systemUTC());
         assertThat(deputies.key("shop", "watch")).as("before the first list").isNull();
         deputies.listed(
                 answer(new java.util.HashMap<>(Map.of("callerKey", "key", "task", "watch"))));

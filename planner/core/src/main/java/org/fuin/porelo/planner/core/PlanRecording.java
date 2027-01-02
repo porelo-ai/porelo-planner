@@ -426,6 +426,14 @@ final class PlanRecording implements WorkRun.Record {
     }
 
     @Override
+    public void commitPlanLines(
+            final String id,
+            final LongFunction<List<String>> lines,
+            final UnaryOperator<Snapshot> change) {
+        record.commitPlanLines(id, lines, change);
+    }
+
+    @Override
     public void rewritePlan(final String id, final UnaryOperator<byte[]> change) {
         record.rewritePlan(id, change);
     }

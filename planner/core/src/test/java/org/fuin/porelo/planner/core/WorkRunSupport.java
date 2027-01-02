@@ -1938,6 +1938,27 @@ abstract class WorkRunSupport {
             }
         }
 
+        /** Keeps the events in the record, as this record has no plan's log. */
+        @Override
+        public synchronized void commitPlanLines(
+                final String id,
+                final java.util.function.LongFunction<List<String>> lines,
+                final java.util.function.UnaryOperator<Snapshot> change) {
+            final Map<String, List<org.fuin.porelo.planner.store.PlanStore.Line>> events =
+                    new java.util.LinkedHashMap<>(value.planEvents());
+            final List<org.fuin.porelo.planner.store.PlanStore.Line> its =
+                    new java.util.ArrayList<>(events.getOrDefault(id, List.of()));
+            final long first = its.size() + 1;
+            final List<String> made = lines.apply(first);
+            for (int at = 0; at < made.size(); at++) {
+                its.add(new org.fuin.porelo.planner.store.PlanStore.Line(first + at, made.get(at)));
+            }
+            events.put(id, its);
+            synchronized (steps) {
+                next(now -> change.apply(now).withPlanEvents(events));
+            }
+        }
+
         /** Writes the next generation of the record as it stands, changed; under the steps. */
         private void next(final java.util.function.UnaryOperator<Snapshot> change) {
             final Snapshot now = value;

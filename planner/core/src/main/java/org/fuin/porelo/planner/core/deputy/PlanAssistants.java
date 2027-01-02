@@ -19,18 +19,10 @@ public final class PlanAssistants {
     public interface Plans extends PlanTaskUsage {
 
         /**
-         * Whether nothing of the plan waits for its deputy.
-         *
-         * @param plan the plan's id
-         * @return true where its deputy lives, or where the work rules name no deputy role
-         */
-        boolean deputyReady(String plan);
-
-        /**
          * The keys the plan's stock has to keep for others.
          *
          * @param plan the plan's id
-         * @return what the plan's open work and its deputy still draw
+         * @return what the plan's open work and its deputy, where switched on, still draw
          */
         ReleaseRepositories wanted(String plan);
     }
@@ -87,9 +79,6 @@ public final class PlanAssistants {
 
     /** The plan's own work and its deputy come first, for the usage bound and for the keys. */
     private @Nullable String keeps(final String plan, final KeyStocks.StockLeft.Count stock) {
-        if (!plans.deputyReady(plan)) {
-            return "";
-        }
         switch (plans.usage(plan, project.rules().get().assistant().model())) {
             case UNMEASURED -> {
                 return "";

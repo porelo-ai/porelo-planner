@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
+import org.fuin.porelo.planner.core.deputy.DeputyKeys;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanDrafts;
@@ -22,6 +23,7 @@ import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.FakeOfferedFunctions;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -60,11 +62,13 @@ class PlanReleaseSentenceTest {
 
     private int drawn;
 
+    private final PlannedRecord record = new PlannedRecord(f.record, codec, clock);
+
     private final WorkRun run =
             new WorkRun(
                     f.store,
                     f.store.rules,
-                    new PlannedRecord(f.record, codec, clock),
+                    record,
                     clock,
                     told::add,
                     f.queue,
@@ -86,6 +90,10 @@ class PlanReleaseSentenceTest {
 
     /** An issue of the repository alpha in Backlog with an estimate. */
     private static Issue issue(final String id, final Worker worker) {
+        return issue(id, worker, List.of());
+    }
+
+    private static Issue issue(final String id, final Worker worker, final List<String> blockedBy) {
         final Issue plain =
                 new Issue(
                         id,
@@ -93,7 +101,7 @@ class PlanReleaseSentenceTest {
                         "Title " + id,
                         "Backlog",
                         null,
-                        List.of(),
+                        blockedBy,
                         null,
                         null,
                         "**What must be true.** Preserve work.");
@@ -368,9 +376,7 @@ class PlanReleaseSentenceTest {
         final PlanReleases.DraftRelease release = draft(two).release();
 
         assertThat(release.firstTasks()).as("the first tasks run with the person").isZero();
-        assertThat(release.laterTasks())
-                .as("a reading and two rounds of a reading for each issue, no rework")
-                .isEqualTo(6);
+        assertThat(release.laterTasks()).as("two readings for each issue, no rework").isEqualTo(4);
     }
 
     @Test
@@ -397,8 +403,8 @@ class PlanReleaseSentenceTest {
         final Work now = run.rules().current();
 
         assertThat(keys(PlanReleases.later(ordered, f.store.current, now)))
-                .as("a reading and a rework for each round")
-                .isEqualTo(2 * rounds);
+                .as("one reading, and a rework and a reading for each further round")
+                .isEqualTo(2 * rounds - 1);
         modes("Reworking", List.of("AGENT"), null);
         assertThat(keys(PlanReleases.later(ordered, f.store.current, run.rules().current())))
                 .as("a rework the person presses draws none")
@@ -407,6 +413,310 @@ class PlanReleaseSentenceTest {
         assertThat(keys(PlanReleases.later(ordered, f.store.current, run.rules().current())))
                 .as("nor does such a reading")
                 .isZero();
+    }
+
+    /** Eight issues in three stories, the last of them waiting, under rules with both helpers. */
+    private Map<String, List<Issue>> walk() {
+        allUnattended();
+        final Map<String, Role> roles = new java.util.HashMap<>(f.store.work.roles());
+        for (final String name : List.of("deputy", "assistant")) {
+            roles.put(
+                    name,
+                    new Role(
+                            name,
+                            Role.End.HANDS_BACK_RESULT,
+                            Role.Workspace.NONE,
+                            false,
+                            true,
+                            name.equals("deputy")
+                                    ? List.of(Role.Right.REPORT, Role.Right.DECIDE)
+                                    : List.of(Role.Right.PLAN)));
+        }
+        f.store.work =
+                new Work(
+                        f.store.work.rules(),
+                        List.of(),
+                        roles,
+                        new Work.PlanBounds(4, 50_000_000L, Map.of(), Map.of()));
+        final Map<String, List<Issue>> three = new java.util.LinkedHashMap<>();
+        three.put(
+                "ST1",
+                List.of(
+                        issue("AA1", Worker.AGENT),
+                        issue("AA2", Worker.AGENT),
+                        issue("AA3", Worker.AGENT)));
+        three.put("ST2", List.of(issue("BB1", Worker.AGENT), issue("BB2", Worker.AGENT)));
+        three.put(
+                "ST3",
+                List.of(
+                        issue("CC1", Worker.AGENT, List.of("AA1")),
+                        issue("CC2", Worker.AGENT, List.of("AA1")),
+                        issue("CC3", Worker.AGENT, List.of("BB1"))));
+        return three;
+    }
+
+    @Test
+    void aBlockerOfTheDraftsOwnHoldsBackAsManyTasksInTheProposalAsInThePlan() {
+        // Harm: the proposal counts a first task for an issue that waits, and the page's sentence
+        // says another number of first tasks than start.
+        final Map<String, List<Issue>> two = new java.util.LinkedHashMap<>();
+        two.put("ST1", List.of(issue("AA1", Worker.AGENT)));
+        two.put("ST2", List.of(issue("BB1", Worker.AGENT)));
+        allUnattended();
+        final PlanReleases.Draft draft = draft(two);
+        assertThat(draft.release().heldBack()).as("without a blocker").isZero();
+        final Plans its = Objects.requireNonNull(run.plans(draft.plan().id()), "the draft");
+        assertThat(
+                        its.orderDraft(
+                                "analysis-1",
+                                1,
+                                draft.plan().revision(),
+                                "analyst",
+                                draft.plan().scope(),
+                                Map.of("BB1", List.of("AA1")),
+                                Map.of()))
+                .as("ordered by its analysis")
+                .isTrue();
+
+        final PlanReleases.DraftRelease counted =
+                PlanReleases.releaseOf(
+                        Objects.requireNonNull(its.plan(), "the draft"),
+                        f.store.current,
+                        f.store.work);
+
+        assertThat(List.of(counted.firstTasks(), counted.heldBack()))
+                .as("the first tasks and those held back")
+                .containsExactly(1, 1);
+    }
+
+    @Test
+    void thePlanReleasedWithTheNumberProposedStartsItsDeputyAndItsAssistant() {
+        // Harm: the person names the number the page proposes, and the assistant never comes.
+        final PlanReleases.Draft draft = draft(walk());
+        final PlanReleases.DraftRelease proposed = draft.release();
+        final int keys =
+                proposed.firstTasks()
+                        + proposed.heldBack()
+                        + proposed.laterTasks()
+                        + proposed.deputyStarts()
+                        + proposed.assistantStarts();
+        assertThat(keys)
+                .as("2 first tasks, 3 held back, 24 later and 2 starts of each helper")
+                .isEqualTo(33);
+        final String plan =
+                release(draft, new PlanDrafts.Given(NOW.plus(Duration.ofHours(4)), 50_000_000L))
+                        .plan()
+                        .id();
+        run.deputySwitches().set("project", plan, true);
+
+        assertThat(helpers(plan, keys)).as("with the number proposed").hasSize(2);
+    }
+
+    @Test
+    void withoutAKeyBeyondThePlansOwnWorkTheAssistantWaitsAndTheLogSaysSo() {
+        // Harm: the assistant draws the key an issue or the deputy needs.
+        final PlanReleases.Draft draft = draft(walk());
+        final String plan =
+                release(draft, new PlanDrafts.Given(NOW.plus(Duration.ofHours(4)), 50_000_000L))
+                        .plan()
+                        .id();
+        run.deputySwitches().set("project", plan, true);
+
+        assertThat(helpers(plan, 31))
+                .as("29 for the issues and 2 for the deputy")
+                .singleElement()
+                .satisfies(
+                        key ->
+                                assertThat(
+                                                org.fuin.porelo.planner.core.work.PlanTaskKeys
+                                                        .DEPUTY
+                                                        .names(key))
+                                        .as("the deputy")
+                                        .isTrue());
+        assertThat(told).as("the log").anySatisfy(line -> assertThat(line).contains("key"));
+    }
+
+    /** Lets a plan's deputy and then its assistant be looked after once; the keys of the Starts. */
+    private List<String> helpers(final String plan, final int keys) {
+        final List<String> sent = new ArrayList<>();
+        final org.fuin.porelo.planner.core.porelo.TaskLookup find =
+                (project, key) ->
+                        sent.contains(key)
+                                ? new org.fuin.porelo.planner.core.porelo.TaskLookup.Found.Task(
+                                        "box",
+                                        org.fuin.porelo.planner.core.porelo.TaskLookup.State
+                                                .RUNNING)
+                                : new org.fuin.porelo.planner.core.porelo.TaskLookup.Found
+                                        .NotFound();
+        final org.fuin.porelo.planner.core.deputy.PlanDeputies.Project project =
+                new org.fuin.porelo.planner.core.deputy.PlanDeputies.Project(
+                        "project",
+                        () ->
+                                Map.of(
+                                        plan,
+                                        org.fuin.porelo.planner.core.deputy.PlanDeputies.Standing
+                                                .RUNNING),
+                        id -> "Round 14",
+                        () -> f.store.work,
+                        () -> ReleaseRepositories.ownRepository(f.store.current),
+                        () -> false,
+                        id -> false,
+                        new org.fuin.porelo.planner.core.deputy.DeputyWrites(record, codec));
+        final org.fuin.porelo.planner.core.deputy.PlanDeputies.Porelo porelo =
+                new org.fuin.porelo.planner.core.deputy.PlanDeputies.Porelo(
+                        offer -> {
+                            sent.add(offer.callerKey());
+                            return new org.fuin.porelo.planner.core.porelo.PoreloStarts.Outcome
+                                    .Started("box");
+                        },
+                        find,
+                        new RunStops(
+                                find,
+                                (name, container) ->
+                                        new org.fuin.porelo.planner.core.porelo.TaskStops.Outcome
+                                                .NoAnswer()),
+                        new org.fuin.porelo.planner.core.porelo.KeyStocks() {
+                            @Override
+                            public StockLeft left(final String name, final String purpose) {
+                                return new StockLeft.Count(keys - sent.size());
+                            }
+
+                            @Override
+                            public EndStock end(final String name, final String purpose) {
+                                throw new AssertionError("a helper ends no stock");
+                            }
+                        },
+                        new org.fuin.porelo.planner.core.porelo.FakeStartsHolds(),
+                        (name, key) -> null,
+                        (name, role) -> null,
+                        org.fuin.porelo.planner.core.porelo.SignInAsks.NONE);
+        final org.fuin.porelo.planner.core.deputy.LiveDeputy live =
+                new org.fuin.porelo.planner.core.deputy.LiveDeputy(
+                        new org.fuin.porelo.planner.core.watch.ObservedTime(clock), clock);
+        new org.fuin.porelo.planner.core.deputy.PlanDeputies(
+                        project,
+                        porelo,
+                        (id, model) ->
+                                org.fuin.porelo.planner.core.deputy.PlanTaskUsage.Standing.UNDER,
+                        live,
+                        clock,
+                        () -> {},
+                        () -> {},
+                        told::add)
+                .look();
+        new org.fuin.porelo.planner.core.deputy.PlanAssistants(
+                        project,
+                        porelo,
+                        new org.fuin.porelo.planner.core.deputy.PlanAssistants.Plans() {
+                            @Override
+                            public org.fuin.porelo.planner.core.deputy.PlanTaskUsage.Standing usage(
+                                    final String id, final String model) {
+                                return org.fuin.porelo.planner.core.deputy.PlanTaskUsage.Standing
+                                        .UNDER;
+                            }
+
+                            @Override
+                            public ReleaseRepositories wanted(final String id) {
+                                return DeputyKeys.beforeAssistant(
+                                        Objects.requireNonNull(
+                                                Objects.requireNonNull(run.plans(id)).plan()),
+                                        run.snapshot(),
+                                        f.store.current,
+                                        f.store.work,
+                                        NOW);
+                            }
+                        },
+                        live,
+                        clock,
+                        told::add)
+                .look();
+        return sent;
+    }
+
+    @Test
+    void aPlanReleasedWithTheNumberProposedHasAKeyLeftForItsAssistant() {
+        // Harm: the assistant never starts, and the person has to know of keys to see why.
+        final PlanReleases.Draft draft = draft(walk());
+        final PlanReleases.DraftRelease proposed = draft.release();
+        assertThat(proposed.heldBack()).as("the story that waits for the others").isEqualTo(3);
+        final int released =
+                proposed.firstTasks()
+                        + proposed.heldBack()
+                        + proposed.laterTasks()
+                        + proposed.deputyStarts()
+                        + proposed.assistantStarts();
+        final Plan plan =
+                release(draft, new PlanDrafts.Given(NOW.plus(Duration.ofHours(4)), 50_000_000L))
+                        .plan();
+
+        assertThat(kept(plan, run.snapshot()))
+                .as("with its deputy switched off")
+                .isLessThan(released);
+        final org.fuin.porelo.planner.core.work.Snapshot on =
+                run.snapshot()
+                        .withDeputies(
+                                Map.of(
+                                        plan.id(),
+                                        PlanDeputy.NONE
+                                                .switched(true, NOW)
+                                                .ordered(
+                                                        new PlanDeputy.Current(
+                                                                "key",
+                                                                f.store.work.roles().get("deputy"),
+                                                                NOW))
+                                                .running("box", NOW)));
+        assertThat(kept(plan, on)).as("once the deputy drew its key").isLessThan(released - 1);
+
+        final Map<String, Run> runs = new java.util.HashMap<>(on.runs());
+        runs.replaceAll(
+                (key, each) -> each.story().equals("ST1") ? readOnceWithFindings(each) : each);
+        assertThat(kept(plan, on.withRuns(on.generation(), runs)))
+                .as("after one build and a blocking reading of each of its three issues")
+                .isLessThan(released - 1 - 1 - 3);
+    }
+
+    /** The keys a plan's assistant has to leave in the stock. */
+    private int kept(final Plan plan, final org.fuin.porelo.planner.core.work.Snapshot record) {
+        return keys(
+                DeputyKeys.beforeAssistant(
+                        plan, record, f.store.current, run.rules().current(), NOW));
+    }
+
+    /** The run once its build ended and the first reading of each issue found what blocks. */
+    private static Run readOnceWithFindings(final Run r) {
+        final Map<String, NextStep.Progress> read = new java.util.LinkedHashMap<>();
+        r.issues()
+                .forEach(
+                        (issue, progress) ->
+                                read.put(
+                                        issue,
+                                        new NextStep.Progress(
+                                                new ReadingCycle.Rounds(
+                                                        1, progress.rounds().roundsMost(), false),
+                                                List.of(),
+                                                false,
+                                                "NONE",
+                                                "")));
+        return new Run(
+                r.id(),
+                r.plan(),
+                r.story(),
+                r.to(),
+                r.mode(),
+                r.comment(),
+                r.coordinator(),
+                r.readingRounds(),
+                r.issueReadingRounds(),
+                r.repositories(),
+                r.since(),
+                List.of(),
+                read,
+                r.stopped(),
+                r.halted(),
+                r.pending(),
+                r.places(),
+                List.of(),
+                r.heldBack());
     }
 
     private static int keys(final ReleaseRepositories wanted) {
@@ -497,8 +807,8 @@ class PlanReleaseSentenceTest {
         assertThat(release.firstTasks()).as("one first task each").isEqualTo(2);
         assertThat(release.heldBack()).as("none held back").isZero();
         assertThat(release.firstTasks() + release.heldBack() + release.laterTasks())
-                .as("two first tasks with one issue each, two rounds")
-                .isEqualTo(12);
+                .as("for each issue its build, two readings and the rework between them")
+                .isEqualTo(8);
         assertThat(release.repositories().wanted())
                 .as("the repository its first tasks start in")
                 .containsEntry("alpha", 2);
@@ -506,7 +816,7 @@ class PlanReleaseSentenceTest {
     }
 
     @Test
-    void sevenFirstTasksProposeFortyTwo() {
+    void sevenFirstTasksProposeTwentyEight() {
         allUnattended();
         final Map<String, List<Issue>> seven = new java.util.LinkedHashMap<>();
         for (int each = 1; each <= 7; each++) {
@@ -517,7 +827,7 @@ class PlanReleaseSentenceTest {
 
         assertThat(release.firstTasks() + release.heldBack() + release.laterTasks())
                 .as("seven first tasks")
-                .isEqualTo(42);
+                .isEqualTo(28);
     }
 
     /** Sets the draft's scope as it stands and the modes given, as the person's put does. */

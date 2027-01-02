@@ -534,9 +534,10 @@ baselines and forecasts are kept per story, and per issue of no story.
   number from 1,000,000 to 100,000,000,000; a release without either, or with one out of range, is refused as
   InvalidSettings before any mark is written, a wrong end also for a plan the project does not hold. The draft answers
   what its release has to name, computed at each read and never written: the first tasks, those held back, one reading
-  and, for each further round, a rework and a reading of each issue an agent works, the repositories and the issues a
-  person works. A plan that is no longer a draft is not released again. A DRAFT_CHANGED changes nothing of a plan that is no
-  draft.
+  and, for each further round, a rework and a reading of each issue an agent works, the starts of the plan's deputy and
+  of its assistant, the repositories and the issues a person works. An issue that waits for another story's counts as
+  held back, as the release's order holds it back. The running plan counts what it still needs by the same rule. A plan
+  that is no longer a draft is not released again. A DRAFT_CHANGED changes nothing of a plan that is no draft.
 - **The person chooses each story's work mode in the draft.** The draft answers, for each story and issue of no story
   whose order would be made, the modes its work rule names and the one chosen: the person's choice, else the mode a
   plan takes by default, the unattended mode where the rule offers it, else its first. A put names the choices whole,
@@ -1007,7 +1008,7 @@ baselines and forecasts are kept per story, and per issue of no story.
 - **The plan says why it starts nothing** in the board's `planHeld`, with `placedAt`, when its placements were read:
   STARTS_HELD with each hold of the account's starts Porelo lists (an answer Porelo did not give is never read as
   none, and a refusal for holds none of which can be read names one hold of the kind `unreadable`), VAULT_LOCKED
-  (the placements rest on the last read), USAGE_REACHED, NO_DEPUTY, RECORDS_UNREAD and FUNCTION_NOT_OFFERED, which
+  (the placements rest on the last read), USAGE_REACHED, RECORDS_UNREAD and FUNCTION_NOT_OFFERED, which
   names every function missing, that of a rework starting anew among them, and stands too while orders a stop cut off
   wait for one, but not while they wait for a store or a record out of reach. RECORDS_UNREAD stands until the planner's
   Watch of Porelo's task records has had its first answer from porelod, so the plan starts nothing it cannot yet see
@@ -1019,22 +1020,20 @@ baselines and forecasts are kept per story, and per issue of no story.
   read as none: USAGE_REACHED then keeps every agent. A change of
   it on porelod's Watch wakes every followed plan, whose next pass reads them afresh, so a plan goes on by
   itself once a limit ends; the planner never ends a limit itself when its time passes, porelod's next answer does.
-  NO_DEPUTY stands for each plan by itself, while its own [deputy](#a-plans-deputy) does not live. In mock mode
-  neither stands. Porelo's restart hold is a reason of STARTS_HELD like every other hold, which the
-  person lifts; while it stands alone, the task of a Start sent before the planner's own restart is still looked for,
-  and one not found is judged only after the lift. STARTS_HELD and VAULT_LOCKED keep every offer, as Porelo or the vault refuse its Start anyway;
-  FUNCTION_NOT_OFFERED keeps each offer whose own start needs the function, a pressed one included;
-  RECORDS_UNREAD, USAGE_REACHED and NO_DEPUTY keep only the offers of the plan's groups, never one the person pressed
-  for or one of no group. A plan that cannot be read, as its files or the computer's installation cannot be, starts
-  nothing while that lasts, a pressed offer included: each offer of it waits as NOT_PLACED, whose words say so, and is
-  asked again at a later pass, while the project's other plans and the offers of no plan go on. After each pass with a
-  running plan the reasons that stand are written to the plan, outside the pass's locks, and only what differs from
-  those the plan holds becomes a
-  PLAN_HELD or PLAN_RESUMED event of the planner, written once against the plan as it stands: a reason a stopped
-  planner left behind ends at the first pass after its restart, and a new plan takes the reasons that stand. A write
-  that fails is logged with its cause and keeps no offer back. The plan goes on by itself at the next pass after the
-  reason is gone, a lifted hold being one that Porelo's Watch tells. An offer held back for a reason is kept and asks
-  nobody.
+  In mock mode neither stands. A [deputy](#a-plans-deputy) that does not run is none of these reasons. Porelo's restart
+  hold is a reason of STARTS_HELD like every other hold, which the person lifts; while it stands alone, the task of a
+  Start sent before the planner's own restart is still looked for, and one not found is judged only after the lift.
+  STARTS_HELD and VAULT_LOCKED keep every offer, as Porelo or the vault refuse its Start anyway; FUNCTION_NOT_OFFERED
+  keeps each offer whose own start needs the function, a pressed one included; RECORDS_UNREAD and USAGE_REACHED keep
+  only the offers of the plan's groups, never one the person pressed for or one of no group. A plan that cannot be read,
+  as its files or the computer's installation cannot be, starts nothing while that lasts, a pressed offer included: each
+  offer of it waits as NOT_PLACED, whose words say so, and is asked again at a later pass, while the project's other
+  plans and the offers of no plan go on. After each pass with a running plan the reasons that stand are written to the
+  plan, outside the pass's locks, and only what differs from those the plan holds becomes a PLAN_HELD or PLAN_RESUMED
+  event of the planner, written once against the plan as it stands: a reason a stopped planner left behind ends at the
+  first pass after its restart, and a new plan takes the reasons that stand. A write that fails is logged with its cause
+  and keeps no offer back. The plan goes on by itself at the next pass after the reason is gone, a lifted hold being one
+  that Porelo's Watch tells. An offer held back for a reason is kept and asks nobody.
 - **A plan starts nothing past its own usage bound**: before each pass the planner reads Porelo's task records once for
   every running plan of the project, from the first of them on, and sums for each plan the tokens of its own tasks,
   running ones and its deputies and assistants included, against the plan's total and against each model's bound, by the
@@ -1281,18 +1280,30 @@ baselines and forecasts are kept per story, and per issue of no story.
 
 ### A plan's deputy
 
-Where the work rules name a role with the right `decide`, each running plan has a task of its own of that role, its
-deputy, which reads the plan's watch and answers what is a deputy's to answer. Without such a role no deputy starts,
-nothing of this is asked or held, and what needs a person waits for the person.
+Where the work rules name a role with the right `decide`, a running plan can have a task of its own of that role, its
+deputy, which reads the plan's watch and answers what is a deputy's to answer. It has one while the person switched it
+on, and is off until then. Without such a role no deputy starts, and what needs a person waits for the person.
 
-- **The deputy starts first.** The plan's groups wait with NO_DEPUTY until its deputy has called the planner once.
-  Offers the person pressed for and those of no group go on, and so do the project's other plans.
+- **The person switches it** at the plan's release (`deputy` of the release) or later
+  (`PUT /projects/{project}/plans/{plan}/deputy` with `on`), for each plan by itself and never by a task. Both are
+  refused as InvalidSettings where the work rules name no role of a deputy, and the later one as NoPlan for a plan that
+  does not run. A release writes the start and the switch in one write, with one event each. The same value again
+  writes nothing. The switch keeps its value while the work rules name no such role, and no deputy runs then.
+- **The plan never waits for it.** Its groups start whether the deputy runs or not.
+- **Switched off, it has no rights from that write on.** An answer is taken before it or refused. Its task is stopped at
+  once; until it is gone, each of its calls on the plan's work is refused as NotThisPlan and every other write as
+  OperationNotGranted. Switched on again, a new one starts as soon as the old task is gone, without waiting for the
+  interval. One whose start Porelo has not answered yet gets no rights back either: its task is stopped once it is
+  known, no new one starts before that, and `why` says so.
+- **The plan's answer says how it stands**: OFF, STARTING, RUNNING, or NOT_RUNNING with `why`, a sentence for the
+  person. The windows are told through `GET /plans/events` when that changes, without an event of the plan.
 - **It starts only with its operations released.** The planner asks Porelo before a plan is released, which it refuses
-  naming what the project does not release, and again before each start of a deputy, where the plan's reason names it.
+  naming what the project does not release, whether the deputy is switched on or not, and again before each start of a
+  deputy, where `why` names it.
   The start names exactly the tools of the role, and none goes to a Porelo that does not judge tools.
 - **It takes no place of the plan's work**: no lane, no place in progress, no repository and no workspace. Its start
   names the agent and the model the work rules' `deputy` names; without them Porelo takes the one agent signed in, and
-  refuses the start where several are. The plan's reason and the log then give its words.
+  refuses the start where several are. `why` and the log then give its words.
 - **It lives while its task stands and its last call is no older than two intervals** (`deputy.interval` of the work
   rules, 10 minutes unless they say otherwise). Any call of its task to an operation of the plan counts, found by the
   key its start was given and never by its name.
@@ -1302,28 +1313,32 @@ nothing of this is asked or held, and what needs a person waits for the person.
   a gap, so its own restart, a suspend or a jump of the clock begins it anew. While a new deputy could not start, as
   with a hold on starts, a locked vault, the usage limit of its own agent or no key, a silent one is left running.
 - **A deputy starts at most once an interval**, whatever ended the one before. One whose certificate ends is replaced
-  one interval earlier. One a restart of this computer took down is waited for where a person can let it go on, and the
-  plan's reason says so; one that cannot come back counts as ended.
+  one interval earlier. One a restart of this computer took down is waited for where a person can let it go on, and
+  `why` says so; one that cannot come back counts as ended.
 - **Its key stands in the work record before its start is sent.** A planner that stops in between finds the task by the
   key and starts no second one, and a start without an answer is sent again only under the same key.
 - **It draws from the plan's own stock**, by a key released for the project's own repository. A release and the plan's
-  stock count one key for each four hours the plan runs, and the last key that fits the deputy is kept for it before any
-  group. A start the person presses may take that last key. Without one the plan's reason asks for keys and nothing is
-  sent.
+  stock count one key for each four hours the plan runs and one for the deputy that takes the last one's place an
+  interval before the plan's end, whether it is switched on or not. While it is on, the last key that fits the deputy is kept for it
+  before any group. A start the person presses may take that last key. Without one `why` asks for keys and nothing is
+  sent. The first keys are certified only after the release, and nobody tells the planner how that goes. So for one
+  polling period (`planner.poll-interval`) after it, while no task of the plan drew a key yet, the deputy counts as
+  starting.
 - **It counts against the plan's usage bound**, one that was replaced included, since its key names its plan. At a
-  reached bound no new one starts, neither the first nor a replacement, and the plan's reason says so; one at work goes
+  reached bound no new one starts, neither the first nor a replacement, and `why` says so; one at work goes
   on, a silent one too. Raising the bound lets a new one start. None starts before the planner read the plan's usage,
   which it does without waiting for the deputy. Where a model has a bound of its own, a deputy the work rules name no
   model for leaves that bound's sum unknown, which counts as reached.
 - **The end of the plan or of its role in the work rules stops it**, also after a restart of the planner. Work rules
-  that cannot be read change nothing for a plan that runs. While work rules with a fault name no deputy role, a planner
-  started anew holds the project's plans if its work record keeps a deputy of any of them, until the rules are mended.
+  that cannot be read change nothing for a plan that runs. One already told to end is stopped all the same. While work
+  rules with a fault name no deputy role, a plan whose deputy is switched on still keeps the last key for it.
 - **The deputies of one project's plans are looked after one after the other.** A deputy's start that builds an image
   delays the checks of the project's other plans until Porelo answers it; other projects go on, and an assistant's start
   delays no deputy.
-- **The work record keeps when it ran and what it did**, each answer and report with its time and issue, and one plan's
-  answer names them as `deputy`; a list of plans does not. A project keeps at most 4000 such times and acts over all its
-  plans and then drops the oldest, so the record can always be written.
+- **The work record keeps when it was switched, when it ran and what it did**, each answer and report with its time and
+  issue, and one plan's answer names them as `deputy`; a list of plans does not. A project keeps at most 4000 such
+  switches, times and acts over all its plans and then drops the oldest, so the record can always be written; whether a
+  deputy is on is kept apart. In a record written before the switch each deputy is off.
 
 ### A plan's assistant
 
@@ -1333,13 +1348,12 @@ the [deputy](#a-plans-deputy), under the same rules for its key, its replacement
 these differences:
 
 - **No plan waits for it.** What keeps an assistant from starting stands in the planner's log and is no reason of the
-  plan. It takes no lane and no place in progress.
-- **It starts after the deputy.** While the work rules name a deputy's role, an assistant starts only while its plan's
-  deputy lives; without one it starts by itself. One that runs goes on when the deputy falls silent.
+  plan; a stock still waiting for its first keys is not logged. It takes no lane and no place in progress.
+- **It is never switched and waits for no deputy.** Each running plan has one, whether its deputy runs or not.
 - **It takes no key the plan needs.** It starts only while the plan's stock holds more keys that fit it than the plan's
-  open work and its deputy still want, the readings and reworks its rounds still allow among them, in each of their
-  repositories, and never before each story of the plan was ordered. A release and the plan's stock count one key for
-  each four hours the plan runs for it too, the first among the first tasks and the others among the later ones.
+  open work and its deputy, where that is switched on, still want, the readings and reworks its rounds still allow
+  among them, in each of their repositories, and never before each story of the plan was ordered. A release and the
+  plan's stock count its starts as they count the deputy's.
 - **It counts against the plan's usage bound**, one that was replaced included, since its key names its plan. At a
   reached bound, and before the planner read the plan's usage, none starts, and one that runs goes on.
 - **It lives while it calls.** Any certified call below its plan counts, a read of the plan, its events, its report or

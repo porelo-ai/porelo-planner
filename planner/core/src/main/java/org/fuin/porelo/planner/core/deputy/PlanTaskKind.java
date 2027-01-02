@@ -67,6 +67,16 @@ interface PlanTaskKind {
     Snapshot withKept(Snapshot work, Map<String, PlanDeputy> tasks);
 
     /**
+     * Whether the person wants a plan to have one.
+     *
+     * @param task the plan's task as recorded
+     * @return whether the plan is switched on for it; true for a kind nobody switches
+     */
+    default boolean on(final PlanDeputy task) {
+        return true;
+    }
+
+    /**
      * Why the planner stopped a silent one.
      *
      * @return the reason its plan's event names

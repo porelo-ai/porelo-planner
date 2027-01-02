@@ -1403,7 +1403,7 @@ public final class WorkRecord implements AutoCloseable {
                                     mine.laidOn(
                                             seen.getOrDefault(plan, PlanDeputy.NONE),
                                             now.getOrDefault(plan, PlanDeputy.NONE))));
-            return laid;
+            return org.fuin.porelo.planner.core.deputy.DeputyRecord.bounded(laid);
         }
 
         /**
@@ -1689,6 +1689,41 @@ public final class WorkRecord implements AutoCloseable {
                     planToTell.set(true);
                 }
                 return committed;
+            } finally {
+                mutex.unlock();
+                tellPlanUnlocked();
+            }
+        }
+
+        /** Commits a change of the plan and one of the record by one write under the mutex. */
+        @Override
+        public void commitPlanLines(
+                final String id,
+                final java.util.function.LongFunction<List<String>> lines,
+                final java.util.function.UnaryOperator<Snapshot> change) {
+            mutex.lock();
+            try {
+                requirePlanWritable(id);
+                final PlanJournal plan = journalOf(id);
+                // A plan that cannot be read refuses here, before anything is written.
+                long last = plan.last();
+                final List<PlanStore.Line> events =
+                        new java.util.ArrayList<>(
+                                plan.number(stored.planEvents().getOrDefault(id, List.of())));
+                for (final PlanStore.Line line : events) {
+                    last = Math.max(last, line.revision());
+                }
+                // Numbered here already, as the write numbers only those of revision 0.
+                for (final String line : lines.apply(last + 1)) {
+                    events.add(new PlanStore.Line(++last, line));
+                }
+                writeNext(
+                        now -> {
+                            final Map<String, List<PlanStore.Line>> carried =
+                                    new java.util.LinkedHashMap<>(now.planEvents());
+                            carried.put(id, events);
+                            return change.apply(now).withPlanEvents(carried);
+                        });
             } finally {
                 mutex.unlock();
                 tellPlanUnlocked();

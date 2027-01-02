@@ -213,7 +213,13 @@ List<(String, bool)> releasePlaceParts(List<String> repositories, bool wholeProj
 @immutable
 class ReleaseProposal {
   /// Takes the parts.
-  const ReleaseProposal({required this.first, required this.held, required this.readings});
+  const ReleaseProposal({
+    required this.first,
+    required this.held,
+    required this.readings,
+    this.deputy = 0,
+    this.assistant = 0,
+  });
 
   /// Proposes for [first] first tasks and [held] issues held back, each of [rounds] (one entry per open issue an
   /// agent works, held back ones included) taking one reading and, for each further round, a rework and a reading.
@@ -229,7 +235,13 @@ class ReleaseProposal {
   /// The readings and reworks.
   final int readings;
 
-  int get _sum => first + held + readings;
+  /// The starts of the plan's deputy, which count while it is switched off too; 0 for work with none.
+  final int deputy;
+
+  /// The starts of the plan's assistant; 0 for work with none.
+  final int assistant;
+
+  int get _sum => first + held + readings + deputy + assistant;
 
   /// The number proposed, never more than one release may name.
   int get tasks => min(_sum, releaseTasksMost);
@@ -240,6 +252,8 @@ class ReleaseProposal {
       'Proposed: $first first task${first == 1 ? '' : 's'}',
       if (held > 0) '$held held back',
       if (readings > 0) '$readings for readings and rework',
+      if (deputy + assistant > 0)
+        '${deputy + assistant} for ${[if (deputy > 0) 'the deputy', if (assistant > 0) 'the assistant'].join(' and ')}',
     ].join(' + ');
     return _sum > releaseTasksMost ? '$parts, cut to $releaseTasksMost' : parts;
   }

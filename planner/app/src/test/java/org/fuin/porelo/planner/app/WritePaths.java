@@ -868,7 +868,7 @@ final class WritePaths {
                                                         + "},\"end\":\""
                                                         + PlanEnds.END
                                                         + "\","
-                                                        + "\"tokens\":600000000}");
+                                                        + "\"tokens\":600000000,\"deputy\":false}");
                                 if (rig.work().work(story) == null) {
                                     throw new AssertionError(
                                             "The story is ordered, but: " + released);
@@ -1004,7 +1004,7 @@ final class WritePaths {
                                                         + "},\"end\":\""
                                                         + PlanEnds.END
                                                         + "\","
-                                                        + "\"tokens\":600000000}");
+                                                        + "\"tokens\":600000000,\"deputy\":false}");
                                 if (rig.work().work(story) == null) {
                                     throw new AssertionError(
                                             "The story is ordered, but: " + released);
@@ -1517,7 +1517,7 @@ final class WritePaths {
                 new Entry(
                         "the starts, signs and ends of a plan's deputy and of its assistant",
                         Set.of(),
-                        Set.of("DeputyWrites.change"),
+                        Set.of("DeputyWrites.written"),
                         null,
                         "It writes the plan's task in the work record alone, with the plan's event"
                                 + " of it, and asks no store or tracker."));
@@ -1654,6 +1654,13 @@ final class WritePaths {
                         "renamePlan",
                         "It writes one event to the plan's log alone, under the record's lock, reads"
                                 + " no board and asks no store or tracker."));
+        all.add(
+                undriven(
+                        "switchDeputy",
+                        "It writes the plan's deputy in the work record with its event of the"
+                                + " plan's log in one write, under the record's lock, reads no"
+                                + " board and asks no store or tracker; the same value again"
+                                + " writes nothing."));
         all.add(
                 undriven(
                         "markPlanRead",
@@ -2110,7 +2117,7 @@ final class WritePaths {
                         + draft.revision()
                         + "},\"end\":\""
                         + PlanEnds.END
-                        + "\",\"tokens\":600000000}");
+                        + "\",\"tokens\":600000000,\"deputy\":false}");
         return draft.id();
     }
 
@@ -2140,7 +2147,7 @@ final class WritePaths {
                         + draft.revision()
                         + "},\"end\":\""
                         + PlanEnds.END
-                        + "\",\"tokens\":600000000}");
+                        + "\",\"tokens\":600000000,\"deputy\":false}");
         for (final var run : rig.work().snapshot().runs().values()) {
             if (!draft.id().equals(run.plan())) {
                 continue;
@@ -2336,7 +2343,7 @@ final class WritePaths {
                         + draft.revision()
                         + "},\"end\":\""
                         + PlanEnds.END
-                        + "\",\"tokens\":600000000}");
+                        + "\",\"tokens\":600000000,\"deputy\":false}");
         rig.atWorkBesideItsDeputy(draft.id());
         return draft.id();
     }

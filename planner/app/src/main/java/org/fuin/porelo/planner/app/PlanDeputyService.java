@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.app;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -18,6 +17,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.deputy.DeputyKeys;
+import org.fuin.porelo.planner.core.deputy.DeputyState;
 import org.fuin.porelo.planner.core.deputy.DeputyWrites;
 import org.fuin.porelo.planner.core.deputy.LiveDeputy;
 import org.fuin.porelo.planner.core.deputy.PlanAssistants;
@@ -61,9 +61,13 @@ final class PlanDeputyService implements AutoCloseable {
 
     private final Consumer<String> changed;
 
+    private final Runnable shown;
+
     private final Function<String, PlacedOffers.@Nullable Decision> placed;
 
     private final LiveDeputy live;
+
+    private final Duration keyWait;
 
     private final Clock clock;
 
@@ -129,9 +133,13 @@ final class PlanDeputyService implements AutoCloseable {
      * @param porelo makes Porelo as the deputies of one project need it
      * @param followed names the projects that go on, with a window or without one
      * @param changed told a project of which a plan's deputy lives now or no longer; must not wait
+     * @param shown told that a plan's deputy stands otherwise, which no event of a plan says; must
+     *     not wait
      * @param placed what a project's plans decided at the last pass, which names those at their
      *     usage bound; null before one
      * @param live judges whether a deputy lives
+     * @param keyWait how long after its release a plan's first keys are waited for before a deputy
+     *     or an assistant says that none is left, as long as an offer waits before it asks
      * @param clock the time source
      */
     PlanDeputyService(
@@ -139,15 +147,19 @@ final class PlanDeputyService implements AutoCloseable {
             final Supplier<PlanDeputies.Porelo> porelo,
             final Supplier<Set<String>> followed,
             final Consumer<String> changed,
+            final Runnable shown,
             final Function<String, PlacedOffers.@Nullable Decision> placed,
             final LiveDeputy live,
+            final Duration keyWait,
             final Clock clock) {
         this.projects = projects;
         this.porelo = porelo;
         this.followed = followed;
         this.changed = changed;
+        this.shown = shown;
         this.placed = placed;
         this.live = live;
+        this.keyWait = keyWait;
         this.clock = clock;
     }
 
@@ -176,8 +188,19 @@ final class PlanDeputyService implements AutoCloseable {
     }
 
     /**
-     * Looks after one project's deputies and assistants on the caller's thread, the deputies first:
-     * an assistant waits for its plan's.
+     * Has the deputies and the starts of a project looked at now, as a person switched a deputy;
+     * off the caller's thread.
+     *
+     * @param project the project's checked name
+     */
+    void switched(final String project) {
+        soon(project);
+        changed.accept(project);
+    }
+
+    /**
+     * Looks after one project's deputies and assistants on the caller's thread, the deputies first,
+     * as both draw from one stock.
      *
      * @param project the project's checked name
      */
@@ -201,7 +224,7 @@ final class PlanDeputyService implements AutoCloseable {
     }
 
     /**
-     * What the deputies of a project's plans keep back.
+     * Which of a project's plans keep a key for their deputy.
      *
      * @param project the project's checked name
      * @return the project's deputies, none where the planner writes no plan
@@ -209,6 +232,19 @@ final class PlanDeputyService implements AutoCloseable {
     PlanStarts.Deputies of(final String project) {
         final @Nullable Kept its = kept(project);
         return its == null ? PlanStarts.Deputies.NONE : its.deputies();
+    }
+
+    /**
+     * How a plan's deputy stands now.
+     *
+     * @param project the project's checked name
+     * @param plan the plan's id
+     * @param running whether the plan runs
+     * @return its state
+     */
+    DeputyState state(final String project, final String plan, final boolean running) {
+        final @Nullable Kept its = kept(project);
+        return its == null ? DeputyState.OFF : its.deputies().state(plan, running);
     }
 
     /**
@@ -267,6 +303,7 @@ final class PlanDeputyService implements AutoCloseable {
                                         .board()
                                         .faults()
                                         .contains(StoreException.VaultLocked.FAULT),
+                        plan -> keysToCome(work, plan),
                         writes);
         final Consumer<String> told =
                 line -> LOG.warn("In project {} {}", LogText.of(project), whole(line));
@@ -278,10 +315,10 @@ final class PlanDeputyService implements AutoCloseable {
                         live,
                         clock,
                         () -> changed.accept(project),
+                        shown,
                         told);
         final PlanAssistants assistants =
-                new PlanAssistants(
-                        plans, porelo.get(), needs(project, work, deputies), live, clock, told);
+                new PlanAssistants(plans, porelo.get(), needs(project, work), live, clock, told);
         return new Kept(work, deputies, assistants);
     }
 
@@ -299,14 +336,8 @@ final class PlanDeputyService implements AutoCloseable {
     }
 
     /** What the plans of a project need before their assistants do. */
-    private PlanAssistants.Plans needs(
-            final String project, final WorkRun work, final PlanDeputies deputies) {
+    private PlanAssistants.Plans needs(final String project, final WorkRun work) {
         return new PlanAssistants.Plans() {
-            @Override
-            public boolean deputyReady(final String plan) {
-                return deputies.missing(List.of(plan)).isEmpty();
-            }
-
             @Override
             public PlanTaskUsage.Standing usage(final String plan, final String model) {
                 return PlanDeputyService.this.usage(project, plan, model);
@@ -371,6 +402,23 @@ final class PlanDeputyService implements AutoCloseable {
             }
         }
         return id;
+    }
+
+    /** Whether the first keys of a plan may still be certified; not of one that cannot be read. */
+    private boolean keysToCome(final WorkRun work, final String id) {
+        for (final Plans plans : work.allPlans()) {
+            if (plans.id().equals(id)) {
+                try {
+                    final @Nullable Plan plan = plans.forStarts();
+                    return plan != null
+                            && DeputyKeys.firstToCome(
+                                    plan, work.snapshot(), keyWait, clock.instant());
+                } catch (final RuntimeException unread) {
+                    return false;
+                }
+            }
+        }
+        return false;
     }
 
     /** How each plan of the project stands; one that is over or was never released is not named. */

@@ -60,10 +60,11 @@ class _MadeAtTheNextRead extends MockPlanningSource {
     int seen, {
     required DateTime end,
     required int tokens,
+    required bool deputy,
   }) async {
     analysesNotMade['$project/$plan'] = "The project's board could not be read";
     try {
-      return await super.releasePlan(project, plan, seen, end: end, tokens: tokens);
+      return await super.releasePlan(project, plan, seen, end: end, tokens: tokens, deputy: deputy);
     } finally {
       analysesNotMade.remove('$project/$plan');
       draftAnalyses['$project/$plan'] = 'an-1';
@@ -166,6 +167,19 @@ void main() {
     expect(example, findsNothing);
     expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
     semantics.dispose();
+  });
+
+  // Harm: a draft, which no deputy works for yet, shows an empty row and marks of one.
+  testWidgets("a draft's picture has no row and no marks of a deputy its release offers", (tester) async {
+    final (source, board) = await _over(tester, mockPlanningBoard());
+    final draft = await source.createDraft('demo', const [PlanDraftIssue(issue: 'F444', story: _st292)]);
+    expect(draft.plan.deputy, isNotNull, reason: 'the release offers one');
+    await _show(tester, board, draft.id);
+
+    expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
+    for (final words in ['Deputy', "deputy's answer", "deputy's report", 'deputy on', 'deputy off']) {
+      expect(find.text(words), findsNothing, reason: words);
+    }
   });
 
   // Harm: the press takes an issue out that no such check names, leaves one in, drops how the person chose to have a

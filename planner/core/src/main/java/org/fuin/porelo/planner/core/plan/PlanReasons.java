@@ -82,6 +82,14 @@ public final class PlanReasons {
                     "DEPUTY_SILENT",
                     "The plan's deputy was silent for two intervals, so the planner stopped it.");
 
+    /** The person switched the plan's deputy on. */
+    public static final Reason DEPUTY_SWITCHED_ON =
+            new Reason("DEPUTY_SWITCHED_ON", "The person switched the plan's deputy on.");
+
+    /** The person switched the plan's deputy off. */
+    public static final Reason DEPUTY_SWITCHED_OFF =
+            new Reason("DEPUTY_SWITCHED_OFF", "The person switched the plan's deputy off.");
+
     /** The planner stopped a plan's assistant that made no call for two intervals. */
     public static final Reason ASSISTANT_SILENT =
             new Reason(

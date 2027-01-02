@@ -68,10 +68,6 @@ public record PlanHeld(Code code, String text, List<Hold> holds, @Nullable Strin
         USAGE_REACHED("The agents' usage limit is reached."),
         /** A usage bound of this plan is reached. */
         PLAN_USAGE_REACHED("The plan's usage bound is reached."),
-        /** The plan's own deputy, which answers for the person, does not live. */
-        NO_DEPUTY(
-                "Its deputy is not running. The planner starts the deputy again by itself, and the"
-                        + " plan goes on then."),
         /** Porelo's task records are not read yet. */
         RECORDS_UNREAD("Porelo's task records are not read yet."),
         /** The plan's chat cannot be reached, so its new tasks wait; the others start. */

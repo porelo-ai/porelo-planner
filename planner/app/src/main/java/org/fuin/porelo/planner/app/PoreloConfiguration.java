@@ -197,17 +197,17 @@ public class PoreloConfiguration {
      */
     @Bean
     ListedDeputies listedDeputies() {
-        return new ListedDeputies();
+        return new ListedDeputies(Clock.systemUTC());
     }
 
     /**
-     * Keeps a deputy alive for each running plan whose work rules name a role of one; the mock mode
-     * starts none and waits for none.
+     * Keeps a deputy alive for each running plan it is switched on for; the mock mode starts none.
      *
      * @param calls the calls to porelod
      * @param projects the projects the planner plans
      * @param changes names the projects that go on
-     * @param starter holds a plan's groups back until its deputy lives
+     * @param plans told that a plan's deputy stands otherwise
+     * @param starter keeps a key of a plan's stock for its deputy
      * @param stops stops a deputy's task
      * @param stocks the stocks of certified keys
      * @param listed what the list last said of the deputies' tasks
@@ -221,11 +221,13 @@ public class PoreloConfiguration {
             final PoreloCalls calls,
             final Projects projects,
             final ChangesRegistry changes,
+            final PlanChanges plans,
             final OfferStarter starter,
             final RunStops stops,
             final KeyStocks stocks,
             final ListedDeputies listed,
             final ObservedTime observed,
+            @Value("${planner.poll-interval:3m}") final Duration pollInterval,
             final ObjectProvider<LimitFactors> limits,
             final ObjectProvider<MockMode> mode) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
@@ -248,8 +250,11 @@ public class PoreloConfiguration {
                             // A deputy may have started, whose record is not read yet.
                             projects.taskReported(project);
                         },
+                        plans::told,
                         starter::placed,
                         new LiveDeputy(observed, Clock.systemUTC()),
+                        factors.polling(
+                                StoreConfiguration.positive("planner.poll-interval", pollInterval)),
                         Clock.systemUTC());
         if (mode.getIfAvailable() == null) {
             starter.deputies(service::of);

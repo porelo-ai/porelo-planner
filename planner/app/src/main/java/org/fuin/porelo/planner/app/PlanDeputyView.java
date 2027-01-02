@@ -3,9 +3,11 @@ package org.fuin.porelo.planner.app;
 import java.util.function.Function;
 import org.fuin.porelo.contracts.planner.PlanDeputyAct;
 import org.fuin.porelo.contracts.planner.PlanDeputyRun;
+import org.fuin.porelo.contracts.planner.PlanDeputySwitch;
 import org.fuin.porelo.planner.core.TaskProtection;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.deputy.DeputyRole;
+import org.fuin.porelo.planner.core.deputy.DeputyState;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.jspecify.annotations.Nullable;
@@ -16,11 +18,13 @@ final class PlanDeputyView {
     private PlanDeputyView() {}
 
     /**
-     * When the plan's deputy ran and what it did, as the work record keeps it.
+     * How the plan's deputy stands, when it was switched and ran and what it did, as the work
+     * record keeps it.
      *
      * @param rules the project's work rules
      * @param work the project's work record
      * @param plan the plan's id
+     * @param state how the deputy stands now
      * @param protections what Porelo's record of each time it ran says of its protection
      * @return the answer, or null where the work rules name no role of a deputy
      */
@@ -28,12 +32,18 @@ final class PlanDeputyView {
             final Work rules,
             final Snapshot work,
             final String plan,
+            final DeputyState state,
             final Function<PlanDeputy.Ran, TaskProtection> protections) {
         if (DeputyRole.of(rules) == null) {
             return null;
         }
         final PlanDeputy deputy = work.deputies().getOrDefault(plan, PlanDeputy.NONE);
         return new org.fuin.porelo.contracts.planner.PlanDeputy(
+                state.kind().name(),
+                state.why(),
+                deputy.switches().stream()
+                        .map(each -> new PlanDeputySwitch(each.at().toString(), each.on()))
+                        .toList(),
                 deputy.ran().stream()
                         .map(
                                 ran -> {

@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.core.porelo;
 
 import java.time.Clock;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,35 +51,19 @@ public final class PlanStarts implements OfferStarts.Placing {
     }
 
     /** The deputies of the project's plans, as the starts depend on them. */
+    @FunctionalInterface
     public interface Deputies {
 
-        /** The deputies of a project whose work rules name no deputy role. */
-        Deputies NONE =
-                new Deputies() {
-                    @Override
-                    public Map<String, PlanHeld> missing(final Collection<String> plans) {
-                        return Map.of();
-                    }
-
-                    @Override
-                    public boolean wanted() {
-                        return false;
-                    }
-                };
+        /** The deputies of a project none of whose plans wants one. */
+        Deputies NONE = plan -> false;
 
         /**
-         * Finds the plans no group of which may start, as their deputy does not live.
+         * Whether a plan's stock keeps one certified key for its deputy.
          *
-         * @param plans the ids of running plans
-         * @return why, by the plan's id; a plan whose deputy lives is not named
+         * @param plan the plan's id
+         * @return whether the plan wants a deputy
          */
-        Map<String, PlanHeld> missing(Collection<String> plans);
-
-        /**
-         * @return whether the project's plans have deputies, for each of which one certified key is
-         *     kept
-         */
-        boolean wanted();
+        boolean keepsKey(String plan);
     }
 
     private final PlanGroups groups;
@@ -93,9 +76,6 @@ public final class PlanStarts implements OfferStarts.Placing {
 
     /** The running plans that reached a bound of their own at the last measure, by their id. */
     private Map<String, PlanUsage> overBound = Map.of();
-
-    /** Why no group of a plan starts for want of its deputy, by its id, at the last pass. */
-    private Map<String, PlanHeld> noDeputy = Map.of();
 
     /** The running plans the last measure judged. */
     private Set<String> measured = Set.of();
@@ -173,24 +153,12 @@ public final class PlanStarts implements OfferStarts.Placing {
                                 now.recordsRead(),
                                 NeededFunctions.together(missing, now.ordersLack())));
         found = runs ? reasons.shown() : null;
-        noDeputy = deputies.missing(groups.runningIds());
-        final PlacedOffers.Decision decision =
-                placed.decide(candidates, inFlight, reasons, overBound, unread, noDeputy)
-                        .measuring(measured);
-        // Shown for the project only where it is true of every plan that runs.
-        return runs && noDeputy.keySet().containsAll(groups.runningIds())
-                ? decision.showing(noDeputy.values().iterator().next())
-                : decision;
+        return placed.decide(candidates, inFlight, reasons, overBound, unread).measuring(measured);
     }
 
     @Override
-    public boolean later(final String plan) {
-        return !deputies.missing(List.of(plan)).isEmpty();
-    }
-
-    @Override
-    public boolean keepsKey() {
-        return deputies.wanted();
+    public boolean keepsKey(final String plan) {
+        return deputies.keepsKey(plan);
     }
 
     /**
@@ -203,34 +171,25 @@ public final class PlanStarts implements OfferStarts.Placing {
     public void write(final Consumer<String> told) {
         final @Nullable List<PlanHeld> reasons;
         final Map<String, PlanUsage> over;
-        final Map<String, PlanHeld> alone;
         synchronized (this) {
             reasons = found;
             over = overBound;
-            alone = noDeputy;
             found = null;
         }
         if (reasons == null) {
             return;
         }
         try {
-            held.accept(plan -> standing(reasons, alone.get(plan), over.get(plan)));
+            held.accept(plan -> standing(reasons, over.get(plan)));
         } catch (final RuntimeException failed) {
             told.accept("why the plan starts nothing was not written: " + failed);
         }
     }
 
-    /**
-     * The reasons of one plan: those every plan of the project has, its deputy's, its own bound's.
-     */
+    /** The reasons of one plan: those every plan of the project has, and its own bound's. */
     private static List<PlanHeld> standing(
-            final List<PlanHeld> every,
-            final @Nullable PlanHeld noDeputy,
-            final @Nullable PlanUsage usage) {
+            final List<PlanHeld> every, final @Nullable PlanUsage usage) {
         final List<PlanHeld> standing = new ArrayList<>(every);
-        if (noDeputy != null) {
-            standing.add(noDeputy);
-        }
         final @Nullable PlanHeld own = usage == null ? null : usage.held();
         if (own != null) {
             standing.add(own);

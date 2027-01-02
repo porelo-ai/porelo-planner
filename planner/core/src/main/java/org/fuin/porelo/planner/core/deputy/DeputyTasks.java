@@ -13,8 +13,24 @@ public interface DeputyTasks {
      * @param certifiedUntil when its certificate ends, or null where that cannot be told
      * @param afterRestart how it stands after a restart of the host
      * @param agent the agent it runs, or empty where Porelo names none
+     * @param read when the list was read
      */
-    record Listed(@Nullable Instant certifiedUntil, AfterRestart afterRestart, String agent) {}
+    record Listed(
+            @Nullable Instant certifiedUntil,
+            AfterRestart afterRestart,
+            String agent,
+            Instant read) {
+
+        /**
+         * How it stands after a restart of the host, by the newer of the list and its last call.
+         *
+         * @param called when the task last called the planner, or null while it never did
+         * @return how it stands; one that called since the list was read runs
+         */
+        public AfterRestart afterRestart(final @Nullable Instant called) {
+            return called != null && called.isAfter(read) ? AfterRestart.RUNS : afterRestart;
+        }
+    }
 
     /** How a task stands after a restart of the host. */
     enum AfterRestart {

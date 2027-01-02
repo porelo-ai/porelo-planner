@@ -227,6 +227,8 @@ public record PlanReport(
                     INPUT_CHANGED,
                     BOUND_CHANGED,
                     SCOPE_CHANGED,
+                    DEPUTY_SWITCHED_ON,
+                    DEPUTY_SWITCHED_OFF,
                     REVIEW_REACHED,
                     ATTENTION_ANSWERED ->
                     Group.DECISION;

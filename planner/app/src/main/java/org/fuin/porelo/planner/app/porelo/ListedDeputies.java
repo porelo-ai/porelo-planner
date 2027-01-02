@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.app.porelo;
 
+import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.HashMap;
@@ -19,12 +20,24 @@ public final class ListedDeputies implements DeputyTasks {
 
     private volatile Map<Named, Listed> last = Map.of();
 
+    private final Clock clock;
+
+    /**
+     * Empty before the first list.
+     *
+     * @param clock tells when a list was read
+     */
+    public ListedDeputies(final Clock clock) {
+        this.clock = clock;
+    }
+
     /**
      * Takes a list.
      *
      * @param answer the list
      */
     public void listed(final WatchAnswer answer) {
+        final Instant read = clock.instant();
         final Map<Named, Listed> now = new HashMap<>();
         final Map<Named, String> named = new HashMap<>();
         for (final Task task : answer.tasks()) {
@@ -34,7 +47,8 @@ public final class ListedDeputies implements DeputyTasks {
                         new Listed(
                                 instant(task.certifiedUntil()),
                                 afterRestart(task.afterRestart()),
-                                task.agent()));
+                                task.agent(),
+                                read));
                 final @Nullable String name = task.task();
                 if (name != null) {
                     named.put(new Named(task.project(), name), task.callerKey());

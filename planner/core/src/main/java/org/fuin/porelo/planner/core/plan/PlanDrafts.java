@@ -39,13 +39,24 @@ public final class PlanDrafts {
     }
 
     /**
-     * The end and the bound on tokens the person released a plan with, which its start writes in
-     * place of the work rules' values.
+     * What the person released a plan with: its end and its bound on tokens, which its start writes
+     * in place of the work rules' values, and whether it has a deputy.
      *
      * @param end when the plan ends
      * @param tokens the most tokens its tasks may use before it starts nothing more
+     * @param deputy whether the plan's deputy is switched on
      */
-    public record Given(Instant end, long tokens) {
+    public record Given(Instant end, long tokens, boolean deputy) {
+
+        /**
+         * A release whose plan has no deputy.
+         *
+         * @param end when the plan ends
+         * @param tokens the most tokens its tasks may use before it starts nothing more
+         */
+        public Given(final Instant end, final long tokens) {
+            this(end, tokens, false);
+        }
 
         /**
          * The end and tokens the work rules give a plan started now, as a draft proposes them.

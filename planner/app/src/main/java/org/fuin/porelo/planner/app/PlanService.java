@@ -40,10 +40,12 @@ import org.fuin.porelo.contracts.planner.PlanStoryUsed;
 import org.fuin.porelo.contracts.planner.PlanVariant;
 import org.fuin.porelo.contracts.planner.PlanVariants;
 import org.fuin.porelo.contracts.planner.ReleaseRepository;
+import org.fuin.porelo.planner.core.DeputySwitches;
 import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.deputy.DeputyState;
 import org.fuin.porelo.planner.core.plan.Baseline;
 import org.fuin.porelo.planner.core.plan.Candidates;
 import org.fuin.porelo.planner.core.plan.Forecast;
@@ -88,6 +90,8 @@ public class PlanService {
     private TaskHelds helds = new TaskHelds();
 
     private RunlessTasks runless = new RunlessTasks();
+
+    private @Nullable PlanDeputyService deputies;
 
     /**
      * Makes the service.
@@ -145,6 +149,60 @@ public class PlanService {
     void protections(final TaskHelds read, final RunlessTasks others) {
         this.helds = read;
         this.runless = others;
+    }
+
+    /**
+     * Takes what keeps the plans' deputies, which says how each stands; without it each is off.
+     *
+     * @param kept the deputies of the projects' plans
+     */
+    @Autowired
+    void deputies(final PlanDeputyService kept) {
+        this.deputies = kept;
+    }
+
+    /**
+     * Switches a running plan's deputy on or off and answers the plan, without its placements.
+     *
+     * @param project the project's checked name
+     * @param id the plan's checked id
+     * @param on whether the plan is to have a deputy
+     * @return the plan after the switch
+     * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that does not
+     *     run, {@code InvalidSettings} where the work rules name no role of a deputy, {@code
+     *     WorkRecordUnavailable} when the switch cannot be written
+     */
+    public Plan switchDeputy(final String project, final String id, final boolean on) {
+        final @Nullable FixedPlans mock = FixedPlans.answered(fixed);
+        if (mock != null) {
+            requireFixed(mock, project, id);
+            throw WorkRefusal.invalidSettings("The mock board's plan has no deputy.");
+        }
+        final org.fuin.porelo.planner.core.plan.Plan plan;
+        try {
+            plan =
+                    projects.work(project)
+                            .deputySwitches()
+                            .set(project, plans(project, id).id(), on);
+        } catch (final PlanStore.Unavailable unwritten) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw WorkRefusal.noPlan(project, "The plan does not run.");
+        }
+        lookAfterDeputy(project);
+        return alone(project, plan, false, facts(project), null);
+    }
+
+    /**
+     * Has a project's deputies looked at now, and keeps it followed: a deputy starts and is stopped
+     * with no window open too.
+     */
+    private void lookAfterDeputy(final String project) {
+        changes.keepRunning(project);
+        final @Nullable PlanDeputyService kept = deputies;
+        if (kept != null) {
+            kept.switched(project);
+        }
     }
 
     /**
@@ -931,7 +989,10 @@ public class PlanService {
             final WorkRun work = projects.work(project);
             final PlanReleases.Draft made = work.releases().create(scope, project);
             return draft(
-                    made, true, work.draftAnalysis(made.plan()), deputy(project, made.plan().id()));
+                    made,
+                    true,
+                    work.draftAnalysis(made.plan()),
+                    deputy(project, made.plan().id(), false));
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         }
@@ -956,7 +1017,8 @@ public class PlanService {
             final WorkRun work = projects.work(project);
             final PlanReleases.Draft read =
                     work.releases().read(plans(project, id), person, project);
-            return draft(read, placements, work.draftAnalysis(read.plan()), deputy(project, id));
+            return draft(
+                    read, placements, work.draftAnalysis(read.plan()), deputy(project, id, false));
         } catch (final PlanStore.Unavailable unreadable) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -990,7 +1052,7 @@ public class PlanService {
             final WorkRun work = projects.work(project);
             final PlanReleases.Draft set =
                     work.releases().set(plans(project, id), seen, scope, modes, project);
-            return draft(set, true, work.draftAnalysis(set.plan()), deputy(project, id));
+            return draft(set, true, work.draftAnalysis(set.plan()), deputy(project, id, false));
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -1048,6 +1110,10 @@ public class PlanService {
             final WorkRun work = projects.work(project);
             final Plans draft = plans(project, id);
             final org.fuin.porelo.planner.core.plan.Plan judged = draft.draft(project);
+            if (given.deputy()) {
+                // Before the tools, as a missing role is what the person can set right first.
+                DeputySwitches.requireRole(work.rules().current());
+            }
             // A draft changed since is refused as that by the release itself.
             if (judged.revision() == seen) {
                 projects.tools()
@@ -1071,10 +1137,8 @@ public class PlanService {
                 changes.saved(project);
             }
         }
-        // The runs go on with no window, so the project stays read and polled.
-        if (released.orders().stream().anyMatch(order -> order.order() != null)) {
-            changes.keepRunning(project);
-        }
+        // The plan goes on with no window, so the project stays read and polled.
+        lookAfterDeputy(project);
         return new PlanReleased(
                 alone(project, released.plan(), false, facts(project), null),
                 released.orders().stream().map(PlanService::order).toList());
@@ -1196,6 +1260,8 @@ public class PlanService {
                 release.firstTasks(),
                 release.heldBack(),
                 release.laterTasks(),
+                release.deputyStarts(),
+                release.assistantStarts(),
                 names,
                 names == null ? null : release.repositories().wholeProject(),
                 release.byPerson());
@@ -1279,12 +1345,14 @@ public class PlanService {
     }
 
     private org.fuin.porelo.contracts.planner.@Nullable PlanDeputy deputy(
-            final String project, final String plan) {
+            final String project, final String plan, final boolean running) {
         final WorkRun work = projects.work(project);
+        final @Nullable PlanDeputyService kept = deputies;
         return PlanDeputyView.of(
                 work.rules().current(),
                 work.snapshot(),
                 plan,
+                kept == null ? DeputyState.OFF : kept.state(project, plan, running),
                 ran -> runless.deputy(project, plan, ran.since()));
     }
 
@@ -1361,7 +1429,7 @@ public class PlanService {
                 placements,
                 facts,
                 tokensUsed,
-                deputy(project, plan.id()),
+                deputy(project, plan.id(), plan.running()),
                 plan.running() ? inForce(plan.inputs()) : null,
                 placements ? tasks(project, plan.id()) : Map.of());
     }

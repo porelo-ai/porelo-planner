@@ -46,6 +46,7 @@ public final class WorkRun implements RefusedEventResave {
 
     private final RunParts parts;
     private final ItemSaves itemSaves;
+    private final DeputySwitches deputySwitches;
     private final BoardAssistants boardAssistants;
     private final MoveReactions reactions;
     private final StageResults results;
@@ -262,6 +263,7 @@ public final class WorkRun implements RefusedEventResave {
         this.results = new StageResults(store, record, told, parts.saves);
         this.choices = new ReadingChoices(store, rules, parts.saves);
         this.deputy = new DeputyAnswers(store, rules, parts.saves, clock, recording);
+        this.deputySwitches = new DeputySwitches(rules, clock, recording);
         this.itemSaves = new ItemSaves(store, queue);
         this.boardAssistants = new BoardAssistants(record, clock);
         this.giveBacks = new GiveBacks(parts, store, record, told);
@@ -516,6 +518,15 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * The switch of each running plan's deputy.
+     *
+     * @return it
+     */
+    public DeputySwitches deputySwitches() {
+        return deputySwitches;
+    }
+
+    /**
      * The project's drafts of plans and their release.
      *
      * @return them
@@ -710,6 +721,24 @@ public final class WorkRun implements RefusedEventResave {
         default java.util.List<org.fuin.porelo.planner.store.PlanStore.Line> commitPlanLines(
                 final String id,
                 final java.util.function.LongFunction<java.util.List<String>> lines) {
+            throw new UnsupportedOperationException("This work record keeps no plan");
+        }
+
+        /**
+         * Commits a change of the plan as {@link #commitPlanLines(String,
+         * java.util.function.LongFunction)} does, together with a change of the record, in one
+         * write of the record: both stand or neither does.
+         *
+         * @param id the plan's id
+         * @param lines builds the events' lines, the first for the revision given and each further
+         *     one for the next; it may throw to refuse the change
+         * @param change what changes in the record as it stands then
+         * @throws UnsupportedOperationException for a record that keeps no plan
+         */
+        default void commitPlanLines(
+                final String id,
+                final java.util.function.LongFunction<java.util.List<String>> lines,
+                final java.util.function.UnaryOperator<Snapshot> change) {
             throw new UnsupportedOperationException("This work record keeps no plan");
         }
 

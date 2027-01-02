@@ -531,6 +531,7 @@ class TaskReportsTest {
                                                     Map.of(
                                                             "plan-a",
                                                             PlanDeputy.NONE
+                                                                    .switched(true, Instant.EPOCH)
                                                                     .ordered(
                                                                             new PlanDeputy.Current(
                                                                                     DEPUTY, WATCHES,

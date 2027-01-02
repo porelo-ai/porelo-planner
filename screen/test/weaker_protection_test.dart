@@ -81,6 +81,8 @@ void main() {
   test("each time the deputy ran has its own words", () {
     final read = PlanDeputyRead(
       PlanDeputy.fromJson(const {
+        'state': 'RUNNING',
+        'switches': <Object>[],
         'ran': [
           {
             'since': '2026-01-01T14:02:00Z',

@@ -2,7 +2,10 @@ package org.fuin.porelo.planner.core.work;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Stream;
 import org.fuin.porelo.planner.core.Role;
 import org.jspecify.annotations.Nullable;
 
@@ -12,19 +15,29 @@ import org.jspecify.annotations.Nullable;
  *
  * @param current the deputy's task as ordered or running now, or null while none is
  * @param lastStart when the last Start of a deputy of the plan was sent, or null before the first
+ *     and after it was switched on, so the next one waits for no interval
  * @param ran each time it ran, in their order, the last one open while it runs
  * @param acts each answer and each report of it, in their order
+ * @param on whether the person wants the plan to have a deputy; an assistant is never switched
+ * @param switches each time the person switched it, in their order
  */
 public record PlanDeputy(
-        @Nullable Current current, @Nullable Instant lastStart, List<Ran> ran, List<Act> acts) {
+        @Nullable Current current,
+        @Nullable Instant lastStart,
+        List<Ran> ran,
+        List<Act> acts,
+        boolean on,
+        List<Switch> switches) {
 
-    /** The deputy of a plan that started none yet. */
-    public static final PlanDeputy NONE = new PlanDeputy(null, null, List.of(), List.of());
+    /** The deputy of a plan that started none yet and was never switched. */
+    public static final PlanDeputy NONE =
+            new PlanDeputy(null, null, List.of(), List.of(), false, List.of());
 
-    /** Keeps the times and the acts. */
+    /** Keeps the times, the acts and the switches. */
     public PlanDeputy {
         ran = List.copyOf(ran);
         acts = List.copyOf(acts);
+        switches = List.copyOf(switches);
     }
 
     /** Why the planner stops a deputy. */
@@ -34,7 +47,23 @@ public record PlanDeputy(
         /** Its plan ended, or the work rules name no deputy role any more. */
         OVER,
         /** Its certificate ends soon, so a new one takes its place. */
-        RENEWED
+        RENEWED,
+        /** The person switched the plan's deputy off. */
+        SWITCHED_OFF
+    }
+
+    /**
+     * One time the person switched the deputy.
+     *
+     * @param at when
+     * @param on whether on or off
+     */
+    public record Switch(Instant at, boolean on) {
+
+        /** Refuses a switch without its time. */
+        public Switch {
+            Objects.requireNonNull(at, "at");
+        }
     }
 
     /**
@@ -47,7 +76,8 @@ public record PlanDeputy(
      * @param task its container, or null while Porelo has not named it
      * @param started when its task was first known to run, or null while it is not
      * @param called when it last called the planner, or null while it never did
-     * @param stopAsked when the planner last asked Porelo to stop it, or null while it did not
+     * @param stopAsked since when it is stopped and has no rights any more, or null while it is
+     *     not; Porelo may be asked only after it
      * @param why why it is stopped, or null while it is not
      */
     public record Current(
@@ -185,7 +215,7 @@ public record PlanDeputy(
      * @return the deputy
      */
     public PlanDeputy ordered(final Current next) {
-        return new PlanDeputy(next, next.sent(), ran, acts);
+        return with(next, next.sent());
     }
 
     /**
@@ -199,13 +229,52 @@ public record PlanDeputy(
     }
 
     /**
+     * This deputy whose repeated Start Porelo did not try, its first Start as it was before.
+     *
+     * @param before the deputy before that Start was ordered once more
+     * @return the deputy; a switch made meanwhile stays
+     */
+    public PlanDeputy notRepeated(final PlanDeputy before) {
+        return current == null || before.current() == null
+                ? this
+                : with(
+                        current.sentAt(before.current().sent()),
+                        lastStart == null ? null : before.lastStart());
+    }
+
+    /**
+     * This deputy as the person switches it. Off ends the rights of the task that stands. On waits
+     * for no interval and gives no rights back: what the task before did is settled first.
+     *
+     * @param to whether on or off
+     * @param now when
+     * @return the deputy, the very one where it is switched so already
+     */
+    public PlanDeputy switched(final boolean to, final Instant now) {
+        if (to == on) {
+            return this;
+        }
+        final List<Switch> more = new ArrayList<>(switches);
+        more.add(new Switch(now, to));
+        final @Nullable Current next =
+                !to && current != null && current.why() == null
+                        ? current.stopping(Why.SWITCHED_OFF, now)
+                        : current;
+        return new PlanDeputy(next, to ? null : lastStart, ran, acts, to, more);
+    }
+
+    private PlanDeputy with(final @Nullable Current next, final @Nullable Instant start) {
+        return new PlanDeputy(next, start, ran, acts, on, switches);
+    }
+
+    /**
      * This deputy without a task, as Porelo made none.
      *
      * @param start when the last Start was sent, as the bound on starts counts it
-     * @return the deputy
+     * @return the deputy; one switched on since its Start was ordered waits for no interval
      */
     public PlanDeputy notStarted(final @Nullable Instant start) {
-        return new PlanDeputy(null, start, ran, acts);
+        return with(null, lastStart == null ? null : start);
     }
 
     /**
@@ -221,7 +290,8 @@ public record PlanDeputy(
         }
         final List<Ran> times = new ArrayList<>(ran);
         times.add(new Ran(now, null, current.key()));
-        return new PlanDeputy(current.running(container, now), lastStart, times, acts);
+        return new PlanDeputy(
+                current.running(container, now), lastStart, times, acts, on, switches);
     }
 
     /**
@@ -231,7 +301,7 @@ public record PlanDeputy(
      * @return the deputy
      */
     public PlanDeputy called(final Instant now) {
-        return current == null ? this : new PlanDeputy(current.calledAt(now), lastStart, ran, acts);
+        return current == null ? this : with(current.calledAt(now), lastStart);
     }
 
     /**
@@ -242,9 +312,7 @@ public record PlanDeputy(
      * @return the deputy
      */
     public PlanDeputy stopping(final Why why, final Instant now) {
-        return current == null
-                ? this
-                : new PlanDeputy(current.stopping(why, now), lastStart, ran, acts);
+        return current == null ? this : with(current.stopping(why, now), lastStart);
     }
 
     /**
@@ -259,7 +327,7 @@ public record PlanDeputy(
             times.set(
                     times.size() - 1, new Ran(times.getLast().since(), now, times.getLast().key()));
         }
-        return new PlanDeputy(null, lastStart, times, acts);
+        return new PlanDeputy(null, lastStart, times, acts, on, switches);
     }
 
     /**
@@ -271,7 +339,7 @@ public record PlanDeputy(
     public PlanDeputy did(final Act act) {
         final List<Act> more = new ArrayList<>(acts);
         more.add(act);
-        return new PlanDeputy(current, lastStart, ran, more);
+        return new PlanDeputy(current, lastStart, ran, more, on, switches);
     }
 
     /**
@@ -293,7 +361,9 @@ public record PlanDeputy(
                         current == null ? null : current.notAfter(now),
                         lastStart == null ? null : earlier(lastStart, now),
                         times,
-                        acts);
+                        acts,
+                        on,
+                        switches);
         return next.equals(this) ? this : next;
     }
 
@@ -302,12 +372,12 @@ public record PlanDeputy(
     }
 
     /**
-     * How many times and acts it keeps.
+     * How many times, acts and switches it keeps.
      *
      * @return the number
      */
     public int kept() {
-        return ran.size() + acts.size();
+        return ran.size() + acts.size() + switches.size();
     }
 
     /**
@@ -316,14 +386,26 @@ public record PlanDeputy(
      * @return the time, or null where it keeps nothing that may go
      */
     public @Nullable Instant oldest() {
-        final @Nullable Instant time =
-                ran.isEmpty() || ran.getFirst().until() == null ? null : ran.getFirst().since();
-        final @Nullable Instant act = acts.isEmpty() ? null : acts.getFirst().at();
-        return time == null || act != null && act.isBefore(time) ? act : time;
+        return Stream.of(oldestRan(), oldestAct(), oldestSwitch())
+                .filter(Objects::nonNull)
+                .min(Comparator.naturalOrder())
+                .orElse(null);
+    }
+
+    private @Nullable Instant oldestRan() {
+        return ran.isEmpty() || ran.getFirst().until() == null ? null : ran.getFirst().since();
+    }
+
+    private @Nullable Instant oldestAct() {
+        return acts.isEmpty() ? null : acts.getFirst().at();
+    }
+
+    private @Nullable Instant oldestSwitch() {
+        return switches.isEmpty() ? null : switches.getFirst().at();
     }
 
     /**
-     * This deputy without the oldest of what it keeps.
+     * This deputy without the oldest of what it keeps; whether it is switched on stays.
      *
      * @return the deputy
      */
@@ -332,33 +414,42 @@ public record PlanDeputy(
         if (oldest == null) {
             return this;
         }
-        final boolean act = !acts.isEmpty() && acts.getFirst().at().equals(oldest);
-        return new PlanDeputy(
-                current,
-                lastStart,
-                act ? ran : ran.subList(1, ran.size()),
-                act ? acts.subList(1, acts.size()) : acts);
+        if (oldest.equals(oldestAct())) {
+            return new PlanDeputy(
+                    current, lastStart, ran, acts.subList(1, acts.size()), on, switches);
+        }
+        return oldest.equals(oldestRan())
+                ? new PlanDeputy(current, lastStart, ran.subList(1, ran.size()), acts, on, switches)
+                : new PlanDeputy(
+                        current, lastStart, ran, acts, on, switches.subList(1, switches.size()));
     }
 
     /**
      * This deputy as one write left it, laid onto the deputy as another write left it meanwhile: no
-     * act of either is lost.
+     * act and no switch of either is lost.
      *
      * @param seen the deputy the first write began from
      * @param now the deputy as it stands now
      * @return the deputy of both
      */
     public PlanDeputy laidOn(final PlanDeputy seen, final PlanDeputy now) {
-        final List<Act> both = new ArrayList<>(now.acts());
-        acts.stream().filter(act -> !seen.acts().contains(act)).forEach(both::add);
         final boolean own =
-                !java.util.Objects.equals(current, seen.current())
-                        || !java.util.Objects.equals(lastStart, seen.lastStart())
+                !Objects.equals(current, seen.current())
+                        || !Objects.equals(lastStart, seen.lastStart())
                         || !ran.equals(seen.ran());
+        final PlanDeputy task = own ? this : now;
         return new PlanDeputy(
-                own ? current : now.current(),
-                own ? lastStart : now.lastStart(),
-                own ? ran : now.ran(),
-                both);
+                task.current(),
+                task.lastStart(),
+                task.ran(),
+                both(acts, seen.acts(), now.acts()),
+                on == seen.on() ? now.on() : on,
+                both(switches, seen.switches(), now.switches()));
+    }
+
+    private static <T> List<T> both(final List<T> mine, final List<T> seen, final List<T> now) {
+        final List<T> both = new ArrayList<>(now);
+        mine.stream().filter(each -> !seen.contains(each)).forEach(both::add);
+        return both;
     }
 }

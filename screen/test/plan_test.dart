@@ -37,7 +37,7 @@ final _until = DateTime.now().toUtc().add(const Duration(days: 2));
 
 /// Releases [plan] of the project `any` seen at [seen], until [_until] and with the tokens the rules propose.
 Future<PlanReleased> _release(MockPlanningSource source, String plan, int seen) =>
-    source.releasePlan('any', plan, seen, end: _until, tokens: 600000000);
+    source.releasePlan('any', plan, seen, end: _until, tokens: 600000000, deputy: false);
 
 void main() {
   group('the plan read', () {

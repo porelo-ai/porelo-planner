@@ -398,7 +398,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     }
 
     /**
-     * Gives what keeps a plan back until its deputy lives, before the first pass.
+     * Gives which plans keep a key for their deputy, before the first pass.
      *
      * @param by the deputies of a project's plans, by the project's name
      */

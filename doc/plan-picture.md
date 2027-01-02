@@ -50,7 +50,7 @@ it ran, and a gap a time it did not. In the bar, a white dot is an answer it gav
 task it reported; pointing at one says when, which issue and what the deputy did. Select a mark to open its issue, also
 one that left the plan since. The list of a narrow window has no such row.
 
-While something keeps the plan from starting work, such as a deputy that does not run, lines above the chart begin
+While something keeps the plan from starting work, such as a hold on the account's starts, lines above the chart begin
 with "The plan starts nothing now:" and say why.
 
 ## You want to read an issue

@@ -150,6 +150,11 @@ abstract interface class PlannerSource {
   /// `InvalidInput`, a plan that no longer runs as `NoPlan`.
   Future<Plan> renamePlan(String project, String plan, String name, int seen);
 
+  /// Switches the deputy of the running plan [plan] of [project] to [on], and answers the plan without its placements;
+  /// the value it has already changes nothing. A project without a deputy's role is refused as `InvalidSettings`, a plan
+  /// that does not run as `NoPlan`.
+  Future<Plan> switchDeputy(String project, String plan, {required bool on});
+
   /// Ends the running plan [plan] of [project], seen at its revision [seen], as the person decides, and answers the
   /// plan as it then stands. A stale [seen] is refused as `PlanChanged`, a plan that no longer runs as `NoPlan`.
   Future<Plan> endPlan(String project, String plan, int seen);
@@ -231,10 +236,18 @@ abstract interface class PlannerSource {
   PlansFollowing followPlans(void Function() changed, void Function(Object refusal) refused);
 
   /// Releases the draft [plan] of [project], seen at its revision [seen], into a running plan of its own, and answers
-  /// it with what became of the order of each of its stories and issues of no story. A plan that is no draft and a
+  /// it with what became of the order of each of its stories and issues of no story; [deputy] says whether it starts with
+  /// its deputy, refused as `InvalidSettings` where the project has none. A plan that is no draft and a
   /// draft that is gone are refused as `NoPlan`, a stale [seen] as `PlanChanged`, a draft of no issue as `DraftEmpty`,
   /// a draft with a check open as `DraftNotReady` naming its checks.
-  Future<PlanReleased> releasePlan(String project, String plan, int seen, {required DateTime end, required int tokens});
+  Future<PlanReleased> releasePlan(
+    String project,
+    String plan,
+    int seen, {
+    required DateTime end,
+    required int tokens,
+    required bool deputy,
+  });
 
   /// The running work of [project] at this read.
   Future<ProjectWorkReply> readProjectWork(String project);

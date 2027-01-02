@@ -293,6 +293,7 @@ core.DeputyReports planner
 core.AssistantRules planner
 core.BoardAssistants planner
 core.DeputyRules planner
+core.DeputySwitches planner
 core.DeputyAnswer planner
 core.DeputyAnswers planner
 core.DeputyItems planner

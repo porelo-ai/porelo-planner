@@ -639,11 +639,6 @@ class PlanAssistantInputsTest {
                 .as("before the first look")
                 .isInstanceOf(StoreException.Busy.class);
 
-        // Its deputy's silence keeps this plan alone, which no pass says of the project.
-        p.plans().held(List.of(new PlanHeld(PlanHeld.Code.NO_DEPUTY)));
-        refused("PlanNotRunning", held, wip, p.plan().revision(), DeputyAnswers.Hold.GOES_ON);
-        p.plans().held(List.of());
-
         p.clock.now = p.plan().bounds().end();
         refused(
                 "PlanNotRunning",

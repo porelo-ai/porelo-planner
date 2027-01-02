@@ -128,8 +128,10 @@ class WatchBeatsTest {
                                 },
                                 Set::of,
                                 project -> {},
+                                () -> {},
                                 project -> null,
                                 new LiveDeputy(observed, clock),
+                                Duration.ZERO,
                                 clock)) {
             watch.start();
             final long end = System.nanoTime() + Duration.ofSeconds(20).toNanos();

@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /** The keys a release has to hold for a plan's deputy. */
@@ -42,10 +43,14 @@ class DeputyKeysTest {
     // Harm: a plan of a night runs out of keys for its deputy and stands still until the morning.
     @Test
     void aDeputyTakesAKeyForEachOfItsRunsUntilThePlanEnds() {
-        assertThat(DeputyKeys.starts(Duration.ZERO)).isEqualTo(1);
-        assertThat(DeputyKeys.starts(Duration.ofHours(4))).isEqualTo(1);
-        assertThat(DeputyKeys.starts(Duration.ofHours(4).plusSeconds(1))).isEqualTo(2);
-        assertThat(DeputyKeys.starts(Duration.ofHours(12))).isEqualTo(3);
+        final Duration interval = Duration.ofMinutes(10);
+        assertThat(DeputyKeys.starts(Duration.ZERO, interval)).isEqualTo(1);
+        assertThat(DeputyKeys.starts(interval, interval)).isEqualTo(1);
+        assertThat(DeputyKeys.starts(Duration.ofHours(4), interval))
+                .as("one more right before the certificate's end")
+                .isEqualTo(2);
+        assertThat(DeputyKeys.starts(Duration.ofHours(4).plusSeconds(1), interval)).isEqualTo(2);
+        assertThat(DeputyKeys.starts(Duration.ofHours(12), interval)).isEqualTo(4);
     }
 
     // Harm: the keys are released for the plan's repositories alone, and Porelo refuses the deputy.
@@ -56,15 +61,20 @@ class DeputyKeysTest {
                         2,
                         1,
                         4,
+                        0,
+                        0,
                         new ReleaseRepositories(Map.of("other", 3), false, true),
                         List.of(),
                         List.of());
 
         final PlanReleases.DraftRelease both = DeputyKeys.added(alone, RULES, "own");
 
-        assertThat(both.firstTasks()).as("with the deputy").isEqualTo(3);
-        assertThat(both.laterTasks()).as("with its restarts in 12 hours").isEqualTo(6);
-        assertThat(both.repositories().wanted()).isEqualTo(Map.of("other", 3, "own", 3));
+        assertThat(both.deputyStarts()).as("its starts in 12 hours").isEqualTo(4);
+        assertThat(both.assistantStarts()).as("no assistant is named").isZero();
+        assertThat(List.of(both.firstTasks(), both.heldBack(), both.laterTasks()))
+                .as("the issues' own tasks")
+                .containsExactly(2, 1, 4);
+        assertThat(both.repositories().wanted()).isEqualTo(Map.of("other", 3, "own", 4));
         assertThat(DeputyKeys.added(alone, RULES, null).repositories().known()).isFalse();
         assertThat(DeputyKeys.added(alone, new Work(Map.of(), List.of(), Map.of(), null), "own"))
                 .as("no deputy role")
@@ -78,14 +88,15 @@ class DeputyKeysTest {
         final Plan plan = plan(now);
         final PlanDeputy runs =
                 PlanDeputy.NONE
+                        .switched(true, Instant.EPOCH)
                         .ordered(new PlanDeputy.Current("key", RULES.roles().get("deputy"), now))
                         .running("task", now);
 
         assertThat(DeputyKeys.wanted(plan, PlanDeputy.NONE, RULES, "own", now).wanted())
-                .isEqualTo(Map.of("own", 3));
+                .isEqualTo(Map.of("own", 4));
         assertThat(DeputyKeys.wanted(plan, runs, RULES, "own", now).wanted())
                 .as("the one that runs drew its key")
-                .isEqualTo(Map.of("own", 2));
+                .isEqualTo(Map.of("own", 3));
         assertThat(
                         DeputyKeys.wanted(plan, runs, RULES, "own", now.plus(Duration.ofHours(8)))
                                 .wanted())
@@ -120,17 +131,17 @@ class DeputyKeysTest {
     void aDraftNamesTheAssistantsKeysTooAlsoWhereNoDeputyIsNamed() {
         final PlanReleases.DraftRelease alone =
                 new PlanReleases.DraftRelease(
-                        2, 1, 4, ReleaseRepositories.NONE, List.of(), List.of());
+                        2, 1, 4, 0, 0, ReleaseRepositories.NONE, List.of(), List.of());
 
         final PlanReleases.DraftRelease both = DeputyKeys.added(alone, BOTH, "own");
-        assertThat(both.firstTasks()).as("the first of each").isEqualTo(4);
-        assertThat(both.laterTasks()).as("the restarts of each").isEqualTo(8);
-        assertThat(both.repositories().wanted()).as("the keys").isEqualTo(Map.of("own", 6));
+        assertThat(both.deputyStarts()).as("the deputy's").isEqualTo(4);
+        assertThat(both.assistantStarts()).as("the assistant's").isEqualTo(4);
+        assertThat(both.repositories().wanted()).as("the keys").isEqualTo(Map.of("own", 8));
 
         final PlanReleases.DraftRelease one = DeputyKeys.added(alone, ASSISTANT_ALONE, "own");
-        assertThat(one.firstTasks()).as("without a deputy").isEqualTo(3);
-        assertThat(one.laterTasks()).as("its restarts").isEqualTo(6);
-        assertThat(one.repositories().wanted()).as("its keys").isEqualTo(Map.of("own", 3));
+        assertThat(one.deputyStarts()).as("without a deputy").isZero();
+        assertThat(one.assistantStarts()).as("its starts").isEqualTo(4);
+        assertThat(one.repositories().wanted()).as("its keys").isEqualTo(Map.of("own", 4));
     }
 
     // Harm: a running plan is topped up without its assistant's keys, so its last ones go to it.
@@ -139,19 +150,20 @@ class DeputyKeysTest {
         final Instant now = Instant.parse("2026-12-20T20:00:00Z");
         final PlanDeputy runs =
                 PlanDeputy.NONE
+                        .switched(true, Instant.EPOCH)
                         .ordered(new PlanDeputy.Current("key", ASSISTANT, now))
                         .running("task", now);
         final Snapshot started = NEW.withAssistants(Map.of("plan-1", runs));
 
         assertThat(DeputyKeys.wanted(plan(now), NEW, BOTH, "own", now).wanted())
-                .as("three runs of each in nine hours")
-                .isEqualTo(Map.of("own", 6));
+                .as("three runs of each in nine hours, and the last one's place")
+                .isEqualTo(Map.of("own", 8));
         assertThat(DeputyKeys.wanted(plan(now), started, BOTH, "own", now).wanted())
                 .as("the assistant that runs drew its key")
-                .isEqualTo(Map.of("own", 5));
+                .isEqualTo(Map.of("own", 7));
         assertThat(DeputyKeys.wanted(plan(now), started, ASSISTANT_ALONE, "own", now).wanted())
                 .as("without a deputy")
-                .isEqualTo(Map.of("own", 2));
+                .isEqualTo(Map.of("own", 3));
     }
 
     // Harm: the assistant draws the key an issue of the plan or the plan's deputy waits for.
@@ -175,7 +187,9 @@ class DeputyKeysTest {
         assertThat(waiting).as("the run's tasks that wait for a key").isPositive();
 
         final Snapshot record =
-                new Snapshot(1, Map.of("ST1", of(run, "plan-1"), "ST2", of(run, "plan-2")));
+                new Snapshot(1, Map.of("ST1", of(run, "plan-1"), "ST2", of(run, "plan-2")))
+                        .withDeputies(
+                                Map.of("plan-1", PlanDeputy.NONE.switched(true, Instant.EPOCH)));
         assertThat(
                         DeputyKeys.beforeAssistant(plan(now), record, f.store.board(), both, now)
                                 .wanted()
@@ -183,12 +197,78 @@ class DeputyKeysTest {
                                 .stream()
                                 .mapToInt(Integer::intValue)
                                 .sum())
-                .as("the plan's own waiting tasks and three deputies")
-                .isEqualTo(waiting + 3);
+                .as("the plan's own waiting tasks and four deputies")
+                .isEqualTo(waiting + 4);
+        assertThat(
+                        DeputyKeys.beforeAssistant(
+                                        plan(now),
+                                        record.withDeputies(Map.of()),
+                                        f.store.board(),
+                                        both,
+                                        now)
+                                .wanted()
+                                .values()
+                                .stream()
+                                .mapToInt(Integer::intValue)
+                                .sum())
+                .as("no key is kept for a deputy that is switched off")
+                .isEqualTo(waiting);
+    }
+
+    // Harm: a plan nobody certifies keys for is said to start for ever, or one just released to
+    // have used its keys up.
+    @Test
+    void firstKeysMayComeForAPollingPeriodAfterTheReleaseUntilATaskDrewOne() {
+        final Instant now = Instant.parse("2026-12-20T20:00:00Z");
+        final Duration wait = Duration.ofMinutes(3);
+        final Plan plan = plan(now);
+        assertThat(DeputyKeys.firstToCome(plan, NEW, wait, now)).as("just released").isTrue();
+        assertThat(DeputyKeys.firstToCome(plan, NEW, wait, now.plus(wait)))
+                .as("a polling period later")
+                .isFalse();
+
+        final PlanDeputy ordered =
+                PlanDeputy.NONE
+                        .switched(true, now)
+                        .ordered(
+                                new PlanDeputy.Current(
+                                        "key",
+                                        Objects.requireNonNull(BOTH.roles().get("deputy")),
+                                        now));
+        assertThat(
+                        DeputyKeys.firstToCome(
+                                plan, NEW.withDeputies(Map.of("plan-1", ordered)), wait, now))
+                .as("ordered, without a task")
+                .isTrue();
+        assertThat(
+                        DeputyKeys.firstToCome(
+                                plan,
+                                NEW.withDeputies(Map.of("plan-1", ordered.running("box", now))),
+                                wait,
+                                now))
+                .as("the deputy drew one")
+                .isFalse();
+
+        final WorkRunSupport.Fixture f = new WorkRunSupport.Fixture();
+        f.order();
+        final Run run = Objects.requireNonNull(f.record.value.runs().get("ST1"));
+        assertThat(
+                        DeputyKeys.firstToCome(
+                                plan, new Snapshot(1, Map.of("ST1", of(run, "plan-1"))), wait, now))
+                .as("no offer started")
+                .isTrue();
+        final Run started = of(run, "plan-1", "box");
+        assertThat(DeputyKeys.firstToCome(plan, new Snapshot(1, Map.of("ST1", started)), wait, now))
+                .as("an offer's task drew one")
+                .isFalse();
     }
 
     /** The run as a run of the plan given, its tasks started by the planner without a press. */
     private static Run of(final Run r, final String plan) {
+        return of(r, plan, null);
+    }
+
+    private static Run of(final Run r, final String plan, final @Nullable String started) {
         return new Run(
                 r.id(),
                 plan,
@@ -201,7 +281,7 @@ class DeputyKeysTest {
                 r.issueReadingRounds(),
                 r.repositories(),
                 r.since(),
-                r.offers().stream().map(DeputyKeysTest::unattended).toList(),
+                r.offers().stream().map(offer -> unattended(offer, started)).toList(),
                 r.issues(),
                 r.stopped(),
                 r.halted(),
@@ -211,7 +291,7 @@ class DeputyKeysTest {
                 r.heldBack());
     }
 
-    private static Offer unattended(final Offer o) {
+    private static Offer unattended(final Offer o, final @Nullable String started) {
         final WorkOrder.Task task = o.arguments();
         return new Offer(
                 o.id(),
@@ -225,8 +305,8 @@ class DeputyKeysTest {
                         "UNATTENDED",
                         task.prompt()),
                 o.binding(),
-                o.status(),
-                o.task(),
+                started == null ? o.status() : "STARTED",
+                started == null ? o.task() : started,
                 o.containerId(),
                 o.machine(),
                 o.since(),

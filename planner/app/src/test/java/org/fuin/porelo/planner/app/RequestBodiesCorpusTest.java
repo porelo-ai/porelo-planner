@@ -421,7 +421,7 @@ class RequestBodiesCorpusTest {
     void everyFileIsOneFormsRecord() throws IOException {
         assertThat(RequestBodiesCorpus.FORMS.stream().map(Form::operation).distinct())
                 .as("the operations that take a body")
-                .hasSize(46);
+                .hasSize(47);
         if (Boolean.getBoolean(RECORD)) {
             return;
         }

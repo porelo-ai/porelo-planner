@@ -14,7 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.assertj.core.groups.Tuple;
+import org.fuin.porelo.planner.core.deputy.DeputyKeys;
 import org.fuin.porelo.planner.core.deputy.DeputyRecord;
+import org.fuin.porelo.planner.core.deputy.DeputyState;
 import org.fuin.porelo.planner.core.deputy.DeputyTasks;
 import org.fuin.porelo.planner.core.deputy.DeputyWrites;
 import org.fuin.porelo.planner.core.deputy.LiveDeputy;
@@ -23,7 +25,6 @@ import org.fuin.porelo.planner.core.deputy.PlanTaskUsage;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
-import org.fuin.porelo.planner.core.plan.PlanHeld;
 import org.fuin.porelo.planner.core.porelo.FakeStartsHolds;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PlanHolds;
@@ -116,6 +117,12 @@ class PlanDeputiesTest {
 
     private int keys = 5;
 
+    /** Whether the plans were released just now, so their first keys may still come. */
+    private boolean keysToCome;
+
+    /** Whether Porelo cannot say which keys are left. */
+    private boolean unreadableKeys;
+
     /** The releases of the keys left that carry one. */
     private List<KeyStocks.Release> released = List.of();
 
@@ -138,6 +145,9 @@ class PlanDeputiesTest {
 
     private boolean lookupUnread;
 
+    /** Whether the planner fails on a look at a task or at the stock. */
+    private boolean lookupFails;
+
     private boolean stopUnanswered;
 
     private PoreloStarts.@Nullable Refusal refusal;
@@ -150,7 +160,13 @@ class PlanDeputiesTest {
     /** How often the plans' starts were asked to be judged anew. */
     private int judged;
 
+    /** How often the windows were told that a deputy stands otherwise. */
+    private int shown;
+
     private @Nullable Runnable onStart;
+
+    /** Runs once after a start was judged possible and before its order is written. */
+    private @Nullable Runnable onJudged;
 
     private ObservedTime observed = new ObservedTime(clock);
 
@@ -158,6 +174,12 @@ class PlanDeputiesTest {
 
     PlanDeputiesTest() {
         plans.put(PLAN, PlanDeputies.Standing.RUNNING);
+        switched(PLAN, true);
+    }
+
+    /** The person switches a plan's deputy, as the one write of it does. */
+    private void switched(final String plan, final boolean on) {
+        writes.switched(plan, on, now, work -> {});
     }
 
     private static Work rules(final Role... roles) {
@@ -179,6 +201,7 @@ class PlanDeputiesTest {
                         () -> rules,
                         () -> "own",
                         () -> vaultLocked,
+                        plan -> keysToCome,
                         writes),
                 new PlanDeputies.Porelo(
                         new PoreloStarts() {
@@ -201,7 +224,12 @@ class PlanDeputiesTest {
                             @Override
                             public StockLeft left(final String project, final String purpose) {
                                 assertThat(purpose).startsWith("planner/plan-");
-                                return new StockLeft.Count(keys, released);
+                                if (lookupFails) {
+                                    throw new IllegalStateException("echo marker");
+                                }
+                                return unreadableKeys
+                                        ? new StockLeft.NotReadable()
+                                        : new StockLeft.Count(keys, released);
                             }
 
                             @Override
@@ -219,10 +247,18 @@ class PlanDeputiesTest {
                                 },
                                 FIRST_PAUSE,
                                 java.time.Duration.ofMinutes(5))),
-                (plan, model) -> usage,
+                (plan, model) -> {
+                    final @Nullable Runnable between = onJudged;
+                    onJudged = null;
+                    if (between != null) {
+                        between.run();
+                    }
+                    return usage;
+                },
                 new LiveDeputy(observed, clock),
                 clock,
                 () -> judged++,
+                () -> shown++,
                 told::add);
     }
 
@@ -310,17 +346,27 @@ class PlanDeputiesTest {
         return porelo.values().stream().filter(task -> task.runs).count();
     }
 
+    private static final DeputyState STARTING = new DeputyState(DeputyState.Kind.STARTING, null);
+
+    private DeputyState state() {
+        return deputies.state(PLAN, true);
+    }
+
+    /** Whether the deputy is wanted and does not live. */
     private boolean held() {
-        return deputies.missing(List.of(PLAN)).containsKey(PLAN);
+        return state().kind() == DeputyState.Kind.STARTING
+                || state().kind() == DeputyState.Kind.NOT_RUNNING;
     }
 
     private String words() {
-        return Objects.requireNonNull(deputies.missing(List.of(PLAN)).get(PLAN)).text();
+        return Objects.requireNonNullElse(state().why(), "");
     }
 
+    /** The planner's own events, those of the person's switches left out. */
     private List<String> events() {
         return record.value.planEvents().getOrDefault(PLAN, List.of()).stream()
                 .map(PlanStore.Line::line)
+                .filter(line -> codec.event(line).maker().kind() == Maker.Kind.PLANNER)
                 .toList();
     }
 
@@ -329,9 +375,9 @@ class PlanDeputiesTest {
     }
 
     @Test
-    void theDeputyStartsFirstInNoRepositoryAndThePlanWaitsForItsFirstCall() {
-        // Harm: groups start before anybody answers for the person, or the deputy takes a place of
-        // theirs or a repository.
+    void theDeputyStartsInNoRepositoryAndLivesFromItsFirstCall() {
+        // Harm: the deputy takes a place of a group's or a repository, or one that cannot call
+        // counts as running.
         deputies.look();
 
         assertThat(sent).hasSize(1);
@@ -347,7 +393,7 @@ class PlanDeputiesTest {
         final int before = judged;
         deputies.called(key(0));
 
-        assertThat(held()).as("its first call frees the plan").isFalse();
+        assertThat(held()).as("its first call").isFalse();
         assertThat(judged).as("and has the plan judged at once").isGreaterThan(before);
         minutes(5);
         assertThat(sent).as("one deputy").hasSize(1);
@@ -384,20 +430,268 @@ class PlanDeputiesTest {
     }
 
     @Test
-    void oneSilentDeputyHoldsItsOwnPlanAlone() {
-        // Harm: one plan's silent deputy stops every other plan of the project.
+    void eachPlansDeputyIsJudgedAlone() {
+        // Harm: one plan's silent deputy is shown for every other plan of the project.
         plans.put("plan-b", PlanDeputies.Standing.RUNNING);
+        switched("plan-b", true);
         deputies.look();
         assertThat(sent).hasSize(2);
         deputies.called(key(1));
 
-        assertThat(deputies.missing(List.of(PLAN, "plan-b")))
-                .isEqualTo(Map.of(PLAN, new PlanHeld(PlanHeld.Code.NO_DEPUTY)));
+        assertThat(state().kind()).as("not called yet").isEqualTo(DeputyState.Kind.STARTING);
+        assertThat(deputies.state("plan-b", true).kind())
+                .as("the one that called")
+                .isEqualTo(DeputyState.Kind.RUNNING);
     }
 
     @Test
-    void withoutADeputyRoleNothingStartsAndNothingIsHeld() {
-        // Harm: a project that wants no deputy stands still for want of one.
+    void aPlanNotSwitchedOnStartsNoDeputy() {
+        // Harm: a deputy decides for a person who never asked for one.
+        plans.put("plan-b", PlanDeputies.Standing.RUNNING);
+        deputies.look();
+        minutes(30);
+
+        assertThat(sent)
+                .extracting(PoreloStarts.Offer::certifiedAhead)
+                .as("only the plan switched on")
+                .containsOnly("planner/plan-a");
+        assertThat(deputies.state("plan-b", true)).as("off").isEqualTo(DeputyState.OFF);
+        assertThat(deputies.keepsKey("plan-b")).as("and keeps no key").isFalse();
+        assertThat(deputies.keepsKey(PLAN)).as("the other does").isTrue();
+        assertThat(deputies.state(PLAN, false)).as("a plan over").isEqualTo(DeputyState.OFF);
+    }
+
+    @Test
+    void aDeputySwitchedOffHasNoRightsFromThatWriteAndIsStoppedAtTheNextLook() {
+        // Harm: a deputy the person switched off goes on for an interval more, or answers on.
+        deputies.look();
+        deputies.called(key(0));
+        minutes(5);
+        stopUnanswered = true;
+        switched(PLAN, false);
+
+        assertThat(current().is(key(0))).as("its rights, before any look").isFalse();
+        assertThat(state()).as("before any look").isEqualTo(DeputyState.OFF);
+        deputies.look();
+        assertThat(stops).as("asked at once").containsExactly("deputy-1");
+        minutes(9);
+        assertThat(stops).as("asked again only after an interval").hasSize(1);
+        minutes(1);
+        assertThat(stops).hasSize(2);
+        deputies = planner();
+        deputies.look();
+        assertThat(stops).as("once more after a restart").hasSize(3);
+
+        stopUnanswered = false;
+        minutes(30);
+        assertThat(kept().current()).isNull();
+        assertThat(kept().ran().getFirst().until()).as("its time is closed").isNotNull();
+        assertThat(sent).as("no other starts").hasSize(1);
+        assertThat(kept().switches())
+                .extracting(PlanDeputy.Switch::on)
+                .as("each switch is kept")
+                .containsExactly(true, false);
+    }
+
+    @Test
+    void oneSwitchedOnAgainStartsOnceTheOldOneIsGoneAndNeverBesideIt() {
+        // Harm: two deputies answer against each other, or the person waits for an interval.
+        deputies.look();
+        deputies.called(key(0));
+        stopUnanswered = true;
+        switched(PLAN, false);
+        deputies.look();
+        switched(PLAN, true);
+        minutes(3);
+        assertThat(sent).as("while the old one still stands").hasSize(1);
+        assertThat(state()).isEqualTo(new DeputyState(DeputyState.Kind.STARTING, null));
+
+        task(0).runs = false;
+        minutes(1);
+        assertThat(sent).as("within the interval of the first start").hasSize(2);
+        assertThat(key(1)).isNotEqualTo(key(0));
+        assertThat(running()).isEqualTo(1);
+    }
+
+    @Test
+    void oneSwitchedOffAndOnBeforePoreloNamedItsTaskIsStoppedAndANewOneTakesItsPlace() {
+        // Harm: a key the person took the rights from decides again, or two deputies run.
+        startSlow = true;
+        deputies.look();
+        switched(PLAN, false);
+        minutes(1);
+        switched(PLAN, true);
+        assertThat(current().is(key(0))).as("its rights").isFalse();
+        minutes(11);
+        assertThat(sent).as("none beside a start that may still make its task").hasSize(1);
+        assertThat(words()).as("what the person reads").contains("earlier start");
+        startSlow = false;
+        comesUp(0);
+        minutes(1);
+
+        assertThat(stops).as("the late task").containsExactly("late-1");
+        assertThat(sent).as("the new one").hasSize(2);
+        assertThat(key(1)).as("its key").isNotEqualTo(key(0));
+        assertThat(running()).isEqualTo(1);
+    }
+
+    @Test
+    void aLookThatFailsSaysSoUntilOneWentWell() {
+        // Harm: the page shows a start for ever, and nothing says that the planner fails on it.
+        lookupFails = true;
+        deputies.look();
+        minutes(1);
+        assertThat(words()).startsWith("The deputy").contains("cannot be looked after");
+
+        lookupFails = false;
+        minutes(1);
+        assertThat(words()).as("after a good look").isEmpty();
+    }
+
+    @Test
+    void aPlanStartsNoMoreDeputiesThanAreCounted() {
+        // Harm: the keys released for the plan end before the plan does.
+        final Duration plan = Duration.ofHours(12);
+        final Instant end = now.plus(plan);
+        deputies.look();
+        int started = 0;
+        Instant limit = now;
+        // At its end the plan is over, and no look starts anything for it.
+        while (now.plus(Duration.ofMinutes(1)).isBefore(end)) {
+            if (sent.size() > started) {
+                started = sent.size();
+                limit = now.plus(Duration.ofHours(4));
+                listed.put(
+                        key(started - 1),
+                        new DeputyTasks.Listed(end, DeputyTasks.AfterRestart.RUNS, "", now));
+            }
+            if (!now.isBefore(limit)) {
+                task(started - 1).runs = false;
+            }
+            deputies.called(key(started - 1));
+            minutes(1);
+        }
+
+        assertThat(sent)
+                .as("the starts of 12 hours")
+                .hasSizeLessThanOrEqualTo(DeputyKeys.starts(plan, Duration.ofMinutes(10)))
+                .hasSize(4);
+    }
+
+    @Test
+    void aSwitchOffBetweenTheJudgmentAndTheOrderSendsNoStart() {
+        // Harm: a deputy starts after the person switched it off.
+        onJudged = () -> switched(PLAN, false);
+        deputies.look();
+        assertThat(onJudged).as("the switch came in between").isNull();
+        assertThat(sent).as("no Start").isEmpty();
+
+        switched(PLAN, true);
+        startSlow = true;
+        deputies.look();
+        assertThat(sent).as("no answer came").hasSize(1);
+        now = now.plus(Duration.ofMinutes(10));
+        onJudged = () -> switched(PLAN, false);
+        deputies.look();
+        assertThat(onJudged).as("again in between").isNull();
+        assertThat(sent).as("nor is the same one sent again").hasSize(1);
+    }
+
+    @Test
+    void aSwitchOffDuringARepeatedStartStaysThoughPoreloTriedNothing() {
+        // Harm: putting back what stood before the Start gives a deputy switched off its rights.
+        startSlow = true;
+        deputies.look();
+        refusal = new PoreloStarts.Refusal.StartsHeld(List.of());
+        onStart = () -> switched(PLAN, false);
+        minutes(10);
+
+        assertThat(sent).hasSize(2);
+        assertThat(kept().on()).as("switched off").isFalse();
+        assertThat(current().is(key(0))).as("its rights").isFalse();
+    }
+
+    @Test
+    void aDeputySwitchedOnSaysWhatKeepsItAndTheWindowsAreToldOnceOfEachChange() {
+        // Harm: the person waits for a deputy nothing is said of, or every window reads the plan
+        // again twice a minute.
+        holds.script().then(new StartsHolds.Held.NotReadable());
+        deputies.look();
+        assertThat(words()).as("under a hold").contains("deputy", "unattended starts are held");
+        assertThat(shown).isEqualTo(1);
+        vaultLocked = true;
+        minutes(3);
+        assertThat(words()).as("a locked vault").contains("deputy", "Porelo-Vault is locked");
+        assertThat(shown).as("once for three looks").isEqualTo(2);
+        vaultLocked = false;
+        minutes(1);
+        assertThat(state().kind()).isEqualTo(DeputyState.Kind.STARTING);
+        assertThat(shown).isEqualTo(3);
+        deputies.called(key(0));
+        deputies.called(key(0));
+        assertThat(state().kind()).isEqualTo(DeputyState.Kind.RUNNING);
+        assertThat(shown).as("once for its first call").isEqualTo(4);
+
+        stopUnanswered = true;
+        minutes(21);
+        assertThat(words()).as("once it fell silent").contains("deputy", "no call");
+        assertThat(shown).as("once for its silence").isEqualTo(5);
+        assertThat(events()).as("the log tells none of it").isEmpty();
+    }
+
+    @Test
+    void eachWayADeputyCanStandIsOneStateAndOnlyOneThatDoesNotRunSaysWhy() {
+        // Harm: the page shows a deputy that comes up though nothing will start it, or says
+        // nothing.
+        assertThat(state()).as("before the first look").isEqualTo(STARTING);
+        unreadableKeys = true;
+        deputies.look();
+        assertThat(words()).as("the keys").startsWith("The deputy cannot start").contains("told");
+        unreadableKeys = false;
+        keys = 0;
+        deputies.look();
+        assertThat(words())
+                .as("no key")
+                .isEqualTo(
+                        "The deputy cannot start, as no certified key of the plan is left. Certify"
+                                + " more keys for the plan in Porelo, and it starts by itself.");
+        keys = 5;
+        usage = PlanTaskUsage.Standing.UNMEASURED;
+        deputies.look();
+        assertThat(words()).as("its usage").startsWith("The deputy").contains("not measured");
+        usage = PlanTaskUsage.Standing.UNDER;
+        refusal = new PoreloStarts.Refusal.VaultLocked();
+        deputies.look();
+        assertThat(words()).as("refused as locked").contains("Porelo-Vault is locked");
+        refusal = null;
+        deputies.look();
+        assertThat(state()).as("ordered, not called yet").isEqualTo(STARTING);
+        deputies.called(key(sent.size() - 1));
+        assertThat(state()).as("called").isEqualTo(new DeputyState(DeputyState.Kind.RUNNING, null));
+        task(sent.size() - 1).runs = false;
+        deputies.look();
+        assertThat(words()).as("ended within an interval").startsWith("The deputy ended soon");
+        switched(PLAN, false);
+        assertThat(state()).as("switched off").isEqualTo(DeputyState.OFF);
+    }
+
+    @Test
+    void aStopAlreadyDecidedGoesOnWhileTheWorkRulesCannotBeRead() {
+        // Harm: a typing error in the work rules keeps a deputy at work that is to end.
+        deputies.look();
+        deputies.called(key(0));
+        switched(PLAN, false);
+        switched(PLAN, true);
+        rules = slip();
+        deputies.look();
+
+        assertThat(stops).containsExactly("deputy-1");
+        assertThat(sent).as("none starts while the role is not known").hasSize(1);
+    }
+
+    @Test
+    void withoutADeputyRoleNothingStartsAndNoKeyIsKept() {
+        // Harm: a project that wants no deputy keeps back a key no deputy draws.
         rules =
                 rules(
                         new Role(
@@ -411,7 +705,7 @@ class PlanDeputiesTest {
 
         assertThat(sent).isEmpty();
         assertThat(held()).isFalse();
-        assertThat(deputies.wanted()).isFalse();
+        assertThat(deputies.keepsKey(PLAN)).isFalse();
     }
 
     @Test
@@ -534,7 +828,7 @@ class PlanDeputiesTest {
         listed.put(
                 key(0),
                 new DeputyTasks.Listed(
-                        now.plus(Duration.ofMinutes(60)), DeputyTasks.AfterRestart.RUNS, ""));
+                        now.plus(Duration.ofMinutes(60)), DeputyTasks.AfterRestart.RUNS, "", now));
         for (int each = 0; each < 49; each++) {
             deputies.called(key(0));
             minutes(1);
@@ -643,7 +937,8 @@ class PlanDeputiesTest {
         // Harm: a deputy at its usage limit is stopped, and nothing takes its place.
         deputies.look();
         deputies.called(key(0));
-        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.RUNS, "claude"));
+        listed.put(
+                key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.RUNS, "claude", now));
         limited("claude");
         minutes(40);
         assertThat(stops).as("at a usage limit").isEmpty();
@@ -672,6 +967,27 @@ class PlanDeputiesTest {
         keys = 1;
         minutes(1);
         assertThat(sent).as("the last key is the deputy's").hasSize(1);
+    }
+
+    @Test
+    void aDeputyWhoseFirstKeysAreStillCertifiedStartsAndOneWhoseKeysAreUsedUpSaysSoAtOnce() {
+        // Harm: the person reads to certify more keys while the keys just released are certified.
+        keys = 0;
+        keysToCome = true;
+        deputies.look();
+        assertThat(state()).as("while its first keys may still come").isEqualTo(STARTING);
+        assertThat(sent).as("without a key").isEmpty();
+        keys = 1;
+        deputies.look();
+        assertThat(sent).as("at the first look with a key, no interval later").hasSize(1);
+
+        switched(PLAN, false);
+        deputies.look();
+        keysToCome = false;
+        keys = 0;
+        switched(PLAN, true);
+        deputies.look();
+        assertThat(words()).as("its keys used up").contains("no certified key");
     }
 
     @Test
@@ -713,7 +1029,7 @@ class PlanDeputiesTest {
     }
 
     private static final String REFUSED =
-            "Porelo refused the start of its deputy. The planner tries it again by itself.";
+            "Porelo refused the start of the deputy. The planner tries it again by itself.";
 
     private static PoreloStarts.Refusal startFailed(final String words) {
         return new PoreloStarts.Refusal.Other(
@@ -871,12 +1187,13 @@ class PlanDeputiesTest {
         deputies.look();
         deputies.called(key(0));
         task(0).runs = false;
-        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.WAITS, ""));
+        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.WAITS, "", now));
         minutes(40);
         assertThat(sent).as("it waits").hasSize(1);
         assertThat(words()).as("and the person has to go on").contains("Start it again in Porelo");
 
-        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.NOT_BACK, ""));
+        listed.put(
+                key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.NOT_BACK, "", now));
         minutes(1);
         assertThat(sent).as("replaced").hasSize(2);
     }
@@ -907,6 +1224,8 @@ class PlanDeputiesTest {
 
         assertThat(kept().kept()).isEqualTo(DeputyRecord.MOST);
         assertThat(kept().ran()).as("the time that runs stays").hasSize(1);
+        assertThat(kept().switches()).as("the oldest went first").isEmpty();
+        assertThat(kept().on()).as("and it stays switched on").isTrue();
         assertThat(kept().acts().getLast().issue()).isEqualTo("AA" + (DeputyRecord.MOST + 49));
     }
 
@@ -1003,13 +1322,13 @@ class PlanDeputiesTest {
     }
 
     @Test
-    void aSlipThatHidesTheRoleLiftsNoHold() {
-        // Harm: groups start with nobody to answer them, as a typing error hid the deputy's role.
+    void aSlipThatHidesTheRoleKeepsTheDeputyAndItsKey() {
+        // Harm: a typing error that hides the role gives the deputy's last key away.
         deputies.look();
         rules = slip();
         minutes(1);
         assertThat(held()).as("a deputy that never called").isTrue();
-        assertThat(deputies.wanted()).as("its key is still kept").isTrue();
+        assertThat(deputies.keepsKey(PLAN)).as("its key is still kept").isTrue();
 
         rules = rules(DEPUTY);
         deputies.called(key(0));
@@ -1020,20 +1339,43 @@ class PlanDeputiesTest {
 
         deputies = planner();
         now = now.plus(Duration.ofMinutes(1));
-        plans.put("plan-b", PlanDeputies.Standing.RUNNING);
-        assertThat(deputies.missing(List.of("plan-b")))
-                .as("also a plan new to a planner begun anew")
-                .containsKey("plan-b");
+        assertThat(deputies.keepsKey(PLAN)).as("also by a planner begun anew").isTrue();
     }
 
     @Test
     void aSlipInRulesThatNeverHadADeputyHoldsNothing() {
-        // Harm: a typing error stops every plan of a project that has no deputies.
+        // Harm: a typing error keeps back keys of a project that has no deputies.
+        switched(PLAN, false);
         rules = slip();
         deputies.look();
         minutes(1);
         assertThat(held()).isFalse();
-        assertThat(deputies.wanted()).isFalse();
+        assertThat(deputies.keepsKey(PLAN)).isFalse();
+    }
+
+    @Test
+    void aCallIsNewerEvidenceThanAListReadBeforeIt() {
+        // Harm: a deputy at work is told as one that does not run until the list is read again.
+        deputies.look();
+        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.WAITS, "", now));
+        seconds(5);
+        assertThat(standing()).as("before its first call").isNotEqualTo(DeputyState.Kind.RUNNING);
+
+        final int before = shown;
+        now = now.plusSeconds(1);
+        deputies.called(key(0));
+        assertThat(standing()).as("with its first call").isEqualTo(DeputyState.Kind.RUNNING);
+        assertThat(shown).as("and the windows are told").isEqualTo(before + 1);
+
+        now = now.plusSeconds(1);
+        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.WAITS, "", now));
+        assertThat(standing())
+                .as("a list read after its last call counts again")
+                .isNotEqualTo(DeputyState.Kind.RUNNING);
+    }
+
+    private DeputyState.Kind standing() {
+        return deputies.state(PLAN, true).kind();
     }
 
     @Test
@@ -1044,13 +1386,13 @@ class PlanDeputiesTest {
         now = now.plus(Duration.ofHours(8));
         task(0).runs = false;
         deputies = planner();
-        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.WAITS, ""));
+        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.WAITS, "", now));
         assertThat(held()).as("before the first look").isTrue();
         deputies.look();
         assertThat(words()).contains("Start it again in Porelo");
 
         task(0).runs = true;
-        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.RUNS, ""));
+        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.RUNS, "", now));
         deputies.called(key(0));
         seconds(1);
         assertThat(held()).as("once it runs again").isFalse();
@@ -1067,7 +1409,8 @@ class PlanDeputiesTest {
         // Harm: a plan stands still for hours for a limit that has nothing to do with its deputy.
         deputies.look();
         deputies.called(key(0));
-        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.RUNS, "codex"));
+        listed.put(
+                key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.RUNS, "codex", now));
         limited("claude");
         minutes(22);
         assertThat(stops).containsExactly("deputy-1");
@@ -1080,7 +1423,8 @@ class PlanDeputiesTest {
         // on.
         deputies.look();
         deputies.called(key(0));
-        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.RUNS, "claude"));
+        listed.put(
+                key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.RUNS, "claude", now));
         rules = naming("codex", "gpt-5.6-terra");
         limited("codex");
         minutes(22);

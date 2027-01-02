@@ -1,18 +1,16 @@
 package org.fuin.porelo.planner.core.deputy;
 
 import java.time.Clock;
-import java.util.Collection;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.Work;
-import org.fuin.porelo.planner.core.plan.PlanHeld;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PlanStarts;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
@@ -22,10 +20,11 @@ import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Keeps one deputy alive for each running plan of a project whose work rules name a deputy role:
- * starts it before anything else of the plan, replaces one that ended, fell silent or whose
- * certificate ends, at most once an interval, and stops it with its plan. Two never run for one
- * plan: a new one starts only once Porelo says that the one before is gone.
+ * Keeps one deputy alive for each running plan the person switched it on for, in a project whose
+ * work rules name a deputy role: starts it, replaces one that ended, fell silent or whose
+ * certificate ends, at most once an interval, and stops it with its plan or once it is switched
+ * off. The plan never waits for it. Two never run for one plan: a new one starts only once Porelo
+ * says that the one before is gone.
  */
 public final class PlanDeputies implements PlanStarts.Deputies {
 
@@ -47,6 +46,8 @@ public final class PlanDeputies implements PlanStarts.Deputies {
      * @param ownRepository its own repository, or null where it is not known; Porelo settles a
      *     deputy there
      * @param vaultLocked whether the Porelo-Vault is locked
+     * @param keysToCome whether the first keys of a plan, by its id, may still be certified, as the
+     *     person released it just now
      * @param record its work record's deputies
      */
     public record Project(
@@ -56,6 +57,7 @@ public final class PlanDeputies implements PlanStarts.Deputies {
             Supplier<Work> rules,
             Supplier<@Nullable String> ownRepository,
             BooleanSupplier vaultLocked,
+            Predicate<String> keysToCome,
             DeputyWrites record) {}
 
     /**
@@ -89,8 +91,10 @@ public final class PlanDeputies implements PlanStarts.Deputies {
 
     private final PlanTaskKeeper keeper;
 
-    /** Whether the rules named a deputy role when they could last tell, or null before that. */
-    private volatile @Nullable Boolean wantedAtLast;
+    private final Runnable shown;
+
+    /** How each plan's deputy stood when that was last told, one switched off left out. */
+    private Map<String, DeputyState> last = Map.of();
 
     /**
      * Keeps the deputies of one project.
@@ -101,6 +105,8 @@ public final class PlanDeputies implements PlanStarts.Deputies {
      * @param live judges whether a deputy lives
      * @param clock the time source
      * @param changed told that a deputy began or ceased to live; must not wait
+     * @param shown told that a deputy's state or its reason is another one, which no event of the
+     *     plan says; must not wait
      * @param told takes a line about a plan whose deputy could not be looked after or whose start
      *     Porelo refused
      */
@@ -111,8 +117,10 @@ public final class PlanDeputies implements PlanStarts.Deputies {
             final LiveDeputy live,
             final Clock clock,
             final Runnable changed,
+            final Runnable shown,
             final Consumer<String> told) {
         this.project = project;
+        this.shown = shown;
         this.usage = usage;
         this.keeper =
                 new PlanTaskKeeper(
@@ -131,13 +139,19 @@ public final class PlanDeputies implements PlanStarts.Deputies {
         return switch (usage.usage(plan, project.rules().get().deputy().model())) {
             case UNDER -> null;
             case REACHED -> KIND.words().usageReached();
-            case UNMEASURED -> "";
+            case UNMEASURED -> KIND.words().usageUnmeasured();
         };
     }
 
     /** Looks after the deputy of each plan once: starts, replaces and stops what is due. */
     public void look() {
-        keeper.look();
+        try {
+            keeper.look();
+        } catch (final RuntimeException failed) {
+            show();
+            throw failed;
+        }
+        show();
     }
 
     /**
@@ -147,38 +161,58 @@ public final class PlanDeputies implements PlanStarts.Deputies {
      * @param key the key Porelo lists the calling task under
      */
     public void called(final String key) {
-        keeper.called(key);
+        if (keeper.called(key)) {
+            show();
+        }
     }
 
-    @Override
-    public Map<String, PlanHeld> missing(final Collection<String> plans) {
-        if (!wanted()) {
-            return Map.of();
-        }
-        final Set<String> living = keeper.living(plans);
-        final Map<String, PlanHeld> held = new LinkedHashMap<>();
-        for (final String plan : plans) {
-            if (!living.contains(plan)) {
-                final @Nullable String words = keeper.why(plan);
-                held.put(
-                        plan,
-                        words == null
-                                ? new PlanHeld(PlanHeld.Code.NO_DEPUTY)
-                                : new PlanHeld(PlanHeld.Code.NO_DEPUTY, words, List.of()));
+    /** Tells once that a plan's deputy stands otherwise than before. */
+    private void show() {
+        final Map<String, DeputyState> now = new HashMap<>();
+        for (final String plan : project.plans().get().keySet()) {
+            final DeputyState state = state(plan, true);
+            if (!state.equals(DeputyState.OFF)) {
+                now.put(plan, state);
             }
         }
-        return held;
+        synchronized (this) {
+            if (now.equals(last)) {
+                return;
+            }
+            last = now;
+        }
+        shown.run();
     }
 
-    @Override
-    public boolean wanted() {
-        final Work work = project.rules().get();
-        if (!KIND.hidden(work)) {
-            wantedAtLast = KIND.role(work) != null;
-            return wantedAtLast;
+    /**
+     * How a plan's deputy stands now. Each way it can stand ends in exactly one answer here, so a
+     * page never shows a deputy that runs beside why it does not.
+     *
+     * @param plan the plan's id
+     * @param running whether the plan runs
+     * @return its state
+     */
+    public DeputyState state(final String plan, final boolean running) {
+        if (!running || !keepsKey(plan)) {
+            return DeputyState.OFF;
         }
-        final @Nullable Boolean before = wantedAtLast;
-        // A planner begun anew knows it from the deputies its record keeps.
-        return before != null ? before : !KIND.kept(project.record().latest()).isEmpty();
+        if (!keeper.living(List.of(plan)).isEmpty()) {
+            return new DeputyState(DeputyState.Kind.RUNNING, null);
+        }
+        final @Nullable String kept = keeper.why(plan);
+        final @Nullable String why =
+                kept == null && keeper.silent(plan) ? KIND.words().silent() : kept;
+        // Ordered and not called yet, due at the next look, or the one before still ends.
+        return why == null
+                ? new DeputyState(DeputyState.Kind.STARTING, null)
+                : new DeputyState(DeputyState.Kind.NOT_RUNNING, why);
+    }
+
+    /** A role that the work rules' faults may hide still counts. */
+    @Override
+    public boolean keepsKey(final String plan) {
+        final Work work = project.rules().get();
+        return KIND.on(KIND.kept(project.record().latest(), plan))
+                && (KIND.role(work) != null || KIND.hidden(work));
     }
 }

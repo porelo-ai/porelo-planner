@@ -660,11 +660,14 @@ class _PlansPageState extends State<_PlansView> {
           plan.project,
           plan.id,
           draft.revision,
-          end: asked.until,
-          tokens: asked.tokens!,
+          end: asked.release.until,
+          tokens: asked.release.tokens!,
+          deputy: asked.deputy,
         );
         if (keys != null) {
-          unawaited(keys.planReleased(source: source, project: plan.project, plan: released.plan.id, release: asked));
+          unawaited(
+            keys.planReleased(source: source, project: plan.project, plan: released.plan.id, release: asked.release),
+          );
         }
         // Each story or issue of no story the planner did not order is named, beside the plan that now runs.
         said = [

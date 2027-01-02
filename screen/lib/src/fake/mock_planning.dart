@@ -665,11 +665,13 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       'bounds': summary['bounds'],
       'held': const <Object>[],
       'calibration': _uncalibrated,
+      if (deputyNamed) 'deputy': _deputyOff(),
     },
     'release': {
       'firstTasks': (summary['stories'] as List? ?? const []).length,
       'heldBack': 0,
       'laterTasks': (summary['issues'] as int? ?? 0) * 5,
+      ..._standing,
       'releaseRepositories': [
         {'repository': summary['project'], 'wanted': (summary['stories'] as List? ?? const []).length},
       ],
@@ -870,9 +872,13 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
         for (final issue in (draft['issues'] as List).cast<Map<String, dynamic>>()) PlanDraftIssue.fromJson(issue),
       ], draft['revision'] as int),
       'state': 'DRAFT',
+      if (deputyNamed) 'deputy': _deputyOff(),
     },
     'release': _draftRelease(project, draft),
   };
+
+  /// The starts of the deputy and the assistant over a plan's time, as the planner counts them for four hours.
+  Map<String, int> get _standing => {'deputyStarts': deputyNamed ? 2 : 0, 'assistantStarts': 1};
 
   /// What a release of [draft] has to name, counted as the planner counts it with the mock's rules: one first task for
   /// each repository of a story, none held back, and for each open issue an agent works one reading and two rounds of
@@ -904,6 +910,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       'firstTasks': first,
       'heldBack': 0,
       'laterTasks': later,
+      ..._standing,
       'releaseRepositories': [
         for (final repository in repositories.toList()..sort()) {'repository': repository, 'wanted': 0},
       ],
@@ -1266,6 +1273,60 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
 
   /// The end and the tokens each release named, in the order of the releases.
   final List<(DateTime, int)> releasedWith = [];
+
+  /// Whether each release asked for the plan's deputy.
+  final List<bool> releasedDeputies = [];
+
+  /// Whether the work rules name a deputy's role, so that each draft and each plan released from one has a deputy.
+  bool deputyNamed = true;
+
+  static const _noDeputy = PlanningRefusal('InvalidSettings', {}, 'The work rules name no role of a deputy.');
+
+  static Map<String, dynamic> _deputyOff() => {
+    'state': 'OFF',
+    'switches': <Object>[],
+    'ran': <Object>[],
+    'acts': <Object>[],
+  };
+
+  /// Switches the deputy of [plan], which runs, or is gone, at once.
+  void _switchDeputy(Map<String, dynamic> plan, {required bool on}) {
+    final deputy = plan['deputy'] as Map<String, dynamic>;
+    final at = now().toUtc().toIso8601String();
+    final ran = [...(deputy['ran'] as List).cast<Map<String, dynamic>>()];
+    if (!on && ran.isNotEmpty && ran.last['until'] == null) ran.add({...ran.removeLast(), 'until': at});
+    plan['deputy'] = {
+      'state': on ? 'RUNNING' : 'OFF',
+      'switches': [
+        ...deputy['switches'] as List,
+        {'at': at, 'on': on},
+      ],
+      'ran': [
+        ...ran,
+        if (on) {'since': at, 'weaker': false, 'runtime': 'standard', 'lacks': <String>[]},
+      ],
+      'acts': deputy['acts'],
+    };
+  }
+
+  /// Switches a running plan's deputy as the planner does: a plan that does not run is refused as `NoPlan`, one without
+  /// a deputy as `InvalidSettings`; the value it has already changes nothing, another takes the plan one revision on.
+  @override
+  Future<Plan> switchDeputy(String project, String plan, {required bool on}) async {
+    _plansAllowed(project);
+    final answer = _plan(project, plan);
+    if (answer['state'] != 'RUNNING') {
+      throw PlanningRefusal('NoPlan', const {}, 'The plan $plan of $project does not run.');
+    }
+    final deputy = answer['deputy'] as Map<String, dynamic>?;
+    if (deputy == null) throw _noDeputy;
+    if (on != (deputy['state'] != 'OFF')) {
+      _switchDeputy(answer, on: on);
+      answer['revision'] = (answer['revision'] as int) + 1;
+    }
+    return Plan.fromJson({...answer}..remove('placements'));
+  }
+
   final List<String> newPlans = [];
 
   /// Answers every plan of the machine as the planner does: while a board it holds says the homeserver is missing,
@@ -1295,6 +1356,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     int seen, {
     required DateTime end,
     required int tokens,
+    required bool deputy,
   }) async {
     _plansAllowed(project);
     final listed = machinePlans ??= mockMachinePlans(DateTime.now().toUtc());
@@ -1305,6 +1367,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       throw const PlanningRefusal('InvalidSettings', {}, "A plan's end must be later than now.");
     }
     _endAllowed(end);
+    if (deputy && !deputyNamed) throw _noDeputy;
     if (tokens < 1000000 || tokens > 100000000000) {
       throw const PlanningRefusal(
         'InvalidSettings',
@@ -1367,6 +1430,11 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     final bounds = {'end': end.toUtc().toIso8601String(), 'tokens': tokens};
     started['bounds'] = bounds;
     releasedWith.add((end, tokens));
+    releasedDeputies.add(deputy);
+    if (deputyNamed) {
+      started['deputy'] = _deputyOff();
+      if (deputy) _switchDeputy(started, on: true);
+    }
     if ((draft ?? summary)?['name'] case final String name) started['name'] = name;
     releasedPlans.putIfAbsent(project, () => []).add(started);
     drafts.remove('$project/$plan');

@@ -19,7 +19,7 @@ final class AssistantKind implements PlanTaskKind {
     static final PlanTaskKind INSTANCE = new AssistantKind();
 
     private static final PlanTaskWords WORDS =
-            new PlanTaskWords("assistant", "the planner starts it then");
+            new PlanTaskWords("assistant", "the planner starts it then", false);
 
     private AssistantKind() {}
 

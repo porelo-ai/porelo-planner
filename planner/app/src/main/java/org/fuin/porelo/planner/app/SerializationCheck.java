@@ -483,7 +483,12 @@ final class SerializationCheck {
                         org.fuin.porelo.planner.core.work.PlanDeputy.Act.answer(
                                 at, "AA1", "REWORK"),
                         org.fuin.porelo.planner.core.work.PlanDeputy.Act.report(
-                                at, "AA1", "STALLED", "STOPPED")));
+                                at, "AA1", "STALLED", "STOPPED")),
+                true,
+                List.of(
+                        new org.fuin.porelo.planner.core.work.PlanDeputy.Switch(at, true),
+                        new org.fuin.porelo.planner.core.work.PlanDeputy.Switch(at, false),
+                        new org.fuin.porelo.planner.core.work.PlanDeputy.Switch(at, true)));
     }
 
     /** The id of the author's rework a read of its kept push offered. */

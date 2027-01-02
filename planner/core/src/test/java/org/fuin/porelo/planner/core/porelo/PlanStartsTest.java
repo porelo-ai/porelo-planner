@@ -127,11 +127,8 @@ class PlanStartsTest {
     /** Run in each pass right before the placements are read. */
     private Runnable beforePlacements = () -> {};
 
-    /** The plans whose deputy does not live, set by the test. */
-    private final Map<String, PlanHeld> noDeputy = new LinkedHashMap<>();
-
-    /** Whether the work rules name a deputy role, set by the test. */
-    private boolean deputies;
+    /** The plans whose deputy is switched on, set by the test. */
+    private final Set<String> deputies = new LinkedHashSet<>();
 
     /** The offers whose task the record names though their issue stands as before. */
     private final Set<String> recorded = new LinkedHashSet<>();
@@ -157,20 +154,7 @@ class PlanStartsTest {
                             standingOf.put(plan.id(), codes(standing.apply(plan.id())));
                         }
                     },
-                    new PlanStarts.Deputies() {
-                        @Override
-                        public Map<String, PlanHeld> missing(
-                                final java.util.Collection<String> plans) {
-                            final Map<String, PlanHeld> missing = new LinkedHashMap<>(noDeputy);
-                            missing.keySet().retainAll(plans);
-                            return missing;
-                        }
-
-                        @Override
-                        public boolean wanted() {
-                            return deputies;
-                        }
-                    },
+                    deputies::contains,
                     clock);
 
     private final OfferStarts rule =
@@ -969,7 +953,6 @@ class PlanStartsTest {
         issue("O1", "S1", PlanSchedule.State.OPEN);
         holds.script().then(standing(emergency()));
         conditions = new PlanStarts.Conditions(true, new PlanHolds.Usage.Unreadable(), false);
-        noDeputy.put("plan-1", new PlanHeld(PlanHeld.Code.NO_DEPUTY));
 
         pass(offer("o1", "S1"));
 
@@ -980,8 +963,7 @@ class PlanStartsTest {
                         PlanHeld.Code.STARTS_HELD,
                         PlanHeld.Code.VAULT_LOCKED,
                         PlanHeld.Code.USAGE_REACHED,
-                        PlanHeld.Code.RECORDS_UNREAD,
-                        PlanHeld.Code.NO_DEPUTY);
+                        PlanHeld.Code.RECORDS_UNREAD);
         assertThat(started()).as("and nothing starts").isEmpty();
     }
 
@@ -1280,72 +1262,41 @@ class PlanStartsTest {
     }
 
     @Test
-    void a_plan_without_a_live_deputy_starts_no_group_and_another_plan_starts_its_own() {
-        // Harm: unattended work starts while nobody answers for the person, or one plan's silent
-        // deputy stops every other plan of the project.
+    void a_deputy_that_cannot_start_keeps_no_group_of_its_plan() {
+        // Harm: the whole plan stands still, as a deputy the person wants has no sign-in.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        deputies.add("plan-1");
+        stocks.lefts().then(new KeyStocks.StockLeft.Count(2));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+
+        pass(in("plan-1", offer("o1", "S1")));
+
+        assertThat(started()).as("the group starts").containsExactly("o1");
+        assertThat(standingOf).as("nothing holds the plan").containsEntry("plan-1", List.of());
+    }
+
+    @Test
+    void only_the_plan_switched_on_keeps_its_last_key_for_its_deputy() {
+        // Harm: a plan whose deputy is off cannot use its last key, or one that is on gives it
+        // away.
         planOfStory.put("S2", "plan-2");
         issue("O1", "S1", PlanSchedule.State.OPEN);
         issue("O2", "S2", PlanSchedule.State.OPEN);
-        noDeputy.put("plan-1", new PlanHeld(PlanHeld.Code.NO_DEPUTY));
+        deputies.add("plan-1");
+        stocks.lefts().then(new KeyStocks.StockLeft.Count(1));
+        stocks.lefts().then(new KeyStocks.StockLeft.Count(1));
         starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
 
-        final OfferStarts.Next next =
-                pass(in("plan-1", offer("o1", "S1")), in("plan-2", offer("o2", "S2")));
+        pass(in("plan-1", offer("o1", "S1")), in("plan-2", offer("o2", "S2")));
 
-        assertThat(started()).as("the plan whose deputy lives alone").containsExactly("o2");
-        assertThat(standingOf)
-                .containsEntry("plan-1", List.of(PlanHeld.Code.NO_DEPUTY))
-                .containsEntry("plan-2", List.of());
-        assertThat(placed().held())
-                .extracting(PlacedOffers.HeldGroup::offer, PlacedOffers.HeldGroup::reasonCode)
-                .containsExactly(Tuple.tuple("o1", "NO_DEPUTY"));
-        assertThat(placed().plan().shown())
-                .as("the project's own line names no reason that one plan has alone")
-                .isEmpty();
-        assertThat(next).as("the pass comes back").isEqualTo(OfferStarts.Next.AGAIN);
-
-        noDeputy.clear();
-        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
-        pass(in("plan-1", offer("o1", "S1")));
-
-        assertThat(started()).as("once its deputy lives").containsExactly("o2", "o1");
-        assertThat(standingOf).containsEntry("plan-1", List.of());
-    }
-
-    @Test
-    void a_deputy_gone_during_the_pass_still_keeps_the_group() {
-        // Harm: a group starts right after the deputy was stopped, as the pass read it before.
-        issue("O1", "S1", PlanSchedule.State.OPEN);
-        issue("O2", "S2", PlanSchedule.State.OPEN);
-        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
-        places =
-                candidate -> {
-                    noDeputy.put("plan-1", new PlanHeld(PlanHeld.Code.NO_DEPUTY));
-                    return new StartPlaces.At.Here(candidate);
-                };
-
-        pass(in("plan-1", offer("o1", "S1")), in("plan-1", offer("o2", "S2")));
-
-        assertThat(started()).as("the first alone").containsExactly("o1");
-    }
-
-    @Test
-    void a_start_without_an_answer_is_only_looked_for_while_its_plan_has_no_live_deputy() {
-        // Harm: a Start asked again makes a new task of a plan nobody answers for.
-        issue("O1", "S1", PlanSchedule.State.OPEN);
-        pass(in("plan-1", offer("o1", "S1")));
-
-        noDeputy.put("plan-1", new PlanHeld(PlanHeld.Code.NO_DEPUTY));
-        pass(in("plan-1", offer("o1", "S1")));
-
-        assertThat(started()).as("not sent again").containsExactly("o1");
+        assertThat(started()).as("the plan whose deputy is off").containsExactly("o2");
     }
 
     @Test
     void the_last_key_of_a_plans_stock_is_kept_for_its_deputy() {
         // Harm: a group draws the last key, and the plan stands still for want of a deputy.
         issue("O1", "S1", PlanSchedule.State.OPEN);
-        deputies = true;
+        deputies.add("plan-1");
         stocks.lefts().then(new KeyStocks.StockLeft.Count(1));
 
         pass(in("plan-1", offer("o1", "S1")));

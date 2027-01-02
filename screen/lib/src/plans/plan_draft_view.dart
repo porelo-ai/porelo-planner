@@ -401,11 +401,12 @@ class _PlanDraftViewState extends State<PlanDraftView> {
         project,
         draft.id,
         draft.revision,
-        end: asked.until,
-        tokens: asked.tokens!,
+        end: asked.release.until,
+        tokens: asked.release.tokens!,
+        deputy: asked.deputy,
       );
       if (keys != null) {
-        unawaited(keys.planReleased(source: source, project: project, plan: released.plan.id, release: asked));
+        unawaited(keys.planReleased(source: source, project: project, plan: released.plan.id, release: asked.release));
       }
       if (mounted) setState(() => _released = released);
     } on PlanningRefusal catch (refusal) {

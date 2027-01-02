@@ -79,7 +79,11 @@ public record TaskRole(String offer, Role role, @Nullable String run, String pla
             final Snapshot work, final String task, final String key) {
         for (final Map.Entry<String, PlanDeputy> each : work.planTasks()) {
             final PlanDeputy.Current standing = each.getValue().current();
-            if (standing != null && standing.is(key)) {
+            // One an older record left running before anybody switched it on acts for nobody.
+            if (standing != null
+                    && standing.is(key)
+                    && (each.getValue().on()
+                            || each.getValue() != work.deputies().get(each.getKey()))) {
                 return new TaskRole(key, standing.role(), null, each.getKey());
             }
         }

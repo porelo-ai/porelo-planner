@@ -30,10 +30,10 @@ import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Keeps one standing task of a kind alive for each running plan of a project whose work rules name
- * a role for it: starts it, replaces one that ended, fell silent or whose certificate ends, at most
- * once an interval, and stops it with its plan. Two never run for one plan: a new one starts only
- * once Porelo says that the one before is gone.
+ * Keeps one standing task of a kind alive for each running plan of a project that wants one and
+ * whose work rules name a role for it: starts it, replaces one that ended, fell silent or whose
+ * certificate ends, at most once an interval, and stops it with its plan. Two never run for one
+ * plan: a new one starts only once Porelo says that the one before is gone.
  */
 final class PlanTaskKeeper {
 
@@ -55,7 +55,7 @@ final class PlanTaskKeeper {
 
     private final Clock clock;
 
-    /** Told that a plan's task lives now or no longer, so the plan's starts are judged anew. */
+    /** Told that a plan's task lives now or no longer. */
     private final Runnable changed;
 
     private final Consumer<String> told;
@@ -63,8 +63,21 @@ final class PlanTaskKeeper {
     /** Why a plan's task does not go on by itself, by the plan's id. */
     private final Map<String, String> why = new ConcurrentHashMap<>();
 
+    /** The plans whose last look failed, whatever was known of their task before. */
+    private final Set<String> failed = ConcurrentHashMap.newKeySet();
+
+    /** Whether the last look failed before it came to any plan. */
+    private volatile boolean allFailed;
+
     /** The starts of a task that wait for their agent's sign-in, by the agent and model ordered. */
     private final SignInWaits signIns;
+
+    /**
+     * When Porelo was last asked to stop a task, by its key. Its rights may have ended long before,
+     * as a switch-off writes that alone, so the record's time of it says nothing of the ask; asking
+     * once more after a restart does no harm.
+     */
+    private final Map<String, Instant> stopsAsked = new ConcurrentHashMap<>();
 
     /** The plans whose task lived at the last look. */
     private Set<String> living = Set.of();
@@ -104,6 +117,7 @@ final class PlanTaskKeeper {
 
     /** Looks after the task of each plan once: starts, replaces and stops what is due. */
     synchronized void look() {
+        allFailed = true;
         final Map<String, PlanDeputies.Standing> plans = project.plans().get();
         final Set<String> ids = new TreeSet<>(plans.keySet());
         kind.kept(project.record().latest())
@@ -114,12 +128,16 @@ final class PlanTaskKeeper {
                             }
                         });
         why.keySet().retainAll(ids);
+        failed.retainAll(ids);
         signIns.pass();
+        allFailed = false;
         for (final String plan : ids) {
             try {
                 look(plan, plans.get(plan));
-            } catch (final RuntimeException failed) {
-                told.accept(kind.words().notLookedAfter(plan, failed));
+                failed.remove(plan);
+            } catch (final RuntimeException thrown) {
+                failed.add(plan);
+                told.accept(kind.words().notLookedAfter(plan, thrown));
             }
         }
         tell();
@@ -133,13 +151,20 @@ final class PlanTaskKeeper {
         }
         final Work work = project.rules().get();
         final @Nullable Role role = kind.role(work);
-        // A role that cannot be read now may still be there; a plan that is over needs none.
-        if (standing == PlanDeputies.Standing.UNREAD
-                || standing == PlanDeputies.Standing.RUNNING && kind.hidden(work)) {
+        final boolean on = kind.on(of(plan));
+        if (!on) {
+            why.remove(plan);
+        }
+        final PlanDeputy.@Nullable Current current = of(plan).current();
+        // A role that cannot be read now may still be there; a plan that is over or switched off
+        // needs none, and a task already told to end goes all the same.
+        if (on
+                && (current == null || current.why() == null)
+                && (standing == PlanDeputies.Standing.UNREAD
+                        || standing == PlanDeputies.Standing.RUNNING && kind.hidden(work))) {
             return;
         }
-        final @Nullable Role wanted = standing == PlanDeputies.Standing.RUNNING ? role : null;
-        final PlanDeputy.@Nullable Current current = of(plan).current();
+        final @Nullable Role wanted = on && standing == PlanDeputies.Standing.RUNNING ? role : null;
         if (current != null && !gone(plan, current, wanted, work)) {
             return;
         }
@@ -158,11 +183,12 @@ final class PlanTaskKeeper {
             final Work work) {
         final DeputyTasks.@Nullable Listed listed =
                 porelo.tasks().of(project.name(), current.key());
-        if (listed != null && listed.afterRestart() == DeputyTasks.AfterRestart.NOT_BACK) {
+        if (listed != null
+                && listed.afterRestart(current.called()) == DeputyTasks.AfterRestart.NOT_BACK) {
             return ended(plan, current);
         }
         if (listed != null
-                && listed.afterRestart() == DeputyTasks.AfterRestart.WAITS
+                && listed.afterRestart(current.called()) == DeputyTasks.AfterRestart.WAITS
                 && wanted != null
                 && current.stopAsked() == null) {
             why.put(plan, kind.words().waits());
@@ -174,7 +200,10 @@ final class PlanTaskKeeper {
                 if (current.task() != null) {
                     yield ended(plan, current);
                 }
-                if (wanted == null) {
+                if (wanted == null || current.why() != null) {
+                    if (wanted != null) {
+                        say(plan, kind.words().settling());
+                    }
                     // Its Start may still be under way, so its task is looked for much longer.
                     yield !now().isBefore(current.sent().plus(LOST_AFTER)) && ended(plan, current);
                 }
@@ -203,42 +232,60 @@ final class PlanTaskKeeper {
         if (current == null) {
             return true;
         }
-        final @Nullable Instant asked = current.stopAsked();
-        if (asked != null && now().isBefore(asked.plus(rules.interval()))) {
+        if (current.stopAsked() != null && askedLately(current.key(), rules.interval())) {
             return false;
         }
         final PlanDeputy.Why reason;
-        if (wanted == null) {
-            reason = PlanDeputy.Why.OVER;
-        } else if (current.why() != null) {
+        if (current.why() != null) {
             reason = current.why();
-        } else if (live.silent(current, rules.interval())
-                && replaceable(plan, wanted, rules, listed)) {
+        } else if (wanted == null) {
+            reason = kind.on(of(plan)) ? PlanDeputy.Why.OVER : PlanDeputy.Why.SWITCHED_OFF;
+        } else if (live.silent(current, rules.interval())) {
+            final @Nullable String kept = keepsNew(plan, wanted, rules, listed);
+            if (kept != null) {
+                if (kind.words().shown()) {
+                    say(plan, kept);
+                }
+                return false;
+            }
             reason = PlanDeputy.Why.SILENT;
-        } else if (endsSoon(listed, rules) && replaceable(plan, wanted, rules, listed)) {
+        } else if (endsSoon(listed, rules) && keepsNew(plan, wanted, rules, listed) == null) {
             reason = PlanDeputy.Why.RENEWED;
         } else {
             return false;
         }
-        change(
-                plan,
-                current.key(),
-                task ->
-                        reason == PlanDeputy.Why.SILENT
-                                        && !live.silent(
-                                                Objects.requireNonNull(task.current()),
-                                                rules.interval())
-                                ? task
-                                : task.stopping(reason, now()));
+        if (current.why() != reason) {
+            change(
+                    plan,
+                    current.key(),
+                    task -> lasts(task, reason, rules) ? task : task.stopping(reason, now()));
+        }
         final PlanDeputy.@Nullable Current judged = of(plan).current();
         if (judged != null && judged.stopAsked() == null) {
-            // It called while it was judged, so it lives.
+            // It called or was switched on again while it was judged.
             return false;
         }
         // Its rights are gone with that write, so that is told before Porelo is asked.
         tell();
+        stopsAsked.put(current.key(), now());
         return porelo.stops().stop(project.name(), current.key(), current.task()).kind().gone()
                 && ended(plan, current);
+    }
+
+    /** Whether Porelo was asked to stop a task within an interval; a clock set back counts not. */
+    private boolean askedLately(final String key, final Duration interval) {
+        final @Nullable Instant asked = stopsAsked.get(key);
+        return asked != null && !now().isBefore(asked) && now().isBefore(asked.plus(interval));
+    }
+
+    /** Whether the reason a task was judged to stop for holds no more as the record stands. */
+    private boolean lasts(
+            final PlanDeputy task, final PlanDeputy.Why reason, final PlanTaskRules rules) {
+        return switch (reason) {
+            case SILENT -> !live.silent(Objects.requireNonNull(task.current()), rules.interval());
+            case SWITCHED_OFF -> kind.on(task);
+            case OVER, RENEWED -> false;
+        };
     }
 
     private boolean endsSoon(final DeputyTasks.@Nullable Listed listed, final PlanTaskRules rules) {
@@ -246,16 +293,26 @@ final class PlanTaskKeeper {
         return end != null && !now().isBefore(end.minus(rules.interval()));
     }
 
-    /** Whether a new task could start now, so that stopping the one that runs helps the plan. */
-    private boolean replaceable(
+    /**
+     * What keeps a new task from starting now, so that stopping the one that runs would not help
+     * the plan: words for the person, empty for what passes by itself, null where nothing does.
+     */
+    private @Nullable String keepsNew(
             final String plan,
             final Role role,
             final PlanTaskRules rules,
             final DeputyTasks.@Nullable Listed listed) {
-        return due(plan, rules)
-                && obstacle(plan, role, rules) == null
-                && porelo.holds().usage() instanceof PlanHolds.Usage.Read read
-                && !limited(read, rules.agentAfter(listed == null ? "" : listed.agent()));
+        if (!due(plan, rules)) {
+            return "";
+        }
+        final @Nullable String obstacle = obstacle(plan, role, rules);
+        if (obstacle != null) {
+            return obstacle;
+        }
+        return porelo.holds().usage() instanceof PlanHolds.Usage.Read read
+                        && !limited(read, rules.agentAfter(listed == null ? "" : listed.agent()))
+                ? null
+                : kind.words().silentAtLimit();
     }
 
     /** Whether the new task's agent is at its limit; one nobody names is not. */
@@ -272,8 +329,11 @@ final class PlanTaskKeeper {
     /** What keeps a task from starting: words for the person, empty for what passes by itself. */
     private @Nullable String obstacle(
             final String plan, final Role role, final PlanTaskRules rules) {
-        if (porelo.holds().read().blocksStarts() || project.vaultLocked().getAsBoolean()) {
-            return "";
+        if (porelo.holds().read().blocksStarts()) {
+            return kind.words().startsHeld();
+        }
+        if (project.vaultLocked().getAsBoolean()) {
+            return kind.words().vaultLocked();
         }
         final @Nullable String missing = porelo.tools().missing(project.name(), role);
         if (missing != null) {
@@ -288,8 +348,10 @@ final class PlanTaskKeeper {
             return kind.words().signIn(signIn.agent());
         }
         return switch (porelo.stocks().left(project.name(), StockPurposes.plan(plan))) {
-            case KeyStocks.StockLeft.NotReadable unread -> "";
-            case KeyStocks.StockLeft.Count count when count.keys() == 0 -> kind.words().noKey();
+            case KeyStocks.StockLeft.NotReadable unread -> kind.words().keysUnreadable();
+            // Nobody tells the planner when a certification ends or is refused.
+            case KeyStocks.StockLeft.Count count when count.keys() == 0 ->
+                    project.keysToCome().test(plan) ? "" : kind.words().noKey();
             case KeyStocks.StockLeft.Count count ->
                     count.fitting(DeputyKeys.need(project.ownRepository().get())) == 0
                             ? kind.words().notReleased()
@@ -298,13 +360,25 @@ final class PlanTaskKeeper {
     }
 
     private void start(final String plan, final Role role, final Work work) {
-        if (!due(plan, kind.rules(work)) || kept(plan, role, kind.rules(work))) {
+        if (!due(plan, kind.rules(work))) {
+            // Why the last one failed says more than the wait after it.
+            if (why.get(plan) == null) {
+                say(plan, kind.words().nextTry());
+            }
+            return;
+        }
+        final boolean deputy = DeputyRecord.of(project.record().latest(), plan).on();
+        if (kept(plan, role, kind.rules(work))) {
             return;
         }
         final @Nullable Instant last = of(plan).lastStart();
         final PlanDeputy.Current next = new PlanDeputy.Current(kind.key(plan), role, now());
         // Before its Start, so a planner stopped between the two finds the task by the key.
-        project.record().change(kind, plan, task -> task.ordered(next), null);
+        if (!project.record()
+                .ordered(kind, plan, deputy, task -> kind.on(task) ? task.ordered(next) : task)) {
+            // The deputy was switched since it was judged, which also changes the keys it keeps.
+            return;
+        }
         send(plan, next, work, task -> task.notStarted(last), task -> task.notStarted(next.sent()));
     }
 
@@ -313,16 +387,19 @@ final class PlanTaskKeeper {
             return;
         }
         final PlanDeputy before = of(plan);
-        change(plan, current.key(), task -> task.orderedAgain(now()));
+        if (!change(
+                plan, current.key(), task -> mayStart(task) ? task.orderedAgain(now()) : task)) {
+            // Its rights ended since it was judged.
+            return;
+        }
         // Its first Start may still make the task, so its key stays whatever this one is answered.
-        send(
-                plan,
-                current,
-                work,
-                task ->
-                        new PlanDeputy(
-                                before.current(), before.lastStart(), task.ran(), task.acts()),
-                task -> task);
+        send(plan, current, work, task -> task.notRepeated(before), task -> task);
+    }
+
+    /** Whether a task ordered before may still be sent to Porelo: never one whose rights ended. */
+    private boolean mayStart(final PlanDeputy task) {
+        final PlanDeputy.@Nullable Current current = task.current();
+        return kind.on(task) && current != null && current.why() == null;
     }
 
     private boolean kept(final String plan, final Role role, final PlanTaskRules rules) {
@@ -390,8 +467,14 @@ final class PlanTaskKeeper {
             final UnaryOperator<PlanDeputy> refused) {
         switch (refusal) {
             case PoreloStarts.Refusal.CallerKeyUsed used -> used(plan, key, used);
-            case PoreloStarts.Refusal.StartsHeld held -> change(plan, key, untried);
-            case PoreloStarts.Refusal.VaultLocked locked -> change(plan, key, untried);
+            case PoreloStarts.Refusal.StartsHeld held -> {
+                change(plan, key, untried);
+                say(plan, kind.words().startsHeld());
+            }
+            case PoreloStarts.Refusal.VaultLocked locked -> {
+                change(plan, key, untried);
+                say(plan, kind.words().vaultLocked());
+            }
             case PoreloStarts.Refusal.MemoryShort little -> {
                 change(plan, key, untried);
                 final String memory = kind.words().memory();
@@ -427,6 +510,13 @@ final class PlanTaskKeeper {
                                 : kind.words().refused(words));
                 told.accept(kind.words().refusedLine(plan, said.name(), words));
             }
+        }
+    }
+
+    /** Keeps what is said of a plan's task, nothing where the words are empty. */
+    private void say(final String plan, final String words) {
+        if (!words.isEmpty()) {
+            why.put(plan, words);
         }
     }
 
@@ -487,12 +577,13 @@ final class PlanTaskKeeper {
                                         Map.of())
                                 : null);
         why.remove(plan);
+        stopsAsked.remove(current.key());
         return true;
     }
 
-    private void change(
+    private boolean change(
             final String plan, final String key, final UnaryOperator<PlanDeputy> change) {
-        project.record()
+        return project.record()
                 .change(kind, plan, task -> held(task, key) ? change.apply(task) : task, null);
     }
 
@@ -506,8 +597,9 @@ final class PlanTaskKeeper {
      * one. Any other task changes nothing.
      *
      * @param key the key Porelo lists the calling task under
+     * @return whether the task lives only now
      */
-    void called(final String key) {
+    boolean called(final String key) {
         for (final Map.Entry<String, PlanDeputy> each :
                 kind.kept(project.record().latest()).entrySet()) {
             final PlanDeputy.@Nullable Current current = each.getValue().current();
@@ -521,12 +613,14 @@ final class PlanTaskKeeper {
                                                 ? task.called(now())
                                                 : task,
                                 null);
-                if (current.called() == null || live.silent(current, rules().interval())) {
+                final boolean begins = !lives(current, rules());
+                if (begins) {
                     changed.run();
                 }
-                return;
+                return begins;
             }
         }
+        return false;
     }
 
     /** Tells once that the plans whose task lives are others than before. */
@@ -567,7 +661,8 @@ final class PlanTaskKeeper {
         }
         final DeputyTasks.@Nullable Listed listed =
                 porelo.tasks().of(project.name(), current.key());
-        return listed == null || listed.afterRestart() == DeputyTasks.AfterRestart.RUNS;
+        return listed == null
+                || listed.afterRestart(current.called()) == DeputyTasks.AfterRestart.RUNS;
     }
 
     /**
@@ -586,7 +681,21 @@ final class PlanTaskKeeper {
      * @return the words for the person, or null where there is nothing to say
      */
     @Nullable String why(final String plan) {
-        return why.get(plan);
+        return allFailed || failed.contains(plan) ? kind.words().lookFailed() : why.get(plan);
+    }
+
+    /**
+     * Whether a plan's task stands and fell silent, also while Porelo has not confirmed its stop.
+     *
+     * @param plan the plan's id
+     * @return whether it did
+     */
+    boolean silent(final String plan) {
+        final PlanDeputy.@Nullable Current current = of(plan).current();
+        return current != null
+                && current.task() != null
+                && (current.why() == PlanDeputy.Why.SILENT
+                        || current.why() == null && live.silent(current, rules().interval()));
     }
 
     private PlanTaskRules rules() {

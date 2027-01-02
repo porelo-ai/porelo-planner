@@ -115,11 +115,7 @@ public final class PlanSplits {
                                     return same;
                                 }
                                 DeputyAnswers.refuseAtRest(
-                                        project,
-                                        plan,
-                                        !now.running(),
-                                        Plans.holds(now, held),
-                                        true);
+                                        project, plan, !now.running(), held, true);
                                 if (work.splits().values().stream()
                                         .anyMatch(e -> !e.done() && e.plan().equals(plan))) {
                                     throw new StoreException.Busy(project);

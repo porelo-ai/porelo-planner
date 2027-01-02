@@ -701,11 +701,11 @@ window closed in between leaves a running plan without keys, which waits for one
 A plan is released by one sentence as Start work from the board is, and the window signs exactly its values: the plan,
 at most how many tasks, until when, and in which repositories; the bound on tokens stands in the sentence too, but the
 planner holds it and the window does not sign it. The number proposed counts the first tasks, the first tasks held
-back, and one reading and, for each further round, a rework and a reading of each issue an agent works, as the draft
-names them; a reserve added after the order to what the planner wanted would be a number the person never read. A plan
-whose released tasks all started asks once, for the whole plan; that release names the unused keys the stock holds after
-the press, the keys left among them, since the window tops a stock up to the number it signs and refuses a count that
-differs from the release's tasks.
+back, one reading and, for each further round, a rework and a reading of each issue an agent works, and the starts of
+the plan's deputy and of its assistant, as the draft names them; a reserve added after the order to what the planner
+wanted would be a number the person never read. A plan whose released tasks all started asks once, for the whole plan;
+that release names the unused keys the stock holds after the press, the keys left among them, since the window tops a
+stock up to the number it signs and refuses a count that differs from the release's tasks.
 
 Start work from the board releases its own stock by one sentence, which says which story's or issue's work may start at
 most how many tasks, until when and in which repositories; the window signs exactly those values, whatever the planner
@@ -813,13 +813,18 @@ moment is accepted, since only an administrator of the computer can replace Pore
 
 ## Each plan has a deputy of its own, and the planner alone keeps it
 
-A plan's deputy answers for that plan alone, so its silence may hold that plan and no other; one deputy of the whole
-account would stand still for all of them at once. The planner starts and replaces it, as it alone knows which plans
-run and who called. Its task is known by its key alone, since a later task may bear an ended one's name, and it stands
-in the work record beside the runs and in none of them, as it works no issue and takes no lane.
+A plan's deputy answers for that plan alone; one deputy of the whole account would fall silent for all of them at once.
+The planner starts and replaces it, as it alone knows which plans run and who called. Its task is known by its key
+alone, since a later task may bear an ended one's name, and it stands in the work record beside the runs and in none of
+them, as it works no issue and takes no lane.
+
+The person switches it on for each plan, at the release or later, and it is off until then. It decides in the person's
+place, so no update and no work rule alone may begin that, and no task may. The plan never waits for it: a deputy that
+cannot start would otherwise stop work the person could watch over, and what it would have answered waits for the
+person. So its state is a word of its own beside the plan and no reason for which the plan is held.
 
 A deputy that is asked to stop has no rights from that moment, and the next one starts only when Porelo confirms the
-end, so two never decide for one plan. A plan rather stands still for an interval than have two. When it ran and what
+end, so two never decide for one plan. A plan rather has none for an interval than two. When it ran and what
 it did is written as it happens and not read back from the plan's events, of which the first ones may be gone.
 
 ## The planner sees only that a plan's assistant calls

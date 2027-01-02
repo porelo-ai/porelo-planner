@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.fuin.porelo.planner.core.AssistantRules;
 import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.Work;
@@ -13,6 +14,8 @@ import org.fuin.porelo.planner.core.plan.PlanRules;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.ReleaseNeed;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
+import org.fuin.porelo.planner.core.porelo.StartRule;
+import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -27,6 +30,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class DeputyKeys {
 
+    private static final Duration RUN = Duration.ofMinutes(OfferStarts.RUN_MINUTES);
+
     private DeputyKeys() {}
 
     /**
@@ -40,16 +45,60 @@ public final class DeputyKeys {
     }
 
     /**
-     * How many deputies a plan starts over a time.
+     * How often a plan's standing task starts over a time: each run ends at its time limit, and the
+     * last one is replaced an interval before the plan's end, where its certificate ends too.
      *
      * @param left how long the plan runs
+     * @param interval how long before its certificate's end a task is replaced
      * @return the number, 1 at least
      */
-    public static int starts(final Duration left) {
-        final Duration run = Duration.ofMinutes(OfferStarts.RUN_MINUTES);
-        final long whole = left.dividedBy(run);
-        final boolean rest = left.compareTo(run.multipliedBy(whole)) > 0;
+    public static int starts(final Duration left, final Duration interval) {
+        final int runs = runs(left);
+        final Duration last = left.minus(RUN.multipliedBy(runs - 1L));
+        return last.compareTo(interval) > 0 ? runs + 1 : runs;
+    }
+
+    /** How many runs of full length cover a time, 1 at least. */
+    private static int runs(final Duration left) {
+        final long whole = left.dividedBy(RUN);
+        final boolean rest = left.compareTo(RUN.multipliedBy(whole)) > 0;
         return (int) Math.max(1, whole + (rest ? 1 : 0));
+    }
+
+    /**
+     * Whether an empty stock of a plan may still wait for its first keys: they are certified only
+     * after the release, and no task of the plan drew one yet. Judged by the record alone, so a
+     * planner started anew says the same.
+     *
+     * @param plan the plan
+     * @param record the work record
+     * @param wait how long after its release a plan's keys are waited for
+     * @param now the time
+     * @return whether they may still come
+     */
+    public static boolean firstToCome(
+            final Plan plan, final Snapshot record, final Duration wait, final Instant now) {
+        return plan.running()
+                && !now.isBefore(plan.started())
+                && now.isBefore(plan.started().plus(wait))
+                && !drew(record.deputies().get(plan.id()))
+                && !drew(record.assistants().get(plan.id()))
+                && record.runs().values().stream()
+                        .filter(run -> plan.id().equals(run.plan()))
+                        .flatMap(run -> run.offers().stream())
+                        .noneMatch(DeputyKeys::drew);
+    }
+
+    private static boolean drew(final @Nullable PlanDeputy task) {
+        return task != null
+                && (!task.ran().isEmpty()
+                        || task.current() != null && task.current().task() != null);
+    }
+
+    /** Whether an offer's task came from the plan's stock; one the person pressed for did not. */
+    private static boolean drew(final Offer offer) {
+        return offer.task() != null
+                && StartRule.drawn(offer.binding().role(), offer.arguments().mode());
     }
 
     /**
@@ -71,7 +120,8 @@ public final class DeputyKeys {
         if (!plan.running() || DeputyRole.of(work) == null) {
             return ReleaseRepositories.NONE;
         }
-        final int starts = starts(Duration.between(now, plan.bounds().end()));
+        final int starts =
+                starts(Duration.between(now, plan.bounds().end()), work.deputy().interval());
         // The deputy that runs drew its key.
         return in(ownRepository, deputy.current() == null ? starts : Math.max(1, starts - 1));
     }
@@ -111,7 +161,8 @@ public final class DeputyKeys {
         if (!plan.running() || AssistantRole.of(work) == null) {
             return ReleaseRepositories.NONE;
         }
-        final int starts = starts(Duration.between(now, plan.bounds().end()));
+        final int starts =
+                starts(Duration.between(now, plan.bounds().end()), AssistantRules.INTERVAL);
         final PlanDeputy kept = record.assistants().getOrDefault(plan.id(), PlanDeputy.NONE);
         final int left = kept.current() == null ? starts : starts - 1;
         return left == 0 ? ReleaseRepositories.NONE : in(ownRepository, left);
@@ -154,7 +205,7 @@ public final class DeputyKeys {
     /**
      * What the stock of a running plan has to keep before its assistant may draw from it: a key for
      * each task of the plan's open work that waits for one, for each reading and rework still
-     * allowed, and those its deputy still draws.
+     * allowed, and those its deputy still draws where it is switched on.
      *
      * @param plan the plan
      * @param record the work record
@@ -169,13 +220,11 @@ public final class DeputyKeys {
             final Board board,
             final Work work,
             final Instant now) {
+        final PlanDeputy deputy = record.deputies().getOrDefault(plan.id(), PlanDeputy.NONE);
         ReleaseRepositories wanted =
-                wanted(
-                        plan,
-                        record.deputies().getOrDefault(plan.id(), PlanDeputy.NONE),
-                        work,
-                        ReleaseRepositories.ownRepository(board),
-                        now);
+                deputy.on()
+                        ? wanted(plan, deputy, work, ReleaseRepositories.ownRepository(board), now)
+                        : ReleaseRepositories.NONE;
         for (final Run run : record.runs().values()) {
             if (plan.id().equals(run.plan())) {
                 wanted =
@@ -187,8 +236,8 @@ public final class DeputyKeys {
     }
 
     /**
-     * What the release of a draft has to name with its deputy and its assistant: the first start of
-     * each among its first tasks, the restarts among the later ones.
+     * What the release of a draft has to name with its deputy and its assistant, whether or not the
+     * deputy is switched on with it: every start of each until the plan ends.
      *
      * @param release what its stories and issues need
      * @param work the work rules, whose hours the plan is to run
@@ -199,16 +248,21 @@ public final class DeputyKeys {
             final PlanReleases.DraftRelease release,
             final Work work,
             final @Nullable String ownRepository) {
-        final int kinds = kinds(work);
-        if (kinds == 0) {
+        if (kinds(work) == 0) {
             return release;
         }
-        final int starts = starts(PlanRules.of(work.plan()).duration());
+        final Duration time = PlanRules.of(work.plan()).duration();
+        // The last one is replaced before the plan's end, or a key is kept beside it all the same.
+        final int deputy = DeputyRole.of(work) == null ? 0 : runs(time) + 1;
+        final int assistant =
+                AssistantRole.of(work) == null ? 0 : starts(time, AssistantRules.INTERVAL);
         return new PlanReleases.DraftRelease(
-                release.firstTasks() + kinds,
+                release.firstTasks(),
                 release.heldBack(),
-                release.laterTasks() + kinds * (starts - 1),
-                release.repositories().plus(in(ownRepository, kinds * starts)),
+                release.laterTasks(),
+                deputy,
+                assistant,
+                release.repositories().plus(in(ownRepository, deputy + assistant)),
                 release.byPerson(),
                 release.modes());
     }

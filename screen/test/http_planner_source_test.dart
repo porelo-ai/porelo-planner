@@ -263,7 +263,14 @@ void main() {
         },
       ],
       'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 1, 'stories': <Object>[], 'placements': <Object>[]},
-      'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
+      'release': {
+        'firstTasks': 1,
+        'heldBack': 0,
+        'laterTasks': 5,
+        'deputyStarts': 0,
+        'assistantStarts': 0,
+        'byPerson': <Object>[],
+      },
     });
     planner.routes['POST /projects/demo/plans'] = () => HttpReply(200, draft);
     planner.routes['GET /projects/demo/plans/d1/draft'] = () => HttpReply(200, draft);
@@ -316,16 +323,43 @@ void main() {
       'seen': {'revision': 1},
     });
     expect(changed.releasable, isTrue);
-    final released = await source.planner.releasePlan('demo', 'd1', 2, end: DateTime.utc(2099), tokens: 600000000);
+    final released = await source.planner.releasePlan(
+      'demo',
+      'd1',
+      2,
+      end: DateTime.utc(2099),
+      tokens: 600000000,
+      deputy: true,
+    );
     expect(planner.targets.last, 'POST /projects/demo/plans/d1/release');
     expect(jsonDecode(planner.calls.last.body), {
       'seen': {'revision': 2},
       'end': '2099-01-01T00:00:00.000Z',
       'tokens': 600000000,
-    }, reason: 'the end and the tokens the person released');
+      'deputy': true,
+    }, reason: 'the end, the tokens and the deputy the person released');
     expect([for (final order in released.refused) order.run], ['B9']);
     await source.planner.deleteDraft('demo', 'd1', 2);
     expect(planner.targets.last, 'DELETE /projects/demo/plans/d1/draft?seen=2');
+  });
+
+  // Harm: the switch reaches another route, or the planner reads the other value.
+  test('the deputy is switched by its own route with the value alone', () async {
+    final (planner, source) = await startedSources();
+    planner.routes['PUT /projects/demo/plans/p1/deputy'] = () => HttpReply(200, {
+      'id': 'p1',
+      'state': 'RUNNING',
+      'revision': 3,
+      'stories': <Object>[],
+      'held': <Object>[],
+      'bounds': {'end': '2099-01-01T18:00:00Z', 'tokens': 600000000},
+      'calibration': {'factor': 1, 'source': 'NONE', 'stories': 0, 'plans': 0},
+      'deputy': {'state': 'STARTING', 'switches': <Object>[], 'ran': <Object>[], 'acts': <Object>[]},
+    });
+    final plan = await source.planner.switchDeputy('demo', 'p1', on: true);
+    expect(planner.targets.last, 'PUT /projects/demo/plans/p1/deputy');
+    expect(jsonDecode(planner.calls.last.body), {'on': true});
+    expect(plan.deputy!.state, 'STARTING');
   });
 
   // Harm: the picker asks another route than the planner's, or its search reaches the planner as other words.
@@ -371,7 +405,14 @@ void main() {
         },
       ],
       'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 1, 'stories': <Object>[], 'placements': <Object>[]},
-      'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
+      'release': {
+        'firstTasks': 1,
+        'heldBack': 0,
+        'laterTasks': 5,
+        'deputyStarts': 0,
+        'assistantStarts': 0,
+        'byPerson': <Object>[],
+      },
     });
     planner.routes['GET /projects/demo/plans/d1/draft'] = () => HttpReply(200, draft);
     planner.routes['PUT /projects/demo/plans/d1/draft'] = () => HttpReply(200, {...draft, 'revision': 2});
@@ -413,7 +454,7 @@ void main() {
       409,
     );
     final refusal = await refusalOf(
-      source.planner.releasePlan('demo', 'd1', 2, end: DateTime.utc(2099), tokens: 600000000),
+      source.planner.releasePlan('demo', 'd1', 2, end: DateTime.utc(2099), tokens: 600000000, deputy: true),
     );
     expect(refusal.name, 'DraftNotReady');
     expect([for (final check in planChecksOf(refusal)) (check.issue, check.kind)], [('B1', 'NO_ESTIMATE')]);
@@ -436,7 +477,7 @@ void main() {
       409,
     );
     final refusal = await refusalOf(
-      source.planner.releasePlan('demo', 'd1', 2, end: DateTime.utc(2099), tokens: 600000000),
+      source.planner.releasePlan('demo', 'd1', 2, end: DateTime.utc(2099), tokens: 600000000, deputy: true),
     );
     expect(refusal.name, 'DraftAnalysisNotAccepted');
     expect(
@@ -465,7 +506,14 @@ void main() {
         ],
         'modes': <Object>[],
         'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 2, 'stories': <Object>[], 'placements': <Object>[]},
-        'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
+        'release': {
+          'firstTasks': 1,
+          'heldBack': 0,
+          'laterTasks': 5,
+          'deputyStarts': 0,
+          'assistantStarts': 0,
+          'byPerson': <Object>[],
+        },
       }),
     );
     expect([for (final check in draft.checks) check.kind], ['NO_PLAN_FIELD', 'NO_ESTIMATE']);
@@ -491,7 +539,14 @@ void main() {
       ],
       'modes': <Object>[],
       'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 2, 'stories': <Object>[], 'placements': <Object>[]},
-      'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
+      'release': {
+        'firstTasks': 1,
+        'heldBack': 0,
+        'laterTasks': 5,
+        'deputyStarts': 0,
+        'assistantStarts': 0,
+        'byPerson': <Object>[],
+      },
     };
     const analyses = PlannerDraftAnalysis();
     final draft = PlanDraft.fromJson(wholePlanDraft(served('a1')));
@@ -697,7 +752,14 @@ void main() {
         'checks': <Object>[],
         'modes': <Object>[],
         'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 1, 'stories': <Object>[]},
-        'release': {'firstTasks': 0, 'heldBack': 0, 'laterTasks': 0, 'byPerson': <Object>[]},
+        'release': {
+          'firstTasks': 0,
+          'heldBack': 0,
+          'laterTasks': 0,
+          'deputyStarts': 0,
+          'assistantStarts': 0,
+          'byPerson': <Object>[],
+        },
       }),
     );
     expect((await refusalOf(source.planner.readDraft('demo', 'd1'))).name, 'BadAnswer', reason: 'no placements');

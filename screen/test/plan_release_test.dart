@@ -41,6 +41,17 @@ void main() {
       expect(proposal.words, 'Proposed: 2 first tasks + 1 held back + 15 for readings and rework');
     });
 
+    // Harm: the plan is released with too few tasks, so its assistant never starts and nobody says why.
+    test('counts the deputy and the assistant, and names the one that is there', () {
+      String words(int deputy, int assistant) =>
+          ReleaseProposal(first: 8, held: 0, readings: 40, deputy: deputy, assistant: assistant).words;
+      expect(const ReleaseProposal(first: 8, held: 0, readings: 40, deputy: 2, assistant: 1).tasks, 51);
+      expect(words(2, 1), 'Proposed: 8 first tasks + 40 for readings and rework + 3 for the deputy and the assistant');
+      expect(words(2, 0), endsWith(' + 2 for the deputy'));
+      expect(words(0, 1), endsWith(' + 1 for the assistant'));
+      expect(words(0, 0), endsWith(' for readings and rework'));
+    });
+
     test('never names more than one release may hold', () {
       expect(ReleaseProposal.of(first: 400, held: 0, rounds: List.filled(400, 10)).tasks, releaseTasksMost);
     });
@@ -214,7 +225,14 @@ void _repositoriesChecked() {
             'placements': <Object>[],
             'bounds': {'end': '2099-01-01T18:00:00Z', 'tokens': 600000000},
           },
-          'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
+          'release': {
+            'firstTasks': 1,
+            'heldBack': 0,
+            'laterTasks': 5,
+            'deputyStarts': 0,
+            'assistantStarts': 0,
+            'byPerson': <Object>[],
+          },
         }),
       );
       await tester.pumpWidget(

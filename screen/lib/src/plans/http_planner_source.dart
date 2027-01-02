@@ -14,6 +14,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         MovesPreviewRequest,
         Plan,
         PlanCandidates,
+        PlanDeputyRequest,
         PlanDraft,
         PlanDraftCreateRequest,
         PlanDraftIssue,
@@ -299,6 +300,14 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
     return _checked('a plan', await _wire.ofProject(project, (client) => client.renamePlan(project, plan, request)));
   }
 
+  /// Sends `PUT /projects/{project}/plans/{plan}/deputy`, which answers the plan without its placements and no board
+  /// revision; an answer that cannot be read is the planner's `BadAnswer`.
+  @override
+  Future<Plan> switchDeputy(String project, String plan, {required bool on}) async => _checked(
+    'a plan',
+    await _wire.ofProject(project, (client) => client.switchDeputy(project, plan, PlanDeputyRequest(on: on))),
+  );
+
   /// Sends `PATCH /projects/{project}/plans/{plan}/inputs` with the plan's order alone, which answers the placements
   /// the planner laid; the plan is read anew to draw them. The planner's `issueOrder` names issues, so each group of
   /// [issues] gives its issue, the part after its story.
@@ -433,7 +442,8 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
     return _shown('plans', () => list..check());
   }
 
-  /// Sends `POST /projects/{project}/plans/{plan}/release` with the revision seen, the plan's [end] and its [tokens],
+  /// Sends `POST /projects/{project}/plans/{plan}/release` with the revision seen, the plan's [end], its [tokens] and
+  /// whether its [deputy] is on,
   /// which answers the plan as it started with each order and no revision; an answer that cannot be read is the
   /// planner's `BadAnswer`.
   @override
@@ -443,11 +453,13 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
     int seen, {
     required DateTime end,
     required int tokens,
+    required bool deputy,
   }) async {
     final request = PlanReleaseRequest(
       seen: PlanSeen(revision: seen),
       end: planTimeText(end),
       tokens: tokens,
+      deputy: deputy,
     );
     final released = await _wire.ofProject(project, (client) => client.releasePlan(project, plan, request));
     _checked('a release', released.plan);

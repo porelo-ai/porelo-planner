@@ -1,0 +1,2 @@
+title: The number of tasks proposed for a plan's release now counts the stories that wait for another one and leaves a key for the plan's assistant, and it no longer counts a rework and a reading that no plan starts.
+type: fixed
