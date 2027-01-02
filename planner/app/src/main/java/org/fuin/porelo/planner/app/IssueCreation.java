@@ -27,6 +27,7 @@ import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -299,9 +300,16 @@ public class IssueCreation {
                         body.labels(),
                         body.estimateMinutes(),
                         parts);
-        // An open issue made above its story's priority raises the story in the same save.
+        // An open issue made above its story's priority raises the story in the same save, one
+        // without a priority by the one the store fills in where the tracker has it.
         final Map<String, String> raised =
-                Edits.raisedByNewIssue(board, story, priority, createsInState ? state : null);
+                Edits.raisedByNewIssue(
+                        board,
+                        story,
+                        priority == null && board.takes().lacks(Takes.FILLED_IN).isEmpty()
+                                ? Takes.FILLED_IN
+                                : priority,
+                        createsInState ? state : null);
         final CommandGroups.Written written =
                 CommandGroups.one(
                         group,

@@ -281,6 +281,70 @@ class IssuesEndpointTest {
         assertThat(raised).as("an issue below its story raises nothing").isEmpty();
     }
 
+    /** A board whose one story has the priority Low, on a tracker that takes so much. */
+    private void aLowStory(final org.fuin.porelo.planner.store.Takes takes) {
+        current =
+                new Board(
+                        current.revision(),
+                        current.workflow(),
+                        List.of(
+                                new Story(
+                                        "ST1", "Parent", "Idea", "Low", null, List.of(), "", null)),
+                        List.of(),
+                        current.repositories(),
+                        current.faults(),
+                        current.tracked(),
+                        current.unlisted(),
+                        current.repositoryWarnings(),
+                        takes);
+    }
+
+    private ResultActions postIssueWithoutAPriority() throws Exception {
+        return postIssue(
+                "{\"repository\":\"porelo-other\",\"title\":\"T\",\"mustBeTrue\":\"W\","
+                        + "\"story\":\"ST1\",\"seen\":"
+                        + Seens.of(current)
+                        + "}");
+    }
+
+    @Test
+    void aNewIssueWithoutAPriorityRaisesItsLowStoryToTheOneTheStoreFillsIn() throws Exception {
+        // Harm: the story stands below its new issue, which the store makes with Medium.
+        aLowStory(org.fuin.porelo.planner.store.Takes.ALL);
+
+        postIssueWithoutAPriority()
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.raised[0]").value("ST1"));
+
+        assertThat(raised).as("the story raised").containsExactly(Map.of("ST1", "Medium"));
+        assertThat(added)
+                .as("the issue itself, sent without a priority")
+                .singleElement()
+                .satisfies(issue -> assertThat(issue.priority()).isNull());
+    }
+
+    @Test
+    void aNewIssueWithoutAPriorityLeavesItsStoryAloneOnATrackerWithoutMedium() throws Exception {
+        // Harm: no issue can be made in a low story, since its raise names an unknown priority.
+        aLowStory(
+                new org.fuin.porelo.planner.store.Takes(
+                        "Elsewhere",
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        List.of("High", "Low")));
+
+        postIssueWithoutAPriority()
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.raised").doesNotExist());
+
+        assertThat(raised).as("no story raised").isEmpty();
+    }
+
     private ResultActions postIssue(final String body) throws Exception {
         return mvc.perform(
                 org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(

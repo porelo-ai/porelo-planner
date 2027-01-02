@@ -190,6 +190,31 @@ class PlanSplitHttpTest {
     }
 
     @Test
+    void aSplitRaisesItsLowStoryToTheNewIssues() throws Exception {
+        // Harm: the story stands below the issues its split made, though nobody set a priority.
+        for (final String issue : rig.issuesOf(STORY)) {
+            low("/issues/{id}/fields", issue);
+        }
+        low("/stories/{id}/priority", ID);
+        assertThat(rig.board().story(ID).orElseThrow().priority()).as("before").isEqualTo("Low");
+
+        split(WritePathRig.split(rig.revision(plan), "One"));
+
+        rig.forget();
+        assertThat(rig.board().story(ID).orElseThrow().priority())
+                .as("the story's priority")
+                .isEqualTo("Medium");
+    }
+
+    private void low(final String path, final String id) throws Exception {
+        rig.call(
+                "PUT",
+                path,
+                List.of(id),
+                "{\"priority\":\"Low\",\"seen\":%s}".formatted(rig.seen(List.of(id))));
+    }
+
+    @Test
     void aSaveWhoseAnswerWasLostStaysOpenAndDroppedByThePersonIsNotMade() throws Exception {
         // Harm: the planner makes the issue a second time, or no split is taken ever again.
         rig.tracker.unknownOutcome(words -> words.startsWith("CreateIssue "));
