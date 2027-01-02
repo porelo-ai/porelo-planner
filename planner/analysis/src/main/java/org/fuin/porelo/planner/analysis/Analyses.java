@@ -446,6 +446,17 @@ public final class Analyses {
     }
 
     /**
+     * Refuses a call on an analysis whose agents are being started, for a caller that asks for more
+     * before its start; the start itself judges it again, since another can begin in between.
+     *
+     * @param id the analysis
+     * @throws AnalysisRefusal {@code STARTED} while its agents are being started
+     */
+    public synchronized void requireNotStarting(final String id) {
+        state(id).requireNotStarting();
+    }
+
+    /**
      * Starts every agent of a made analysis in its chat, with the bounds the person chose for its
      * run, else the work rules'.
      *
@@ -3401,6 +3412,10 @@ public final class Analyses {
                         Code.NOT_ACCEPTABLE,
                         "The analysis is being accepted; try again in a moment.");
             }
+            requireNotStarting();
+        }
+
+        void requireNotStarting() {
             if (starting) {
                 throw new AnalysisRefusal(
                         Code.STARTED,

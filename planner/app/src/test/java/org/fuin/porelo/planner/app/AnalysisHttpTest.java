@@ -116,6 +116,15 @@ class AnalysisHttpTest {
     /** How many ends of a stock Porelo leaves without an answer from now on. */
     private final AtomicInteger unansweredEnds = new AtomicInteger();
 
+    /** What happens once as the keys left are counted the next time. */
+    private final AtomicReference<Runnable> atCount = new AtomicReference<>(() -> {});
+
+    /** While set, every Start waits until it is counted down. */
+    private volatile @Nullable CountDownLatch startsHeld;
+
+    /** Counted down by the first Start that waits. */
+    private final CountDownLatch starting = new CountDownLatch(1);
+
     private final AtomicInteger containers = new AtomicInteger();
 
     /** The result each task hands in, by its container. */
@@ -386,6 +395,85 @@ class AnalysisHttpTest {
                 .as("the stock's total")
                 .isEqualTo(2);
         assertThat(methods()).as("no Start").doesNotContain("Start");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"start", "again", "extend"})
+    void aSecondCallDuringAStartIsRefusedAsBeingStartedAndAsksForNoKeys(final String call)
+            throws Exception {
+        // Harm: the first start drew a key, so the second call asks the person to release keys
+        // that are not missing, and signing them serves nothing.
+        final String id = "start".equals(call) ? madeId() : stoppedByTime();
+        final String path = ANALYSES + "/" + id + "/" + call;
+        final String body =
+                "extend".equals(call) ? "{\"hours\":2,\"tokensPerIssue\":50000000}" : "";
+        final CountDownLatch free = new CountDownLatch(1);
+        startsHeld = free;
+        final CompletableFuture<Integer> first =
+                aside(post(path, body)).thenApply(MockHttpServletResponse::getStatus);
+        try {
+            assertThat(starting.await(10, TimeUnit.SECONDS)).as("the first starts").isTrue();
+            keysLeft.set(1);
+
+            final JsonNode refused = json(post(path, body), 409);
+
+            assertThat(refused.path("title").asString())
+                    .as("the refusal")
+                    .isEqualTo("AnalysisRefused");
+            assertThat(refused.path("parameters").path("code").asString())
+                    .as("as being started")
+                    .isEqualTo("STARTED");
+        } finally {
+            free.countDown();
+        }
+        assertThat(first)
+                .as("the first start stands")
+                .succeedsWithin(Duration.ofSeconds(10))
+                .isEqualTo(200);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"start", "again", "extend"})
+    void aCallThatAnotherStartOvertakesBeforeTheKeysAreCountedAsksForNoKeys(final String call)
+            throws Exception {
+        // Harm: both calls pass the first check, one draws the keys, and the other asks the person
+        // to release keys that are not missing.
+        final String id = "start".equals(call) ? madeId() : stoppedByTime();
+        final String path = ANALYSES + "/" + id + "/" + call;
+        final String body =
+                "extend".equals(call) ? "{\"hours\":2,\"tokensPerIssue\":50000000}" : "";
+        final CountDownLatch free = new CountDownLatch(1);
+        startsHeld = free;
+        final AtomicReference<CompletableFuture<Integer>> other = new AtomicReference<>();
+        atCount.set(
+                () -> {
+                    other.set(
+                            aside(post(path, body)).thenApply(MockHttpServletResponse::getStatus));
+                    try {
+                        assertThat(starting.await(10, TimeUnit.SECONDS))
+                                .as("the other one starts")
+                                .isTrue();
+                    } catch (final InterruptedException interrupted) {
+                        throw new IllegalStateException(interrupted);
+                    }
+                    keysLeft.set(1);
+                });
+        try {
+            final JsonNode refused = json(post(path, body), 409);
+
+            assertThat(refused.path("title").asString())
+                    .as("the refusal")
+                    .isEqualTo("AnalysisRefused");
+            assertThat(refused.path("parameters").path("code").asString())
+                    .as("as being started")
+                    .isEqualTo("STARTED");
+        } finally {
+            free.countDown();
+        }
+        assertThat(other.get())
+                .as("the other start stands")
+                .succeedsWithin(Duration.ofSeconds(10))
+                .isEqualTo(200);
     }
 
     @Test
@@ -2260,6 +2348,7 @@ class AnalysisHttpTest {
     private Map<String, Object> answer(final FakePorelo.Asked call) {
         return switch (call.method()) {
             case "StockLeft" -> {
+                atCount.getAndSet(() -> {}).run();
                 final List<Map<String, Object>> left = new ArrayList<>();
                 final Map<String, Object> release = keysRelease.get();
                 for (int i = 0; i < keysLeft.get(); i++) {
@@ -2270,6 +2359,15 @@ class AnalysisHttpTest {
             case "Start" -> {
                 if (refusesStarts) {
                     throw FakePorelo.refusal("Start", "SignInNeeded", Map.of("agent", "claude"));
+                }
+                final CountDownLatch held = startsHeld;
+                if (held != null) {
+                    starting.countDown();
+                    try {
+                        assertThat(held.await(30, TimeUnit.SECONDS)).as("let go on").isTrue();
+                    } catch (final InterruptedException interrupted) {
+                        throw new IllegalStateException(interrupted);
+                    }
                 }
                 // Each task's record counts a little, so the usage is read and stays below the
                 // bound.

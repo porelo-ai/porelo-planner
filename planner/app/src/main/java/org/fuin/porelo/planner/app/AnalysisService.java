@@ -267,6 +267,7 @@ public class AnalysisService implements OpenAnalysesOf {
      * @return each agent with its task
      */
     public AnalysisStarted start(final String project, final String id) {
+        requireNotStarting(project, id);
         final AnalysisView view = view(project, id);
         if (view.state() == AnalysisView.State.MADE) {
             requireTools(project, view);
@@ -395,6 +396,7 @@ public class AnalysisService implements OpenAnalysesOf {
      * @return each agent with its new task
      */
     public AnalysisStarted again(final String project, final String id) {
+        requireNotStarting(project, id);
         final AnalysisView view = view(project, id);
         if (view.state() == AnalysisView.State.RUNNING
                 || view.state() == AnalysisView.State.STOPPED) {
@@ -416,6 +418,7 @@ public class AnalysisService implements OpenAnalysesOf {
      */
     public AnalysisStarted extend(
             final String project, final String id, final int hours, final long tokensPerIssue) {
+        requireNotStarting(project, id);
         final AnalysisView view = view(project, id);
         if (view.state() == AnalysisView.State.STOPPED
                 && hours >= 1
@@ -489,6 +492,17 @@ public class AnalysisService implements OpenAnalysesOf {
 
     // -- The release and the keys --
 
+    /** Refuses a second start before its keys are counted, which the first one draws from. */
+    private void requireNotStarting(final String project, final String id) {
+        refused(
+                project,
+                id,
+                () -> {
+                    analyses(project).requireNotStarting(id);
+                    return null;
+                });
+    }
+
     /** Refuses a start while the project does not release the tools of a role of its agents. */
     private void requireTools(final String project, final AnalysisView view) {
         final Work work = work(project);
@@ -513,6 +527,8 @@ public class AnalysisService implements OpenAnalysesOf {
             throw poreloUnreachable(project, "Porelo did not say how many keys the stock holds.");
         }
         if (!fits(count, agents(view))) {
+            // A start that began since the first check may have drawn the keys missing here.
+            requireNotStarting(project, view.id());
             final Map<String, Object> parameters = new LinkedHashMap<>();
             parameters.put("project", project);
             parameters.put("analysis", view.id());
