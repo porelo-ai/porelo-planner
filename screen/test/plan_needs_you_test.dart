@@ -1,6 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_contracts_planner/planner.dart'
-    show Analysis, AnalysisRelease, OpenAnalysis, PlansList, ProjectRow, ProjectRowState, ProjectWorkReply;
+    show
+        Analysis,
+        AnalysisRelease,
+        OpenAnalysis,
+        PlanBoundReached,
+        PlansList,
+        ProjectRow,
+        ProjectRowState,
+        ProjectWorkReply;
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/src/block/needs_you_runs.dart';
 import 'package:porelo_planning/src/plans.dart';
@@ -166,6 +174,12 @@ void main() {
     expect(
       planBoundWords('Round 16', rows.last.asking.overBound!.reached.single),
       'Plan “Round 16” reached its bound of 600 million tokens, so it starts nothing more.',
+    );
+    // Harm: the model refused every request, and the person reads that the plan used up its tokens.
+    expect(
+      planBoundWords('Round 16', PlanBoundReached(bound: 600000000)),
+      'The tokens the tasks of plan “Round 16” used could not be read, as when the model refuses every request, '
+      'so it starts nothing more under its bound of 600 million tokens.',
     );
   });
 

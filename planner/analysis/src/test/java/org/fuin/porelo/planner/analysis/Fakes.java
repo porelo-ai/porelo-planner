@@ -360,6 +360,9 @@ final class Fakes {
         /** What became of a start no answer is recorded of; none for a key not in it. */
         final Map<String, Became> became = new HashMap<>();
 
+        /** The tasks whose usage cannot be read, as where the model refused their every request. */
+        final Set<Task> unread = new java.util.HashSet<>();
+
         /** While true, every usage read throws. */
         boolean usageFails;
 
@@ -483,7 +486,7 @@ final class Fakes {
             if (usageFails) {
                 throw new IllegalStateException("usage failed");
             }
-            return usage;
+            return tasks.stream().anyMatch(unread::contains) ? null : usage;
         }
 
         @Override

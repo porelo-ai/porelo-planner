@@ -530,7 +530,7 @@ public final class Analyses {
             return;
         }
         final Map<String, Task> tasks;
-        final List<Task> allTasks;
+        final List<Task> counted;
         final int starts;
         final Instant since;
         final boolean bounded;
@@ -547,7 +547,7 @@ public final class Analyses {
                 return;
             }
             tasks = new LinkedHashMap<>(state.tasks);
-            allTasks = List.copyOf(state.allTasks);
+            counted = state.counted();
             starts = state.starts;
             since = state.firstStart;
             bounded = state.stoppedBy == null;
@@ -566,7 +566,7 @@ public final class Analyses {
         failures.run(() -> closed.issues = closed(uncovered));
         final Usage usage = new Usage();
         if (bounded) {
-            failures.run(() -> usage.all = agents.usage(allTasks, since));
+            failures.run(() -> usage.all = agents.usage(counted, since));
         }
         final List<Runnable> tells = new ArrayList<>();
         Event.@Nullable Bound reached = null;
@@ -615,7 +615,7 @@ public final class Analyses {
                     // holds.
                     final Long all = usage.all;
                     state.unreadPolls = all == null ? state.unreadPolls + 1 : 0;
-                    final long now = all == null ? state.usage : all - state.base;
+                    final long now = all == null ? state.usage : all - Math.max(0, state.base);
                     found |= now != state.usage;
                     state.usage = now;
                     reached =
@@ -2747,7 +2747,10 @@ public final class Analyses {
         agents.tell(task, words);
     }
 
-    /** The usage so far, from which new bounds count; refused where it cannot be read now. */
+    /**
+     * The usage so far, from which new bounds count; {@link Event.Started#UNREAD} where it cannot
+     * be read now, as after a start whose every request the model refused.
+     */
     private long usageNow(final State state) {
         final List<Task> all;
         final Instant since;
@@ -2756,11 +2759,7 @@ public final class Analyses {
             since = state.firstStart;
         }
         final Long usage = agents.usage(all, since);
-        if (usage == null) {
-            throw new AnalysisRefusal(
-                    Code.BOUNDS, "The usage so far cannot be read now, so no new bound counts.");
-        }
-        return usage;
+        return usage == null ? Event.Started.UNREAD : usage;
     }
 
     private void record(final State state, final Event event) {
@@ -3382,6 +3381,20 @@ public final class Analyses {
                 stood = now;
                 since = at;
             }
+        }
+
+        /**
+         * The tasks whose usage counts: every one of the analysis, less the base; where the usage
+         * before this start could not be read, its own tasks and those before it not stopped yet,
+         * since a request refused before it would be counted as an average one of its own.
+         */
+        List<Task> counted() {
+            if (base != Event.Started.UNREAD) {
+                return List.copyOf(allTasks);
+            }
+            final Set<Task> own = new LinkedHashSet<>(tasks.values());
+            own.addAll(unstopped);
+            return List.copyOf(own);
         }
 
         /** Keeps the time of the first start alone, since the usage is read from it on. */

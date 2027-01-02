@@ -233,10 +233,17 @@ class PlanStockNotice extends StatelessWidget {
       read.keysLeft != null && read.keysWanted != null && read.keysLeft! < read.keysWanted!;
 }
 
-/// The words for a usage bound [reached] of plan [name]: the bound and, where it is a model's, the model.
-String planBoundWords(String name, PlanBoundReached reached) =>
-    'Plan “${releaseClean(name)}” reached its bound of ${releaseTokenWords(reached.bound)} tokens'
-    '${reached.model == null ? '' : ' for ${releaseClean(reached.model!)}'}, so it starts nothing more.';
+/// The words for a usage bound [reached] of plan [name]: the bound and, where it is a model's, the model; where the
+/// tokens its tasks used are not known, that they could not be read.
+String planBoundWords(String name, PlanBoundReached reached) {
+  final bound =
+      '${releaseTokenWords(reached.bound)} tokens'
+      '${reached.model == null ? '' : ' for ${releaseClean(reached.model!)}'}';
+  return reached.used == null
+      ? 'The tokens the tasks of plan “${releaseClean(name)}” used could not be read, as when the model refuses every '
+            'request, so it starts nothing more under its bound of $bound.'
+      : 'Plan “${releaseClean(name)}” reached its bound of $bound, so it starts nothing more.';
+}
 
 /// What a running plan that reached a usage bound of its own asks of the person: the plan and the bound, and a button
 /// to the running plan's dialog for its bounds, where the person can raise it. Tasks at work go on.

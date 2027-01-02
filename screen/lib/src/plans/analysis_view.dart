@@ -980,6 +980,10 @@ class _AnalysisViewState extends State<AnalysisView> {
         if (agent.live == AnalysisAgentLive.ended) agent.name,
   ];
 
+  /// Whether [read] was stopped for a usage that could not be read, not for one that reached the bound: the planner
+  /// answers both as `USAGE`, and the usage it read last is then below the bound.
+  static bool _usageUnread(Analysis read) => read.stoppedBy == AnalysisStoppedBy.usage && read.usage < read.bound;
+
   /// Why [read] stands as stopped and what the person can do, or null where it does not.
   String? _stopLine(Analysis read) {
     if (_endedByThemselves(read) case final gone when gone.isNotEmpty) {
@@ -989,6 +993,10 @@ class _AnalysisViewState extends State<AnalysisView> {
     }
     if (read.state != AnalysisState.stopped) return null;
     const kept = "every agent's task is stopped. Results, points and your answers are kept. Extend, or Analyze again.";
+    if (_usageUnread(read)) {
+      return 'Stopped because the tokens its agents used could not be read, as when the model refuses every request: '
+          '$kept';
+    }
     if (read.stoppedBy == AnalysisStoppedBy.usage) {
       final issues = _issueCount(read);
       final million = read.bound ~/ 1000000;
@@ -1533,6 +1541,9 @@ class _AnalysisViewState extends State<AnalysisView> {
   (String, Color, Color, String) _agentState(Analysis read, AnalysisAgent agent) {
     final result = agent.resultRevision == 0 ? 'no result yet' : 'result to revision ${agent.resultRevision}';
     if (read.state == AnalysisState.stopped) {
+      if (_usageUnread(read)) {
+        return ('Stopped', AnalysisColors.greySoft, AnalysisColors.grey, '$result · stopped, its usage unread');
+      }
       final bound = switch (read.stoppedBy) {
         AnalysisStoppedBy.usage => 'usage bound',
         null || AnalysisStoppedBy.time => 'end time',

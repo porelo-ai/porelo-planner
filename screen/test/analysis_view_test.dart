@@ -204,6 +204,7 @@ Analysis _analysis({
   List<AnalysisPoint>? points,
   List<AnalysisAgent>? agents,
   String? stoppedBy,
+  int usage = 0,
   int revision = 1,
   List<AnalysisChange> changes = const [],
   List<AnalysisQuestion> questions = const [],
@@ -223,6 +224,7 @@ Analysis _analysis({
   stoppedBy: stoppedBy,
   hours: hours,
   bound: 80000000,
+  usage: usage,
   release: AnalysisRelease(
     stock: 'planner/analysis/7f3a',
     tasksWanted: 3,
@@ -460,6 +462,24 @@ void main() {
     source.live.value = _analysis(state: AnalysisState.stopped, stoppedBy: AnalysisStoppedBy.time);
     await tester.pump();
     expect(find.text('Stopped at its end time: $kept'), findsOneWidget);
+  });
+
+  testWidgets('an analysis stopped for a usage nobody could read never says its bound was reached', (tester) async {
+    // Harm: the model refused every request, and the person reads that millions of tokens were used.
+    const kept = "every agent's task is stopped. Results, points and your answers are kept. Extend, or Analyze again.";
+    final source = _Source(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisStoppedBy.usage));
+    await _show(tester, source);
+    expect(
+      find.text(
+        'Stopped because the tokens its agents used could not be read, as when the model refuses every request: $kept',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('usage bound'), findsNothing);
+
+    source.live.value = _analysis(state: AnalysisState.stopped, stoppedBy: AnalysisStoppedBy.usage, usage: 80000000);
+    await tester.pump();
+    expect(find.textContaining('Stopped at its usage bound (80 million tokens'), findsOneWidget);
   });
 
   testWidgets('the change list runs from the revision before its first change to the newest', (tester) async {

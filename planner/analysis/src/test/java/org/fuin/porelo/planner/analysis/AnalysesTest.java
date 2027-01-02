@@ -15,6 +15,8 @@ import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.analysis.AnalysisView.Standing;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** The analysis's rules, proven over fakes of its ports. */
 class AnalysesTest {
@@ -2014,13 +2016,67 @@ class AnalysesTest {
         assertThat(analyses.view(id).stoppedBy())
                 .as("as at the usage bound")
                 .isEqualTo(Event.Bound.USAGE);
-        assertThatThrownBy(() -> analyses.extend(id, 1, 1_000))
-                .as("no bound counts from an unknown usage")
-                .satisfies(
-                        thrown ->
-                                assertThat(code(thrown))
-                                        .as("refused as bounds")
-                                        .isEqualTo(AnalysisRefusal.Code.BOUNDS));
+        assertThat(analyses.view(id).usage()).as("below the bound, as last read").isZero();
+    }
+
+    // Harm: an analysis whose model refused every request can never be started again, or its new
+    // agents are stopped before their first answer, as the old tasks' usage stays unread for good.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anAnalysisWhoseUsageStaysUnreadStartsAgainAndRunsOn(final boolean extended) {
+        final String id = fakes.started(analyses);
+        fakes.agents.usage = 10L;
+        analyses.poll(id);
+        analyses.view(id).agents().forEach(agent -> fakes.agents.unread.add(agent.task()));
+        for (int poll = 0; poll < 3; poll++) {
+            analyses.poll(id);
+        }
+        assertThat(analyses.view(id).stoppedBy()).isEqualTo(Event.Bound.USAGE);
+
+        final Map<String, Task> again =
+                extended ? analyses.extend(id, 1, 1_000) : analyses.again(id);
+        fakes.agents.usage = 7L;
+        for (int poll = 0; poll < 3; poll++) {
+            analyses.poll(id);
+        }
+
+        assertThat(again).as("every agent anew").hasSize(3);
+        assertThat(analyses.view(id).stoppedBy()).as("no bound reached").isNull();
+        assertThat(analyses.view(id).usage()).as("what the new agents used").isEqualTo(7L);
+
+        fakes.agents.unread.clear();
+        analyses.poll(id);
+        assertThat(fakes.agents.usageOf)
+                .as("the refused requests never count as average ones of the new agents")
+                .containsExactlyInAnyOrderElementsOf(again.values());
+
+        fakes.agents.unread.addAll(again.values());
+        for (int poll = 0; poll < 3; poll++) {
+            analyses.poll(id);
+        }
+        assertThat(analyses.view(id).stoppedBy())
+                .as("new agents whose usage cannot be read are stopped too")
+                .isEqualTo(Event.Bound.USAGE);
+    }
+
+    // Harm: an old agent that cannot be stopped and whose usage nobody can read spends on beside
+    // the new ones without any bound.
+    @Test
+    void anOldAgentNotStoppedWhoseUsageStaysUnreadStopsTheNewOnesToo() {
+        final String id = fakes.started(analyses);
+        final Task old =
+                java.util.Objects.requireNonNull(analyses.view(id).agents().getFirst().task());
+        fakes.agents.usage = 10L;
+        fakes.agents.unread.add(old);
+        fakes.agents.failing.add(old.name());
+        analyses.again(id);
+
+        for (int poll = 0; poll < 3; poll++) {
+            assertThat(analyses.view(id).stoppedBy()).as("before poll " + poll).isNull();
+            assertThatThrownBy(() -> analyses.poll(id)).hasMessageContaining(old.name());
+        }
+
+        assertThat(analyses.view(id).stoppedBy()).isEqualTo(Event.Bound.USAGE);
     }
 
     // Harm: a usage read that throws, unlike one that answers nothing, lets the agents run on

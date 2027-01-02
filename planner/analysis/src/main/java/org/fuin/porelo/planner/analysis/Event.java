@@ -132,7 +132,8 @@ public sealed interface Event
      * @param tasks each agent's task, by the agent's name
      * @param end the end time
      * @param bound the usage bound in tokens
-     * @param base the usage already spent when these bounds were set
+     * @param base the usage already spent when these bounds were set, {@link #UNREAD} where it
+     *     could not be read
      * @param replaced the running tasks of the start before, stopped at each poll until they stop
      */
     record Started(
@@ -144,6 +145,9 @@ public sealed interface Event
             long base,
             List<Task> replaced)
             implements Event {
+
+        /** The base of a start before which the usage could not be read. */
+        public static final long UNREAD = -1;
 
         /** Keeps its map in the agents' order, and its list. */
         public Started {
