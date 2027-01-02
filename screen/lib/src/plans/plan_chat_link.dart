@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../shared/client.dart';
 import '../shared/hooks.dart';
+import '../shared/ui/agent_figure.dart';
 
 /// A link that has [window] open the plan's chat. The window itself says why a chat does not open, so nothing is said
 /// here after it ended; a refusal of the call is shown beside the link.
@@ -80,7 +81,7 @@ class _PlanChatLinkState extends State<PlanChatLink> {
           child: TextButton.icon(
             key: const Key('plan-chat'),
             onPressed: _opening ? null : _open,
-            icon: const Icon(Icons.forum_outlined, size: 18),
+            icon: AgentFigure.assistant(size: 23, disabled: _opening),
             label: const Text('Open chat'),
           ),
         ),

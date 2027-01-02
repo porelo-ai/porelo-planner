@@ -6,6 +6,8 @@ import 'package:porelo_block/porelo_block.dart' show weakerProtectionWords;
 import 'package:porelo_contracts_planner/planner.dart'
     show DeputyAnswerWord, PlanDeputy, PlanDeputyAct, PlanDeputyState, ReportOutcome;
 
+import '../shared/ui/agent_figure.dart';
+
 /// How a plan's deputy stands, when it was switched and ran, and what it did.
 class PlanDeputyRead {
   /// Reads [deputy]; a time in it that is none is a [FormatException].
@@ -143,7 +145,7 @@ class PlanDeputySwitch extends StatelessWidget {
   final PlanDeputyStanding standing;
   final ValueChanged<bool>? onSwitch;
 
-  /// The words beside the switch where they are not the standing's.
+  /// The words beside the switch where they are not the standing's, as before a release; no figure stands there.
   final String? words;
 
   @override
@@ -153,6 +155,7 @@ class PlanDeputySwitch extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (words == null) ...[PlanDeputyFigure(standing: standing, size: 28), const SizedBox(width: 6)],
           SizedBox(
             height: 32,
             child: FittedBox(
@@ -233,6 +236,32 @@ class PlanDeputySwitchedSwatch extends CustomPainter {
 
 /// The color of the deputy's bars and of the edge of its marks.
 const planDeputyInk = Color(0xFF546E7A);
+
+/// The gold of the star the deputy's figure wears, and the star's edge on a light ground.
+const planDeputyGold = Color(0xFFFFB020);
+const planDeputyGoldEdge = Color(0xFF8A5300);
+
+/// The deputy's figure: in color while it starts or runs, else a gray outline with closed eyes.
+class PlanDeputyFigure extends StatelessWidget {
+  /// The figure for [standing].
+  const PlanDeputyFigure({required this.standing, required this.size, super.key});
+
+  final PlanDeputyStanding standing;
+
+  /// Its width and height.
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AgentFigure.deputy(
+      size: size,
+      awake: standing == PlanDeputyStanding.starting || standing == PlanDeputyStanding.running,
+      star: planDeputyGold,
+      edge: scheme.brightness == Brightness.light ? planDeputyGoldEdge : scheme.surface,
+    );
+  }
+}
 
 /// Draws a mark of the deputy at [at]: a white dot for an answer, an orange diamond for a report.
 void paintPlanDeputyMark(Canvas canvas, Offset at, {required bool report}) {

@@ -1276,7 +1276,14 @@ class _PlanGanttState extends State<PlanGantt> {
               child: row.deputy
                   ? Align(
                       alignment: Alignment.centerLeft,
-                      child: Text(row.lane, style: small.copyWith(fontSize: 14, fontWeight: FontWeight.bold)),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 6,
+                        children: [
+                          Text(row.lane, style: small.copyWith(fontSize: 14, fontWeight: FontWeight.bold)),
+                          if (_plan.deputy case final deputy?) PlanDeputyFigure(standing: deputy.standing, size: 24),
+                        ],
+                      ),
                     )
                   : row.subLane == null
                   ? _laneLabel(rows, row, small, muted)

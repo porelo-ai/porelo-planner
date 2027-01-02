@@ -9,7 +9,9 @@ import 'package:porelo_contracts_planner/planner.dart' show Plan;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board/planning_board.dart';
 import 'package:porelo_planning/src/plans.dart';
+import 'package:porelo_planning/src/plans/plan_deputy.dart';
 import 'package:porelo_planning/src/plans/plan_view.dart';
+import 'package:porelo_planning/src/shared/ui/agent_figure.dart';
 
 import 'support/plan_report_support.dart';
 import 'support/story_work_support.dart';
@@ -214,6 +216,39 @@ void main() {
     });
   }
 
+  // Harm: the figure looks at work while nobody answers for the person, or a screen reader reads the deputy twice.
+  testWidgets('the figure of the deputy is awake while it starts or runs alone, and never leaves its switch', (
+    tester,
+  ) async {
+    final figures = find.byType(PlanDeputyFigure);
+    for (final (answer, awake) in [
+      (deputy('OFF'), false),
+      (deputy('OFF', atWork: true), false),
+      (deputy('STARTING'), true),
+      (deputy('RUNNING', atWork: true), true),
+      (deputy('NOT_RUNNING', why: 'No key is left.'), false),
+    ]) {
+      for (final width in [1400.0, 390.0]) {
+        await _show(tester, change: {'deputy': answer}, width: width);
+        final reason = '${answer['state']} at $width';
+        expect(figures, findsNWidgets(width > 1000 ? 2 : 1), reason: reason);
+        for (final shown in tester.widgetList<AgentFigure>(
+          find.descendant(of: figures, matching: find.byType(AgentFigure)),
+        )) {
+          expect(shown.awake, awake, reason: reason);
+        }
+        final beside = find.descendant(of: find.byType(PlanDeputySwitch), matching: figures);
+        expect(tester.getCenter(beside).dy, closeTo(tester.getCenter(switched).dy, 1), reason: reason);
+        expect(tester.getTopRight(beside).dx, lessThan(tester.getTopLeft(switched).dx), reason: reason);
+        expect(
+          find.descendant(of: beside, matching: find.byType(ExcludeSemantics)),
+          findsOneWidget,
+          reason: reason,
+        );
+      }
+    }
+  });
+
   // Harm: a deputy does not run and the person does not learn what to do, or cannot read the page any further.
   testWidgets('why it does not run stands below the line in every width and covers nothing', (tester) async {
     final why = 'The deputy cannot start: ${'Porelo refused it for a long reason. ' * 6}'.trim();
@@ -266,6 +301,11 @@ void main() {
     source.switchHeld!.completeError(const PlanningRefusal('NoPlan', {}, 'The plan runs no longer.'));
     await _answered(tester);
     expect(find.text('The deputy was not switched: The plan runs no longer.'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('plan-deputy-refused'))).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(find.byKey(const Key('plan-read-again'))).dy),
+      reason: 'in the place of why it does not run',
+    );
     expect(standing(tester), 'Deputy off');
     expect(tester.widget<Switch>(switched).onChanged, isNotNull);
   });

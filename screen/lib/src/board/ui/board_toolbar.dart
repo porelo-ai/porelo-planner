@@ -10,6 +10,7 @@ import 'board_filter_menu.dart';
 import 'board_filter_state.dart';
 import 'board_places.dart';
 import 'board_view_model.dart';
+import '../../shared/ui/agent_figure.dart';
 import '../../shared/ui/planner_header.dart';
 import '../board_place.dart';
 import 'planning_leave.dart';
@@ -249,7 +250,7 @@ class BoardToolbar extends StatelessWidget {
   );
 }
 
-/// Start Assistant as a small robot, with a mark of its own while a start is under way, ready or failed.
+/// Start Assistant as the assistant's figure, with a mark of its own while a start is under way, ready or failed.
 class AssistantButton extends StatelessWidget {
   /// Takes the action behind it.
   const AssistantButton({required this.assistant, super.key});
@@ -274,10 +275,10 @@ class AssistantButton extends StatelessWidget {
       icon: Stack(
         clipBehavior: Clip.none,
         children: [
-          Icon(
-            look == StartLook.ready ? Icons.smart_toy : Icons.smart_toy_outlined,
+          Semantics(
             // The hover gives the reason alone then, which names no button to a screen reader.
-            semanticLabel: assistant.unavailable == null ? null : says,
+            label: assistant.unavailable == null ? null : says,
+            child: AgentFigure.assistant(size: 30, disabled: assistant.unavailable != null),
           ),
           if (look != null)
             Positioned(
@@ -287,7 +288,7 @@ class AssistantButton extends StatelessWidget {
                 width: 15,
                 height: 15,
                 alignment: Alignment.center,
-                // Cut out of the robot, so the mark reads on it.
+                // Cut out of the figure, so the mark reads on it.
                 decoration: BoxDecoration(color: scheme.surface, shape: BoxShape.circle),
                 child: switch (look) {
                   StartLook.starting => StartingMark(size: 17, color: color!),
