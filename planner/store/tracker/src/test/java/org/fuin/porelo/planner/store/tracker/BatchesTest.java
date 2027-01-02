@@ -28,6 +28,7 @@ import org.fuin.porelo.issues.api.command.Command.SetLabels;
 import org.fuin.porelo.issues.api.command.Command.SetTitle;
 import org.fuin.porelo.issues.api.command.Command.UpdateLabel;
 import org.fuin.porelo.issues.api.command.Members;
+import org.fuin.porelo.issues.api.model.Author;
 import org.fuin.porelo.issues.api.model.CloseReason;
 import org.fuin.porelo.issues.api.model.FieldName;
 import org.fuin.porelo.issues.api.model.FieldValue;
@@ -258,6 +259,101 @@ class BatchesTest {
         assertThat(plans(ref).plan(write).unchanged())
                 .as("sent again, it writes nothing")
                 .containsExactly("reason");
+    }
+
+    // Harm: a stranger who posts the planner's mark keeps why an issue was closed from being
+    // written.
+    @Test
+    void aStrangersCommentWithTheMarkKeepsNoClosingReasonFromBeingWritten() {
+        final IssueRef ref = rig.tracker.seed("Plan", "Rejected");
+        final Writes.Reason reason = new Writes.Reason("Rejected", "Built elsewhere");
+        rig.tracker.commentOf(ref, Author.Standing.NONE, ClosingComment.write(reason));
+
+        final Batches.Plan plan =
+                plans(ref)
+                        .plan(
+                                new Command.Write(
+                                        "reason",
+                                        ref.value(),
+                                        new Writes(
+                                                Map.of(),
+                                                Map.of(),
+                                                Map.of(),
+                                                Map.of(),
+                                                Map.of(ref.value(), reason),
+                                                Map.of()),
+                                        Basis.none(),
+                                        Recheck.none()));
+
+        assertThat(commentsIn(plan))
+                .as("the planner's own comment")
+                .containsExactly(ClosingComment.write(reason));
+    }
+
+    // Harm: a stranger who posts the planner's mark keeps why an issue is not ready from being
+    // written.
+    @Test
+    void aStrangersCommentWithTheMarkKeepsNoReadinessReasonFromBeingWritten() {
+        final IssueRef ref = rig.tracker.seed("Plan", "Doing");
+        final String own = ReadinessComment.write(new Writes.Reason("Backlog", "It names no plan"));
+        rig.tracker.commentOf(ref, Author.Standing.NONE, own);
+
+        final Batches.Plan plan =
+                plans(ref)
+                        .planResult(
+                                new StageResult(
+                                        StageResult.Kind.READINESS,
+                                        List.of(),
+                                        List.of(
+                                                new StageResult.Verdict(
+                                                        ref.value(),
+                                                        "Doing",
+                                                        "Backlog",
+                                                        "It names no plan"))),
+                                null);
+
+        assertThat(commentsIn(plan)).as("the planner's own comment").containsExactly(own);
+    }
+
+    // Harm: a stranger who posts a stage's mark keeps the stage's comment from being written.
+    @Test
+    void aStrangersCommentWithTheMarkKeepsNoStageFromBeingWritten() {
+        final IssueRef ref = rig.tracker.seed("Plan", "Doing");
+        final StageEntry entry =
+                new StageEntry("k1", "plan", "ok", "agent", null, null, 12.5, 0, Map.of());
+        rig.tracker.commentOf(
+                ref,
+                Author.Standing.NONE,
+                org.fuin.porelo.planner.store.issues.StageComment.write(entry));
+        final StageResult.ForIssue given =
+                new StageResult.ForIssue(
+                        ref.value(),
+                        "Doing",
+                        "Doing",
+                        null,
+                        "M",
+                        "It touches two modules.",
+                        60,
+                        List.of(),
+                        List.of());
+
+        final Batches.Plan plan =
+                plans(ref)
+                        .planResult(
+                                new StageResult(StageResult.Kind.ESTIMATE, List.of(given)), entry);
+
+        assertThat(commentsIn(plan))
+                .as("the planner's own comment")
+                .containsExactly(org.fuin.porelo.planner.store.issues.StageComment.write(entry));
+    }
+
+    /** The comments a plan writes; none when it finds all written already. */
+    private static List<String> commentsIn(final Batches.Plan plan) {
+        return plan.batches().stream()
+                .flatMap(planned -> planned.batch().commands().stream())
+                .filter(AddComment.class::isInstance)
+                .map(command -> ((AddComment) command).text())
+                .toList();
     }
 
     // Harm: a worker write guarded on the whole issue conflicts with every unrelated change.

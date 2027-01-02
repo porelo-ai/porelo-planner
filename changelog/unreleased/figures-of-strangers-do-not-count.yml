@@ -1,0 +1,2 @@
+title: A comment with the planner's mark counts only when an owner, a member or a collaborator of the repository wrote it, so a stranger's comment no longer changes or stops an issue's figures.
+type: fixed

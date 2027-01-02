@@ -131,6 +131,10 @@ shows each `Status` change with its time, its actor and the states before and af
 - **Board:** The board shows the number fields as GitHub holds them and never reads the comments.
 - **Invalid values:** A field the board reads as none, a sum that would pass the field's bound, or a comment of this
   kind that cannot be read refuses the save, naming the issue. So does every later run until a person mends it.
+- **Whose comments count:** Of the comments with a mark of the planner, those of a run's figures, a stage, a closing
+  reason and a readiness reason, a save counts only those whose author is an owner, a member or a collaborator of the
+  repository. One of any other author, broken or not, is passed over, since anyone can comment on a public repository.
+  One for which the tracker names no author counts: left out, a run sent again would be added twice.
 - **Bounds:** The bounds are one rule for the board and the save: `Minutes` and `VM minutes` from 0 to 10,000,000,
   `Tokens` and `Stages` whole numbers from 0.
 - **After a loss of the planner's state:** The planner keeps how far it has read each project's tasks. Without that it

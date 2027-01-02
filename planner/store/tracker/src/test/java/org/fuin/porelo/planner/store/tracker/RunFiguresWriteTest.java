@@ -11,6 +11,7 @@ import java.util.stream.Collectors;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
 import org.fuin.porelo.issues.api.command.Command.AddComment;
+import org.fuin.porelo.issues.api.model.Author.Standing;
 import org.fuin.porelo.issues.api.model.FieldName;
 import org.fuin.porelo.issues.api.model.FieldValue;
 import org.fuin.porelo.issues.api.model.IssueRef;
@@ -20,6 +21,8 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TrackerLimits;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** A run's figures added to an issue of the tracker once, wherever an earlier try stopped. */
 class RunFiguresWriteTest {
@@ -264,6 +267,44 @@ class RunFiguresWriteTest {
                 .as("an entry edited by hand")
                 .isInstanceOf(StoreException.NotSavable.class)
                 .hasMessageContaining("no figures are added beside it");
+    }
+
+    /** The comment the planner writes for a run on an issue without figures. */
+    private String commentOf(final RunFigures figures) {
+        final IssueRef other = rig.tracker.seed("Another issue", "Doing");
+        write(other, figures, WHOLE);
+        return rig.tracker.copyOf(other).comments.getFirst();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = Standing.class,
+            names = {"CONTRIBUTOR", "NONE"})
+    void aStrangersMarkedCommentNeitherStopsNorChangesTheFigures(final Standing stranger) {
+        // Harm: anyone who may comment stops every later save of an issue's figures, hides a run
+        // or puts false sums on the issue.
+        final String sound = commentOf(run("a", 1, 999.0, 999_999L));
+        rig.tracker.commentOf(issue, stranger, sound);
+        rig.tracker.commentOf(issue, stranger, sound.replace("\"run\" : 1", "\"run\" : x"));
+
+        write(run("a", 1, 10.0, 100L));
+        write(run("b", 1, 5.0, 30L));
+
+        assertThat(fields(issue)).as("the planner's two runs").isEqualTo(sums(15, 130, 2));
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = Standing.class,
+            names = {"OWNER", "MEMBER", "COLLABORATOR"})
+    void aRunAnAccountOfTheProjectKeptIsNotAddedAgain(final Standing own) {
+        // Harm: a run another person's planner saved counts twice.
+        rig.tracker.commentOf(issue, own, commentOf(run("a", 1, 10.0, 100L)));
+
+        write(run("a", 1, 10.0, 100L));
+
+        assertThat(comments()).as("the one comment of the run").hasSize(1);
+        assertThat(fields(issue)).as("the run once").isEqualTo(sums(10, 100, 1));
     }
 
     @Test

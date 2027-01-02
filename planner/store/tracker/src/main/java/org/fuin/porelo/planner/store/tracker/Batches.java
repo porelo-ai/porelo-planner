@@ -29,6 +29,7 @@ import org.fuin.porelo.issues.api.command.Command.SetLabels;
 import org.fuin.porelo.issues.api.command.Command.SetTitle;
 import org.fuin.porelo.issues.api.command.Command.UpdateLabel;
 import org.fuin.porelo.issues.api.command.Members;
+import org.fuin.porelo.issues.api.model.Author;
 import org.fuin.porelo.issues.api.model.BatchId;
 import org.fuin.porelo.issues.api.model.CloseReason;
 import org.fuin.porelo.issues.api.model.CommandId;
@@ -321,18 +322,31 @@ final class Batches {
         return needed;
     }
 
-    /** The bodies of an issue's comments as read for this plan. */
+    /** The bodies of the comments the project's own accounts wrote on an issue. */
     private List<String> bodies(final Issue held) {
         return commentsOf(held).stream().map(Comment::text).toList();
     }
 
-    /** An issue's comments as read for this plan, oldest first. */
+    /**
+     * The comments the project's own accounts wrote on an issue, as read for this plan, oldest
+     * first: anyone who may comment can write the planner's marks.
+     */
     private List<Comment> commentsOf(final Issue held) {
         final List<Comment> read = comments.get(held.ref());
         if (read == null) {
             throw new IllegalArgumentException("The comments of " + held.ref() + " were not read");
         }
-        return read;
+        return read.stream().filter(Batches::ofTheProject).toList();
+    }
+
+    private static boolean ofTheProject(final Comment comment) {
+        final Author author = comment.author();
+        // On a tracker that names no author, leaving these out would add every run sent again.
+        return author == null
+                || switch (author.standing()) {
+                    case OWNER, MEMBER, COLLABORATOR -> true;
+                    case CONTRIBUTOR, NONE -> false;
+                };
     }
 
     /**

@@ -343,6 +343,9 @@ public final class MemoryTracker implements IssueTracker {
     /** When each issue and each comment was made, while {@link #now} tells the time. */
     private final Map<String, Instant> madeAt = new HashMap<>();
 
+    /** Who wrote a comment, for each one given an author. */
+    private final Map<String, org.fuin.porelo.issues.api.model.Author> authors = new HashMap<>();
+
     // ------------------------------------------------------------------ test helpers
 
     /**
@@ -358,6 +361,27 @@ public final class MemoryTracker implements IssueTracker {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Adds a comment of an account that stands so to the repository.
+     *
+     * @param ref the issue
+     * @param standing how its author stands to the repository
+     * @param text its text
+     */
+    void commentOf(
+            final IssueRef ref,
+            final org.fuin.porelo.issues.api.model.Author.Standing standing,
+            final String text) {
+        asPerson(
+                ref,
+                entry -> {
+                    authors.put(
+                            ref + "/c" + entry.comments.size(),
+                            new org.fuin.porelo.issues.api.model.Author("account", standing));
+                    entry.comments.add(text);
+                });
     }
 
     private void dates(final String made) {
@@ -953,12 +977,14 @@ public final class MemoryTracker implements IssueTracker {
                     new Comment(
                             new CommentRef(ref + "/c" + i),
                             null,
-                            written == null
-                                    ? null
-                                    : new org.fuin.porelo.issues.api.model.Author(
-                                            "someone",
-                                            org.fuin.porelo.issues.api.model.Author.Standing
-                                                    .values()[0]),
+                            authors.getOrDefault(
+                                    ref + "/c" + i,
+                                    written == null
+                                            ? null
+                                            : new org.fuin.porelo.issues.api.model.Author(
+                                                    "someone",
+                                                    org.fuin.porelo.issues.api.model.Author.Standing
+                                                            .values()[0])),
                             written == null ? Instant.EPOCH : written,
                             entry.comments.get(i)));
         }
