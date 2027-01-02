@@ -319,7 +319,8 @@ class PlanStoryEnd {
   }
 
   /// [answer] as a plan of [placements] shows it: without an end where the planner answers the plan's own in place of
-  /// a forecast, and in a [draft], which promised nothing yet, without a baseline.
+  /// a forecast or an end older than the work still placed, and in a [draft], which promised nothing yet, without a
+  /// baseline.
   factory PlanStoryEnd._shownIn(
     PlanStory answer,
     List<PlanPlaced> placements,
@@ -333,9 +334,11 @@ class PlanStoryEnd {
     final forecast = draft
         ? estimated.isNotEmpty && estimated.every((placed) => placed.end != null)
         : own.isEmpty || estimated.isNotEmpty;
+    // The planner keeps the last end it knew while work of the story has no time; what starts after it proves it old.
+    final old = estimated.any((placed) => placed.start?.isAfter(end) ?? false);
     return PlanStoryEnd(
       answer,
-      end: forecast ? end : null,
+      end: forecast && !old ? end : null,
       baseline: draft ? null : baseline,
       name: names[answer.story ?? answer.issue],
     );

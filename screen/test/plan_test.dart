@@ -923,6 +923,28 @@ void main() {
       expect(find.descendant(of: find.byKey(const Key('plan-stories')), matching: find.text('–')), findsNWidgets(2));
     });
 
+    test('one issue that starts after its story\'s last known end is enough to take that end back', () {
+      // Harm: the page promises a story for a time at which one of its issues has not even begun.
+      final json = smallPlanJson();
+      final placements = (json['placements'] as List).cast<Map<String, dynamic>>();
+      final plan = planRead({
+        ...json,
+        'placements': [
+          ...placements,
+          {
+            ...placements.last,
+            'group': 'ST9:A2',
+            'issue': 'A2',
+            'order': 2,
+            'start': '2026-01-01T10:03:00Z',
+            'end': '2026-01-01T10:09:00Z',
+          },
+        ],
+      });
+      expect(plan.stories.last.end, isNull);
+      expect(plan.stories.first.end, isNotNull);
+    });
+
     test('an agent whose work is done leaves its color to nobody while the page stands', () {
       final json = smallPlanJson();
       final placements = (json['placements'] as List).cast<Map<String, dynamic>>();
