@@ -342,13 +342,16 @@ public class PlanService {
         // after.
         final org.fuin.porelo.planner.core.work.Snapshot work = projects.work(project).snapshot();
         final java.util.@Nullable Set<String> started;
+        final org.fuin.porelo.planner.core.plan.@Nullable UsageBoundSet set;
         try {
             started = plans(project, plan.id()).startedOffers();
+            set = plans(project, plan.id()).usageBoundSet();
         } catch (final PlanStore.Unavailable unreadable) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
         }
         final @Nullable List<org.fuin.porelo.planner.core.TaskRecord> tasks =
-                PlanUsages.since(project, List.of(plan), read);
+                org.fuin.porelo.planner.core.plan.UsageBoundSet.counted(
+                        set, PlanUsages.since(project, List.of(plan), read));
         return tasks == null
                 ? null
                 : org.fuin.porelo.planner.core.plan.PlanList.tokensUsed(

@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.PlanUsage;
+import org.fuin.porelo.planner.core.plan.UsageBoundSet;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.LogText;
@@ -63,6 +64,7 @@ final class PlanUsages {
                         .toList();
         // Then each plan's log, also before the records: a task started meanwhile has none yet.
         final Map<String, java.util.Set<String>> started = new HashMap<>();
+        final Map<String, UsageBoundSet> bounds = new HashMap<>();
         for (final Plan plan : judged) {
             try {
                 final @Nullable Plans plans = work.plans(plan.id());
@@ -70,6 +72,10 @@ final class PlanUsages {
                         plans == null ? java.util.Set.of() : plans.startedOffers();
                 if (its != null) {
                     started.put(plan.id(), its);
+                }
+                final @Nullable UsageBoundSet set = plans == null ? null : plans.usageBoundSet();
+                if (set != null) {
+                    bounds.put(plan.id(), set);
                 }
             } catch (final RuntimeException failed) {
                 // Without the log a replaced run's tasks are not known: never a smaller sum.
@@ -86,7 +92,11 @@ final class PlanUsages {
             final @Nullable PlanUsage usage =
                     read == null
                             ? PlanUsage.unknown(plan)
-                            : PlanUsage.of(plan, runs, started.get(plan.id()), read);
+                            : PlanUsage.of(
+                                    plan,
+                                    runs,
+                                    started.get(plan.id()),
+                                    UsageBoundSet.counted(bounds.get(plan.id()), read));
             if (usage != null) {
                 usages.add(usage);
             }

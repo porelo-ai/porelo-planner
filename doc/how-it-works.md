@@ -1063,7 +1063,9 @@ baselines and forecasts are kept per story, and per issue of no story.
   Each offer held back names PLAN_USAGE_REACHED, the plan takes the reason with one USAGE_REACHED event that names the
   bound, and `getProjectWork` answers one item of the plan in `plansOverBound` with each bound reached and the tokens
   used, which counts among what asks the person. Raising the bound with `setPlanInputs` lets the plan go on at the next
-  pass; ending the plan takes the item away.
+  pass. It also lets a plan go on whose tasks' model refused every request: a task started before the person last set a
+  usage bound, and not run again since, of whose requests none was counted, counts as none used. One started or run
+  again after it holds the plan as before until a request of it is counted; ending the plan takes the item away.
 - **Each recompute names what moved, and time passing alone moves nothing**: a group not started shifts with the time
   and keeps its place, order, reason and length by the minute, so it is not placed again; a group whose order,
   reason, start now, or length changed is, as is a group at work past its estimate. A story has two ends, by its

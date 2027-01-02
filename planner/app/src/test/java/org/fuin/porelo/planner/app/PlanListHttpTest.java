@@ -28,6 +28,7 @@ import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.PlanTaskKeys;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -657,6 +658,52 @@ class PlanListHttpTest {
         assertThat(PlansStream.numbers(events))
                 .as("ten changes told by few events")
                 .hasSizeBetween(2, 6);
+    }
+
+    @Test
+    void aPlanGoneOnPastRefusedTasksShowsTheTokensItsStartsAreJudgedBy() throws Exception {
+        // Harm: the plan starts tasks again, and the window calls its tokens unknown or past its
+        // bound.
+        final Instant at = Instant.now().truncatedTo(ChronoUnit.SECONDS).minusSeconds(600);
+        startPlan("one", "refused-one", at);
+        final TaskRecord refused =
+                new TaskRecord(
+                                "box",
+                                "deputy-1",
+                                "one",
+                                null,
+                                List.of(),
+                                at.plusSeconds(60),
+                                null,
+                                null,
+                                List.of(),
+                                PlanTaskKeys.DEPUTY.next("refused-one"))
+                        .withTokens(new TaskTokens(0, 3, 3));
+        tasks.put("one", List.of(refused));
+        final PlanService single = new PlanService(projects, changes);
+        single.records((project, since) -> tasks.getOrDefault(project, List.of()));
+        assertThat(json(read(), 200).path("plans").get(0).has("tokensUsed"))
+                .as("unknown before the bound is set")
+                .isFalse();
+
+        commit(
+                "one",
+                new PlanEvent(
+                        0,
+                        at.plusSeconds(120),
+                        EventKind.INPUT_CHANGED,
+                        Maker.PERSON,
+                        PlanReasons.INPUTS_SET,
+                        null,
+                        "refused-one",
+                        Map.of("tokens", "2000")));
+
+        final JsonNode plan = json(read(), 200).path("plans").get(0);
+        assertThat(plan.path("needsYou").asInt(-1)).as("nothing asks the person").isZero();
+        assertThat(plan.path("tokensUsed").asLong(-1)).as("in the list").isZero();
+        assertThat(single.plan("one", "refused-one", false).tokensUsed())
+                .as("on the plan itself")
+                .isZero();
     }
 
     @Test

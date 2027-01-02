@@ -903,6 +903,134 @@ class PlanDeputyServiceTest {
                 .satisfies(usage -> assertThat(usage.known()).as("known").isFalse());
     }
 
+    @Test
+    void aPlanWhoseTasksWereAllRefusedGoesOnOnceThePersonSetsItsUsageBoundAnew() throws Exception {
+        // Harm: the provider answers again, and the plan starts nothing for good, whatever bound
+        // the person sets, as a refused request never gets a count.
+        deputyOfPlanA();
+        final List<TaskRecord> refused = List.of(taskOfPlanA("deputy-1", NOW, 0, 3, 3));
+        assertThat(usageOfPlanA(refused).known()).as("before").isFalse();
+
+        inputs(NOW.plusSeconds(60), Map.of("wip", "2"));
+        assertThat(usageOfPlanA(refused).known()).as("another input set").isFalse();
+
+        inputs(NOW.plusSeconds(120), Map.of("tokens", "2000"));
+        assertThat(usageOfPlanA(refused).total())
+                .as("the bound set anew")
+                .isEqualTo(new PlanUsage.Used(null, 2000, 0L));
+        assertThat(
+                        usageOfPlanA(
+                                        List.of(
+                                                refused.getFirst(),
+                                                taskOfPlanA("deputy-2", NOW, 700, 1, 0)))
+                                .total()
+                                .tokens())
+                .as("a counted task still counts, the refused requests not as its average")
+                .isEqualTo(700L);
+    }
+
+    @Test
+    void aTaskStartedAfterTheBoundWasSetStopsThePlanAgainWhileNoneOfItsRequestsIsCounted()
+            throws Exception {
+        // Harm: once the person set a bound, tasks whose usage nobody can read are started on and
+        // on without any.
+        deputyOfPlanA();
+        inputs(NOW.plusSeconds(60), Map.of("tokens", "2000"));
+        final TaskRecord refused = taskOfPlanA("deputy-1", NOW, 0, 3, 3);
+
+        assertThat(
+                        usageOfPlanA(
+                                        List.of(
+                                                refused,
+                                                taskOfPlanA(
+                                                        "deputy-2", NOW.plusSeconds(90), 0, 1, 1)))
+                                .known())
+                .as("a task started after it")
+                .isFalse();
+
+        commit(
+                records,
+                new PlanEvent(
+                        0,
+                        NOW.plusSeconds(120),
+                        EventKind.TASK_STARTED,
+                        Maker.PLANNER,
+                        PlanReasons.INPUTS_SET,
+                        null,
+                        "11111111-2222-4333-8444-555555555555",
+                        Map.of("again", "true", "task", "deputy-1")),
+                "plan-a");
+        assertThat(usageOfPlanA(List.of(refused)).known())
+                .as("the old task run again after it")
+                .isFalse();
+    }
+
+    /** The plan plan-a runs, and its deputy alone made tasks. */
+    private void deputyOfPlanA() {
+        projects.put("one", REPOSITORY, null);
+        release("plan-a", "ST1", "AA1");
+        records.open("one", REPOSITORY, null)
+                .<Boolean>locked(
+                        session -> {
+                            final var before = session.read();
+                            session.write(
+                                    before.withDeputies(
+                                                    Map.of(
+                                                            "plan-a",
+                                                            PlanDeputy.NONE.switched(true, NOW)))
+                                            .withGeneration(before.generation() + 1));
+                            return true;
+                        });
+    }
+
+    private PlanUsage usageOfPlanA(final List<TaskRecord> tasks) {
+        final List<PlanUsage> usages =
+                PlanUsages.of(
+                        "one",
+                        projects.work("one"),
+                        projects.work("one").allPlans().stream()
+                                .map(plans -> Objects.requireNonNull(plans.forStarts()))
+                                .toList(),
+                        (project, since) -> tasks);
+        assertThat(usages).as("the plan's usage").hasSize(1);
+        return usages.getFirst();
+    }
+
+    private static TaskRecord taskOfPlanA(
+            final String name,
+            final Instant started,
+            final long tokens,
+            final long requests,
+            final long uncounted) {
+        return new TaskRecord(
+                        "box",
+                        name,
+                        "one",
+                        null,
+                        List.of(),
+                        started,
+                        null,
+                        null,
+                        List.of(),
+                        PlanTaskKeys.DEPUTY.next("plan-a"))
+                .withTokens(new TaskTokens(tokens, requests, uncounted));
+    }
+
+    /** The person sets inputs of plan-a. */
+    private void inputs(final Instant at, final Map<String, String> change) {
+        commit(
+                records,
+                new PlanEvent(
+                        0,
+                        at,
+                        EventKind.INPUT_CHANGED,
+                        Maker.PERSON,
+                        PlanReasons.INPUTS_SET,
+                        null,
+                        "plan-a",
+                        change));
+    }
+
     private void release(final String plan, final String story, final String issue) {
         release(records, plan, story, issue);
         ordered(plan, story);

@@ -29,6 +29,7 @@ import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.plan.StoryHolds;
+import org.fuin.porelo.planner.core.plan.UsageBoundSet;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
@@ -220,8 +221,10 @@ public class PlanListService {
             final @Nullable Instant end = ended.get(plan.id());
             final @Nullable Reason why = plan.ended();
             final java.util.@Nullable Set<String> started = startedOf.get(plan.id());
+            final @Nullable List<TaskRecord> counted =
+                    draft ? tasks : UsageBoundSet.counted(boundSet(project, each), tasks);
             final @Nullable PlanUsage usage =
-                    plan.running() ? PlanUsage.of(plan, snapshot.runs(), started, tasks) : null;
+                    plan.running() ? PlanUsage.of(plan, snapshot.runs(), started, counted) : null;
             final boolean overBound = usage != null && !usage.reached().isEmpty();
             summaries.add(
                     new PlanSummary(
@@ -240,9 +243,9 @@ public class PlanListService {
                             end == null ? null : end.toString(),
                             why == null ? null : new PlanReason(why.code(), why.text()),
                             share(PlanList.timeUsed(plan, end, now)),
-                            draft || tasks == null
+                            draft || counted == null
                                     ? null
-                                    : PlanList.tokensUsed(plan, snapshot.runs(), started, tasks),
+                                    : PlanList.tokensUsed(plan, snapshot.runs(), started, counted),
                             (int) asking.stream().filter(plan.scope()::holds).count()
                                     + (overBound || plansAsking.contains(plan.id()) ? 1 : 0),
                             PlanService.lanes(
@@ -264,6 +267,15 @@ public class PlanListService {
     private static java.util.@Nullable Set<String> started(final String project, final Read read) {
         try {
             return read.plans().startedOffers();
+        } catch (final PlanStore.Unavailable unreadable) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
+        }
+    }
+
+    /** When the person last set the plan's usage bound, or null where they never did. */
+    private static @Nullable UsageBoundSet boundSet(final String project, final Read read) {
+        try {
+            return read.plans().usageBoundSet();
         } catch (final PlanStore.Unavailable unreadable) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
         }

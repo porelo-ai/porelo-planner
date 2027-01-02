@@ -34,6 +34,7 @@ import org.fuin.porelo.planner.core.plan.PlanWrites;
 import org.fuin.porelo.planner.core.plan.PlannerAbsence;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.core.plan.UsageBoundSet;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.StorySplit;
@@ -59,6 +60,13 @@ public final class Plans {
 
     /** The offers the log names as started, up to the revision read next. */
     private final java.util.Set<String> startedOffers = new java.util.HashSet<>();
+
+    /**
+     * When the log names the usage bound as last set by the person, and the tasks gone on since.
+     */
+    private @Nullable Instant usageBoundSet;
+
+    private final java.util.Set<String> againSince = new java.util.HashSet<>();
 
     private long startedFrom = 1;
 
@@ -2815,6 +2823,12 @@ public final class Plans {
                             startedWhole = true;
                         } else if (start != null) {
                             startedOffers.add(start);
+                            if (!start.equals(event.subject())) {
+                                againSince.add(start);
+                            }
+                        } else if (UsageBoundSet.sets(event)) {
+                            usageBoundSet = event.at();
+                            againSince.clear();
                         }
                         startedFrom = event.revision() + 1;
                     }
@@ -2842,6 +2856,35 @@ public final class Plans {
                     startedWhole = false;
                 }
             }
+        }
+    }
+
+    /**
+     * When the person last set the plan's usage bound, as the log tells it.
+     *
+     * @return when, with the tasks that went on since; null where they never set it since the
+     *     plan's start, or where the log does not tell every start
+     * @throws PlanStore.Unavailable when the plan's log cannot be read
+     */
+    public @Nullable UsageBoundSet usageBoundSet() {
+        final List<PlanStore.Line> carried =
+                record.latest().planEvents().getOrDefault(id, List.of());
+        if (startedOffers() == null) {
+            return null;
+        }
+        synchronized (startedOffers) {
+            if (usageBoundSet == null) {
+                return null;
+            }
+            final java.util.Set<String> again = new java.util.HashSet<>(againSince);
+            for (final PlanStore.Line line : carried) {
+                // One of before the bound counts a pass longer at most.
+                final String start = startOf(setup.codec().event(line.line()));
+                if (start != null) {
+                    again.add(start);
+                }
+            }
+            return new UsageBoundSet(usageBoundSet, again);
         }
     }
 
