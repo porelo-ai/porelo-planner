@@ -1117,7 +1117,8 @@ baselines and forecasts are kept per story, and per issue of no story.
   - **It is noted in the work record first**, with the id each issue's save gets. Each issue is then made by a save of
     its own, as `createIssue` makes one without a priority, a worker or labels, in the workflow's Backlog state; where
     the tracker makes no issue in a state, a second save moves it there. An issue `createIssue` would refuse is refused
-    alone, and the others stand.
+    alone, and the others stand. So is one in the project's own repository where the project names others, since no task
+    works there.
   - **What a stop or a lost answer left goes on** at the planner's start and at each pass over the project's plans. The
     planner asks its queue by the ids: a save that was written gives its issue, one the queue never took is made now,
     and one still under way or held for the person leaves its issue open. Where the queue cannot tell, the issue is

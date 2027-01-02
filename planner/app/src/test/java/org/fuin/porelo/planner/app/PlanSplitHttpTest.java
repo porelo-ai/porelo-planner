@@ -163,6 +163,33 @@ class PlanSplitHttpTest {
     }
 
     @Test
+    void anIssueInTheProjectsOwnRepositoryIsRefusedAloneWhereOthersAreNamed() throws Exception {
+        // Harm: an issue no task ever works is made, and counts against the person's bound.
+        final List<String> before = rig.issuesOf(STORY);
+        final String body =
+                WritePathRig.split(rig.revision(plan), "One", "Two")
+                        .replaceFirst("example-app", StandInBoard.OWN);
+
+        final JsonNode answer = split(body);
+
+        final JsonNode refusal = answer.path("issues").get(0).path("refusal");
+        assertThat(refusal.path("title").asString())
+                .as("the answer of the issue in the own repository: %s", answer)
+                .isEqualTo("IssueNotAllowed");
+        assertThat(refusal.path("parameters").path("field").asString())
+                .as("the field")
+                .isEqualTo("repository");
+        final String made = answer.path("issues").get(1).path("issue").asString();
+        assertThat(rig.issuesOf(STORY))
+                .as("the story's issues, the other one alone new")
+                .hasSize(before.size() + 1)
+                .contains(made);
+        final JsonNode used = bounds().path("storyUsed").path(ID);
+        assertThat(used.path("issues").asInt()).as("issues used").isEqualTo(1);
+        assertThat(used.path("minutes").asInt()).as("minutes used").isEqualTo(30);
+    }
+
+    @Test
     void aSaveWhoseAnswerWasLostStaysOpenAndDroppedByThePersonIsNotMade() throws Exception {
         // Harm: the planner makes the issue a second time, or no split is taken ever again.
         rig.tracker.unknownOutcome(words -> words.startsWith("CreateIssue "));

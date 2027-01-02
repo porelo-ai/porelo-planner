@@ -66,6 +66,8 @@ final class SplitIssues implements SplitSaves {
         final AtomicReference<@Nullable String> made = new AtomicReference<>();
         try {
             final BoardProjects.Given given = projects.given(project);
+            // No task would ever work it there, and it would count against the person's bound.
+            NewIssues.startable(given.store().board(), issue.repository());
             return new Fate.Made(
                     creation.addIssue(
                                     project,
