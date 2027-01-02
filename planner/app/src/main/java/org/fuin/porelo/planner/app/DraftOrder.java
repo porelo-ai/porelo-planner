@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.fuin.porelo.planner.analysis.Agent;
 import org.fuin.porelo.planner.analysis.Extension;
 import org.fuin.porelo.planner.core.DraftAnalyses;
@@ -20,7 +21,9 @@ import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanSchedule;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.porelo.PlanChat;
+import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -67,11 +70,16 @@ final class DraftOrder implements Extension {
             """
                     .formatted(PlanSchedule.MOST_SUB_AGENTS);
 
+    /** How often an order is formed anew on a draft that changed while it was applied. */
+    private static final int TRIES = 3;
+
     private final String draft;
 
     private final Function<String, @Nullable Plans> plans;
 
     private final BiPredicate<String, List<String>> covers;
+
+    private final Supplier<Installation.Fact> installation;
 
     /**
      * The order of one draft.
@@ -79,13 +87,16 @@ final class DraftOrder implements Extension {
      * @param draft the draft's id
      * @param work the project's work run, asked only when an order applies
      * @param covers whether the analysis of an id analyzes exactly the stories given
+     * @param installation the installation, asked only when the draft cannot be read
      */
     DraftOrder(
             final String draft,
-            final java.util.function.Supplier<WorkRun> work,
-            final BiPredicate<String, List<String>> covers) {
+            final Supplier<WorkRun> work,
+            final BiPredicate<String, List<String>> covers,
+            final Supplier<Installation.Fact> installation) {
         this.draft = draft;
         this.covers = covers;
+        this.installation = installation;
         this.plans = id -> work.get().plans(id);
     }
 
@@ -198,61 +209,107 @@ final class DraftOrder implements Extension {
             final @Nullable Plans found = plans.apply(draft);
             final @Nullable Plan plan = found == null ? null : found.plan();
             if (found != null && plan != null && plan.state() == PlanState.DRAFT) {
-                final Ordered ordered = ordered(plan, agent, order);
-                final @Nullable String circle = PlanBlockers.circle(ordered.blockers());
-                if (circle != null) {
-                    faults.add(
-                            "order.blockers: Issue "
-                                    + circle
-                                    + " would wait on itself through the plan's blockers.");
-                }
                 // Before the result is kept, which would else be applied again at each start.
-                if (!found.orderFits(
-                        plan,
-                        agent.name(),
-                        new Scope(ordered.entries()),
-                        ordered.blockers(),
-                        ordered.most())) {
-                    faults.add("order: " + Plans.DRAFT_TOO_LARGE);
-                }
+                faults.addAll(faults(found, plan, agent, ordered(plan, agent, order)));
             }
         }
         return faults;
     }
 
+    /** Why the draft cannot take an order formed on it. */
+    private static List<String> faults(
+            final Plans found, final Plan plan, final Agent agent, final Ordered ordered) {
+        final List<String> faults = new ArrayList<>();
+        final @Nullable String circle = PlanBlockers.circle(ordered.blockers());
+        if (circle != null) {
+            faults.add(
+                    "order.blockers: Issue "
+                            + circle
+                            + " would wait on itself through the plan's blockers.");
+        }
+        if (!found.orderFits(
+                plan,
+                agent.name(),
+                new Scope(ordered.entries()),
+                ordered.blockers(),
+                ordered.most())) {
+            faults.add("order: " + Plans.DRAFT_TOO_LARGE);
+        }
+        return faults;
+    }
+
     @Override
-    public List<String> apply(
+    public Applied apply(
             final String analysis,
             final int revision,
             final Agent agent,
             final String member,
             final Object value) {
         if (value == JSON_NULL || !(value instanceof Map<?, ?> order)) {
-            return List.of();
+            return Applied.NOTHING;
         }
+        try {
+            for (int tried = 0; tried < TRIES; tried++) {
+                final @Nullable Applied applied = applyOnce(analysis, revision, agent, order);
+                if (applied != null) {
+                    return applied;
+                }
+            }
+        } catch (final PlanStore.Unavailable unread) {
+            // Nothing brings the homeserver back by itself, so another try would wait for good.
+            if (installation.get().kind() != Installation.Kind.HOMESERVER_MISSING) {
+                throw unread;
+            }
+            return new Applied(
+                    List.of(),
+                    List.of(
+                            "order: This computer has no homeserver, without which a plan's draft"
+                                    + " takes no order. Hand in a result that differs from this one"
+                                    + " once it is installed."));
+        }
+        // The same file is not taken twice, so the agent is asked for another one.
+        return new Applied(
+                List.of(),
+                List.of(
+                        "order: The plan's draft changed each time the order was applied, so the"
+                                + " plan does not hold it. Hand in a result that differs from this"
+                                + " one, with the order for the draft as it is now."));
+    }
+
+    /**
+     * Applies an order to the draft as it stands, or answers null where that changed meanwhile.
+     * Throws while nobody can tell how the draft stands, so the order is tried again.
+     */
+    private @Nullable Applied applyOnce(
+            final String analysis, final int revision, final Agent agent, final Map<?, ?> order) {
         final @Nullable Plans found = plans.apply(draft);
-        final @Nullable Plan plan = found == null ? null : found.plan();
+        final @Nullable Plan plan = found == null ? null : found.forStarts();
         if (found == null || plan == null || plan.state() != PlanState.DRAFT) {
-            return List.of();
+            return Applied.NOTHING;
         }
         final Ordered ordered = ordered(plan, agent, order);
         if (ordered.lines().isEmpty()) {
-            return List.of();
+            return Applied.NOTHING;
         }
         // The draft's stories changed, and its old analysis is not ended yet.
         if (!covers.test(analysis, DraftAnalyses.stories(plan.scope()))) {
-            return List.of();
+            return Applied.NOTHING;
         }
         // The lines follow from the member and the draft's issues alone, which an order keeps, so
         // an application asked again after a restart answers the lines of the first.
         if (found.ordered(analysis, revision)) {
-            return ordered.lines();
+            return new Applied(ordered.lines(), List.of());
         }
         // An order the draft holds already forms no revision.
         if (ordered.entries().equals(plan.scope().issues())
                 && ordered.blockers().equals(plan.inputs().blockers())
                 && ordered.most().equals(plan.inputs().subAgentsMost())) {
-            return List.of();
+            return Applied.NOTHING;
+        }
+        // The draft may hold other blockers than the ones the result was checked with.
+        final List<String> faults = faults(found, plan, agent, ordered);
+        if (!faults.isEmpty()) {
+            return new Applied(List.of(), faults);
         }
         return found.orderDraft(
                         analysis,
@@ -262,8 +319,8 @@ final class DraftOrder implements Extension {
                         new Scope(ordered.entries()),
                         ordered.blockers(),
                         ordered.most())
-                ? ordered.lines()
-                : List.of();
+                ? new Applied(ordered.lines(), List.of())
+                : null;
     }
 
     @Override

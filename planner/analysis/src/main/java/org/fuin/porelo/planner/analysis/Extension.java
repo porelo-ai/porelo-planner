@@ -70,10 +70,29 @@ public interface Extension {
      * @param agent the agent that gave it, as the analysis recorded it when it was made
      * @param member the member's name
      * @param value its JSON value, checked
-     * @return one line per change applied; empty when nothing changed. Changes form a revision that
-     *     stays out of the change list and blocks nothing.
+     * @return what became of it
      */
-    List<String> apply(String analysis, int revision, Agent agent, String member, Object value);
+    Applied apply(String analysis, int revision, Agent agent, String member, Object value);
+
+    /**
+     * What became of a member's proposals.
+     *
+     * @param lines one line per change applied; empty when nothing changed. Changes form a revision
+     *     that stays out of the change list and blocks nothing.
+     * @param faults why the proposals cannot be applied, each starting with the member it names;
+     *     the result is then refused. Empty when they were applied or nothing was to change.
+     */
+    record Applied(List<String> lines, List<String> faults) {
+
+        /** Nothing was to change. */
+        public static final Applied NOTHING = new Applied(List.of(), List.of());
+
+        /** Keeps its lists as they are. */
+        public Applied {
+            lines = List.copyOf(lines);
+            faults = List.copyOf(faults);
+        }
+    }
 
     /**
      * The blockers this extension holds beside the board's, which an accepted blocker must not

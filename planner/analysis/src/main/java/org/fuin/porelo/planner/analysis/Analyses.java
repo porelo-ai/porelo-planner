@@ -1976,21 +1976,84 @@ public final class Analyses {
                 || state.stopping) {
             return;
         }
+        applyMembers(state, extension, agent, result, tells);
+    }
+
+    /**
+     * Applies the extension's members of a result taken and forms their revision. A result whose
+     * members cannot be applied is refused after all, and the agent's earlier one stands again. One
+     * whose application throws stays pending, and the person is told why.
+     */
+    private void applyMembers(
+            final State state,
+            final Extension extension,
+            final String agent,
+            final Result result,
+            final List<Runnable> tells) {
+        try {
+            formMembers(state, extension, agent, result, tells);
+        } catch (final RuntimeException failed) {
+            heldBack(state, Objects.requireNonNullElse(failed.getMessage(), "no reason was given"));
+            throw failed;
+        }
+        heldBack(state, null);
+    }
+
+    /** Keeps why the pending order is not applied yet, null for none, and tells the page of it. */
+    private void heldBack(final State state, final @Nullable String why) {
+        if (!Objects.equals(why, state.heldBack)) {
+            state.heldBack = why;
+            state.stands(now());
+            changes.accept(state.id);
+        }
+    }
+
+    private void formMembers(
+            final State state,
+            final Extension extension,
+            final String agent,
+            final Result result,
+            final List<Runnable> tells) {
         final List<String> lines = new ArrayList<>();
+        final List<String> faults = new ArrayList<>();
         result.extension()
                 .forEach(
-                        (member, value) ->
-                                lines.addAll(
-                                        extension.apply(
-                                                state.id,
-                                                state.revision,
-                                                state.agent(agent),
-                                                member,
-                                                value)));
-        // Cleared once applied, so an application that threw is tried again.
-        state.pendingAgent = null;
-        if (!lines.isEmpty()) {
+                        (member, value) -> {
+                            final Extension.Applied applied =
+                                    extension.apply(
+                                            state.id,
+                                            state.revision,
+                                            state.agent(agent),
+                                            member,
+                                            value);
+                            lines.addAll(applied.lines());
+                            faults.addAll(applied.faults());
+                        });
+        if (!faults.isEmpty()) {
+            final String content = Objects.requireNonNull(state.lastContent.get(agent));
+            record(state, new Event.ResultTaken(now(), agent, content, faults));
+            tellRefused(state, agent, faults, tells);
+        }
+        if (lines.isEmpty()) {
+            // Else applied once more later, over what the person changed since; one that threw is
+            // still tried again.
+            state.pendingAgent = null;
+        } else {
             revise(state, lines, false, tells);
+        }
+    }
+
+    private void tellRefused(
+            final State state,
+            final String agent,
+            final List<String> faults,
+            final List<Runnable> tells) {
+        if (state.running()) {
+            final Task task = Objects.requireNonNull(state.tasks.get(agent));
+            final String words =
+                    "Your newest result was refused; the planner keeps your earlier one:\n- "
+                            + String.join("\n- ", faults);
+            tells.add(() -> tell(state, task, words));
         }
     }
 
@@ -2424,7 +2487,13 @@ public final class Analyses {
             final String content,
             final List<Runnable> tells) {
         known(state, agent);
-        if (content.equals(state.lastContent.get(agent))) {
+        final boolean again = content.equals(state.lastContent.get(agent));
+        // An order whose application threw is settled before another agent's result takes its
+        // place; only a newer result of its own agent replaces it.
+        if (again || !agent.equals(state.pendingAgent)) {
+            formPending(state, tells);
+        }
+        if (again) {
             return;
         }
         final ResultReader.Reading reading = state.read(agent, content);
@@ -2449,32 +2518,13 @@ public final class Analyses {
         }
         record(state, new Event.ResultTaken(now(), agent, content, faults));
         if (!faults.isEmpty()) {
-            if (state.running()) {
-                final Task task = Objects.requireNonNull(state.tasks.get(agent));
-                final String words =
-                        "Your newest result was refused; the planner keeps your earlier one:\n- "
-                                + String.join("\n- ", faults);
-                tells.add(() -> tell(state, task, words));
-            }
+            tellRefused(state, agent, faults, tells);
             return;
         }
         // An extension's proposals are applied only from a result to the current revision, the
         // one they were worked out on.
         if (result != null && extension != null && result.revision() == state.revision) {
-            final List<String> lines = new ArrayList<>();
-            result.extension()
-                    .forEach(
-                            (member, value) ->
-                                    lines.addAll(
-                                            extension.apply(
-                                                    state.id,
-                                                    state.revision,
-                                                    state.agent(agent),
-                                                    member,
-                                                    value)));
-            if (!lines.isEmpty()) {
-                revise(state, lines, false, tells);
-            }
+            applyMembers(state, extension, agent, result, tells);
         }
     }
 
@@ -2894,6 +2944,12 @@ public final class Analyses {
         /** A result taken whose extension members were not yet formed into a revision. */
         @Nullable String pendingAgent;
 
+        /** Why the last try to apply the pending members threw, or null where none did. */
+        @Nullable String heldBack;
+
+        /** The result the newest one taken replaced, or null for none. */
+        @Nullable Result replaced;
+
         Instant end = Instant.EPOCH;
         int hours;
         long bound;
@@ -3107,7 +3163,14 @@ public final class Analyses {
                     stoppedBy = null;
                 }
                 case Event.ResultTaken taken -> {
-                    counts.merge(taken.agent(), 1, Integer::sum);
+                    // The same result once more with faults: its members could not be applied.
+                    final boolean takenBack =
+                            !taken.faults().isEmpty()
+                                    && taken.agent().equals(pendingAgent)
+                                    && taken.content().equals(lastContent.get(taken.agent()));
+                    if (!takenBack) {
+                        counts.merge(taken.agent(), 1, Integer::sum);
+                    }
                     lastContent.put(taken.agent(), taken.content());
                     final Result result =
                             taken.faults().isEmpty()
@@ -3126,9 +3189,17 @@ public final class Analyses {
                                 taken.faults().isEmpty()
                                         ? List.of("result: It can no longer be read.")
                                         : taken.faults());
+                        if (takenBack) {
+                            final Result earlier = replaced;
+                            if (earlier == null) {
+                                results.remove(taken.agent());
+                            } else {
+                                results.put(taken.agent(), earlier);
+                            }
+                        }
                     } else {
                         refused.remove(taken.agent());
-                        results.put(taken.agent(), result);
+                        replaced = results.put(taken.agent(), result);
                     }
                 }
                 case Event.Answered answered -> {
@@ -3926,6 +3997,16 @@ public final class Analyses {
                 if (unfinished != null) {
                     waiting.add(unfinished);
                 }
+            }
+            final String unset = pendingAgent;
+            final String why = heldBack;
+            if (unset != null && why != null && extension != null && results.containsKey(unset)) {
+                waiting.add(
+                        unset
+                                + "'s order, which could not be set on the "
+                                + extension.noun()
+                                + "'s draft yet and is tried again by itself: "
+                                + (why.endsWith(".") ? why : why + "."));
             }
             owed().forEach(issue -> waiting.add("The issue " + issue + " has no analysis."));
             for (final PointRef point : points()) {

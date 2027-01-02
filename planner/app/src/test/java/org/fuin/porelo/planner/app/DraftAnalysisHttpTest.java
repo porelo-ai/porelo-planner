@@ -135,6 +135,12 @@ class DraftAnalysisHttpTest {
     /** What happens as an issue's text is written. */
     private volatile Runnable atText = () -> {};
 
+    /** What is known of the installation. */
+    private volatile Installation.Fact installation = Installation.Fact.ready();
+
+    /** What happens between the read of the draft an order is formed on and its write. */
+    private volatile Runnable beforeOrder = () -> {};
+
     private Projects projects;
 
     private ChangesRegistry changes;
@@ -220,7 +226,7 @@ class DraftAnalysisHttpTest {
                         Openers.ruled(() -> store, () -> rules),
                         new WorkRecord(Map.of(), true),
                         new RunnerQueues(),
-                        () -> Installation.Fact.ready());
+                        () -> installation);
         projects.put("project", "https://example.org/p/project.git", null);
         changes =
                 new ChangesRegistry(
@@ -286,7 +292,15 @@ class DraftAnalysisHttpTest {
                                 Problems.ITEMS,
                                 CallBudget.DEFAULT),
                         ports,
-                        clock);
+                        clock) {
+                    @Override
+                    boolean covers(
+                            final String project, final String id, final List<String> stories) {
+                        final boolean covers = super.covers(project, id, stories);
+                        beforeOrder.run();
+                        return covers;
+                    }
+                };
         projects.storyAnalyses(service::ofStory);
         projects.draftAnalyses(service::ofDraft);
         mvc =
@@ -392,6 +406,111 @@ class DraftAnalysisHttpTest {
         assertThat(board.issue("AA1").orElseThrow().blockedBy())
                 .as("the blocker written at the release")
                 .containsExactly("AA2");
+    }
+
+    @Test
+    void anOrderThatMeetsAChangeOfTheDraftStandsOnTheChangedDraft() throws Exception {
+        // Harm: a person's change in just that moment drops the agent's order, and nobody is told.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+        final Plans plans = Objects.requireNonNull(projects.work("project").plans(id));
+        beforeOrder =
+                () -> {
+                    beforeOrder = () -> {};
+                    changeMode(plans, "AGENT");
+                };
+
+        giveAll(ORDER);
+
+        assertThat(ordersOf(id)).as("the order applied once").isEqualTo(1);
+        final var changed = plans.draft("project");
+        assertThat(changed.scope().ids()).as("in the agent's order").containsExactly("AA2", "AA1");
+        assertThat(changed.inputs().blockers())
+                .as("with the agent's blocker")
+                .isEqualTo(Map.of("AA1", List.of("AA2")));
+        assertThat(changed.modes())
+                .as("the mode the person chose meanwhile stays")
+                .isEqualTo(Map.of("ST1", "AGENT"));
+        assertThat(json(read(ANALYSES + "/" + analysis), 200).path("revision").asInt())
+                .as("a revision of the analysis")
+                .isEqualTo(2);
+    }
+
+    @Test
+    void anOrderThatComesWhileTheInstallationCannotBeReadIsAppliedOnceItCan() throws Exception {
+        // Harm: the draft is taken as gone, so the agent's order is dropped and nobody is told.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+        installation = Installation.Fact.unreadable("It did not answer.");
+        giveAll(ORDER);
+        installation = Installation.Fact.ready();
+        assertThat(ordersOf(id)).as("nothing applied meanwhile").isZero();
+
+        service.tick(List.of("project"));
+
+        assertThat(ordersOf(id)).as("the order applied once").isEqualTo(1);
+        assertThat(
+                        Objects.requireNonNull(projects.work("project").plans(id))
+                                .draft("project")
+                                .scope()
+                                .ids())
+                .as("in the agent's order")
+                .containsExactly("AA2", "AA1");
+    }
+
+    @Test
+    void anOrderWithoutAHomeserverIsRefusedWithThatReason() throws Exception {
+        // Harm: the order is tried without an end, and the analysis takes no other result.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+        installation = Installation.Fact.homeserverMissing();
+
+        giveAll(ORDER);
+
+        installation = Installation.Fact.ready();
+        final JsonNode view = json(read(ANALYSES + "/" + analysis), 200);
+        assertThat(view.path("agents").path(0).path("refused").toString())
+                .as("the reason the page shows")
+                .contains("order: This computer has no homeserver");
+    }
+
+    @Test
+    void anOrderThatMeetsAChangeOfTheDraftEachTimeIsShownAsRefusedAndNotAppliedLater()
+            throws Exception {
+        // Harm: the result counts as finished without its order, or the order is applied hours
+        // later over what the person changed since.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+        final Plans plans = Objects.requireNonNull(projects.work("project").plans(id));
+        final AtomicInteger changed = new AtomicInteger();
+        beforeOrder =
+                () -> changeMode(plans, changed.incrementAndGet() % 2 == 0 ? "PERSON" : "AGENT");
+
+        giveAll(ORDER);
+        beforeOrder = () -> {};
+        restart();
+
+        final JsonNode view = json(read(ANALYSES + "/" + analysis), 200);
+        assertThat(view.path("agents").path(0).path("refused").toString())
+                .as("the reason the page shows")
+                .contains("order: The plan's draft changed");
+        assertThat(view.path("waiting").toString())
+                .as("the acceptance waits for a corrected result")
+                .contains("was refused");
+        assertThat(ordersOf(id)).as("not applied, at the restart neither").isZero();
+        assertThat(porelo.asked)
+                .as("the agent told")
+                .anySatisfy(
+                        call ->
+                                assertThat(call.method() + call.parameters())
+                                        .contains("Tell", "order: The plan's draft changed"));
     }
 
     @Test
@@ -1203,6 +1322,12 @@ class DraftAnalysisHttpTest {
     private List<PlanEvent> kept(final String id) {
         final Plans plans = Objects.requireNonNull(projects.work("project").plans(id));
         return plans.kept();
+    }
+
+    /** The person's change of how ST1 is worked, its issues left as they are. */
+    private static void changeMode(final Plans plans, final String mode) {
+        final var draft = plans.draft("project");
+        plans.setDraft(draft.revision(), draft.scope(), Map.of("ST1", mode), "project");
     }
 
     /** The draft changes the agents' order made. */

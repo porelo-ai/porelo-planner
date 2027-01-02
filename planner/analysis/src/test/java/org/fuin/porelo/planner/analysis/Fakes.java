@@ -904,6 +904,12 @@ final class Fakes {
         /** Fails each application while set, as a stop before it was written. */
         boolean failing;
 
+        /** Why each application is refused while set, as on a plan that changed meanwhile. */
+        @Nullable String refusing;
+
+        /** While true, the plan holds every order already, so none changes it. */
+        boolean holds;
+
         @Override
         public String noun() {
             return "plan";
@@ -941,7 +947,7 @@ final class Fakes {
         }
 
         @Override
-        public List<String> apply(
+        public Applied apply(
                 final String analysis,
                 final int revision,
                 final Agent agent,
@@ -952,9 +958,13 @@ final class Fakes {
             }
             final boolean again = asked.contains(analysis + "@" + revision);
             asked.add(analysis + "@" + revision);
+            final String refused = refusing;
+            if (refused != null) {
+                return new Applied(List.of(), List.of(refused));
+            }
             final List<String> lines = new ArrayList<>();
-            if (value == Extension.JSON_NULL) {
-                return lines;
+            if (value == Extension.JSON_NULL || holds) {
+                return Applied.NOTHING;
             }
             for (final Object move : (List<?>) value) {
                 lines.add("moved " + move);
@@ -962,7 +972,7 @@ final class Fakes {
                     applied.add(String.valueOf(move));
                 }
             }
-            return lines;
+            return new Applied(lines, List.of());
         }
     }
 }

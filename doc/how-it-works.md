@@ -552,7 +552,12 @@ baselines and forecasts are kept per story, and per issue of no story.
   no story alone has none, and a draft whose id gives no chat name is refused as InvalidSettings with nothing written.
   The analysis's agents set the plan's order in their result: each move of an issue and each blocker between two of
   its issues becomes a revision of the draft by the planner, one DRAFT_CHANGED naming the agent that keeps the draft's
-  modes, with no answer of the person; the draft keeps those blockers, and its plan is placed by them. A lane's agent
+  modes, with no answer of the person; the draft keeps those blockers, and its plan is placed by them. An order that
+  meets a change of the draft is formed anew on the changed draft; where the draft changes each of three times, or
+  cannot take the order any more, the result is refused with that reason, which its agent is told and the analysis page
+  shows. While nobody can tell how the draft stands, as while the installation cannot be read, the order is tried again
+  at each poll before another agent's result is taken, and `waiting` names the agent and the reason until it is applied
+  or refused; without a homeserver, which nothing brings back by itself, the result is refused at once. A lane's agent
   also gives the most sub-agents that make sense for its own lane, a whole number from 0 to 4, in the same member
   `order` of its result; a reviewer of the whole set has no lane and is refused one. The draft, its release and the
   plan keep each lane's figure until the draft's stories change; a later result of the same agent replaces its own.

@@ -1006,7 +1006,8 @@ public class AnalysisService implements OpenAnalysesOf {
         return new DraftOrder(
                 draft,
                 () -> projects.work(project),
-                (analysis, stories) -> covers(project, analysis, stories));
+                (analysis, stories) -> covers(project, analysis, stories),
+                projects::installationForPlans);
     }
 
     /** Ends an analysis's key stock now; where Porelo does not answer, the next polls do. */

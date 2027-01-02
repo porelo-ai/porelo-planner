@@ -153,7 +153,8 @@ public sealed interface Event
     }
 
     /**
-     * An agent's newest result was taken.
+     * An agent's newest result was taken. The same one right after with faults takes it back, as
+     * its extension's members could not be applied: the agent's earlier result stands again.
      *
      * @param at when
      * @param agent the agent

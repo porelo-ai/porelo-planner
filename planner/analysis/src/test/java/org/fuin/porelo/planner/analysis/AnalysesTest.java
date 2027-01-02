@@ -55,6 +55,128 @@ class AnalysesTest {
                 .containsKey("order.md");
     }
 
+    // Harm: a result whose order the plan never took counts as finished, so the analysis is
+    // accepted without that order and nobody is told.
+    @Test
+    void aResultWhoseOrderCannotBeAppliedIsRefusedAndTheEarlierOneStandsAlsoAfterARestart() {
+        final Fakes.Order order = new Fakes.Order();
+        fakes.extensions.put(order.key(), order);
+        final String id =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true).id();
+        analyses.start(id);
+        analyses.resultGiven(
+                id, "porelo", Fakes.result(1, "RUNNING", Fakes.analysisOf("p1", "o/porelo#11")));
+        order.refusing = "order: The plan changed.";
+
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "DONE", "\"order\":[\"a\"]"));
+        order.refusing = null;
+
+        final Analyses restarted = fakes.analyses();
+        restarted.resume();
+        for (final Analyses each : List.of(analyses, restarted)) {
+            final AnalysisView view = each.view(id);
+            final AnalysisView.AgentView agent = view.agents().get(1);
+            assertThat(agent.refused())
+                    .as("refused with the reason")
+                    .containsExactly("order: The plan changed.");
+            assertThat(agent.results()).as("the two results handed in").isEqualTo(2);
+            assertThat(view.points())
+                    .as("the earlier result stands")
+                    .extracting(point -> Fakes.plain(point.key()))
+                    .containsExactly("porelo/p1");
+            assertThat(view.revision()).as("no revision formed").isEqualTo(1);
+        }
+        assertThat(order.applied).as("nothing applied at the restart either").isEmpty();
+        assertThat(fakes.agents.toldTo(analyses.view(id).agents().get(1).task()))
+                .as("the agent told once")
+                .singleElement()
+                .asString()
+                .contains("refused", "order: The plan changed.");
+    }
+
+    // Harm: an order the plan held already is applied hours later, over the order the person gave
+    // the plan since.
+    @Test
+    void anOrderThatChangedNothingIsNotAppliedAtALaterStart() {
+        final Fakes.Order order = new Fakes.Order();
+        final String id =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true).id();
+        analyses.start(id);
+        order.holds = true;
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "RUNNING", "\"order\":[\"a\"]"));
+        order.holds = false;
+        fakes.clock.now = Fakes.START.plus(Duration.ofHours(1));
+        analyses.poll(id);
+
+        analyses.extend(id, 2, 50_000_000L);
+
+        assertThat(order.applied).as("nothing applied by the extension").isEmpty();
+        assertThat(analyses.view(id).revision()).as("no revision formed").isEqualTo(1);
+    }
+
+    // Harm: an order whose application failed for a moment is forgotten as soon as another agent
+    // hands in its result, and the analysis is accepted without it.
+    @Test
+    void anOrderWhoseApplicationThrewIsAppliedBeforeAnotherAgentsResultIsTaken() {
+        final Fakes.Order order = new Fakes.Order();
+        final String id =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true).id();
+        analyses.start(id);
+        final List<AnalysisView.AgentView> agents = analyses.view(id).agents();
+        final List<String> results =
+                List.of(
+                        Fakes.result(1, "RUNNING", "\"order\":[\"a\"]"),
+                        Fakes.result(1, "RUNNING"));
+        for (int agent = 0; agent < results.size(); agent++) {
+            fakes.agents.newest.put(
+                    Objects.requireNonNull(agents.get(agent).task()).name(),
+                    new AgentTasks.Newest(results.get(agent), Fakes.START.toString(), null));
+        }
+        order.failing = true;
+        org.assertj.core.api.Assertions.catchThrowable(() -> analyses.poll(id));
+        order.failing = false;
+
+        analyses.poll(id);
+
+        assertThat(order.applied).as("applied at the next poll").containsExactly("a");
+        assertThat(analyses.view(id).revision()).as("its revision formed").isEqualTo(2);
+        assertThat(analyses.view(id).agents())
+                .as("the other agent's result is taken too")
+                .extracting(AnalysisView.AgentView::results)
+                .containsExactly(1, 1, 0);
+    }
+
+    // Harm: the analysis takes no result while an order cannot be applied, and the person waits
+    // without a word.
+    @Test
+    void anOrderThatCannotBeAppliedYetIsNamedToThePersonWithTheReasonUntilItIs() {
+        final Fakes.Order order = new Fakes.Order();
+        final String id =
+                analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()), true).id();
+        analyses.start(id);
+        fakes.agents.newest.put(
+                Objects.requireNonNull(analyses.view(id).agents().getFirst().task()).name(),
+                new AgentTasks.Newest(
+                        Fakes.result(1, "RUNNING", "\"order\":[\"a\"]"),
+                        Fakes.START.toString(),
+                        null));
+        order.failing = true;
+
+        org.assertj.core.api.Assertions.catchThrowable(() -> analyses.poll(id));
+
+        final String line =
+                "Frontend's order, which could not be set on the plan's draft yet and is tried"
+                        + " again by itself: apply failed.";
+        assertThat(analyses.view(id).waiting())
+                .as("the agent, that it is tried again, and why")
+                .contains(line);
+
+        order.failing = false;
+        analyses.poll(id);
+
+        assertThat(analyses.view(id).waiting()).as("gone once applied").doesNotContain(line);
+    }
+
     // Harm: an agent reads a plan's revision as the analysis's and asks for the wrong thing.
     @Test
     void aRevisionNoticeOfAPlanNamesThePlan() {

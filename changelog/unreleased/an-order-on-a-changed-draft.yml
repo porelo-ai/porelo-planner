@@ -1,0 +1,2 @@
+title: The order an analysis gives a plan's draft is no longer lost when the draft is changed at the same moment; it is applied to the changed draft, or the result is shown as refused with the reason.
+type: fixed
