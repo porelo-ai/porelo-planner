@@ -676,6 +676,14 @@ baselines and forecasts are kept per story, and per issue of no story.
   in the run, each for a task of its own. After a task that failed, the person starts each of its issues again, the
   blocked one once its blocker counts as built. Only a release does this: a Start from the board that names a blocked
   issue is refused.
+- **The order of a task that builds or reworks names the blockers of its issues**, since an issue's own text may say
+  to wait for one whose link is gone. It takes them from the board and from what the runs keep of waiting issues. Each
+  is named as done, with the repository, the last commit of each landed branch, five branches at most, and the pull
+  request of its last build where the record holds them, or as not done where the issue starts without it; a state the
+  workflow lacks is not named. It carries no text of another issue. It names at most 20, those not done first, fewer
+  where the order is near its limit, and counts the others; an order with no room left goes without them, which the log
+  tells. A blocker whose link went outside a plan, and one the assistant added to the plan alone,
+  is not known there. A reading's order names none.
 - **Any other issue of the plan that only a blocker or a wait holds back waits in its run.** The order offers the
   story's other issues and keeps the waiting ones as held back in the same run; where all of them wait, the run is made
   with no offer. Waiting is not built, and asks nobody. Once every blocker counts as built, and the tracker answers that

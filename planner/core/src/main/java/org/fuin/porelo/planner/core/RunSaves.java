@@ -1904,7 +1904,7 @@ final class RunSaves {
 
     /**
      * A new offer of a task of a run. Every new offer is made here, so each task of a plan's run is
-     * given the sub-agents its lane has now.
+     * given the sub-agents its lane has now, and each building one is told of its blockers.
      *
      * @param planned the task
      * @param story the run's story
@@ -1912,7 +1912,11 @@ final class RunSaves {
      * @return the offer
      */
     Offer offer(final NextStep.Planned planned, final String story, final @Nullable String plan) {
-        final WorkOrder.Task task = planned.task().withSubAgents(subAgents(planned.task(), plan));
+        final WorkOrder.Task task =
+                withBlockers(
+                        planned.task().withSubAgents(subAgents(planned.task(), plan)),
+                        planned.rule().role(),
+                        plan);
         if (task.agent().length() > 128
                 || task.model().length() > 128
                 || task.mode().length() > 128) {
@@ -1939,6 +1943,27 @@ final class RunSaves {
                 List.of(),
                 List.of(),
                 null);
+    }
+
+    /**
+     * A building task told of its issues' blockers, whose links are gone once they are done while
+     * an issue's own text may still say to wait for them.
+     */
+    private WorkOrder.Task withBlockers(
+            final WorkOrder.Task task, final Role role, final @Nullable String plan) {
+        if (!role.pushesWork()) {
+            return task;
+        }
+        final @Nullable String words =
+                BlockerWords.of(task.prompt(), task.issues(), store.board(), record.latest(), plan);
+        if (words == null) {
+            told.accept(
+                    "The order of "
+                            + String.join(", ", task.issues())
+                            + " has no room left to name their blockers.");
+            return task;
+        }
+        return words.isEmpty() ? task : task.closing(words);
     }
 
     /**

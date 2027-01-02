@@ -212,6 +212,34 @@ public record WorkOrder(
         }
 
         /**
+         * Answers the task with words that close its order, after every quoted text.
+         *
+         * @param words the words
+         * @return the task
+         */
+        public Task closing(final String words) {
+            return new Task(
+                    repository,
+                    issues,
+                    role,
+                    agent,
+                    model,
+                    effort,
+                    mode,
+                    prompt + words,
+                    readLanded,
+                    basis,
+                    used,
+                    result,
+                    given,
+                    parameters,
+                    lead,
+                    again,
+                    place,
+                    subAgents);
+        }
+
+        /**
          * Answers the task with the standing given, as another task of the run has it.
          *
          * @param leads whether it leads its repository's work

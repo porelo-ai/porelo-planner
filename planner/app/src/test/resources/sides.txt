@@ -285,6 +285,7 @@ core.Blockers tracker
 core.BoardChanges tracker
 core.BoardHolds tracker
 core.BoardTextCheck tracker
+core.BlockerWords planner
 core.BuildStarts planner
 core.Changes tracker
 core.Choice planner

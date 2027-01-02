@@ -158,6 +158,60 @@ class BlockedPlanTest {
                 .containsEntry("AA3", List.of("AA1"));
     }
 
+    // Harm: the issue's own text says to wait for its blocker, whose link is gone once it is done,
+    // so the agent looks for the blocker's work, finds none on the main branch and ends with none.
+    @Test
+    void theOrderOfAFreedIssueAndOfItsReworkNameItsBlockerAsDoneAndWhereItsWorkIs() {
+        store.blocked("AA3", "AA1");
+        final String plan = released("AA1", "AA3");
+        porelo.keys.put("planner/" + plan, 9);
+        look();
+        builds("ST1");
+        look();
+        reads("ST1");
+        look();
+
+        final String done =
+                "- AA1, a blocker of AA3, is done: it stands in Review. Its work is in the"
+                        + " repository alpha, commit 0123456789abcdef0123456789abcdef01234567 on"
+                        + " work/built.";
+        assertThat(store.blockers("AA3")).as("the link is gone").isEmpty();
+        assertThat(order("AA3", "Building")).contains(done).doesNotContain("Issue AA1");
+
+        ends("ST1", "AA3", "Built.", true);
+        look();
+        assertThat(order("AA3", "Reading")).as("a reading's order").doesNotContain("a blocker of");
+        ends("ST1", "AA3", "Findings:\n1. blocking | - | - | Preserve data", false);
+
+        assertThat(order("AA3", "Reworking")).contains(done);
+    }
+
+    // Harm: an issue whose blocker a person built by hand is ordered with a made-up place.
+    @Test
+    void theOrderNamesABlockerBuiltByHandAsDoneAlone() {
+        store.blocked("BB2", "AA1");
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 9);
+        reviewed("AA1", "BB2");
+        look();
+
+        assertThat(order("BB2", "Building"))
+                .contains("- AA1, a blocker of BB2, is done: it stands in Review.\n")
+                .doesNotContain("Its work is in");
+    }
+
+    /** The order of the last task offered for an issue in a working state. */
+    private String order(final String issue, final String state) {
+        final String story = issue.startsWith("BB") ? "ST2" : "ST1";
+        return run(story).offers().stream()
+                .filter(offer -> offer.binding().state().equals(state))
+                .filter(offer -> offer.binding().issues().contains(issue))
+                .reduce((left, right) -> right)
+                .orElseThrow()
+                .arguments()
+                .prompt();
+    }
+
     // Harm: the answer to a refused start is taken and nobody is asked any more, yet no task ever
     // starts until the planner itself is started anew.
     @Test

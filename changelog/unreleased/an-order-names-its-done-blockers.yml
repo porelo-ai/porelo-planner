@@ -1,0 +1,2 @@
+title: The order of a building task now names each known blocker of its issues, says whether it is done and where its work is, so an agent no longer stops to wait for work that is built.
+type: fixed

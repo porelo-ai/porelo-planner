@@ -513,6 +513,25 @@ class StartOrdersTest extends WorkRunSupport {
     }
 
     @Test
+    void aStartByHandNamesTheIssuesDoneBlockerInItsOrder() {
+        // Harm: the issue's text says to wait for its blocker, and the agent does.
+        final Fixture f = heldBack();
+        f.store.current = moved(f.store.current, "AA1", "Review");
+
+        final Order order = f.order();
+
+        assertThat(order.tasks())
+                .singleElement()
+                .satisfies(
+                        o ->
+                                assertThat(o.task().prompt())
+                                        .contains(
+                                                "- AA1, a blocker of AA2, is done: it stands in"
+                                                        + " Review.\n")
+                                        .doesNotContain("First"));
+    }
+
+    @Test
     void aProposalOfOneIssueNamesNoIssueWhileTheRunItReplacesHoldsAnotherBack() {
         // Harm: the person releases one issue where the Start keeps another of the story held
         // back for later, so the release names too little.
