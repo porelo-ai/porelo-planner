@@ -54,6 +54,11 @@ class BoardScrolls {
     if (horizontal.hasClients) board.preferences.horizontalOffset = horizontal.offset;
   }
 
+  /// Brings the board's last column into view.
+  void toLastColumn() {
+    if (horizontal.hasClients) horizontal.jumpTo(horizontal.position.maxScrollExtent);
+  }
+
   /// The vertical scroll of the column [id], which remembers its offset under [remember]; a folded phase has a
   /// scroll of its own, so its short column never clamps the open one's.
   ScrollController phase(String id, {required String remember, bool folded = false}) =>

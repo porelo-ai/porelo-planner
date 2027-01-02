@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:ui' show SemanticsAction;
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:porelo_planning/src/plans.dart';
@@ -79,6 +81,42 @@ Finder _inRow(String id, Finder matching) =>
     find.descendant(of: find.byKey(Key('planning-unlisted $id')), matching: matching);
 
 void main() {
+  // Harm: issues wait outside the project in a column beyond the view's edge, and nothing in view says so.
+  for (final width in [500.0, 390.0]) {
+    testWidgets('the head counts the issues not on the project, and a press brings their column into view at $width', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await _showBoard(tester, TestHost(), unlisted: [_issue('checkout#7', 'One'), _issue('checkout#8', 'Two')]);
+      // Narrower than the one phase's column and the list together.
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpAndSettle();
+      final marker = find.byKey(const Key('planning-unlisted-marker'));
+      final column = find.byKey(const Key('planning-unlisted'));
+      expect(tester.getTopRight(column).dx, greaterThan(width), reason: 'the column starts out of view');
+      expect(find.descendant(of: marker, matching: find.text('2 issues not on the project')), findsOneWidget);
+      expect(tester.getRect(marker).right, lessThanOrEqualTo(width));
+      final said = tester.getSemantics(find.text('2 issues not on the project'));
+      expect(said.label, '2 issues not on the project');
+      expect(said.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+
+      Focus.of(tester.element(find.text('2 issues not on the project'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(tester.getTopRight(column).dx, lessThanOrEqualTo(width));
+      semantics.dispose();
+    });
+  }
+
+  // Harm: the head speaks of issues where there are none, or counts one as several.
+  testWidgets('one issue not on the project is one, and none has no marker', (tester) async {
+    await _showBoard(tester, TestHost(), unlisted: [_issue('checkout#7', 'One')]);
+    expect(find.text('1 issue not on the project'), findsOneWidget);
+    await _showBoard(tester, TestHost(), unlisted: []);
+    expect(find.byKey(const Key('planning-unlisted-marker')), findsNothing);
+  });
+
   // Harm: an issue made by hand on the tracker is never seen in the window, a story made by hand reads as an issue,
   // or an empty list still takes a column.
   testWidgets('each issue outside the project is shown by id, title and kind, and the section only when there is one', (

@@ -102,6 +102,7 @@ class _BoardPageState extends State<BoardPage> {
                       ...model.places.head(context, BoardHead.asked),
                       if (model.filter.offered) ...[BoardSummary(model: model), ...filterNotes(model)],
                       if (!model.filter.offered && board.rules.isNotEmpty) NotesMarker(model: model),
+                      if (!model.filter.offered && board.unlisted.isNotEmpty) UnlistedMarker(model: model),
                       if (model.rulesOpen && board.rules.isNotEmpty) BoardNotes(model: model),
                       for (final problem in model.settings.providerProblems) FailureLine(problem),
                       if (board.catchingUp)

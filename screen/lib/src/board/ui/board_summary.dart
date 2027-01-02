@@ -44,6 +44,7 @@ class BoardSummary extends StatelessWidget {
       children: [
         if (model.settings.pageButton == null) stories else BoardInfo(model: model, child: stories),
         if (board.rules.isNotEmpty) NotesMarker(model: model),
+        if (board.unlisted.isNotEmpty) UnlistedMarker(model: model),
         ReloadProgress(model: model),
       ],
     );
@@ -111,15 +112,57 @@ class NotesMarker extends StatelessWidget {
   /// The board's planning notes, its breaches of the stories' rules, behind a small marker that counts them.
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final count = board.rules.length;
+    return _HeadMarker(
+      key: const Key('planning-rules'),
+      icon: Icons.rule,
+      words: '$count ${count == 1 ? 'note' : 'notes'}',
+      hover: model.rulesOpen ? 'Hide the planning notes' : 'Show the planning notes',
+      onPressed: () => model.rebuild(() => model.rulesOpen = !model.rulesOpen),
+    );
+  }
+}
+
+/// The count of the open issues outside the project, whose column is the board's last and so often out of view; a press
+/// brings it into view.
+class UnlistedMarker extends StatelessWidget {
+  /// Takes the page's shared model and what this area shows.
+  const UnlistedMarker({required this.model, super.key});
+
+  /// What the board page shares.
+  final BoardViewModel model;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = model.board.unlisted.length;
+    return _HeadMarker(
+      key: const Key('planning-unlisted-marker'),
+      icon: Icons.arrow_forward,
+      words: '$count ${count == 1 ? 'issue' : 'issues'} not on the project',
+      hover: 'Scroll to the issues not on the project',
+      onPressed: model.scrolls.toLastColumn,
+    );
+  }
+}
+
+/// A count in the board's head that takes a press.
+class _HeadMarker extends StatelessWidget {
+  const _HeadMarker({required this.icon, required this.words, required this.hover, required this.onPressed, super.key});
+
+  final IconData icon;
+  final String words;
+  final String hover;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final color = theme.colorScheme.tertiary;
     return Tooltip(
-      message: model.rulesOpen ? 'Hide the planning notes' : 'Show the planning notes',
+      message: hover,
       child: InkWell(
-        key: const Key('planning-rules'),
         borderRadius: BorderRadius.circular(Space.normal),
-        onTap: () => model.rebuild(() => model.rulesOpen = !model.rulesOpen),
+        onTap: onPressed,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: Space.small, vertical: 2),
           decoration: BoxDecoration(
@@ -131,10 +174,9 @@ class NotesMarker extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: Space.tight,
             children: [
-              Icon(Icons.rule, size: PlanningStyle.mark, color: color),
-              Text(
-                '$count ${count == 1 ? 'note' : 'notes'}',
-                style: theme.textTheme.labelMedium?.copyWith(color: color),
+              Icon(icon, size: PlanningStyle.mark, color: color),
+              Flexible(
+                child: Text(words, style: theme.textTheme.labelMedium?.copyWith(color: color)),
               ),
             ],
           ),
