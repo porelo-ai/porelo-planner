@@ -88,6 +88,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
 
     private final TaskLookup lookup;
 
+    /** Finds the task of an assistant's start, one Porelo still makes too. */
+    private volatile TaskLookup talks;
+
     private final StockEnds stockEnds;
 
     private final StartsHolds holds;
@@ -347,6 +350,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         this.service = service;
         this.starts = starts;
         this.lookup = lookup;
+        this.talks = lookup;
         this.stockEnds = stockEnds;
         this.machine = MachineName.get();
     }
@@ -371,6 +375,16 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     void keyLooks(final Duration every, final Duration most) {
         keyLook = every;
         keyLooks = most;
+    }
+
+    /**
+     * Gives what finds the task of an assistant's start this planner does not know, before the
+     * first pass; without it a start Porelo still works on is taken for given up.
+     *
+     * @param by the lookup, which tells a task Porelo is still making
+     */
+    void talks(final TaskLookup by) {
+        talks = by;
     }
 
     /**
@@ -475,8 +489,11 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             return result;
         }
         // Nobody asks Porelo for it any more, as after a restart, so only its task can tell.
-        return switch (lookup.byCallerKey(project, offer)) {
-            case TaskLookup.Found.Task task -> new StartResult.Started(task.container(), machine);
+        return switch (talks.byCallerKey(project, offer)) {
+            case TaskLookup.Found.Task task ->
+                    task.state() == TaskLookup.State.STARTING
+                            ? result
+                            : new StartResult.Started(task.container(), machine);
             case TaskLookup.Found.NotFound none ->
                     new StartResult.Refused(
                             new StartRefusal(

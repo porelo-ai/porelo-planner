@@ -590,6 +590,7 @@ public class PoreloConfiguration {
                         () -> recordsRead(watch, mode),
                         records,
                         places);
+        starter.talks(PoreloTaskLookup.ofTalks(calls, taskRuns(calls, projects, factors)));
         starter.memory(new MemoryLooksOverCalls(calls, repositories(projects)));
         starter.signIns(signIns(calls, factors));
         starter.keyLooks(

@@ -799,6 +799,76 @@ class OfferStarterTest {
     }
 
     @Test
+    void aStartPoreloStillWorksOnAfterAPlannersRestartIsToldAsUnderWay() {
+        // Harm: the page says the start was given up, and who presses again gets a second
+        // assistant.
+        final Map<String, Object> listed = new java.util.concurrent.ConcurrentHashMap<>();
+        final PoreloCalls calls =
+                new ScriptedPorelo() {
+                    @Override
+                    public Map<String, Object> call(
+                            final String method,
+                            final Map<String, Object> parameters,
+                            final Duration limit) {
+                        return "List".equals(method) ? Map.copyOf(listed) : Map.of();
+                    }
+                };
+        final var beans =
+                new org.springframework.beans.factory.support.DefaultListableBeanFactory();
+        final OfferStarter anew =
+                new PoreloConfiguration()
+                        .offerStarter(
+                                calls,
+                                projects,
+                                service,
+                                changes,
+                                Duration.ofMinutes(3),
+                                beans.getBeanProvider(org.fuin.porelo.wire.LimitFactors.class),
+                                beans.getBeanProvider(TaskWatch.class),
+                                beans.getBeanProvider(
+                                        org.fuin.porelo.planner.app.mock.MockMode.class),
+                                (project, since) -> List.of());
+        try {
+            listed.put("tasks", List.of());
+            listed.put(
+                    "starts",
+                    List.of(Map.of("project", "project", "callerKey", "o1", "state", "STARTING")));
+            assertThat(anew.assistantStart("project", "o1"))
+                    .as("Porelo makes its task")
+                    .isInstanceOf(StartResult.Starting.class);
+
+            final Map<String, Object> row =
+                    Map.of(
+                            "name",
+                            "talk-1",
+                            "project",
+                            "project",
+                            "callerKey",
+                            "o1",
+                            "running",
+                            true);
+            listed.put("tasks", List.of(row));
+            assertThat(anew.assistantStart("project", "o1"))
+                    .as("its container is listed, its start not over")
+                    .isInstanceOf(StartResult.Starting.class);
+
+            listed.put("starts", List.of());
+            assertThat(anew.assistantStart("project", "o1"))
+                    .as("its task stands")
+                    .isInstanceOfSatisfying(
+                            StartResult.Started.class,
+                            task -> assertThat(task.container()).isEqualTo("talk-1"));
+
+            listed.put("tasks", List.of());
+            assertThat(anew.assistantStart("project", "o1"))
+                    .as("Porelo knows nothing of it")
+                    .isInstanceOf(StartResult.Refused.class);
+        } finally {
+            anew.close();
+        }
+    }
+
+    @Test
     void aStartWhoseAnswerWasLostIsFoundByItsKeyAndTheAnswerTellsItsTask() {
         // Harm: a lost answer reads as not started, and the task is started a second time.
         lookup.script().then(new TaskLookup.Found.Task("box-9", TaskLookup.State.RUNNING));
